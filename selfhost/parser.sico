@@ -21,8 +21,36 @@ record ScriptError:
   field message: Text
 end record
 
-function is_ident_byte(b: I64) returns Bool:
+function add(left: U64, right: U64) returns U64:
+  match U64.checked_add(left, right):
+    case ok(value):
+      return value
+    case error(_):
+      return left
+  end match
+end function
+
+function sub(left: U64, right: U64) returns U64:
+  match U64.checked_sub(left, right):
+    case ok(value):
+      return value
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function same(left: Text, right: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(left), sico.text.encode(right))
+end function
+
+function is_word_byte(b: I64) returns Bool:
   if I64.equal(b, I64.literal(95)):
+    return true
+  end if
+  if I64.less_than(b, I64.literal(48)):
+    return false
+  end if
+  if I64.less_than(b, I64.literal(58)):
     return true
   end if
   if I64.less_than(b, I64.literal(65)):
@@ -34,176 +62,311 @@ function is_ident_byte(b: I64) returns Bool:
   if I64.less_than(b, I64.literal(97)):
     return false
   end if
-  if I64.less_than(b, I64.literal(123)):
-    return true
+  return I64.less_than(b, I64.literal(123))
+end function
+
+function words(line: Text) returns List[Text]:
+  let src = sico.text.encode(line)
+  let size = sico.bytes.length(src)
+  let cursor = U64.literal(0)
+  let start = U64.literal(0)
+  let length = U64.literal(0)
+  let active = I64.literal(0)
+  let out = sico.text.split_lines("")
+  while U64.less_than(cursor, size):
+    let b = sico.bytes.at(src, cursor, I64.literal(-1))
+    if is_word_byte(b):
+      if I64.equal(active, I64.literal(0)):
+        set active = I64.literal(1)
+        set start = cursor
+        set length = U64.literal(0)
+      end if
+      set length = add(length, U64.literal(1))
+    else:
+      if I64.equal(active, I64.literal(1)):
+        match sico.bytes.slice(src, start, length):
+          case ok(value):
+            set out = sico.list.append(out, sico.bytes.utf8_decode(value))
+          case error(_):
+            return out
+        end match
+      end if
+      set active = I64.literal(0)
+    end if
+    set cursor = add(cursor, U64.literal(1))
+  end while
+  if I64.equal(active, I64.literal(1)):
+    match sico.bytes.slice(src, start, length):
+      case ok(value):
+        set out = sico.list.append(out, sico.bytes.utf8_decode(value))
+      case error(_):
+        return out
+    end match
+  end if
+  return out
+end function
+
+function at(items: List[Text], index: U64) returns Text:
+  match sico.list.get(items, index):
+    case ok(value):
+      return value
+    case error(_):
+      return ""
+  end match
+end function
+
+function find(items: List[Text], target: Text) returns U64:
+  let index = U64.literal(0)
+  while U64.less_than(index, sico.list.length(items)):
+    if same(at(items, index), target):
+      return index
+    end if
+    set index = add(index, U64.literal(1))
+  end while
+  return sico.list.length(items)
+end function
+
+function declaration_kind(first: Text, items: List[Text]) returns Text:
+  if same(first, "newtype"):
+    return "Newtype"
+  end if
+  if same(first, "record"):
+    return "Record"
+  end if
+  if same(first, "enum"):
+    return "Enum"
+  end if
+  if same(first, "capability"):
+    return "Capability"
+  end if
+  if same(first, "resource"):
+    return "Resource"
+  end if
+  if same(first, "interface"):
+    return "Interface"
+  end if
+  if same(first, "module"):
+    return "Module"
+  end if
+  if same(first, "use"):
+    return "Use"
+  end if
+  if U64.less_than(find(items, "function"), sico.list.length(items)):
+    return "Function"
+  end if
+  return ""
+end function
+
+function block_opener(first: Text, items: List[Text], line: Text) returns Bool:
+  if sico.text.ends_with(sico.text.trim(line), ":"):
+    if same(first, "record"):
+      return true
+    end if
+    if same(first, "enum"):
+      return true
+    end if
+    if same(first, "capability"):
+      return true
+    end if
+    if same(first, "resource"):
+      return true
+    end if
+    if same(first, "interface"):
+      return true
+    end if
+    if same(first, "match"):
+      return true
+    end if
+    if same(first, "if"):
+      return true
+    end if
+    if same(first, "while"):
+      return true
+    end if
+    if same(first, "for"):
+      return true
+    end if
+    if same(first, "using"):
+      return true
+    end if
+    if same(first, "task"):
+      return true
+    end if
+    if U64.less_than(find(items, "function"), sico.list.length(items)):
+      return true
+    end if
   end if
   return false
 end function
 
-function lex_words(src: Bytes) returns List[Text]:
-  let byte_len = sico.text.length(sico.bytes.utf8_decode(src))
-  let index = U64.literal(0)
-  let words = sico.text.split_lines("")
-  let in_ident = I64.literal(0)
-  let word_start = U64.literal(0)
-  let word_len = U64.literal(0)
-  while U64.less_than(index, byte_len):
-    let b = sico.bytes.at(src, index, I64.literal(0))
-    if is_ident_byte(b):
-      if I64.equal(in_ident, I64.literal(0)):
-        set word_start = index
-        set word_len = U64.literal(0)
-        set in_ident = I64.literal(1)
-      end if
-      match U64.checked_add(word_len, U64.literal(1)):
-        case ok(next):
-          set word_len = next
-        case error(_):
-          return sico.text.split_lines("ERR-overflow")
-      end match
-    else:
-      if I64.equal(in_ident, I64.literal(1)):
-        let captured_start = word_start
-        let captured_len = word_len
-        match sico.bytes.slice(src, captured_start, captured_len):
-          case ok(slice_bytes):
-            set words = sico.list.append(words, sico.bytes.utf8_decode(slice_bytes))
-          case error(_):
-            return sico.text.split_lines("ERR-slice")
-        end match
-      end if
-      set in_ident = I64.literal(0)
-    end if
-    match U64.checked_add(index, U64.literal(1)):
-      case ok(next):
-        set index = next
-      case error(_):
-        return sico.text.split_lines("ERR-overflow")
-    end match
-  end while
-  if I64.equal(in_ident, I64.literal(1)):
-    match sico.bytes.slice(src, word_start, word_len):
-      case ok(slice_bytes):
-        set words = sico.list.append(words, sico.bytes.utf8_decode(slice_bytes))
-      case error(_):
-        return sico.text.split_lines("ERR-slice")
-    end match
+function declaration_name(kind: Text, items: List[Text]) returns Text:
+  if same(kind, "Function"):
+    return at(items, add(find(items, "function"), U64.literal(1)))
   end if
-  return words
+  if same(kind, "Use"):
+    if same(at(items, U64.literal(1)), "pkg"):
+      return at(items, U64.literal(2))
+    end if
+    return sico.text.concat(at(items, U64.literal(1)), sico.text.concat(".", at(items, U64.literal(2))))
+  end if
+  return at(items, U64.literal(1))
 end function
 
-function count_word(words: List[Text], target: Text) returns U64:
-  let count = U64.literal(0)
-  let n = sico.list.length(words)
-  let i = U64.literal(0)
-  while U64.less_than(i, n):
-    match sico.list.get(words, i):
-      case ok(w):
-        if sico.bytes.equal(sico.text.encode(w), sico.text.encode(target)):
-          match U64.checked_add(count, U64.literal(1)):
-            case ok(next):
-              set count = next
-            case error(_):
-              return count
-          end match
+function append_shape(shape: Text, kind: Text, name: Text) returns Text:
+  let entry = sico.text.concat(kind, sico.text.concat(":", name))
+  if U64.equal(sico.text.length(shape), U64.literal(0)):
+    return entry
+  end if
+  return sico.text.concat(shape, sico.text.concat(",", entry))
+end function
+
+function append_metadata(entries: List[Text], kind: Text, name: Text, start: U64, finish: U64) returns List[Text]:
+  let entry = sico.text.concat(kind, "\t")
+  set entry = sico.text.concat(entry, name)
+  set entry = sico.text.concat(entry, "\t")
+  set entry = sico.text.concat(entry, sico.u64.to_text(start))
+  set entry = sico.text.concat(entry, "\t")
+  set entry = sico.text.concat(entry, sico.u64.to_text(finish))
+  set entry = sico.text.concat(entry, "\tNone\n")
+  return sico.list.append(entries, entry)
+end function
+
+function line_finish(source_bytes: Bytes, offset: U64, line: Text) returns U64:
+  let finish = add(offset, sico.bytes.length(sico.text.encode(line)))
+  let next = sico.bytes.at(source_bytes, finish, I64.literal(-1))
+  if I64.equal(next, I64.literal(13)):
+    return add(finish, U64.literal(2))
+  end if
+  if I64.equal(next, I64.literal(10)):
+    return add(finish, U64.literal(1))
+  end if
+  return finish
+end function
+
+function parse_metadata(source: Text) returns Text:
+  let source_bytes = sico.text.encode(source)
+  let lines = sico.text.split_lines(source)
+  let index = U64.literal(0)
+  let offset = U64.literal(0)
+  let depth = U64.literal(0)
+  let top_kind = ""
+  let top_name = ""
+  let top_start = U64.literal(0)
+  let entries = sico.text.split_lines("")
+  while U64.less_than(index, sico.list.length(lines)):
+    let line = at(lines, index)
+    let finish = line_finish(source_bytes, offset, line)
+    let trimmed = sico.text.trim(line)
+    let items = words(trimmed)
+    if U64.less_than(U64.literal(0), sico.list.length(items)):
+      let first = at(items, U64.literal(0))
+      if same(first, "end"):
+        if U64.equal(depth, U64.literal(1)):
+          set entries = append_metadata(entries, top_kind, top_name, top_start, finish)
+          set top_kind = ""
+          set top_name = ""
         end if
-        match U64.checked_add(i, U64.literal(1)):
-          case ok(next):
-            set i = next
-          case error(_):
-            return count
-        end match
-      case error(_):
-        return count
-    end match
-  end while
-  return count
-end function
-
-function word_at(words: List[Text], i: U64) returns Text:
-  match sico.list.get(words, i):
-    case ok(w):
-      return w
-    case error(_):
-      return "?"
-  end match
-end function
-
-function count_params(words: List[Text], from_idx: U64) returns U64:
-  let n = sico.list.length(words)
-  let i = U64.literal(0)
-  match U64.checked_add(from_idx, U64.literal(1)):
-    case ok(next):
-      set i = next
-    case error(_):
-      return U64.literal(0)
-  end match
-  let arity = U64.literal(0)
-  let pending = I64.literal(0)
-  while U64.less_than(i, n):
-    match sico.list.get(words, i):
-      case ok(w):
-        if sico.bytes.equal(sico.text.encode(w), sico.text.encode("returns")):
-          return arity
-        end if
-        if I64.equal(pending, I64.literal(0)):
-          set pending = I64.literal(1)
-        else:
-          set pending = I64.literal(0)
-          match U64.checked_add(arity, U64.literal(1)):
-            case ok(next):
-              set arity = next
-            case error(_):
-              return arity
-          end match
-        end if
-        match U64.checked_add(i, U64.literal(1)):
-          case ok(next):
-            set i = next
-          case error(_):
-            return arity
-        end match
-      case error(_):
-        return arity
-    end match
-  end while
-  return arity
-end function
-
-function summarize(words: List[Text]) returns Text:
-  let n = sico.list.length(words)
-  let i = U64.literal(0)
-  let summary = ""
-  while U64.less_than(i, n):
-    match sico.list.get(words, i):
-      case ok(w):
-        if sico.bytes.equal(sico.text.encode(w), sico.text.encode("function")):
-          match U64.checked_add(i, U64.literal(1)):
-            case ok(name_idx):
-              if U64.less_than(name_idx, n):
-                let fname = word_at(words, name_idx)
-                let params = count_params(words, name_idx)
-                set summary = sico.text.concat(summary, sico.text.concat("fn:", sico.text.concat(fname, sico.text.concat("/", sico.u64.to_text(params)))))
+        set depth = sub(depth, U64.literal(1))
+      else:
+        if U64.equal(depth, U64.literal(0)):
+          let kind = declaration_kind(first, items)
+          let start = add(offset, sico.text.leading_spaces(line))
+          if same(kind, "Newtype"):
+            set entries = append_metadata(entries, kind, declaration_name(kind, items), start, finish)
+          else:
+            if same(kind, "Module"):
+              set entries = append_metadata(entries, kind, declaration_name(kind, items), start, finish)
+            else:
+              if same(kind, "Use"):
+                set entries = append_metadata(entries, kind, declaration_name(kind, items), start, finish)
+              else:
+                if block_opener(first, items, trimmed):
+                  set top_kind = kind
+                  set top_name = declaration_name(kind, items)
+                  set top_start = start
+                  set depth = add(depth, U64.literal(1))
+                end if
               end if
-            case error(_):
-              return summary
-          end match
+            end if
+          end if
+        else:
+          if block_opener(first, items, trimmed):
+            set depth = add(depth, U64.literal(1))
+          end if
         end if
-        match U64.checked_add(i, U64.literal(1)):
-          case ok(next):
-            set i = next
-          case error(_):
-            return summary
-        end match
-      case error(_):
-        return summary
-    end match
+      end if
+    end if
+    set offset = finish
+    set index = add(index, U64.literal(1))
   end while
-  return summary
+  return sico.text.join(entries, "")
+end function
+
+function parse_shape(source: Text) returns Text:
+  let lines = sico.text.split_lines(source)
+  let index = U64.literal(0)
+  let depth = U64.literal(0)
+  let top_kind = ""
+  let top_name = ""
+  let shape = ""
+  while U64.less_than(index, sico.list.length(lines)):
+    let line = at(lines, index)
+    let trimmed = sico.text.trim(line)
+    let items = words(trimmed)
+    if U64.less_than(U64.literal(0), sico.list.length(items)):
+      let first = at(items, U64.literal(0))
+      if same(first, "end"):
+        if U64.equal(depth, U64.literal(1)):
+          set shape = append_shape(shape, top_kind, top_name)
+          set top_kind = ""
+          set top_name = ""
+        end if
+        set depth = sub(depth, U64.literal(1))
+      else:
+        if U64.equal(depth, U64.literal(0)):
+          let kind = declaration_kind(first, items)
+          if same(kind, "Newtype"):
+            set shape = append_shape(shape, kind, declaration_name(kind, items))
+          else:
+            if same(kind, "Module"):
+              set shape = append_shape(shape, kind, declaration_name(kind, items))
+            else:
+              if same(kind, "Use"):
+                set shape = append_shape(shape, kind, declaration_name(kind, items))
+              else:
+                if block_opener(first, items, trimmed):
+                  set top_kind = kind
+                  set top_name = declaration_name(kind, items)
+                  set depth = add(depth, U64.literal(1))
+                end if
+              end if
+            end if
+          end if
+        else:
+          if block_opener(first, items, trimmed):
+            set depth = add(depth, U64.literal(1))
+          end if
+        end if
+      end if
+    end if
+    set index = add(index, U64.literal(1))
+  end while
+  return shape
 end function
 
 function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
-  let words = lex_words(input.stdin)
-  let out = summarize(words)
-  return ok(ScriptOutput(stdout: sico.text.encode(out), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+  if sico.bytes.is_utf8(input.stdin):
+    let source = sico.bytes.utf8_decode(input.stdin)
+    let shape = parse_shape(source)
+    match sico.list.get(input.arguments, U64.literal(0)):
+      case ok(argument):
+        if same(argument, "--metadata"):
+          set shape = parse_metadata(source)
+        end if
+      case error(_):
+        set shape = shape
+    end match
+    return ok(ScriptOutput(stdout: sico.text.encode(shape), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+  end if
+  return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: "source is not UTF-8"))
 end function
