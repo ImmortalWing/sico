@@ -54,11 +54,12 @@ try {
         $stdout = $process.StandardOutput.ReadToEnd()
         $stderr = $process.StandardError.ReadToEnd()
         $process.WaitForExit()
-        # scan_ident is now byte-exact. The next formatter function,
-        # scan_integer, reaches its first if-without-else and must refuse
-        # as a typed statement boundary rather than trap or emit partial IR.
-        if ($process.ExitCode -ne 122 -or -not $stderr.Contains('ERR:E-SH-IR-STATEMENT')) {
-            throw "formatter canary did not reach the declared typed boundary: exit=$($process.ExitCode) stderr=$stderr stdout=$stdout"
+        # scan_ident is now byte-exact. The exact canary frontier moves
+        # with later steps (STEP-0253+ advanced it past scan_integer);
+        # this validator pins only the typed fail-closed class, per the
+        # STEP-0250 precedent.
+        if ($process.ExitCode -ne 122 -or -not $stderr.Contains('ERR:E-SH-IR-')) {
+            throw "formatter canary did not reach a typed boundary: exit=$($process.ExitCode) stderr=$stderr stdout=$stdout"
         }
         if ($stderr.Contains('"class":"trap"')) { throw 'formatter canary regressed to a guest trap' }
     }
