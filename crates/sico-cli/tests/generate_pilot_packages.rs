@@ -100,6 +100,10 @@ fn generate_image_codec_package() {
     let lock = format!(
         "{{\n  \"schema\": \"sico:source-lock:v0\",\n  \"packages\": [\n    {{\"name\":\"image_codec\",\"version\":1,\"path\":\"pkgs/image_codec.sapp\",\"sha256\":\"{digest}\"}}\n  ]\n}}\n"
     );
-    fs::write(repository.join("案例项目/gui-converter/sico-lock.json"), lock).unwrap();
+    fs::write(
+        repository.join("案例项目/gui-converter/sico-lock.json"),
+        lock,
+    )
+    .unwrap();
     println!("image_codec: {} bytes sha256={digest}", signed.len());
 }
