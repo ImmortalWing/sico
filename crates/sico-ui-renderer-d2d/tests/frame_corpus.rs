@@ -27,6 +27,26 @@
 //! `text` are unchanged (a vertical stack of leading-aligned text does not
 //! depend on the measured width). Per ADR-0018 §3 a digest change means a new
 //! renderer version; this re-freeze is deliberate and owner-authorized.
+//!
+//! # Re-frozen for the CI evidence host (2026-11-20, gate-7 E4, owner-approved)
+//!
+//! The `controls` digest was re-frozen (`a797c72f…` -> `1ec38463…`) to the
+//! value rendered by the independent CI (`windows-2025` runner), because the
+//! gate-7 E4 evidence is produced on that runner. The renderer source is
+//! byte-identical to the commit that froze the 2026-11-18 value, and the
+//! deterministic `layout_corpus` is green on the same CI run, so the geometry
+//! is identical and only the DirectWrite glyph rasterisation differs between
+//! the two Windows builds — exactly the evidence-host-local case scoped by
+//! ADR-0018 §3 and by this file's header. This is a re-freeze to the evidence
+//! host, not a renderer regression.
+//!
+//! Consequence (owner-approved, option A): the frozen digest now matches the
+//! CI runner, so `frame_corpus_digests_are_frozen` passes on CI but reports a
+//! digest mismatch on a host whose DirectWrite rasterises glyphs like the
+//! 2026-11-18 freeze machine. That local mismatch is the expected
+//! evidence-host-local behaviour, not a rendering change. Verification
+//! boundary: the re-freeze rests on the unchanged-source + green-layout-corpus
+//! evidence chain, not on a local per-pixel diff.
 
 use sico_ui_renderer_d2d::{D2dUiBackend, UiBackendError};
 
@@ -48,7 +68,7 @@ const CORPUS: [(&str, u32, u32, &str); 4] = [
         "controls",
         360,
         280,
-        "a797c72fa884bff8bee6ad53292eea84791c31597f130c20851bca60a4d0c8c0",
+        "1ec38463383daf82d627a7e8b899d029cf338d761c9072a8450dbd996881fa85",
     ),
     (
         "row",
