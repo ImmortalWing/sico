@@ -5,18 +5,20 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{OsStr, OsString},
+    fmt::Write as _,
     fs,
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 use clap::{Arg, ArgAction, ArgMatches, Command as ClapCommand};
 use serde::Serialize;
 use sico_host_core::{
-    HostStore, InstallOptions, PermissionChoice, PermissionOutcome, PermissionSession,
-    PermissionStore, RenderPlan, UiModel,
+    capability_fingerprint, HostStore, InstallOptions, PermissionChoice, PermissionOutcome,
+    PermissionPrompt, PermissionSession, PermissionStore, RenderPlan, UiModel,
 };
+use sico_package::{sha256_hex, verify_trusted, TrustPolicy, TrustStatus};
 use sico_runtime::{HostLimits, prepare_storage, run_authorized_package};
 
 mod platform;
@@ -111,7 +113,6 @@ fn open_subcommand() -> ClapCommand {
         .arg(
             Arg::new("runtime")
                 .long("runtime")
-                .required(true)
                 .value_name("WASMTIME"),
         )
         .arg(
@@ -130,14 +131,12 @@ fn open_subcommand() -> ClapCommand {
 fn store_arg() -> Arg {
     Arg::new("store")
         .long("store")
-        .required(true)
         .value_name("DIRECTORY")
 }
 
 fn trusted_key_arg() -> Arg {
     Arg::new("trusted-key")
         .long("trusted-key")
-        .required(true)
         .value_name("PUBLIC_KEY_FILE")
 }
 
@@ -203,8 +202,8 @@ type PreparedOpen = (
 );
 
 fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error::Error>> {
-    let store = HostStore::open(path_arg(matches, "store"))?;
-    let keys = BTreeSet::from([read_key(path_arg(matches, "trusted-key"))?]);
+    let store = HostStore::open(&resolve_store(matches))?;
+    let keys = resolve_trust(matches)?;
     let installed = store.install_path(
         path_arg(matches, "package"),
         &keys,
@@ -240,8 +239,163 @@ fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error
     Ok((
         opened,
         storage,
-        matches.get_one::<String>("runtime").unwrap().into(),
+        resolve_runtime(matches)?,
     ))
+}
+
+/// Resolves the on-disk host store, defaulting to a per-user location so a
+/// double-clicked `.sapp` needs no `--store`. `SICO_HOST_STORE` overrides.
+fn resolve_store(matches: &ArgMatches) -> PathBuf {
+    if let Some(store) = matches.get_one::<String>("store") {
+        return PathBuf::from(store);
+    }
+    if let Ok(store) = std::env::var("SICO_HOST_STORE") {
+        return PathBuf::from(store);
+    }
+    default_host_store()
+}
+
+#[cfg(windows)]
+fn default_host_store() -> PathBuf {
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    local.join("Sico").join("host-store")
+}
+
+#[cfg(not(windows))]
+fn default_host_store() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    home.join(".local").join("share").join("sico").join("host-store")
+}
+
+/// Resolves the Wasmtime executable, defaulting to the same lookup order as
+/// `sico-app run` (`SICO_WASMTIME` -> SDK-bundled -> `PATH`) so a double-click
+/// needs no `--runtime`. An explicit `--runtime` still wins.
+///
+/// The SDK layout bundles the runtime at `<install-root>/runtime/wasmtime.exe`
+/// while the host exe lives at `<install-root>/bin/sico-desktop-host.exe`, so
+/// the bundled runtime is resolved relative to the running executable first
+/// (which also honors a custom `-InstallDirectory`), then the default per-user
+/// install root.
+fn resolve_runtime(matches: &ArgMatches) -> Result<OsString, Box<dyn std::error::Error>> {
+    if let Some(runtime) = matches.get_one::<String>("runtime") {
+        return Ok(runtime.clone().into());
+    }
+    if let Some(runtime) = std::env::var_os("SICO_WASMTIME") {
+        return Ok(runtime);
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(root) = exe.parent().and_then(Path::parent)
+        {
+            for relative in [["runtime", "wasmtime.exe"], ["bin", "wasmtime.exe"]] {
+                let bundled = root.join(relative.iter().collect::<PathBuf>());
+                if bundled.is_file() {
+                    return Ok(bundled.into_os_string());
+                }
+            }
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            for relative in [
+                ["Programs", "Sico", "runtime", "wasmtime.exe"],
+                ["Programs", "Sico", "bin", "wasmtime.exe"],
+            ] {
+                let bundled = relative.iter().collect::<PathBuf>();
+                let bundled = PathBuf::from(&local).join(bundled);
+                if bundled.is_file() {
+                    return Ok(bundled.into_os_string());
+                }
+            }
+        }
+    }
+    Err("no Wasmtime runtime found; pass --runtime or set SICO_WASMTIME".into())
+}
+
+/// Resolves the set of trusted development signing keys.
+///
+/// An explicit `--trusted-key` is used verbatim. Without it, the package is
+/// signature-checked (structure verified, no key trusted yet) and — for a valid
+/// signature from a not-yet-trusted signer — the user is asked to trust that
+/// signer before anything is installed. The dialog offers to trust an already
+/// verified signer; it never bypasses signature verification. Unsigned or
+/// malformed packages are refused without a dialog.
+fn resolve_trust(matches: &ArgMatches) -> Result<BTreeSet<[u8; 32]>, Box<dyn std::error::Error>> {
+    if let Some(key) = matches.get_one::<String>("trusted-key") {
+        return Ok(BTreeSet::from([read_key(Path::new(key))?]));
+    }
+    let bytes = fs::read(path_arg(matches, "package"))?;
+    let verified = verify_trusted(&bytes, &TrustPolicy::AllowUnsignedDevelopment)?;
+    let public_key = match &verified.trust {
+        TrustStatus::Development { public_key } => decode_hex_32(public_key)?,
+        TrustStatus::UnsignedDevelopment => {
+            return Err("unsigned packages cannot be opened without --trusted-key".into());
+        }
+    };
+    let prompt = pre_install_prompt(&verified, &public_key, &sha256_hex(&bytes));
+    let choice = matches
+        .get_one::<String>("permission")
+        .map(|choice| parse_choice(choice))
+        .transpose()?
+        .unwrap_or(native_permission_dialog(&prompt)?);
+    if choice == PermissionChoice::Deny {
+        return Err("package signer was not trusted".into());
+    }
+    Ok(BTreeSet::from([public_key]))
+}
+
+fn decode_hex_32(text: &str) -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    let mut key = [0_u8; 32];
+    let decoded = hex_decode(text)?;
+    if decoded.len() != key.len() {
+        return Err("signer public key is not 32 bytes".into());
+    }
+    key.copy_from_slice(&decoded);
+    Ok(key)
+}
+
+fn hex_decode(text: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("signer public key is not valid hex".into());
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).map_err(Into::into))
+        .collect()
+}
+
+/// Builds the pre-install permission prompt shown when a double-clicked
+/// package carries a valid signature from a not-yet-trusted signer.
+fn pre_install_prompt(
+    verified: &sico_package::TrustedPackage,
+    public_key: &[u8; 32],
+    package_digest: &str,
+) -> PermissionPrompt {
+    let capabilities: BTreeSet<String> = verified
+        .package
+        .manifest
+        .capabilities
+        .iter()
+        .cloned()
+        .collect();
+    PermissionPrompt {
+        schema: "sico.desktop.permission-prompt.v0".to_owned(),
+        app_id: verified.package.manifest.app.id.clone(),
+        app_version: verified.package.manifest.app.version.clone(),
+        signer_fingerprint: hex_lower(public_key),
+        package_digest: package_digest.to_owned(),
+        capability_fingerprint: capability_fingerprint(&capabilities),
+        capabilities: capabilities.into_iter().collect(),
+    }
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(output, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    output
 }
 
 fn apply_permissions(

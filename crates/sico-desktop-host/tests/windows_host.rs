@@ -122,6 +122,37 @@ fn typed_ui_preview_validates_without_starting_a_window() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn bare_open_without_flags_does_not_usage_exit() {
+    let root = test_directory();
+    fs::create_dir_all(&root).unwrap();
+    let package_path = root.join("answer.sapp");
+    let seed = [67_u8; 32];
+    fs::write(&package_path, signed_answer(&seed)).unwrap();
+
+    // Explorer double-click invokes exactly `open "%1"` with no --store,
+    // --trusted-key or --runtime. The host must not fail with a clap usage
+    // error; it has to resolve defaults and reach the trust path. With no
+    // runtime configured the open then stops at a typed "no runtime" error,
+    // which is past the usage gate this regression pins. `--permission`
+    // bypasses the interactive dialog so the test stays headless and fast.
+    let (status, _output, error) = invoke(vec![
+        "host".into(),
+        "open".into(),
+        package_path.as_os_str().into(),
+        "--permission".into(),
+        "allow-persistent".into(),
+    ]);
+    assert!(
+        !error.contains("required arguments were not provided"),
+        "bare open must not usage-exit; got: {error}"
+    );
+    assert_eq!(status, EXIT_ERROR, "{error}");
+    assert!(error.contains("no Wasmtime runtime found"), "{error}");
+
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn signed_answer(seed: &[u8; 32]) -> Vec<u8> {
     let source = SourceFile::from_text(
         SourceId::new(1),

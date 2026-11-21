@@ -182,11 +182,12 @@ try {
         '-p', 'sico-app-cli',
         '-p', 'sico-language-server',
         '-p', 'sico-ai-tools',
-        '-p', 'sico-registry-server'
+        '-p', 'sico-registry-server',
+        '-p', 'sico-desktop-host'
     ) -Description 'build Windows release tools'
 
     $releaseBin = Join-Path $repositoryRoot 'target/release'
-    $binaryNames = @('sico.exe', 'sico-app.exe', 'sico-lsp.exe', 'sico-ai-tool.exe', 'sico-registry.exe')
+    $binaryNames = @('sico.exe', 'sico-app.exe', 'sico-lsp.exe', 'sico-ai-tool.exe', 'sico-registry.exe', 'sico-desktop-host.exe')
     foreach ($binaryName in $binaryNames) {
         $binaryPath = Join-Path $releaseBin $binaryName
         if (-not (Test-Path -LiteralPath $binaryPath -PathType Leaf)) {
@@ -327,6 +328,7 @@ end function
     ) -join "`r`n"
     [IO.File]::WriteAllText((Join-Path $sdkPayload 'bin/sico-dev.cmd'), "$cmdLauncher`r`n", [Text.Encoding]::ASCII)
     Copy-Item -LiteralPath $resolvedRuntime -Destination (Join-Path $sdkPayload 'runtime/wasmtime.exe')
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'assets/desktop/sico-desktop-host.ico') -Destination (Join-Path $sdkPayload 'bin/sico-desktop-host.ico')
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination $sdkPayload
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-windows.ps1') -Destination $sdkPayload
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-windows.cmd') -Destination $sdkPayload

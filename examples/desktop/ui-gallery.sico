@@ -1,0 +1,260 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+/// RFC-0056 D5: the host-surface event enum, pinned shape (name/order/
+/// payload types). Referenced by `sico.ui.poll_event`'s typed signature;
+/// semantics validates it against the pin (E2028 on mismatch).
+enum ui_event:
+  case click(id: U64)
+  case select(handle: U64, index: U64)
+  case closed
+end enum
+
+/// The preview surface edge in pixels. The generated image is a 4x4 fill, so a
+/// real 64-byte BGRA8 payload (4*4*4) reaches `draw_image`.
+function PREVIEW_EDGE() returns U64:
+  return U64.literal(4)
+end function
+
+/// The palette dropdown labels. `sico.text.split_words` turns one
+/// `|`-separated literal into the `List[Text]` the dropdown builder demands;
+/// the same index drives the pixel token below.
+function PALETTE_NAMES() returns List[Text]:
+  return sico.text.split_words("Crimson|Teal|Amber")
+end function
+
+/// The palette entry name shown in the status line.
+function swatch_name(index: U64) returns Text:
+  if U64.equal(index, U64.literal(0)):
+    return "Crimson"
+  end if
+  if U64.equal(index, U64.literal(1)):
+    return "Teal"
+  end if
+  return "Amber"
+end function
+
+/// The 4-byte cell painted into the preview for a swatch. v0 has no
+/// byte-literal constructor, so the BGRA channels are illustrative ASCII
+/// placeholders (the e2e `script-ui-window.sico` does the same with "rgba");
+/// the point is a real, dimension-matched `Bytes` payload that changes with the
+/// selected swatch, exercising the `draw_image` call path.
+function cell_token(index: U64) returns Text:
+  if U64.equal(index, U64.literal(0)):
+    return "CRIM"
+  end if
+  if U64.equal(index, U64.literal(1)):
+    return "TEAL"
+  end if
+  return "AMBR"
+end function
+
+/// A `PREVIEW_EDGE()`-squared uniform fill as a BGRA8 byte payload. The nested
+/// bounded loop emits exactly edge*edge 4-byte pixels (4*4*4 = 64 bytes), so the
+/// payload length always matches the declared dimensions. (A checkerboard would
+/// need integer modulo or Bool negation, neither of which the v0 script profile
+/// lowers; a uniform fill keeps the payload real and dimension-matched.)
+function preview_pixels(swatch: U64) returns Bytes:
+  let edge = PREVIEW_EDGE()
+  let pixel = sico.text.encode(cell_token(swatch))
+  let pixels = sico.text.encode("")
+  let row = U64.literal(0)
+  while U64.less_than(row, edge):
+    let column = U64.literal(0)
+    while U64.less_than(column, edge):
+      set pixels = sico.bytes.concat(pixels, pixel)
+      set column = step(column)
+    end while
+    set row = step(row)
+  end while
+  return pixels
+end function
+
+/// `n + 1`, clamped on overflow so the bounded progress denominator is safe.
+function step(n: U64) returns U64:
+  match U64.checked_add(n, U64.literal(1)):
+    case ok(next):
+      return next
+    case error(_):
+      return n
+  end match
+end function
+
+/// Repaints every live node for the given state and returns the status Text.
+/// Each setter is typed; a failure becomes the returned status rather than a
+/// trap or a silent fallback.
+function render(status_h: U64, counter_h: U64, progress_h: U64, preview_h: U64, clicks: U64, swatch: U64) returns Text:
+  match sico.ui.set_text(counter_h, sico.text.concat("clicks: ", sico.u64.to_text(clicks))):
+    case error(name):
+      return sico.text.concat("set_text: ", name)
+    case ok(_):
+  end match
+  match sico.ui.set_progress(progress_h, clicks, U64.literal(10)):
+    case error(name):
+      return sico.text.concat("set_progress: ", name)
+    case ok(_):
+  end match
+  match sico.ui.draw_image(preview_h, PREVIEW_EDGE(), PREVIEW_EDGE(), preview_pixels(swatch)):
+    case error(name):
+      return sico.text.concat("draw_image: ", name)
+    case ok(_):
+  end match
+  let message = sico.text.concat(swatch_name(swatch), sico.text.concat(" selected - clicks: ", sico.u64.to_text(clicks)))
+  match sico.ui.set_text(status_h, message):
+    case ok(_):
+      return message
+    case error(name):
+      return sico.text.concat("set_text: ", name)
+  end match
+end function
+
+/// Presents one frame; returns "" on success or the typed error name.
+function present() returns Text:
+  match sico.ui.run():
+    case ok(_):
+      return ""
+    case error(name):
+      return name
+  end match
+end function
+
+/// The status line reported on exit: the last shown status, or that plus the
+/// typed `run()` refusal if a failed frame presentation stopped the loop.
+function final_message(status: Text, stop: Text) returns Text:
+  if U64.equal(sico.text.length(stop), U64.literal(0)):
+    return status
+  end if
+  return sico.text.concat(status, sico.text.concat(" (run: ", sico.text.concat(stop, ")")))
+end function
+
+/// The pilot convention: a typed failure surfaces as an ok script-output with a
+/// non-zero exit code, never as a guest error result (which the runner treats
+/// as a launch/compatibility failure).
+function fail(message: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(message), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+end function
+
+/// The M24 GUI demo: builds a window exercising every `sico.ui.*` node
+/// (window, column, row, text, button, dropdown, image_preview, progress), then
+/// runs an interactive event loop until the window closes. All mutable guest
+/// state (`clicks`, `swatch`) stays in local scalars and every handle stays in
+/// scope, because the v0 script profile passes only scalars across function
+/// boundaries.
+///
+/// `run()` presents one frame (a pure function of UI state, ADR-0018 §3);
+/// `poll_event()` pumps the OS queue once and yields `Option[ui_event]`, matched
+/// against the pinned `ui_event` shape. There is deliberately no empty-poll
+/// bound because this demo is meant to be driven by a person, not a test.
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.ui.window("Sico UI Gallery (M24)", I64.literal(720), I64.literal(520)):
+    case ok(window):
+      match sico.ui.column(window):
+        case ok(column):
+          match sico.ui.text(column, "UI gallery ready"):
+            case ok(status_h):
+              match sico.ui.text(column, "clicks: 0"):
+                case ok(counter_h):
+                  match sico.ui.progress(column):
+                    case ok(progress_h):
+                      match sico.ui.image_preview(column, PREVIEW_EDGE(), PREVIEW_EDGE()):
+                        case ok(preview_h):
+                          match sico.ui.dropdown(column, PALETTE_NAMES()):
+                            case ok(palette_h):
+                              match sico.ui.row(column):
+                                case ok(buttons):
+                                  match sico.ui.button(buttons, "Increment"):
+                                    case ok(increment_h):
+                                      match sico.ui.button(buttons, "Redraw"):
+                                        case ok(redraw_h):
+                                          match sico.ui.button(buttons, "Reset"):
+                                            case ok(reset_h):
+                                              let clicks = U64.literal(0)
+                                              let swatch = U64.literal(0)
+                                              let status = render(status_h, counter_h, progress_h, preview_h, clicks, swatch)
+                                              let stop = present()
+                                              while U64.equal(sico.text.length(stop), U64.literal(0)):
+                                                match sico.ui.poll_event():
+                                                  case some(event):
+                                                    match event:
+                                                      case ui_event.click(id):
+                                                        if U64.equal(id, increment_h):
+                                                          set clicks = step(clicks)
+                                                          set status = render(status_h, counter_h, progress_h, preview_h, clicks, swatch)
+                                                        end if
+                                                        if U64.equal(id, redraw_h):
+                                                          set status = render(status_h, counter_h, progress_h, preview_h, clicks, swatch)
+                                                        end if
+                                                        if U64.equal(id, reset_h):
+                                                          set clicks = U64.literal(0)
+                                                          set status = render(status_h, counter_h, progress_h, preview_h, clicks, swatch)
+                                                        end if
+                                                      case ui_event.select(handle, index):
+                                                        if U64.equal(handle, palette_h):
+                                                          set swatch = index
+                                                          set status = render(status_h, counter_h, progress_h, preview_h, clicks, swatch)
+                                                        end if
+                                                      case ui_event.closed:
+                                                        set stop = "closed"
+                                                    end match
+                                                    if U64.equal(sico.text.length(stop), U64.literal(0)):
+                                                      set stop = present()
+                                                    end if
+                                                  case none:
+                                                end match
+                                              end while
+                                              set status = final_message(status, stop)
+                                              return ok(ScriptOutput(stdout: sico.text.encode(status), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                                            case error(name):
+                                              return fail(sico.text.concat("button Reset: ", name))
+                                          end match
+                                        case error(name):
+                                          return fail(sico.text.concat("button Redraw: ", name))
+                                      end match
+                                    case error(name):
+                                      return fail(sico.text.concat("button Increment: ", name))
+                                  end match
+                                case error(name):
+                                  return fail(sico.text.concat("row: ", name))
+                              end match
+                            case error(name):
+                              return fail(sico.text.concat("dropdown: ", name))
+                          end match
+                        case error(name):
+                          return fail(sico.text.concat("image_preview: ", name))
+                      end match
+                    case error(name):
+                      return fail(sico.text.concat("progress: ", name))
+                  end match
+                case error(name):
+                  return fail(sico.text.concat("text counter: ", name))
+              end match
+            case error(name):
+              return fail(sico.text.concat("text status: ", name))
+          end match
+        case error(name):
+          return fail(sico.text.concat("column: ", name))
+      end match
+    case error(name):
+      return fail(sico.text.concat("window: ", name))
+  end match
+end function

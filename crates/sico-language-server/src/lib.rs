@@ -816,29 +816,65 @@ fn zero_range() -> Value {
     })
 }
 
+/// Completion keyword set. Kept in sync with the lexer's keyword table
+/// (`crates/sico-lexer/src/lib.rs::keyword`) so that every reserved word of the
+/// language — including the M21 batch-2 control-flow syntax — is offered.
+/// `completion_keywords_cover_language_keywords` pins that invariant.
 const KEYWORDS: &[&str] = &[
     "async",
     "await",
+    "borrow",
+    "break",
+    "call",
     "capabilities",
     "capability",
     "case",
     "component",
+    "continue",
     "effects",
+    "else",
     "end",
     "enum",
+    "error",
     "export",
     "field",
+    "for",
+    "from",
     "function",
+    "group",
     "if",
+    "ignore",
+    "in",
+    "invariant",
     "interface",
     "let",
     "match",
+    "module",
+    "move",
     "newtype",
+    "none",
+    "ok",
     "record",
     "resource",
     "return",
+    "returns",
+    "self",
+    "set",
+    "some",
+    "spawn",
     "task",
+    "try",
+    "use",
     "using",
+    "while",
+];
+
+/// Language keywords that completion is required to offer. This is the
+/// authoritative subset: if a reserved word is added to the lexer it must be
+/// added here (and to `KEYWORDS`) or the invariant test fails.
+const REQUIRED_COMPLETION_KEYWORDS: &[&str] = &[
+    "for", "in", "while", "set", "break", "continue", "try", "if", "match", "let", "return",
+    "task", "using", "end",
 ];
 
 /// Reads one LSP/DAP-style `Content-Length` framed JSON message.
@@ -1339,6 +1375,15 @@ mod tests {
         }));
         assert_eq!(left, right);
         let labels = KEYWORDS.iter().copied().collect::<BTreeSet<_>>();
-        assert_eq!(labels.len(), KEYWORDS.len());
+        assert_eq!(labels.len(), KEYWORDS.len(), "KEYWORDS must not contain duplicates");
+        // M21: completion must offer every language control-flow keyword, not
+        // merely be internally duplicate-free. This is the assertion that was
+        // missing when `for`/`in`/`while`/`set`/`break`/`continue`/`try` landed.
+        for required in REQUIRED_COMPLETION_KEYWORDS {
+            assert!(
+                labels.contains(required),
+                "completion keyword set is missing language keyword `{required}`"
+            );
+        }
     }
 }

@@ -9,6 +9,22 @@ use sico_runner::{
 
 const BATCH2_SOURCE: &str = include_str!("../../../tests/end-to-end/stdlib-batch2.sico");
 
+/// Full frozen stdout for the batch-2 program. Shared by the content and
+/// determinism tests so a trailing-byte drift cannot be hidden by a prefix
+/// assertion (M21 audit finding).
+const EXPECTED_BATCH2_STDOUT: &[u8] = b"at1=98\n\
+    at9=-1\n\
+    eq=true\n\
+    eq2=false\n\
+    cmp=-101\n\
+    char1=\xC3\xA9\n\
+    char9=err\n\
+    fmt=x=a y=b { c {5} }\n\
+    sort=apple banana cherry\n\
+    min=apple max=cherry\n\
+    minempty=none sortempty=0\n\
+    values=v1,v2\n";
+
 fn compile_source(source: &str) -> Vec<u8> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static CALL: AtomicUsize = AtomicUsize::new(0);
@@ -63,23 +79,7 @@ fn stdlib_batch2_intrinsics_produce_the_frozen_outputs() {
     match run_component(&component) {
         RunOutcome::Output(output) => {
             assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
-            assert_eq!(
-                output.stdout,
-                b"at1=98\n\
-                  at9=-1\n\
-                  eq=true\n\
-                  eq2=false\n\
-                  cmp=-101\n\
-                  char1=\xC3\xA9\n\
-                  char9=err\n\
-                  fmt=x=a y=b { c {5} }\n\
-                  sort=apple banana cherry\n\
-                  min=apple max=cherry\n\
-                  minempty=none sortempty=0\n\
-                  values=v1,v2\n"
-                    .to_vec(),
-                "stdout drifted"
-            );
+            assert_eq!(output.stdout, EXPECTED_BATCH2_STDOUT, "stdout drifted");
         }
         other => panic!("expected guest output, got {other:?}"),
     }
@@ -92,11 +92,25 @@ fn repeated_batch2_runs_are_deterministic() {
         match run_component(&component) {
             RunOutcome::Output(output) => {
                 assert_eq!(output.exit_code, 0);
-                assert!(output.stdout.starts_with(b"at1=98\n"));
+                // M21 audit: a prefix check would silently pass on trailing
+                // stdout drift. Compare the full canonical output instead.
+                assert_eq!(output.stdout, EXPECTED_BATCH2_STDOUT);
             }
             other => panic!("expected guest output, got {other:?}"),
         }
     }
+}
+
+/// RFC-0045 §4.5 promises repeated *builds* are byte-identical; the original
+/// M21 evidence only measured repeated *runs*. Pin the stronger claim here:
+/// two independent compilations of the same source must emit the exact same
+/// Component bytes, not merely a shared stdout prefix.
+#[test]
+fn repeated_batch2_builds_are_byte_identical() {
+    let first = compile_source(BATCH2_SOURCE);
+    let second = compile_source(BATCH2_SOURCE);
+    assert_eq!(first.len(), second.len(), "Component size drifted");
+    assert_eq!(first, second, "independent builds are not byte-identical");
 }
 
 #[test]

@@ -188,8 +188,16 @@ fn narrowed_by_maps_the_frozen_budget_and_never_widens() {
     assert_eq!(narrowed.memory_bytes, 2_214_592_512);
     assert_eq!(narrowed.timeout, Duration::from_millis(5_000));
     assert_eq!(narrowed.hostcall_fuel, 100_000);
-    // The deterministic wasm fuel bound is deliberately untouched (the budget
-    // carries no fuel field; max_hostcalls is the transport/hostcall budget).
+    // RFC-0051-A2 (ACCEPTED, owner 2026-11-19): `budgets.max_hostcalls` is a
+    // TRANSPORT field whose run-time meaning is a per-host-call fuel COST
+    // (a rate), not a cap on the number of calls. Under (a) the budget does
+    // NOT bound host-call count; the effective count is ~ total_fuel /
+    // per_call_cost, driven by the caller's own `limits.fuel`. The `100_000`
+    // above is therefore the real run-time effect (hostcall_fuel rate), and
+    // the `fuel_bound_is_enforced_as_typed_fuel_exhausted` test covers that
+    // channel. Do not read this as a "hostcall count limit +1" guarantee —
+    // M24 gate 2 evidence must use this per-call-fuel wording (M24-2 audit).
+    // The deterministic wasm fuel bound is deliberately untouched.
     assert_eq!(narrowed.fuel, limits().fuel);
 
     // A hostile over-ceiling budget clamps to the ceiling, never widens it.

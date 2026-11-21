@@ -376,3 +376,42 @@ fn large_local_scope_and_deep_expression_remain_deterministic() {
         2_000
     );
 }
+
+// RFC-0059 (M14 gate 1 repair): a for-loop binding is loop-scoped
+// (RFC-0046 §3 D1). Reading it after `end for` is refused by `build`
+// (`sico-ir::lower` `cells.remove(binding)`); check must agree or it is a
+// check-accepts/build-refuses mismatch. Regression pins for both channels.
+#[test]
+fn for_binding_read_after_end_is_rejected_by_check() {
+    let text = "function pick(values: List[I64]) returns I64:\n  for n in values:\n    set values = values\n  end for\n  return n\nend function\n";
+    let source = SourceFile::from_text(SourceId::new(0), "rfc59-red.sico", text).unwrap();
+    let analysis = analyze(&source).unwrap();
+    assert_eq!(analysis.diagnostics.len(), 1, "{:?}", analysis.diagnostics);
+    assert_eq!(analysis.diagnostics[0].code, "E2029");
+    assert_eq!(analysis.diagnostics[0].key, "UNRESOLVED_NAME");
+    assert_eq!(analysis, analyze(&source).unwrap());
+}
+
+#[test]
+fn for_binding_copied_out_via_set_stays_legal() {
+    let text = "function pick(values: List[I64]) returns I64:\n  let total = I64.literal(0)\n  for n in values:\n    set total = n\n  end for\n  return total\nend function\n";
+    let source = SourceFile::from_text(SourceId::new(0), "rfc59-green.sico", text).unwrap();
+    let analysis = analyze(&source).unwrap();
+    assert!(analysis.is_success(), "{:?}", analysis.diagnostics);
+    assert_eq!(analysis, analyze(&source).unwrap());
+}
+
+#[test]
+fn if_and_while_let_bindings_remain_visible_after_region() {
+    // Counter-check for RFC-0059's refined scope: `let` inside if/while becomes
+    // a function-wide cell in the build channel, so check must NOT reject a
+    // read after the region (no newly introduced check/build mismatch).
+    let text = "function pick(flag: Bool) returns I64:\n  if flag:\n    let scoped = I64.literal(1)\n  end if\n  return scoped\nend function\n\nfunction loop(values: List[I64]) returns I64:\n  for n in values:\n    let inner = n\n  end for\n  return inner\nend function\n";
+    let source = SourceFile::from_text(SourceId::new(0), "rfc59-cell-persist.sico", text).unwrap();
+    let analysis = analyze(&source).unwrap();
+    assert!(
+        analysis.diagnostics.iter().all(|d| d.code != "E2029"),
+        "if/while `let` cells persist in build; check must agree: {:?}",
+        analysis.diagnostics
+    );
+}

@@ -208,6 +208,8 @@ fn opener_close(code: &[Token]) -> Option<(TokenKind, bool)> {
         TokenKind::Interface => Some(TokenKind::Interface),
         TokenKind::Match => Some(TokenKind::Match),
         TokenKind::If => Some(TokenKind::If),
+        TokenKind::While => Some(TokenKind::While),
+        TokenKind::For => Some(TokenKind::For),
         TokenKind::Using => Some(TokenKind::Using),
         TokenKind::Task => Some(TokenKind::Task),
         _ => None,
@@ -284,6 +286,60 @@ mod tests {
         let formatted = format(&source(input)).unwrap();
         assert_eq!(formatted, expected);
         assert_eq!(format(&source(&formatted)).unwrap(), formatted);
+    }
+
+    #[test]
+    fn for_and_while_blocks_indent_and_dedent_and_are_idempotent() {
+        // Regression pin for the M21 formatter gap: `opener_close` used to
+        // handle if/match but not while/for, so loop bodies were emitted at
+        // their header's indent and `end for`/`end while` never dedented.
+        // These fixtures are known-valid B programs that contain both forms.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/end-to-end");
+        for name in ["for-loop-i64.sico", "control-flow-counter.sico"] {
+            let path = root.join(name);
+            let original = SourceFile::from_bytes(
+                SourceId::new(1),
+                path.display().to_string(),
+                &fs::read(&path).unwrap(),
+            )
+            .unwrap();
+            let formatted = format(&original).unwrap();
+            // Canonical output must be stable under a second pass.
+            assert_eq!(
+                format(&source(&formatted)).unwrap(),
+                formatted,
+                "{name} is not idempotent"
+            );
+            let lines: Vec<&str> = formatted.lines().collect();
+            // Every loop body line sits deeper than its header; the matching
+            // `end` returns to the header's indent.
+            let mut open_indent: Option<usize> = None;
+            let mut saw_loop = false;
+            for line in &lines {
+                let indent = line.len() - line.trim_start().len();
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("for ") || trimmed.starts_with("while ") {
+                    saw_loop = true;
+                    open_indent = Some(indent);
+                    continue;
+                }
+                if let Some(header_indent) = open_indent {
+                    if trimmed == "end for" || trimmed == "end while" {
+                        assert_eq!(
+                            indent, header_indent,
+                            "{name}: end line did not dedent to loop header"
+                        );
+                        open_indent = None;
+                    } else if !trimmed.is_empty() {
+                        assert!(
+                            indent > header_indent,
+                            "{name}: loop body `{trimmed}` not indented past header"
+                        );
+                    }
+                }
+            }
+            assert!(saw_loop, "{name}: expected a for/while loop in fixture");
+        }
     }
 
     #[test]

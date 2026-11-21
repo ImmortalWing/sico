@@ -128,6 +128,17 @@ if ($Action -eq 'Uninstall') {
     if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
         throw "Refusing to uninstall an unmarked directory: $installRoot"
     }
+    $hostExe = Join-Path $binDirectory 'sico-desktop-host.exe'
+    if (Test-Path -LiteralPath $hostExe -PathType Leaf) {
+        try {
+            & $hostExe association-remove | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Could not remove the .sapp file association (exit $LASTEXITCODE). It may need manual cleanup."
+            }
+        } catch {
+            Write-Warning "Could not remove the .sapp file association: $($_.Exception.Message)"
+        }
+    }
     Update-PersistentPath -BinDirectory $binDirectory -TargetScope $Scope -Add $false
     Remove-Item -LiteralPath $installRoot -Recurse -Force
     Publish-EnvironmentChange
@@ -195,6 +206,20 @@ try {
     Move-Item -LiteralPath $stagingRoot -Destination $installRoot
     Update-PersistentPath -BinDirectory $binDirectory -TargetScope $Scope -Add $true
     Publish-EnvironmentChange
+
+    $hostExe = Join-Path $binDirectory 'sico-desktop-host.exe'
+    if (Test-Path -LiteralPath $hostExe -PathType Leaf) {
+        try {
+            & $hostExe association-apply --executable $hostExe | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Installed Sico, but could not register the .sapp file association (exit $LASTEXITCODE). Double-click may not work; re-run '$hostExe association-apply --executable $hostExe' to retry."
+            } else {
+                Write-Host 'Registered .sapp file association for the current user.'
+            }
+        } catch {
+            Write-Warning "Installed Sico, but could not register the .sapp file association: $($_.Exception.Message)"
+        }
+    }
 
     if (Test-Path -LiteralPath $backupRoot) {
         Remove-Item -LiteralPath $backupRoot -Recurse -Force

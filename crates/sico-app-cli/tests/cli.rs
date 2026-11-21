@@ -339,6 +339,185 @@ fn run_executes_a_script_package_end_to_end() {
     fs::remove_file(package).unwrap();
 }
 
+const DEV_SEED_HEX: &str =
+    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+
+/// M4 audit: the `explicit trust` gate was marked pass, but no CLI test ever
+/// exercised `pack --sign-key` → `inspect --trusted-key`; all run tests used
+/// `--allow-unsigned-dev`. Pin the full development-trust chain here using only
+/// the verify/inspect path (no Wasmtime spawn required): sign with a seed,
+/// read the public key out of `inspect --json`, confirm the correct key yields
+/// `development-trusted` and a wrong key is refused.
+#[test]
+fn pack_sign_key_and_inspect_trusted_key_close_the_explicit_trust_chain() {
+    let component = temp("trust.component.wasm");
+    let signed = temp("trust-signed.sapp");
+    let seed = temp("trust-seed.hex");
+    let good_key = temp("trust-public.hex");
+    let wrong_key = temp("trust-wrong.hex");
+    fs::write(&component, scalar_component()).unwrap();
+    fs::write(&seed, format!("{DEV_SEED_HEX}\n")).unwrap();
+    fs::write(&wrong_key, format!("{}\n", "ff".repeat(32))).unwrap();
+
+    // 1. pack --sign-key produces a signed package.
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let exit = sico_app_cli::run(
+        [
+            "sico-app",
+            "pack",
+            "--sign-key",
+            path(&seed),
+            "--output",
+            path(&signed),
+            path(&component),
+        ],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(
+        exit,
+        EXIT_SUCCESS,
+        "pack --sign-key: {}",
+        String::from_utf8_lossy(&stderr)
+    );
+
+    // 2. inspect --json exposes the signer's public key.
+    stdout.clear();
+    stderr.clear();
+    let exit = sico_app_cli::run(
+        ["sico-app", "inspect", "--json", path(&signed)],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(exit, EXIT_SUCCESS, "{}", String::from_utf8_lossy(&stderr));
+    let inspection: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    let public_key = inspection["trust"]["public_key"]
+        .as_str()
+        .expect("signed package has a public_key");
+    assert_eq!(public_key.len(), 64, "public key is 32-byte lowercase hex");
+    assert_ne!(public_key, "ff".repeat(32), "signer is not the wrong key");
+    fs::write(&good_key, format!("{public_key}\n")).unwrap();
+
+    // 3. inspect --trusted-key with the correct key => development-trusted.
+    stdout.clear();
+    stderr.clear();
+    let exit = sico_app_cli::run(
+        [
+            "sico-app",
+            "inspect",
+            "--trusted-key",
+            path(&good_key),
+            "--json",
+            path(&signed),
+        ],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(exit, EXIT_SUCCESS, "{}", String::from_utf8_lossy(&stderr));
+    let trusted: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(trusted["trust"]["status"], "development-trusted");
+
+    // 4. a wrong key is refused (fail-closed).
+    stdout.clear();
+    stderr.clear();
+    let exit = sico_app_cli::run(
+        [
+            "sico-app",
+            "inspect",
+            "--trusted-key",
+            path(&wrong_key),
+            "--json",
+            path(&signed),
+        ],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(exit, EXIT_TOOL_ERROR, "wrong trusted key must be refused");
+    assert!(
+        String::from_utf8_lossy(&stderr).contains("signature verification failed"),
+        "{}",
+        String::from_utf8_lossy(&stderr)
+    );
+
+    for p in [component, signed, seed, good_key, wrong_key] {
+        fs::remove_file(p).unwrap();
+    }
+}
+
+/// M3/M4 audit: the `Runtime lookup` gate was marked proven, but every CLI
+/// test passed an explicit `--runtime`; the default resolution chain
+/// (explicit > SICO_WASMTIME > bundled > PATH) was never exercised. Pin the
+/// SICO_WASMTIME leg here by launching with no `--runtime` at all.
+#[test]
+fn run_resolves_runtime_from_env_without_explicit_flag() {
+    let Some(runtime) = std::env::var_os("SICO_TEST_WASMTIME") else {
+        return; // run-ci supplies a Wasmtime binary; skip without one.
+    };
+    let program_component = echo_program();
+    let adapter = sico_app_cli::compose::script_adapter_component();
+    let composed = sico_app_cli::compose::compose_script_command(&program_component, &adapter);
+    let command = temp("env-runtime.command.wasm");
+    let package = temp("env-runtime.sapp");
+    fs::write(&command, &composed).unwrap();
+
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let exit = sico_app_cli::run(
+        [
+            "sico-app",
+            "pack",
+            "--script",
+            "--output",
+            path(&package),
+            path(&command),
+        ],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(exit, EXIT_SUCCESS, "{}", String::from_utf8_lossy(&stderr));
+
+    // Deliberately NO `--runtime`: resolution must fall back to SICO_WASMTIME.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sico-app"))
+        .args([
+            "run",
+            "--allow-unsigned-dev",
+            "--grant",
+            "script.args",
+            "--grant",
+            "script.stdio",
+            path(&package),
+        ])
+        .env("SICO_WASMTIME", &runtime)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("sico-app launches");
+    child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(b"ping")
+        .unwrap();
+    let out = child.wait_with_output().expect("sico-app waits");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "ping",
+        "default runtime lookup failed; stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(EXIT_SUCCESS),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    fs::remove_file(command).unwrap();
+    fs::remove_file(package).unwrap();
+}
+
 static EXIT_CODE: AtomicI64 = AtomicI64::new(0);
 
 fn echo_program() -> Vec<u8> {
