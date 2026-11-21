@@ -6,6 +6,9 @@
 
 | Step | 状态 | 阶段 | 标题 |
 |---|---|---|---|
+| [STEP-0642](./STEP-0642-m22-w3b-component-parity-measurement.md) | measurement complete locally（2026-11-20；纯测量零产品源码/零冻结语料改动、未翻门、未 commit/push） | M22 | W3-b 42 条 accepted 语料组件级 guest↔Rust 真值测量：2 equal / 39 guest 前端形状门 / 1 E2029；42/42 冻结 digest 过期需 owner 裁决；工件 `w3b-component-parity-v1.json` |
+| [STEP-0641](./STEP-0641-m22-guest-enum-ir-emission.md) | complete locally（2026-11-20；未 commit/push、不翻任何 M 门） | M22 | guest 自举编译器补发 canonical IR 的 `"enums"` 段，闭合 RFC-0058 §R.7 的 55 红；同时收口 11 个新回归（4 E2031 闭包清单 / 6 注释触发 STATEMENT / RETURN-COUNT / 账本 406→412 重冻结） |
+| [STEP-0640](./STEP-0640-sapp-double-click-runner.md) | complete（片 0–3；2026-11-20；未 commit/push、不翻门） | M5 | Sapp 双击运行器：修复裸 `open "%1"` 三 flag 硬必需导致的双击必败 fatal（片 0 先红回归钉 + 片 1 open 默认值 `resolve_store`/`resolve_runtime`/`resolve_trust`）+ 方案 B 安装前信任对话框（片 2，ADR-0004 addendum）+ SDK 打包与安装/卸载关联接线（片 3，`sico-desktop-host.exe`+ico 入 `sico-init`、`association-apply`/`remove` best-effort）；clippy exit 0、`windows_host` 4/4（含真实 wasmtime 集成）、SDK 布局端到端 `42`/exit 0 |
 | [STEP-0629](./STEP-0629-jpeg-codec-port.md) | implemented（并行代理落地；本行仅为 `dev` 编号预留登记，docs+code 一并落地，非本切片产出） | M24 | JPEG codec 端口（RFC-0050 image-codec@1）：编号预留登记，实现/证据由并行代理落地 |
 | [STEP-0628](./STEP-0628-source-level-ui-stdlib-port.md) | planned / reserved | M24 | 源级 `sico.ui.*` stdlib 端口（RFC-0052 ui@1 契约；该 RFC 在 `dev` 仍为 draft，实现待 accepted 后另立） |
 | [STEP-0629](./STEP-0629-language-v1-batch4-frontier-probe.md) | measurement complete locally（2026-11-19，纯测量零生产代码；`tools/probe-language-v1-batch4-frontier.ps1` 8/8 `FRONTIER_UNCHANGED`；未 commit/push） | language v1 batch 4 前沿探针 | 钉死 Rust oracle 对 enum payload match / Option 八形状的真前沿：lower 哨兵 `unsupported match payload binding`（p3/p4）、语义 E3001 嵌套叉积（p4b）/E2031 `some`（p5）、发射器 `unsupported non-scalar parameter/result`（p1/p2，两 profile 同形）；**决定性实测 = p7 瞬态 enum 值（不跨函数边界）完整构建成功** ⇒ G1/G3 发射器工作收窄为「match 判别 + payload 投影局部布局」，不必把用户 enum 提升为函数边界 first-class；修正批次计划 §2/§6 |

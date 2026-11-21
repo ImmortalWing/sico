@@ -29,3 +29,11 @@ macOS and Linux have generated, corpus-checked association artifacts but no runn
 
 M6 may begin at STEP-0054 because the portable identity, package, permission, lifecycle and typed UI contracts are frozen and Windows runtime evidence exists. M6 must obtain Android emulator/device evidence before claiming Android completion.
 
+## Addendum (2026-11-20, STEP-0640): shell-flow subitem closure
+
+> Status: addendum; the original audit rows above are preserved. This records the closure of one previously overstated subitem, not a change to the M5 GO decision.
+
+The `Windows shell flow` row above was recorded `runtime-verified`, but the **bare double-click path** was not actually covered: the HKCU association registers a bare `"<host>.exe" open "%1"` with no `--store`/`--trusted-key`/`--runtime`, while the `open` entrypoint treated those three flags as hard-required. A real Explorer double-click therefore always failed with a clap usage error (exit 2) — the association "looked registered" but the shell-open command never ran. STEP-0051's integration test always passed all three flags and deliberately did not perform the registry mutation, so this shape was never automated.
+
+STEP-0640 closes the gap: the three `open` flags are now optional with the same resolution order as `sico-app run` (explicit > env > SDK-bundled), a pre-install trust prompt (ADR-0004 addendum) handles the validly-signed-but-untrusted case, and the SDK packaging wires `sico-desktop-host.exe` + `.ico` into `sico-init` with `association-apply`/`association-remove` on install/uninstall. This is a subitem closure within the already-GO M5; it does not reopen the milestone and does not by itself constitute production-installer evidence (the Windows zip remains an unsigned development release).
+

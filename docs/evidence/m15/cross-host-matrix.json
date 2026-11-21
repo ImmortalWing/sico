@@ -1,6 +1,13 @@
 {
   "schema": "sico.m15.cross-host-matrix.v0",
   "date": "2026-09-11",
+  "provenance": {
+    "class": "internal-fixture",
+    "capture": "one-time-recorded",
+    "validator_scope": "validate-step-0156 checks fixture self-consistency (native_hex == web_hex) and artifact existence; it does NOT re-execute a native runner or a browser engine.",
+    "claim_boundary": "The hex values are a frozen record of the STEP-0156 single-session run (native Windows + headless Edge). They are contract-verified-on-record, not a re-runnable runtime oracle. Do not cite this fixture as current-run runtime evidence.",
+    "m21_audit_note": "Added 2026-11-20 per m0-m24-omission-audit (M15-1): the previous absence of this field let a self-reported fixture be read as runtime-verified."
+  },
   "substrate": "ADR-0014: JS canonical-ABI shim over the embedded core module",
   "browser": {
     "engine": "Microsoft Edge (Chromium)",

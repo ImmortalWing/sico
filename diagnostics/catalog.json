@@ -224,6 +224,14 @@
       "required_arguments": ["enum"]
     },
     {
+      "code": "E2029",
+      "key": "UNRESOLVED_NAME",
+      "category": "scope",
+      "severity": "error",
+      "message_template": "name {name} is not in scope after its for-loop end; bind into an outer variable with set before the loop closes",
+      "required_arguments": ["name"]
+    },
+    {
       "code": "E2031",
       "key": "UNRESOLVED_CALL_TARGET",
       "category": "call",

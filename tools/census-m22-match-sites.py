@@ -58,8 +58,9 @@ SCHEMA = "sico.m22.match-coverage.v1"
 # `checked_add` field-offset guard adds two more; the candidate set is 405.
 # STEP-0627 closed the B1 no-`while` general-route gap, adding a `gw_*`
 # fallback gate to `scalar_ir` whose `checked_add` end-offset guard adds one
-# more; the candidate set is 406.
-EXPECTED_SITES = 406
+# more; the candidate set is 406.  The 2026-11-20 guest enum-emission routes
+# add six more `checked_add` guards, so the candidate set is 412.
+EXPECTED_SITES = 412
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -252,10 +253,11 @@ def main() -> int:
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 406 candidate sites of the frozen S (the 396 of "
+            "count -- the 412 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
             "the 2 added by the STEP-0623 variant-construct leading-let scan "
-            "and the 1 added by the STEP-0627 no-while general-route gate)"
+            "and the 1 added by the STEP-0627 no-while general-route gate, "
+            "plus 6 added by the 2026-11-20 guest enum-emission routes)"
         ),
         "sites": records,
     }

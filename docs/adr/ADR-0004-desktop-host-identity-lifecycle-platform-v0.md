@@ -56,3 +56,24 @@ Updates retain app identity only for the same signer but have distinct revision 
 - [`STEP-0046`](../steps/STEP-0046-desktop-host-threat-lifecycle-contract.md)
 - [`M5 plan`](../plans/M5-desktop-host.md)
 - [`threat matrix`](../../tests/desktop-host/threat-matrix.json)
+
+## Addendum (2026-11-20, STEP-0640): pre-install trust prompt shape
+
+> Status: accepted as an addendum; the original decision text above is preserved unchanged. This addendum registers one new prompt **shape**; it does not alter identity, lifecycle, or trust-root semantics.
+
+### Motivation
+
+STEP-0048 introduced the permission prompt for an already-installed, already-opened package (`OpenedPackage`). STEP-0640 closes a real double-click gap: the `.sapp` shell association invokes a bare `open "%1"` with no `--trusted-key`, so a validly-signed-but-untrusted package previously hit a typed refusal with **no interactive path** to trust the signer — the association "looked registered" but double-click always failed for that class of package.
+
+### New prompt shape: pre-install trust prompt
+
+A **pre-install trust prompt** is presented when `open` is given no `--trusted-key` and verification resolves to `TrustStatus::Development { public_key }` (a cryptographically valid signature from a signer not yet locally trusted). It is built from the `verified.package.manifest` plus `capability_fingerprint` and the exact package digest, and reuses the existing native permission dialog. It is a distinct shape from STEP-0048's `OpenedPackage` prompt, which requires the package to be installed first.
+
+### Invariant (unchanged, restated)
+
+The dialog adjudicates **only** whether to trust an **already-verified** signer; it never bypasses signature verification. An unsigned or malformed package is refused with a typed error and **no dialog is shown**. Deny ⇒ typed refusal with zero install and zero partial state. Accept ⇒ the signer's public key is injected into the local trusted set, then the normal `install_bytes` → `open_installed` → `apply_permissions` gates run unchanged.
+
+- **allow-once** = session-only trust injection; the next double-click re-prompts.
+- **allow-persistent** (or explicit `--trusted-key`) = durable trust.
+
+This is consistent with the Decision above: persistent install still requires a cryptographically valid trusted development signer, and production publisher identity remains an M7 decision. The pre-install prompt does not promote development trust into production identity.

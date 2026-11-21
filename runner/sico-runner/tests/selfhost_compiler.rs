@@ -3748,7 +3748,7 @@ fn sico_compiler_lowers_the_host_call_in_a_straight_line_body_byte_exactly() {
     let expected = rust_ir(HOST_CALL_IN_STRAIGHT_LINE_FIXTURE_SOURCE);
     assert_eq!(
         expected.len(),
-        2215,
+        2269,
         "the measured canonical IR size of the host-call fixture is pinned"
     );
     let RunOutcome::Output(output) = run_guest(HOST_CALL_IN_STRAIGHT_LINE_FIXTURE_SOURCE) else {
@@ -4549,6 +4549,15 @@ fn sico_compiler_refuses_unresolved_record_constructs_with_a_typed_identity() {
     // cannot lower must stay a typed refusal (the Rust oracle lowers a wider
     // value grammar, so this is a narrowing), and a construct whose record
     // does not match the declared return type must stay refused.
+    //
+    // The narrowing case below uses a bare Bool literal (`true`) in a Bool
+    // field: the Rust oracle lowers it to `const_bool`, but the guest's
+    // construct-value path recognizes only string literals, parameter/local
+    // reads, parameter field projections, enum cases, `I64`/`U64` literals and
+    // supported calls -- not a bare bool -- so it stays the typed
+    // `ERR:E-SH-IR-CONSTRUCT-VALUE` refusal. `sico.text.encode("x")` would no
+    // longer narrow (the guest lowers that intrinsic in construct fields), so
+    // it is not a valid witness of the narrowing anymore.
     let records = "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\n";
     for (source, message) in [
         (
@@ -4559,7 +4568,7 @@ fn sico_compiler_refuses_unresolved_record_constructs_with_a_typed_identity() {
         ),
         (
             format!(
-                "{records}function probe(input: ScriptInput) returns ScriptOutput:\n  return ScriptOutput(stdout: sico.text.encode(\"x\"))\nend function\n"
+                "{records}record Flagged:\n  field flag: Bool\nend record\n\nfunction probe(input: ScriptInput) returns Flagged:\n  return Flagged(flag: true)\nend function\n"
             ),
             "ERR:E-SH-IR-CONSTRUCT-VALUE",
         ),
@@ -5702,6 +5711,9 @@ fn sico_compiler_lowers_argument_instruction_count_closure_byte_exactly() {
         "matching_close",
         "next_index",
         "word_at",
+        "argument_region_instruction_count",
+        "construct_intrinsic_kind",
+
     ]
     .iter()
     .map(|name| parser_function_text(name))
@@ -5792,6 +5804,29 @@ fn sico_compiler_lowers_argument_instructions_closure_byte_exactly() {
         "scalar_type_kind",
         "word_at",
         "word_span_offset",
+        "argument_region_instruction_count",
+        "call_instruction_json",
+        "construct_expression_kind",
+        "construct_expression_parts",
+        "construct_intrinsic_kind",
+        "construct_intrinsic_parts",
+        "construct_local_index",
+        "construct_local_kind",
+        "construct_project_instruction_json",
+        "construct_user_call_parts",
+        "gw_decimal_value",
+        "intrinsic_instruction_json",
+        "is_ident_byte",
+        "local_binding_index",
+        "parameter_type_word",
+        "read_local_instruction_json",
+        "record_field_kind",
+        "record_named_type",
+        "record_scalar_kind",
+        "scalar_const_instruction_json",
+        "type_json",
+        "u64_list_at",
+
     ]
     .iter()
     .map(|name| parser_function_text(name))
@@ -5955,6 +5990,26 @@ fn sico_compiler_lowers_checked_arithmetic_match_ir_closure_byte_exactly() {
         "scalar_type_kind",
         "word_at",
         "word_span_offset",
+        "call_instruction_json",
+        "construct_expression_kind",
+        "construct_expression_parts",
+        "construct_intrinsic_kind",
+        "construct_intrinsic_parts",
+        "construct_local_index",
+        "construct_local_kind",
+        "construct_project_instruction_json",
+        "construct_user_call_parts",
+        "gw_decimal_value",
+        "intrinsic_instruction_json",
+        "local_binding_index",
+        "parameter_type_word",
+        "read_local_instruction_json",
+        "record_field_kind",
+        "record_scalar_kind",
+        "scalar_const_instruction_json",
+        "type_json",
+        "u64_list_at",
+
     ]
     .iter()
     .map(|name| parser_function_text(name))
@@ -6061,6 +6116,19 @@ fn sico_compiler_lowers_while_call_rhs_packed_closure_byte_exactly() {
         "stc_call_operand_packed",
         "straight_text_concat_packed",
         "user_call_expression_json",
+        "construct_expression_kind",
+        "construct_expression_parts",
+        "construct_intrinsic_kind",
+        "construct_intrinsic_parts",
+        "construct_local_index",
+        "construct_local_kind",
+        "construct_project_instruction_json",
+        "construct_user_call_parts",
+        "is_ident_byte",
+        "record_field_kind",
+        "record_named_type",
+        "record_scalar_kind",
+
     ]
     .iter()
     .map(|name| parser_function_text(name))
@@ -6107,7 +6175,7 @@ fn sico_compiler_lowers_the_host_call_in_a_let_binding_byte_exactly() {
     let expected = rust_ir(HOST_CALL_IN_LET_BINDING_FIXTURE_SOURCE);
     assert_eq!(
         expected.len(),
-        2215,
+        2269,
         "the measured canonical IR size of the let-binding fixture is pinned"
     );
     let RunOutcome::Output(output) = run_guest(HOST_CALL_IN_LET_BINDING_FIXTURE_SOURCE) else {
@@ -6264,7 +6332,7 @@ fn sico_compiler_lowers_the_text_concat_in_a_let_binding_byte_exactly() {
         let expected = rust_ir(&source);
         assert_eq!(
             expected.len(),
-            2295,
+            2349,
             "the measured T1 canonical IR size is pinned ({label})"
         );
         let RunOutcome::Output(output) = run_guest(&source) else {
@@ -6320,7 +6388,7 @@ fn sico_compiler_lowers_the_text_concat_in_a_return_position_byte_exactly() {
     let expected = rust_ir(&source);
     assert_eq!(
         expected.len(),
-        2295,
+        2349,
         "the measured T1 return-position canonical IR size is pinned"
     );
     let RunOutcome::Output(output) = run_guest(&source) else {
@@ -6446,7 +6514,7 @@ fn sico_compiler_lowers_the_text_concat_as_the_whole_expression_byte_exactly() {
     let expected = rust_ir(&source);
     assert_eq!(
         expected.len(),
-        2295,
+        2349,
         "the measured T1 whole-expression canonical IR size is pinned"
     );
     let RunOutcome::Output(output) = run_guest(&source) else {
@@ -6774,7 +6842,7 @@ fn sico_compiler_lowers_the_text_concat_with_an_assigned_cell_byte_exactly() {
     let expected = rust_ir(&source);
     assert_eq!(
         expected.len(),
-        2630,
+        2684,
         "the measured local-cell canonical IR size is pinned"
     );
     let RunOutcome::Output(output) = run_guest(&source) else {
@@ -6937,8 +7005,9 @@ fn sico_codegen_guest_refuses_the_local_cell_types_outside_the_reached_subset() 
     //
     // The measured boundary: the guest frontend lowers a `Bytes` cell and a
     // `List[Text]` cell neither (the frontend refuses them with
-    // `ERR:E-SH-IR-EXPRESSION`), and the component emission refuses them with
-    // the typed "unsupported codegen source shape".
+    // `ERR:E-SH-IR-EXPRESSION`), and STEP-0613g surfaces that same frontend
+    // identity on the component-emission path too (it no longer wraps it in
+    // the generic "unsupported codegen source shape").
     //
     // The codegen's own cell subset is wider than that (bool, i64, u64, string
     // and bytes cells all have a declared flat layout); the narrower boundary
@@ -6964,7 +7033,7 @@ fn sico_codegen_guest_refuses_the_local_cell_types_outside_the_reached_subset() 
             run_guest_with_args(&source, vec!["--emit-component-hex".into()]),
             RunOutcome::Domain {
                 code: "invalid-input".into(),
-                message: "unsupported codegen source shape".into(),
+                message: "ERR:E-SH-IR-EXPRESSION".into(),
             },
             "the {label} shape must not emit approximate component bytes"
         );
@@ -7047,189 +7116,189 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
         (
             "let-binding-parameters",
             "function join(a: Text, b: Text) returns Text:\n  let c = sico.text.concat(a, b)\n  return c\nend function",
-            2295,
+            2349,
             1094,
             GuestVerdict::Exact,
         ),
         (
             "let-binding-cells",
             "function join(a: Text, b: Text) returns Text:\n  let x = a\n  let y = b\n  let c = sico.text.concat(x, y)\n  return c\nend function",
-            2295,
+            2349,
             1094,
             GuestVerdict::Exact,
         ),
         (
             "return-position-with-a-statement",
             "function join(a: Text, b: Text) returns Text:\n  let x = a\n  return sico.text.concat(a, b)\nend function",
-            2295,
+            2349,
             1094,
             GuestVerdict::Exact,
         ),
         (
             "return-position-only",
             "function join(a: Text, b: Text) returns Text:\n  return sico.text.concat(a, b)\nend function",
-            2295,
+            2349,
             1094,
             GuestVerdict::Exact,
         ),
         (
             "assigned-cell-write",
             "function join(a: Text, b: Text) returns Text:\n  let x = a\n  set x = b\n  return sico.text.concat(a, b)\nend function",
-            2630,
+            2684,
             1114,
             GuestVerdict::Exact,
         ),
         (
             "assigned-cell-read",
             "function join(a: Text, b: Text) returns Text:\n  let x = a\n  set x = b\n  return sico.text.concat(x, x)\nend function",
-            2868,
+            2922,
             1138,
             GuestVerdict::Exact,
         ),
         (
             "i64-cell",
             "function join(a: Text, b: Text) returns Text:\n  let n = I64.literal(7)\n  set n = I64.literal(8)\n  return sico.text.concat(a, b)\nend function",
-            2837,
+            2891,
             1116,
             GuestVerdict::Exact,
         ),
         (
             "literal-operands",
             "function join() returns Text:\n  return sico.text.concat(\"a\", \"b\")\nend function",
-            2372,
+            2426,
             1124,
             GuestVerdict::Exact,
         ),
         (
             "mixed-operand-pair",
             "function join(a: Text) returns Text:\n  return sico.text.concat(a, \"\\t\")\nend function",
-            2334,
+            2388,
             1113,
             GuestVerdict::Exact,
         ),
         (
             "nested-host-call",
             "function join(a: Text, b: Text) returns Text:\n  return sico.text.concat(a, sico.text.concat(b, a))\nend function",
-            2447,
+            2501,
             1112,
             GuestVerdict::Exact,
         ),
         (
             "literal-operands-with-a-statement",
             "function join() returns Text:\n  let x = \"x\"\n  return sico.text.concat(\"a\", \"b\")\nend function",
-            2485,
+            2539,
             1137,
             GuestVerdict::Exact,
         ),
         (
             "mixed-operand-pair-with-a-statement",
             "function join(a: Text) returns Text:\n  let x = a\n  return sico.text.concat(a, \"\\t\")\nend function",
-            2334,
+            2388,
             1113,
             GuestVerdict::Exact,
         ),
         (
             "nested-host-call-with-a-statement",
             "function join(a: Text, b: Text) returns Text:\n  let x = a\n  return sico.text.concat(a, sico.text.concat(b, a))\nend function",
-            2447,
+            2501,
             1112,
             GuestVerdict::Exact,
         ),
         (
             "mixed-operand-plain-literal-with-a-statement",
             "function join(a: Text) returns Text:\n  let x = a\n  return sico.text.concat(a, \"x\")\nend function",
-            2333,
+            2387,
             1113,
             GuestVerdict::Exact,
         ),
         (
             "literal-pair-with-a-tab",
             "function join() returns Text:\n  let x = \"x\"\n  return sico.text.concat(\"a\", \"\\t\")\nend function",
-            2486,
+            2540,
             1137,
             GuestVerdict::Exact,
         ),
         (
             "mixed-operand-newline-literal-with-a-statement",
             "function join(a: Text) returns Text:\n  let x = a\n  return sico.text.concat(a, \"\\n\")\nend function",
-            2334,
+            2388,
             1113,
             GuestVerdict::Exact,
         ),
         (
             "mixed-operand-tab-literal-without-a-statement",
             "function join(a: Text) returns Text:\n  return sico.text.concat(a, \"\\t\")\nend function",
-            2334,
+            2388,
             1113,
             GuestVerdict::Exact,
         ),
         (
             "literal-in-a-later-function-only",
             "function first(a: Text) returns Text:\n  return a\nend function\nfunction second(a: Text, b: Text) returns Text:\n  let c = sico.text.concat(a, \"B\")\n  return c\nend function",
-            2721,
+            2775,
             1155,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-second",
             "function join(slot: U64) returns Text:\n  return sico.text.concat(\"20\", helper(slot))\nend function\nfunction helper(x: U64) returns Text:\n  return \"z\"\nend function",
-            2887,
+            2941,
             1177,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-first",
             "function join(slot: U64) returns Text:\n  return sico.text.concat(helper(slot), \"20\")\nend function\nfunction helper(x: U64) returns Text:\n  return \"z\"\nend function",
-            2887,
+            2941,
             1177,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-nested",
             "function join(slot: U64) returns Text:\n  return sico.text.concat(\"20\", sico.text.concat(helper(slot), \"x\"))\nend function\nfunction helper(x: U64) returns Text:\n  return \"z\"\nend function",
-            3152,
+            3206,
             1208,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-chain",
             "function join(slot: U64) returns Text:\n  return sico.text.concat(\"20\", helper(slot))\nend function\nfunction helper(x: U64) returns Text:\n  return sico.text.concat(\"21\", helper2(x))\nend function\nfunction helper2(y: U64) returns Text:\n  return \"z\"\nend function",
-            3594,
+            3648,
             1260,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-two-arguments",
             "function join(a: Text, b: U64) returns Text:\n  return sico.text.concat(helper(a, b), \"20\")\nend function\nfunction helper(x: Text, y: U64) returns Text:\n  return \"z\"\nend function",
-            3036,
+            3090,
             1185,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-two-arguments-with-a-u64-literal",
             "function join(items: List[Text]) returns Text:\n  return sico.text.concat(at(items, U64.literal(1)), sico.text.concat(\".\", at(items, U64.literal(2))))\nend function\nfunction at(items: List[Text], index: U64) returns Text:\n  return \"z\"\nend function",
-            3513,
+            3567,
             1229,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-three-arguments",
             "function join(a: Text, b: U64, c: Text) returns Text:\n  return sico.text.concat(helper3(a, b, c), \"20\")\nend function\nfunction helper3(x: Text, y: U64, z: Text) returns Text:\n  return \"z\"\nend function",
-            3189,
+            3243,
             1193,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-two-literal-arguments",
             "function join() returns Text:\n  return sico.text.concat(helper2(\"a\", \"b\"), \"20\")\nend function\nfunction helper2(x: Text, y: Text) returns Text:\n  return \"z\"\nend function",
-            3120,
+            3174,
             1211,
             GuestVerdict::Exact,
         ),
         (
             "user-call-operand-an-i64-literal-argument",
             "function join(a: Text) returns Text:\n  return sico.text.concat(helper(a, I64.literal(-1)), \"20\")\nend function\nfunction helper(x: Text, y: I64) returns Text:\n  return \"z\"\nend function",
-            3070,
+            3124,
             1190,
             GuestVerdict::FrontendRefused,
         ),
@@ -7240,7 +7309,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // of its own arguments first and then its own result id).
             "user-call-operand-nested-call-argument",
             "function join(a: Text) returns Text:\n  return sico.text.concat(helper(inner(a), \"b\"), \"20\")\nend function\nfunction helper(x: Text, y: Text) returns Text:\n  return \"z\"\nend function\nfunction inner(v: Text) returns Text:\n  return \"w\"\nend function",
-            3635,
+            3689,
             1267,
             GuestVerdict::Exact,
         ),
@@ -7248,7 +7317,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // the nested call takes no arguments at all (9 of the 22 S sites)
             "user-call-operand-zero-argument-nested-call",
             "function join(a: Text) returns Text:\n  return sico.text.concat(helper(zero(), \"b\"), \"20\")\nend function\nfunction helper(x: Text, y: Text) returns Text:\n  return \"z\"\nend function\nfunction zero() returns Text:\n  return \"w\"\nend function",
-            3559,
+            3613,
             1261,
             GuestVerdict::Exact,
         ),
@@ -7256,7 +7325,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // the nested call takes three arguments, one of them a literal
             "user-call-operand-three-argument-nested-call",
             "function join(a: Text) returns Text:\n  return sico.text.concat(helper(inner3(a, \"b\", U64.literal(2)), \"c\"), \"20\")\nend function\nfunction helper(x: Text, y: Text) returns Text:\n  return \"z\"\nend function\nfunction inner3(v: Text, w: Text, n: U64) returns Text:\n  return \"w\"\nend function",
-            4005,
+            4059,
             1296,
             GuestVerdict::Exact,
         ),
@@ -7264,7 +7333,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // the nested call returns a U64 (7 of the 22 S sites)
             "user-call-operand-nested-call-returns-u64",
             "function join(a: Text) returns Text:\n  return sico.text.concat(helper(count(a), \"b\"), \"20\")\nend function\nfunction helper(n: U64, y: Text) returns Text:\n  return \"z\"\nend function\nfunction count(v: Text) returns U64:\n  return U64.literal(1)\nend function",
-            3618,
+            3672,
             1250,
             GuestVerdict::Exact,
         ),
@@ -7272,7 +7341,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // two levels: the nested call's own argument is a call as well
             "user-call-operand-two-level-nested-call",
             "function join(a: Text) returns Text:\n  return sico.text.concat(helper(inner(inner(a)), \"b\"), \"20\")\nend function\nfunction helper(x: Text, y: Text) returns Text:\n  return \"z\"\nend function\nfunction inner(v: Text) returns Text:\n  return \"w\"\nend function",
-            3767,
+            3821,
             1281,
             GuestVerdict::Exact,
         ),
@@ -7283,7 +7352,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // backend's own bytes.
             "concat-inside-an-if-block",
             "function join(a: Text) returns Text:\n  if U64.equal(U64.literal(1), U64.literal(1)):\n    return sico.text.concat(\"a\", a)\n  end if\n  return \"\"\nend function",
-            3119,
+            3173,
             1198,
             GuestVerdict::Exact,
         ),
@@ -7292,7 +7361,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // flow cannot reach is an `unreachable` terminator
             "branch-with-an-else-arm",
             "function join(a: Text) returns Text:\n  if U64.equal(U64.literal(1), U64.literal(1)):\n    return a\n  else:\n    return \"\"\n  end if\nend function",
-            2853,
+            2907,
             1100,
             GuestVerdict::Exact,
         ),
@@ -7300,7 +7369,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // STEP-0526: a `while` loop -- the back edge is a `jump` terminator
             "branch-in-a-while-loop",
             "function join(a: Text) returns Text:\n  let n = U64.literal(0)\n  while U64.equal(n, U64.literal(2)):\n    set n = U64.literal(1)\n  end while\n  return a\nend function",
-            3293,
+            3347,
             1116,
             GuestVerdict::Exact,
         ),
@@ -7309,7 +7378,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
             // branches and two jumps
             "two-branches-in-one-body",
             "function join(a: Text) returns Text:\n  if U64.equal(U64.literal(1), U64.literal(1)):\n    return a\n  end if\n  if U64.equal(U64.literal(2), U64.literal(2)):\n    return a\n  end if\n  return \"\"\nend function",
-            3530,
+            3584,
             1178,
             GuestVerdict::Exact,
         ),
@@ -7346,7 +7415,7 @@ fn sico_codegen_guest_pins_the_t1_family_truth_table() {
                     panic!("the guest must not emit a component for the {label} shape")
                 };
                 assert_eq!(code, "invalid-input", "{label}");
-                assert_eq!(message, "unsupported codegen source shape", "{label}");
+                assert_eq!(message, "ERR:E-SH-IR-EXPRESSION", "{label}");
             }
             GuestVerdict::Exact => {
                 let RunOutcome::Output(output) = run_guest(&source) else {
@@ -7726,9 +7795,9 @@ fn sico_codegen_guest_refuses_the_unknown_escape_with_a_typed_identity() {
         panic!("the guest must refuse the unknown escape with a typed identity")
     };
     assert_eq!(code, "invalid-input");
-    // The component path wraps the frontend's refusal in the compiler's own
-    // identity, exactly like every other refused shape.
-    assert_eq!(message, "unsupported codegen source shape");
+    // STEP-0613g: the component path surfaces the frontend's own refusal
+    // identity (it no longer wraps it in the generic codegen identity).
+    assert_eq!(message, "ERR:E-SH-IR-STRING-ESCAPE");
 }
 
 #[test]
@@ -7932,13 +8001,13 @@ fn sico_codegen_guest_lowers_the_gd_single_return_shapes_byte_exactly() {
         (
             "s-post-body-hex",
             "function join(arena_base: U64) returns Text:\n  return sico.text.concat(\"00\", sico.text.concat(helper(arena_base), \"240041ffffffff072401410024020b\"))\nend function\nfunction helper(base: U64) returns Text:\n  return \"z\"\nend function",
-            3190,
+            3244,
             1237,
         ),
         (
             "s-local-get-hex",
             "function join(slot: U64) returns Text:\n  return sico.text.concat(\"20\", helper(slot))\nend function\nfunction helper(x: U64) returns Text:\n  return \"z\"\nend function",
-            2887,
+            2941,
             1177,
         ),
     ];
@@ -7996,13 +8065,13 @@ fn sico_codegen_guest_emits_the_gd_branch_shapes_byte_exactly() {
         (
             "s-zero-hex",
             "function join(kind: Text, slot: U64) returns Text:\n  if U64.equal(U64.literal(1), U64.literal(1)):\n    return sico.text.concat(\"4100\", helper(slot))\n  end if\n  return \"\"\nend function\nfunction helper(x: U64) returns Text:\n  return \"z\"\nend function",
-            3753,
+            3807,
             1266,
         ),
         (
             "s-declaration-name",
             "function join(kind: Text, items: List[Text]) returns Text:\n  if U64.equal(U64.literal(1), U64.literal(1)):\n    return sico.text.concat(helper(items, U64.literal(1)), sico.text.concat(\".\", helper(items, U64.literal(2))))\n  end if\n  return \"\"\nend function\nfunction helper(items: List[Text], index: U64) returns Text:\n  return \"z\"\nend function",
-            4387,
+            4441,
             1316,
         ),
     ] {
@@ -8094,25 +8163,25 @@ fn sico_codegen_guest_lowers_the_gf_multi_argument_call_operand_byte_exactly() {
         (
             "s-real-two-argument-call",
             "function join(items: List[Text]) returns Text:\n  return sico.text.concat(at(items, U64.literal(1)), sico.text.concat(\".\", at(items, U64.literal(2))))\nend function\nfunction at(items: List[Text], index: U64) returns Text:\n  return \"z\"\nend function",
-            3513,
+            3567,
             1229,
         ),
         (
             "two-parameters",
             "function join(a: Text, b: U64) returns Text:\n  return sico.text.concat(helper(a, b), \"20\")\nend function\nfunction helper(x: Text, y: U64) returns Text:\n  return \"z\"\nend function",
-            3036,
+            3090,
             1185,
         ),
         (
             "three-arguments",
             "function join(a: Text, b: U64, c: Text) returns Text:\n  return sico.text.concat(helper3(a, b, c), \"20\")\nend function\nfunction helper3(x: Text, y: U64, z: Text) returns Text:\n  return \"z\"\nend function",
-            3189,
+            3243,
             1193,
         ),
         (
             "two-literal-arguments",
             "function join() returns Text:\n  return sico.text.concat(helper2(\"a\", \"b\"), \"20\")\nend function\nfunction helper2(x: Text, y: Text) returns Text:\n  return \"z\"\nend function",
-            3120,
+            3174,
             1211,
         ),
     ];
@@ -8237,17 +8306,17 @@ fn sico_compiler_lowers_the_text_length_in_a_condition_position_byte_exactly() {
         (
             "if-condition",
             "function size(t: Text) returns U64:\n  if U64.equal(sico.text.length(t), U64.literal(2)):\n    return U64.literal(1)\n  end if\n  return U64.literal(0)\nend function",
-            2991,
+            3045,
         ),
         (
             "while-condition",
             "function size(t: Text) returns U64:\n  let i = U64.literal(0)\n  while U64.less_than(i, sico.text.length(t)):\n    set i = U64.literal(1)\n  end while\n  return i\nend function",
-            3446,
+            3500,
         ),
         (
             "inside-an-if-block",
             "function size(t: Text) returns U64:\n  let n = U64.literal(0)\n  if U64.equal(U64.literal(1), U64.literal(1)):\n    set n = sico.text.length(t)\n  end if\n  return n\nend function",
-            3437,
+            3491,
         ),
     ] {
         let source = text_length_fixture(body);
@@ -8294,27 +8363,27 @@ fn sico_compiler_lowers_the_text_length_in_a_statement_position_byte_exactly() {
         (
             "return-position",
             "function size(t: Text) returns U64:\n  return sico.text.length(t)\nend function",
-            2212,
+            2266,
         ),
         (
             "let-binding",
             "function size(t: Text) returns U64:\n  let n = sico.text.length(t)\n  return n\nend function",
-            2212,
+            2266,
         ),
         (
             "return-position-with-a-literal",
             "function size() returns U64:\n  return sico.text.length(\"ab\")\nend function",
-            2252,
+            2306,
         ),
         (
             "let-binding-with-a-local",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = sico.text.length(x)\n  return n\nend function",
-            2212,
+            2266,
         ),
         (
             "set-position",
             "function size(t: Text) returns U64:\n  let n = U64.literal(0)\n  set n = sico.text.length(t)\n  return n\nend function",
-            2765,
+            2819,
         ),
     ] {
         let source = text_length_fixture(body);
@@ -8350,12 +8419,12 @@ fn sico_compiler_lowers_the_nested_text_length_arguments_byte_exactly() {
         (
             "let-binding-with-a-user-call",
             "function size(t: Text) returns U64:\n  let n = sico.text.length(helper(t))\n  return n\nend function\nfunction helper(x: Text) returns Text:\n  return x\nend function",
-            2656,
+            2710,
         ),
         (
             "let-binding-with-a-host-call",
             "function size(src: Bytes) returns U64:\n  let n = sico.text.length(sico.bytes.utf8_decode(src))\n  return n\nend function",
-            2369,
+            2423,
         ),
     ] {
         let source = text_length_fixture(body);
@@ -8468,27 +8537,27 @@ fn the_t2_g2_nested_call_shapes_lower_byte_exactly() {
         (
             "nested-host-call",
             "function size(t: Text) returns U64:\n  return sico.text.length(sico.text.concat(t, \"x\"))\nend function",
-            2477,
+            2531,
         ),
         (
             "nested-user-call",
             "function size(t: Text) returns U64:\n  return sico.text.length(helper(t))\nend function\nfunction helper(v: Text) returns Text:\n  return v\nend function",
-            2656,
+            2710,
         ),
         (
             "s-site-utf8-decode",
             "function size(src: Bytes) returns U64:\n  return sico.text.length(sico.bytes.utf8_decode(src))\nend function",
-            2369,
+            2423,
         ),
         (
             "s-site-user-call",
             "function size(initial: I64) returns U64:\n  return sico.text.length(positive_sleb_hex(initial))\nend function\nfunction positive_sleb_hex(value: I64) returns Text:\n  return \"z\"\nend function",
-            2783,
+            2837,
         ),
         (
             "s-site-let-binding",
             "function lex_words(src: Bytes) returns U64:\n  let byte_len = sico.text.length(sico.bytes.utf8_decode(src))\n  return byte_len\nend function",
-            2374,
+            2428,
         ),
     ] {
         let source = text_length_fixture(body);
@@ -8618,60 +8687,56 @@ fn the_t2_g2_component_layer_covers_the_nested_shapes_the_emitter_knows() {
 
 #[test]
 fn the_t2_g2_s_site_refusals_belong_to_other_families() {
-    // STEP-0532: the two **real** S call sites of the family live in
-    // functions that stay refused -- but not because of the nested-call
-    // argument this slice closed.  The pin records the measured identities
-    // and the control shapes that attribute them.
+    // STEP-0532: the two **real** S call sites of the family live in functions
+    // that stayed refused while the census measured the family -- but not
+    // because of the nested-call argument this slice closed.
     //
-    // S site 2 (`compiler.sico`: `positive_sleb_length`) is refused by the
-    // fixed-operator operand path, which does not accept a `sico.*` operand
+    // S site 2 (`compiler.sico`: `positive_sleb_length`) was refused by the
+    // fixed-operator operand path, which did not accept a `sico.*` operand
     // **at all** -- the control shape below carries a plain (non-nested)
-    // length operand and is refused the same way.
+    // length operand and was refused the same way.
     //
     // STEP-0536 (M-g1) removed the match route's parameter-count gate, which
     // used to refuse this one-parameter function *first* and hide the deeper
-    // identity behind it.  The refusal is unchanged -- it is still a typed
-    // refusal -- but the identity is now the deeper one, and it is now the
-    // **same** identity the two-parameter control shapes report.
+    // identity behind it.
     //
-    // S site 1 (`compiler.sico`: `lex_words`) is refused by the
+    // S site 1 (`compiler.sico`: `lex_words`) was refused by the
     // `sico.list.append` shape it carries (`sico.list.append(<local>,
     // <nested call>)`, which is T7), not by the length call.
     //
-    // Both refusals are therefore **outside** this family: they must not be
-    // counted as `sico.text.length` gaps, and they must not be read as
-    // "the family is closed" either.
+    // The T2-g3 operator-operand gap is now closed, so every shape below --
+    // plain and nested, in the match route and outside it -- lowers byte for
+    // byte with the Rust frontend.  The shapes that were attributed to the
+    // family are measured as supported, not counted as remaining gaps.
     let match_probe = |parameters: &str, length_operand: &str| {
         format!(
             "function probe({parameters}) returns U64:\n  match U64.checked_div(sico.text.length({length_operand}), U64.literal(2)):\n    case ok(length):\n      return length\n    case error(_):\n      return U64.literal(0)\n  end match\nend function\nfunction positive_sleb_hex(value: U64) returns Text:\n  return \"z\"\nend function\n"
         )
     };
-    for (label, body, identity) in [
+    for (label, body) in [
         (
             "one-parameter-nested-match",
             match_probe("initial: U64", "positive_sleb_hex(initial)"),
-            "ERR:E-SH-IR-CALL-ARGUMENT",
         ),
         (
             "two-parameter-plain-match",
             match_probe("initial: U64, text: Text", "text"),
-            "ERR:E-SH-IR-CALL-ARGUMENT",
         ),
         (
             "two-parameter-nested-match",
             match_probe("initial: U64, other: U64", "positive_sleb_hex(initial)"),
-            "ERR:E-SH-IR-CALL-ARGUMENT",
         ),
     ] {
         let source = text_length_fixture(&body);
-        let RunOutcome::Domain { code, message } = run_guest(&source) else {
-            panic!("the {label} shape must stay a typed refusal")
+        let expected = rust_ir(&source);
+        let RunOutcome::Output(output) = run_guest(&source) else {
+            panic!("the {label} shape must lower through the guest frontend")
         };
-        assert_eq!(code, "invalid-input", "{label}");
-        assert_eq!(message, identity, "{label}");
+        assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
     }
-    // The same shape without the match route lowers -- so the nested-call
-    // argument itself is not what the match route refuses.
+    // The same shape without the match route also lowers -- the nested-call
+    // argument lowers in the straight-line route as well.
     let source = text_length_fixture(
         "function probe(initial: U64) returns U64:\n  return sico.text.length(positive_sleb_hex(initial))\nend function\nfunction positive_sleb_hex(value: U64) returns Text:\n  return \"z\"\nend function\n",
     );
@@ -8697,42 +8762,42 @@ fn the_t2_cell_matrix_lowers_byte_exactly() {
         (
             "set-position-with-a-local",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = U64.literal(0)\n  set n = sico.text.length(x)\n  return n\nend function",
-            3080,
+            3134,
         ),
         (
             "if-condition-with-a-local",
             "function size(t: Text) returns U64:\n  let x = t\n  if U64.equal(sico.text.length(x), U64.literal(2)):\n    return U64.literal(1)\n  end if\n  return U64.literal(0)\nend function",
-            3317,
+            3371,
         ),
         (
             "if-condition-with-a-local-in-a-cell-function",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = U64.literal(0)\n  if U64.equal(sico.text.length(x), U64.literal(2)):\n    set n = U64.literal(1)\n  end if\n  return n\nend function",
-            3754,
+            3808,
         ),
         (
             "if-condition-with-the-length-on-the-right",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = U64.literal(0)\n  if U64.less_than(U64.literal(0), sico.text.length(x)):\n    set n = U64.literal(1)\n  end if\n  return n\nend function",
-            3753,
+            3807,
         ),
         (
             "if-condition-with-the-length-on-the-right-of-an-equal",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = U64.literal(0)\n  if U64.equal(U64.literal(0), sico.text.length(x)):\n    set n = U64.literal(1)\n  end if\n  return n\nend function",
-            3754,
+            3808,
         ),
         (
             "return-position-with-a-local",
             "function size(t: Text) returns U64:\n  let x = t\n  return sico.text.length(x)\nend function",
-            2212,
+            2266,
         ),
         (
             "return-position-with-a-local-in-a-cell-function",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = U64.literal(0)\n  set n = U64.literal(1)\n  return sico.text.length(x)\nend function",
-            3069,
+            3123,
         ),
         (
             "real-s-function-append-shape",
             "function append_shape(shape: Text, kind: Text, name: Text) returns Text:\n  let entry = sico.text.concat(kind, sico.text.concat(\":\", name))\n  if U64.equal(sico.text.length(shape), U64.literal(0)):\n    return entry\n  end if\n  return sico.text.concat(shape, sico.text.concat(\",\", entry))\nend function",
-            4245,
+            4299,
         ),
     ] {
         let source = text_length_fixture(body);
@@ -8872,34 +8937,31 @@ fn the_t2_g3_operator_operand_gap_is_measured_and_attributed() {
     // sit in that cell (four in a `let`, one in a `return`, two in a `match`
     // head).
     //
-    // The oracle lowers all of them; the guest frontend refuses them with two
-    // typed identities -- `ERR:E-SH-IR-CALL-ARITY` in a statement position and
-    // `ERR:E-SH-IR-CALL-ARGUMENT` in a match head.  The control shapes below
-    // attribute the refusal: the same operator over non-length operands lowers
-    // byte for byte, so the gap is the **length call as an operand**, not the
-    // operator itself.
+    // The oracle lowers all of them.  The guest frontend now agrees byte for
+    // byte: the `sico.text.length` call is lowered as the first operand of the
+    // surrounding operator, exactly as the Rust frontend orders it (intrinsic,
+    // literal, operator).  The control shapes below prove the same operators
+    // over non-length operands lower byte for byte, so the cell is closed by
+    // the length call as an operand -- not by a change to the operator itself.
     //
-    // The component layer refuses these shapes too, and so it refuses the
-    // control shape as well: the emitter knows neither `U64.shr` nor
-    // `U64.checked_div`.  Two independent gaps, recorded separately.
-    for (label, body, identity, ir_bytes) in [
+    // The component layer still refuses these shapes (and their controls): the
+    // emitter knows neither `U64.shr` nor `U64.checked_div`, so the codegen
+    // side of the gap remains recorded separately.
+    for (label, body, ir_bytes) in [
         (
             "let-binding",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = U64.shr(sico.text.length(x), U64.literal(1))\n  return n\nend function",
-            "ERR:E-SH-IR-CALL-ARITY",
-            2437,
+            2491,
         ),
         (
             "return-position",
             "function size(t: Text) returns U64:\n  let x = t\n  return U64.shr(sico.text.length(x), U64.literal(2))\nend function",
-            "ERR:E-SH-IR-CALL-ARITY",
-            2437,
+            2491,
         ),
         (
             "match-head",
             "function size(a: Text, b: Text) returns U64:\n  match U64.checked_div(sico.text.length(a), U64.literal(2)):\n    case ok(length):\n      return length\n    case error(_):\n      return U64.literal(0)\n  end match\nend function",
-            "ERR:E-SH-IR-CALL-ARGUMENT",
-            3806,
+            3860,
         ),
     ] {
         let source = text_length_fixture(body);
@@ -8909,24 +8971,24 @@ fn the_t2_g3_operator_operand_gap_is_measured_and_attributed() {
             ir_bytes,
             "the measured canonical IR size of the {label} operator-operand shape is pinned"
         );
-        let RunOutcome::Domain { code, message } = run_guest(&source) else {
-            panic!("the guest frontend must refuse the {label} operator-operand shape")
+        let RunOutcome::Output(output) = run_guest(&source) else {
+            panic!("the guest frontend must lower the {label} operator-operand shape")
         };
-        assert_eq!(code, "invalid-input", "{label}");
-        assert_eq!(message, identity, "{label}");
+        assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
     }
     // Controls: the same operators over non-length operands lower byte for
-    // byte, so the refusal is the length call as an operand.
+    // byte, so the cell is closed by the length call as an operand.
     for (label, body, ir_bytes) in [
         (
             "control-shr",
             "function size(t: Text) returns U64:\n  let x = t\n  let n = U64.shr(U64.literal(4), U64.literal(1))\n  return n\nend function",
-            2395,
+            2449,
         ),
         (
             "control-match-route",
             "function size(a: Text, b: Text) returns U64:\n  match U64.checked_div(U64.literal(4), U64.literal(2)):\n    case ok(length):\n      return length\n    case error(_):\n      return U64.literal(0)\n  end match\nend function",
-            3764,
+            3818,
         ),
     ] {
         let source = text_length_fixture(body);
@@ -8968,34 +9030,35 @@ fn the_t2_g3_operator_operand_gap_is_measured_and_attributed() {
 #[test]
 fn the_t2_match_head_sites_keep_their_measured_refusal_identities() {
     // STEP-0533: the two S call sites that sit in a `match` head
-    // (`compiler.sico`: `hex_text_bytes`, `positive_sleb_length`) carry two
-    // refusals, and the census separates them.
+    // (`compiler.sico`: `hex_text_bytes`, `positive_sleb_length`) carried two
+    // refusals, and the census separated them.
     //
     // The real functions have **one** parameter.  While the match route's
     // parameter-count gate was in place it refused them first
     // (`ERR:E-SH-IR-MATCH-SHAPE`) and hid the deeper identity.  STEP-0536
-    // (M-g1) removed that gate, so both sites now report the operator-operand
-    // path's identity (`ERR:E-SH-IR-CALL-ARGUMENT`) -- the same identity the
-    // two-parameter control shape reports, which is the T2-g3 gap -- not the
-    // match route.
-    for (label, body, identity) in [
+    // (M-g1) removed that gate, so both sites then reported the operator-operand
+    // path's identity (`ERR:E-SH-IR-CALL-ARGUMENT`) -- the T2-g3 gap.
+    //
+    // That gap is now closed: the operator-operand cell lowers byte for byte,
+    // so both real sites lower too -- `positive_sleb_length` through a nested
+    // user call (`positive_sleb_hex(initial)`) as the intrinsic argument.
+    for (label, body) in [
         (
             "real-s-function-hex-text-bytes",
             "function hex_text_bytes(text: Text) returns U64:\n  match U64.checked_div(sico.text.length(text), U64.literal(2)):\n    case ok(length):\n      return length\n    case error(_):\n      return U64.literal(0)\n  end match\nend function",
-            "ERR:E-SH-IR-CALL-ARGUMENT",
         ),
         (
             "real-s-function-positive-sleb-length",
             "function positive_sleb_length(initial: U64) returns U64:\n  match U64.checked_div(sico.text.length(positive_sleb_hex(initial)), U64.literal(2)):\n    case ok(length):\n      return length\n    case error(_):\n      return U64.literal(0)\n  end match\nend function\nfunction positive_sleb_hex(value: U64) returns Text:\n  return \"z\"\nend function",
-            "ERR:E-SH-IR-CALL-ARGUMENT",
         ),
     ] {
         let source = text_length_fixture(body);
-        let RunOutcome::Domain { code, message } = run_guest(&source) else {
-            panic!("the {label} shape must stay a typed refusal")
+        let expected = rust_ir(&source);
+        let RunOutcome::Output(output) = run_guest(&source) else {
+            panic!("the {label} shape must lower through the guest frontend")
         };
-        assert_eq!(code, "invalid-input", "{label}");
-        assert_eq!(message, identity, "{label}");
+        assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
     }
 }
 
@@ -9018,47 +9081,47 @@ fn the_match_construct_truth_is_measured_and_pinned() {
         (
             "checked-add-in-a-two-parameter-function",
             "function size(a: U64, b: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_add(a, b):\n    case ok(total):\n      set out = total\n    case error(_):\n      return U64.literal(0)\n  end match\n  return out\nend function",
-            4511,
+            4565,
         ),
         (
             "checked-add-in-a-one-parameter-function",
             "function size(a: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_add(a, a):\n    case ok(total):\n      set out = total\n    case error(_):\n      return U64.literal(0)\n  end match\n  return out\nend function",
-            4438,
+            4492,
         ),
         (
             "checked-add-in-a-three-parameter-function",
             "function size(a: U64, b: U64, c: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_add(a, b):\n    case ok(total):\n      set out = total\n    case error(_):\n      return U64.literal(0)\n  end match\n  return out\nend function",
-            4585,
+            4639,
         ),
         (
             "checked-add-in-a-twelve-parameter-function",
             "function size(a: U64, b: U64, c: U64, d: U64, e: U64, f: U64, g: U64, h: U64, i: U64, j: U64, k: U64, l: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_add(a, b):\n    case ok(total):\n      set out = total\n    case error(_):\n      return U64.literal(0)\n  end match\n  return out\nend function",
-            5247,
+            5301,
         ),
         (
             "list-get-generic",
             "function size(words: List[Text], i: U64) returns Text:\n  match sico.list.get(words, i):\n    case ok(w):\n      return w\n    case error(_):\n      return \"\"\n  end match\nend function",
-            3615,
+            3669,
         ),
         (
             "list-get-typed-in-a-three-parameter-function",
             "function size(values: List[U64], idx: U64, fallback: U64) returns U64:\n  match sico.list.get[U64](values, idx):\n    case ok(value):\n      return value\n    case error(_):\n      return fallback\n  end match\nend function",
-            3577,
+            3631,
         ),
         (
             "nested-match",
             "function size(a: U64, b: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_add(a, b):\n    case ok(total):\n      match U64.checked_sub(total, b):\n        case ok(inner):\n          set out = inner\n        case error(_):\n          return U64.literal(0)\n      end match\n    case error(_):\n      return U64.literal(1)\n  end match\n  return out\nend function",
-            6342,
+            6396,
         ),
         (
             "two-return-cases",
             "function size(a: U64, b: U64) returns U64:\n  match U64.checked_add(a, b):\n    case ok(total):\n      return total\n    case error(_):\n      return U64.literal(0)\n  end match\nend function",
-            3547,
+            3601,
         ),
         (
             "bytes-slice",
             "function size(data: Bytes, start: U64, length: U64) returns Bytes:\n  let out = data\n  match sico.bytes.slice(data, start, length):\n    case ok(piece):\n      set out = piece\n    case error(_):\n      set out = data\n  end match\n  return out\nend function",
-            4555,
+            4609,
         ),
     ] {
         let source = match_fixture(body);
@@ -9090,19 +9153,19 @@ fn the_match_construct_truth_is_measured_and_pinned() {
             "checked-sub",
             "function size(a: U64, b: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_sub(a, b):\n    case ok(total):\n      set out = total\n    case error(_):\n      return U64.literal(0)\n  end match\n  return out\nend function",
             "ERR:E-SH-IR-CALL-TARGET",
-            4511,
+            4565,
         ),
         (
             "checked-div",
             "function size(a: U64, b: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_div(a, b):\n    case ok(total):\n      set out = total\n    case error(_):\n      return U64.literal(0)\n  end match\n  return out\nend function",
             "ERR:E-SH-IR-CALL-TARGET",
-            4511,
+            4565,
         ),
         (
             "checked-mul",
             "function size(a: U64, b: U64) returns U64:\n  let out = U64.literal(0)\n  match U64.checked_mul(a, b):\n    case ok(total):\n      set out = total\n    case error(_):\n      return U64.literal(0)\n  end match\n  return out\nend function",
             "ERR:E-SH-IR-CALL-TARGET",
-            4511,
+            4565,
         ),
     ] {
         let source = match_fixture(body);
@@ -9164,12 +9227,12 @@ fn sico_compiler_lowers_the_checked_arithmetic_match_at_any_parameter_count_byte
     // IR: the value ids, the SSA order and the ranges must not move.  The
     // pinned byte counts are the Rust frontend's own measured output.
     for (label, arity, ir_bytes) in [
-        ("one-parameter", 1usize, 4438),
-        ("two-parameter", 2, 4511),
-        ("three-parameter", 3, 4585),
+        ("one-parameter", 1usize, 4492),
+        ("two-parameter", 2, 4565),
+        ("three-parameter", 3, 4639),
         ("four-parameter", 4, 0),
         ("nine-parameter", 9, 0),
-        ("twelve-parameter", 12, 5247),
+        ("twelve-parameter", 12, 5301),
         ("seventeen-parameter", 17, 0),
     ] {
         // The parameter names follow the STEP-0534 truth fixtures (`a`, `b`,
@@ -10115,8 +10178,8 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
     );
     assert_eq!(
         ledger.sites.len(),
-        406,
-        "the ledger registers the 406 candidate sites"
+        412,
+        "the ledger registers the 412 candidate sites"
     );
 
     // The site list itself must stay derived from the frozen S: every entry
@@ -10265,8 +10328,8 @@ fn every_match_site_is_measured_on_the_component_axis() {
         serde_json::from_str(MATCH_COVERAGE_LEDGER).expect("the match site ledger is valid JSON");
     assert_eq!(
         ledger.sites.len(),
-        406,
-        "the ledger registers the 406 candidate sites"
+        412,
+        "the ledger registers the 412 candidate sites"
     );
     // A `closure-too-large` residue is honest (a named not-comparable, IR
     // witnessed by the whole-file pin) only when its file is pinned AND its
@@ -10284,7 +10347,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         silent_skips.is_empty(),
-        "{} of the 406 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
+        "{} of the 412 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
         silent_skips.len()
     );
     // A site with no compared-source digest was never compiled -- unless it is
@@ -10299,7 +10362,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unmeasured.is_empty(),
-        "{} of the 406 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
+        "{} of the 412 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
         unmeasured.len()
     );
     let unnamed: Vec<&str> = ledger
@@ -12733,5 +12796,203 @@ fn a1_intrinsic_heavy_emission_fuel_is_bracketed() {
     assert!(
         bracket.1 <= ceiling,
         "the bracket must stay within the ceiling"
+    );
+}
+
+/// M22 W3-b truth measurement probe (no product-code change): evaluate every
+/// `accepted` entry of the frozen `script-build-corpus-v0.json` on both axes.
+///
+/// - Rust axis: `sico build --profile script-v0` in a scratch directory; the
+///   produced Component bytes are checked against the frozen `component_sha256`.
+/// - Guest axis: the same source through the guest compiler's
+///   `--emit-component-hex` driver at the standard runner limits.
+///
+/// A record is `component-equal` only when guest bytes == Rust bytes, the
+/// Rust bytes reproduce the frozen digest and `wasmparser::Validator` accepts.
+/// Every other outcome is a named verdict, never a silent skip. The report is
+/// flushed after each entry so an interrupted probe keeps measured records.
+/// Set `SICO_M22_W3B_FILTER` to a comma-separated path substring list to run a
+/// subset, and `SICO_M22_W3B_REPORT` to override the output path.
+#[test]
+#[ignore = "M22 W3-b measurement: --ignored --exact w3b_measure_accepted_corpus_component_parity"]
+fn w3b_measure_accepted_corpus_component_parity() {
+    use sha2::{Digest, Sha256};
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(bytes);
+        format!("{:x}", hasher.finalize())
+    }
+
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("../../../selfhost/script-build-corpus-v0.json"))
+            .expect("the frozen script-build corpus is valid JSON");
+    assert_eq!(
+        corpus["schema"].as_str(),
+        Some("sico.m22.script-build-corpus.v0"),
+        "the corpus schema is frozen"
+    );
+    let entries = corpus["entries"]
+        .as_array()
+        .expect("corpus entries is an array");
+    let filter: Option<Vec<String>> = std::env::var("SICO_M22_W3B_FILTER").ok().map(|raw| {
+        raw.split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect()
+    });
+    let report_path = std::env::var("SICO_M22_W3B_REPORT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| {
+            std::env::temp_dir().join("sico-m22-w3b").join("component-parity.json")
+        });
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let scratch = std::env::temp_dir().join(format!("sico-w3b-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&scratch);
+
+    let mut records: Vec<serde_json::Value> = Vec::new();
+    let mut accepted = 0usize;
+    for entry in entries.iter() {
+        if entry["rust_script_build"].as_str() != Some("accepted") {
+            continue;
+        }
+        accepted += 1;
+        let path = entry["path"].as_str().expect("entry has a path");
+        if let Some(names) = &filter
+            && !names.iter().any(|needle| path.contains(needle))
+        {
+            continue;
+        }
+        let source_path = repo.join(path);
+        let source = std::fs::read_to_string(&source_path)
+            .unwrap_or_else(|error| panic!("{}: read source: {error}", path));
+        let source_sha = sha256_hex(source.as_bytes());
+        assert_eq!(
+            source_sha,
+            entry["source_sha256"].as_str().unwrap_or_default(),
+            "{path}: the frozen source digest moved"
+        );
+        let frozen_component_sha = entry["component_sha256"]
+            .as_str()
+            .expect("accepted entries carry a component digest");
+        assert_eq!(
+            entry["component_reproducible"].as_bool(),
+            Some(true),
+            "{path}: the frozen component must be reproducible"
+        );
+
+        // Rust production axis. Build from the *original* path so same-directory
+        // `use` modules (e.g. modules-report/math_util.sico) resolve; only the
+        // output artifact goes to the scratch directory.
+        let component_file = scratch.join("fixture.component.wasm");
+        if component_file.exists() {
+            std::fs::remove_file(&component_file).unwrap();
+        }
+        let rust_error = {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let exit = sico_cli::run(
+                [
+                    std::ffi::OsString::from("sico"),
+                    std::ffi::OsString::from("build"),
+                    std::ffi::OsString::from("--profile"),
+                    std::ffi::OsString::from("script-v0"),
+                    std::ffi::OsString::from("--output"),
+                    component_file.as_os_str().to_owned(),
+                    source_path.as_os_str().to_owned(),
+                ],
+                &mut std::io::empty(),
+                &mut stdout,
+                &mut stderr,
+            );
+            if exit != 0 {
+                let _ = stdout;
+                String::from_utf8_lossy(&stderr).into_owned()
+            } else {
+                String::new()
+            }
+        };
+        let rust_component = if rust_error.is_empty() && component_file.exists() {
+            std::fs::read(&component_file).unwrap()
+        } else {
+            Vec::new()
+        };
+
+        // Guest emission axis.
+        let guest = run_guest_with_args(&source, vec!["--emit-component-hex".into()]);
+        let (guest_component, guest_error): (Vec<u8>, String) = match guest {
+            RunOutcome::Output(output) if output.exit_code == 0 => {
+                (decode_hex(&output.stdout), String::new())
+            }
+            RunOutcome::Output(output) => (
+                Vec::new(),
+                format!(
+                    "guest-exit-{}:{}",
+                    output.exit_code,
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+            ),
+            RunOutcome::Domain { code, message } => {
+                (Vec::new(), format!("guest-domain:{code}:{message}"))
+            }
+            other => (Vec::new(), format!("guest-outcome:{other:?}")),
+        };
+
+        let rust_sha = sha256_hex(&rust_component);
+        let guest_sha = sha256_hex(&guest_component);
+        let mut axis_verdict = if !rust_error.is_empty() {
+            format!("rust-refused:{rust_error}")
+        } else if !guest_error.is_empty() {
+            guest_error.clone()
+        } else if guest_sha != rust_sha {
+            "component-mismatch".to_string()
+        } else if wasmparser::Validator::new()
+            .validate_all(&guest_component)
+            .is_err()
+        {
+            "validator-refused".to_string()
+        } else {
+            "component-equal".to_string()
+        };
+        axis_verdict.truncate(400);
+        let frozen_digest = if rust_error.is_empty() && rust_sha == frozen_component_sha {
+            "frozen-equal"
+        } else {
+            "frozen-drift"
+        }
+        .to_string();
+
+        records.push(serde_json::json!({
+            "path": path,
+            "source_sha256": source_sha,
+            "frozen_component_sha256": frozen_component_sha,
+            "rust_component_sha256": rust_sha,
+            "guest_component_sha256": guest_sha,
+            "rust_component_bytes": rust_component.len(),
+            "guest_component_bytes": guest_component.len(),
+            "axis_verdict": axis_verdict,
+            "frozen_digest": frozen_digest,
+        }));
+        // Flush after every entry: an interrupted probe keeps its records.
+        if let Some(parent) = report_path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let report = serde_json::to_string_pretty(&records).unwrap() + "\n";
+        let temporary = report_path.with_extension("json.tmp");
+        std::fs::write(&temporary, report).unwrap();
+        std::fs::rename(&temporary, &report_path).unwrap();
+        println!(
+            "W3B_MEASURED path={path} axis={axis_verdict} frozen={frozen_digest} rust={} guest={}",
+            rust_component.len(),
+            guest_component.len()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    println!(
+        "W3B_DONE accepted={accepted} measured={} report={}",
+        records.len(),
+        report_path.display()
     );
 }

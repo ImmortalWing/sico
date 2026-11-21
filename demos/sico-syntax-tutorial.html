@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sico 语法教程 · 给人类看的入门指南</title>
+<style>
+  /* ============================================================
+     呈现层（presentation layer）
+     迁移到 Sico 技术栈时，只替换本文件 + 脚本块，
+     内容层 .tutorial-data 保持不变即可复用。
+     ============================================================ */
+  :root {
+    --bg: #0d1117;
+    --bg-soft: #161b22;
+    --bg-code: #010409;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-dim: #8b949e;
+    --accent: #58a6ff;
+    --accent-2: #7ee787;
+    --warn: #ffa657;
+    --err: #ff7b72;
+    --kw: #ff7b72;
+    --type: #ffa657;
+    --fn: #d2a8ff;
+    --str: #a5d6ff;
+    --num: #79c0ff;
+    --cmt: #8b949e;
+    --radius: 10px;
+    --mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    display: flex;
+  }
+
+  /* ---- 侧边导航 ---- */
+  nav#toc {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    width: 260px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: 32px 20px;
+    border-right: 1px solid var(--border);
+    background: var(--bg-soft);
+  }
+  nav#toc .brand {
+    font-weight: 700;
+    font-size: 1.2rem;
+    margin-bottom: 4px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  nav#toc .brand-sub {
+    color: var(--text-dim);
+    font-size: .8rem;
+    margin-bottom: 24px;
+  }
+  nav#toc a {
+    display: block;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: .9rem;
+    border-left: 2px solid transparent;
+    transition: color .2s, background .2s, border-color .2s, transform .2s;
+  }
+  nav#toc a:hover { color: var(--text); background: #1c2128; transform: translateX(3px); }
+  nav#toc a.active { color: var(--accent); border-left-color: var(--accent); background: #1c2128; }
+
+  /* ---- 主内容 ---- */
+  main {
+    flex: 1;
+    min-width: 0;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 48px 40px 120px;
+  }
+  header.hero { margin-bottom: 48px; }
+  header.hero h1 {
+    font-size: 2.6rem;
+    margin: 0 0 12px;
+    letter-spacing: -0.02em;
+  }
+  header.hero .tagline { color: var(--text-dim); font-size: 1.1rem; }
+  header.hero .pill {
+    display: inline-block;
+    margin-top: 16px;
+    padding: 4px 12px;
+    font-size: .8rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-dim);
+  }
+
+  section { margin-bottom: 48px; scroll-margin-top: 24px; }
+  section h2 {
+    font-size: 1.6rem;
+    margin: 0 0 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  section p { color: var(--text); }
+  .muted { color: var(--text-dim); }
+  .note {
+    border-left: 3px solid var(--accent);
+    background: var(--bg-soft);
+    padding: 12px 16px;
+    border-radius: 0 var(--radius) var(--radius) 0;
+    margin: 16px 0;
+    font-size: .92rem;
+  }
+  .note.warn { border-left-color: var(--warn); }
+  .note b { color: var(--text); }
+
+  /* ---- 代码块 ---- */
+  .code-card {
+    position: relative;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin: 16px 0;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity .5s ease, transform .5s ease;
+  }
+  .code-card.visible { opacity: 1; transform: none; }
+  .code-card .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 14px;
+    background: var(--bg-soft);
+    border-bottom: 1px solid var(--border);
+    font-size: .78rem;
+    color: var(--text-dim);
+  }
+  .code-card .copy-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    border-radius: 6px;
+    padding: 3px 10px;
+    cursor: pointer;
+    font-size: .75rem;
+    transition: all .2s;
+  }
+  .code-card .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+  .code-card .copy-btn.done { color: var(--accent-2); border-color: var(--accent-2); }
+  pre {
+    margin: 0;
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: .88rem;
+    line-height: 1.6;
+  }
+  code.inline {
+    font-family: var(--mono);
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: .86em;
+  }
+  /* 语法高亮 token */
+  .tk-kw { color: var(--kw); }
+  .tk-type { color: var(--type); }
+  .tk-fn { color: var(--fn); }
+  .tk-str { color: var(--str); }
+  .tk-num { color: var(--num); }
+  .tk-cmt { color: var(--cmt); font-style: italic; }
+  .tk-punc { color: var(--text-dim); }
+
+  /* ---- 特性网格 ---- */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin: 20px 0;
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    background: var(--bg-soft);
+    transition: transform .25s, border-color .25s;
+  }
+  .card:hover { transform: translateY(-3px); border-color: var(--accent); }
+  .card h3 { margin: 0 0 6px; font-size: 1rem; color: var(--accent); }
+  .card p { margin: 0; font-size: .88rem; color: var(--text-dim); }
+
+  footer {
+    margin-top: 64px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: .85rem;
+  }
+  footer a { color: var(--accent); }
+
+  /* ---- 响应式 ---- */
+  @media (max-width: 860px) {
+    body { flex-direction: column; }
+    nav#toc { position: static; height: auto; width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 32px 20px; }
+    header.hero h1 { font-size: 2rem; }
+  }
+</style>
+</head>
+<body>
+
+<nav id="toc">
+  <div class="brand">Sico</div>
+  <div class="brand-sub">语法教程 · v0</div>
+  <!-- 导航项由内容层自动生成 -->
+  <div id="toc-list"></div>
+</nav>
+
+<main>
+  <header class="hero">
+    <h1>给人类看的 Sico 语法教程</h1>
+    <div class="tagline">一门面向 AI 友好的、编译到 WebAssembly 的编程语言。这里用人话讲清它的核心语法。</div>
+    <span class="pill">教程内容基于 <code class="inline">examples/</code> 真实样例</span>
+  </header>
+
+  <div id="content">
+    <!-- 章节 + 代码卡片由内容层渲染 -->
+  </div>
+
+  <footer>
+    本教程为纯静态 HTML 演示，无外部依赖，可直接在浏览器打开。
+    语法样例摘自仓库 <code class="inline">examples/calculator</code>、<code class="inline">examples/word-count</code>、<code class="inline">examples/hello.sico</code>。
+    呈现层（样式 + 脚本）与内容层（.tutorial-data）分离，便于后续迁移到 Sico 技术栈。
+  </footer>
+</main>
+
+<!-- ============================================================
+     内容层（content layer）：纯数据。
+     迁移到 Sico 技术栈时这一块保持不变，只换呈现层。
+     ============================================================ -->
+<script id="tutorial-data" type="application/json">
+{
+  "toc": [
+    { "id": "hello", "label": "你好，Sico" },
+    { "id": "fn", "label": "函数 fn" },
+    { "id": "types", "label": "类型：record / enum / newtype" },
+    { "id": "match", "label": "match 模式匹配" },
+    { "id": "result", "label": "Result 与 try" },
+    { "id": "control", "label": "控制流：if / for / var" },
+    { "id": "with", "label": "with 资源管理" },
+    { "id": "side-effects", "label": "副作用边界" },
+    { "id": "run-sapp", "label": "运行 .sapp 应用" },
+    { "id": "install-windows", "label": "安装 Windows Host" }
+  ],
+  "sections": [
+    {
+      "id": "hello",
+      "title": "你好，Sico",
+      "intro": "Sico 是一门编译到 WebAssembly Component 的静态类型语言。它强调显式的错误处理、封闭的模式匹配，以及把副作用限制在明确边界内。先看最小程序：",
+      "cards": [
+        {
+          "file": "examples/hello.sico",
+          "code": "use sico.console\n\nfn main() -> Unit\n  console.write_line(\"Hello, world!\")\nend"
+        }
+      ],
+      "notes": [
+        "每个文件从 <b>use</b> 导入外部能力开始——能力是显式、最小权限的。",
+        "<b>fn main() -> Unit</b> 是入口。Sico 里每个函数都要写返回类型。",
+        "块用 <b>end</b> 收尾，不靠大括号或缩进推断结构。"
+      ]
+    },
+    {
+      "id": "fn",
+      "title": "函数 fn",
+      "intro": "函数是 Sico 的核心。参数和返回值都有类型标注；函数体不需要 return 关键字也能产生值，但用 <code class=\"inline\">return</code> 提前返回也很常见。",
+      "cards": [
+        {
+          "file": "函数签名示例",
+          "code": "// 纯计算函数：不读取或修改外部状态。\nfn calculate(left: Number, operator: Operator, right: Number) -> Result<Number, CalculatorError>\n  match operator\n    Operator.Add => return ok(left + right)\n    Operator.Subtract => return ok(left - right)\n    Operator.Multiply => return ok(left * right)\n    Operator.Divide if right == 0 => return error(CalculatorError.DivisionByZero)\n    Operator.Divide => return ok(left / right)\n  end\nend"
+        }
+      ],
+      "notes": [
+        "签名形如 <b>fn 名字(参数: 类型, ...) -&gt; 返回类型</b>。",
+        "泛型用尖括号，比如 <b>Result&lt;Number, CalculatorError&gt;</b>、<b>List&lt;Text&gt;</b>。",
+        "<b>//</b> 是行注释。"
+      ]
+    },
+    {
+      "id": "types",
+      "title": "类型：record / enum / newtype",
+      "intro": "Sico 用三种方式定义自己的类型，全部是封闭的、编译期可检查的。",
+      "cards": [
+        {
+          "file": "record —— 具名字段的结构体",
+          "code": "record Counts\n  characters: Int\n  words: Int\n  lines: Int\n  bytes: Int\nend\n\n// 构造时按字段名传值：\n// Counts(characters: c, words: w, lines: l, bytes: b)"
+        },
+        {
+          "file": "enum —— 封闭枚举，可携带字段",
+          "code": "enum Operator\n  Add\n  Subtract\n  Multiply\n  Divide\nend\n\n// 变体可以带字段（带类型的载荷）：\nenum WordCountError\n  PermissionDenied(path: Path)\n  NotFound(path: Path)\n  InvalidUtf8(path: Path, offset: Int)\n  FileTooLarge(limit: Int)\nend"
+        },
+        {
+          "file": "newtype —— 给已有类型起个新名字",
+          "code": "newtype NoteId = Text"
+        }
+      ],
+      "notes": [
+        "<b>record</b>：一组命名字段，类似结构体。",
+        "<b>enum</b>：封闭枚举。普通变体就是标签；变体后跟 <b>(字段: 类型)</b> 就是携带载荷。",
+        "<b>newtype</b>：零成本包装，让 NoteId 和裸 Text 在类型上区分开。"
+      ]
+    },
+    {
+      "id": "match",
+      "title": "match 模式匹配",
+      "intro": "match 是 Sico 表达分支的主要方式。它对枚举是<strong>穷尽</strong>的——漏掉一个变体，编译器会报错。模式可以解构载荷、匹配字面量、加 guard 条件。",
+      "cards": [
+        {
+          "file": "匹配枚举 + guard 条件",
+          "code": "match operator\n  Operator.Add => return ok(left + right)\n  // guard：满足额外条件才走这个分支\n  Operator.Divide if right == 0 => return error(CalculatorError.DivisionByZero)\n  Operator.Divide => return ok(left / right)\nend"
+        },
+        {
+          "file": "匹配字面量 + 绑定未知值",
+          "code": "match value\n  \"+\" => return ok(Operator.Add)\n  \"-\" => return ok(Operator.Subtract)\n  other => return error(CalculatorError.UnknownOperator(other))\nend"
+        },
+        {
+          "file": "解构变体载荷 + 列表模式",
+          "code": "// 解构带字段的变体：\nmatch problem\n  CalculatorError.InvalidNumber(value) =>\n    return \"invalid number: \" + value\n  CalculatorError.FileTooLarge(limit) =>\n    return \"file too large\"\nend\n\n// 固定长度列表模式：同时校验参数个数并绑定三个参数。\nmatch arguments\n  [left_text, operator_text, right_text] =>\n    // ...\n  _ =>\n    return error(CalculatorError.InvalidArguments)\nend"
+        }
+      ],
+      "notes": [
+        "分支写成 <b>模式 =&gt; 表达式/语句</b>。",
+        "<b>if</b> 写在模式后是 guard，只有条件为真才进入。",
+        "<b>_</b> 是通配，兜住其余所有情况。",
+        "带载荷的变体用 <b>变体名(绑定名)</b> 把字段解出来。"
+      ]
+    },
+    {
+      "id": "result",
+      "title": "Result 与 try",
+      "intro": "Sico 不用异常表达可预期失败，而是用 <code class=\"inline\">Result&lt;T, E&gt;</code>。<code class=\"inline\">try</code> 是它的语法糖：失败就立刻把同类型错误返回给调用者。",
+      "cards": [
+        {
+          "file": "显式处理 ok / error",
+          "code": "fn parse_number(value: Text) -> Result<Number, CalculatorError>\n  match Number.parse(value)\n    ok(number) => return ok(number)\n    error(_) => return error(CalculatorError.InvalidNumber(value))\n  end\nend"
+        },
+        {
+          "file": "try：失败即提前返回",
+          "code": "[left_text, operator_text, right_text] =>\n  // try 在失败时立即把同类型错误返回给调用者\n  let left = try parse_number(left_text)\n  let operator = try parse_operator(operator_text)\n  let right = try parse_number(right_text)\n  let result = try calculate(left, operator, right)\n  return ok(result.to_text())"
+        }
+      ],
+      "notes": [
+        "<b>Result&lt;T, E&gt;</b> 有两个变体：<b>ok(T)</b> 和 <b>error(E)</b>。",
+        "<b>let x = try f()</b>：f 失败就整体返回错误，成功就把值绑定给 x。",
+        "错误类型是正式的 enum，不是字符串——业务逻辑不依赖显示文案。"
+      ]
+    },
+    {
+      "id": "control",
+      "title": "控制流：if / for / var",
+      "intro": "默认绑定是<strong>不可变</strong>的（<code class=\"inline\">let</code>）。需要重新赋值时才用 <code class=\"inline\">var</code>。",
+      "cards": [
+        {
+          "file": "for 循环 + var 累加 + if 分支",
+          "code": "var characters = 0\nvar words = 0\nvar bytes = 0\n\nfor chunk in reader.text_chunks()\n  bytes += chunk.byte_length\n  if bytes > max_bytes\n    return error(WordCountError.FileTooLarge(max_bytes))\n  end\n\n  characters += chunk.graphemes().count()\n  words += chunk.words().count()\nend"
+        }
+      ],
+      "notes": [
+        "<b>let</b> 绑定不可变；<b>var</b> 才可变。",
+        "<b>for x in 集合 ... end</b> 遍历。",
+        "<b>if 条件 ... end</b>，块同样用 end 收尾。",
+        "<b>+=</b> 等复合赋值可用。"
+      ]
+    },
+    {
+      "id": "with",
+      "title": "with 资源管理",
+      "intro": "需要确定性清理的资源（比如文件句柄）用 <code class=\"inline\">with</code>：无论正常返回、提前返回错误还是取消，资源都会被关闭。",
+      "cards": [
+        {
+          "file": "examples/word-count/candidate-a.sico",
+          "code": "// with 保证 reader 在返回错误或取消时仍被关闭。\nfn count_file(file: ReadFile, max_bytes: Int) -> Result<Counts, WordCountError>\n  with reader = try file.open_text()\n    var bytes = 0\n    for chunk in reader.text_chunks()\n      bytes += chunk.byte_length\n      if bytes > max_bytes\n        return error(WordCountError.FileTooLarge(max_bytes))\n      end\n      // ... 处理 chunk\n    end\n    return ok(Counts(\n      characters: characters,\n      words: words,\n      lines: lines,\n      bytes: bytes,\n    ))\n  end\nend"
+        }
+      ],
+      "notes": [
+        "<b>with 资源 = 表达式 ... end</b>：把资源的生命周期圈在这个块里。",
+        "提前 <b>return</b> 或错误都会触发清理，不需要手写 close。"
+      ]
+    },
+    {
+      "id": "side-effects",
+      "title": "副作用边界",
+      "intro": "Sico 鼓励把<strong>纯逻辑</strong>和<strong>副作用</strong>分开。业务逻辑写成不碰外界的纯函数，控制台/文件/网络这些副作用集中在 <code class=\"inline\">main</code> 或明确的边界函数里。",
+      "cards": [
+        {
+          "file": "main 是副作用边界",
+          "code": "// main 是副作用边界：纯逻辑在 run 中，控制台写入只发生在这里。\nfn main(arguments: List<Text>) -> Unit\n  match run(arguments)\n    ok(output) => console.write_line(output)\n    error(problem) => console.write_error(error_message(problem))\n  end\nend"
+        }
+      ],
+      "notes": [
+        "<b>run</b> 算出结果但不打印；<b>main</b> 只负责把结果写到控制台。",
+        "能力（console / filesystem / ui / ...）都通过 <b>use</b> 显式导入，默认最小权限。"
+      ]
+    },
+    {
+      "id": "run-sapp",
+      "title": "运行 .sapp 应用",
+      "intro": "Sico 的应用打包成 <code class=\"inline\">.sapp</code>（deterministic package），由独立的 <b>sico-app</b> 工具验证、授权、运行。编译器 <code class=\"inline\">sico</code> 和打包器 <code class=\"inline\">sico-app</code> 是两个不同的可执行文件。",
+      "cards": [
+        {
+          "file": "从源码到可运行应用：sico-app dev（最短路径）",
+          "code": "// dev = 编译 + 打包 + 以本地开发信任运行单个源文件\nsico-app dev hello.sico\n\n// 需要某个能力时显式授予（默认最小权限，逐项 grant）：\nsico-app dev hello.sico --grant console\n\n// 保留中间产物（Component + .sapp）便于检查：\nsico-app dev hello.sico --keep-artifacts"
+        },
+        {
+          "file": "分步：build → pack → run",
+          "code": "// 1) 编译成 WebAssembly Component\nsico build --profile script-v0 hello.sico\n\n// 2) 把 Component 打包成 .sapp\nsico-app pack hello.component.wasm -o hello.sapp --app-id demo.hello --app-version 0.1.0\n\n// 3) 检查 .sapp（不执行）\nsico-app inspect hello.sapp --json\n\n// 4) 运行 .sapp（验证 + 授权 + 执行）\nsico-app run hello.sapp --allow-unsigned-dev --grant console"
+        }
+      ],
+      "notes": [
+        "<b>sico-app</b> 有五个子命令：<b>dev / pack / run / inspect / compose</b>。",
+        "<b>dev</b> 是开发最短路径：一条命令完成编译→打包→以本地信任运行。",
+        "<b>run</b> 默认拒绝未签名包；本地开发用 <b>--allow-unsigned-dev</b> 进入显式开发信任模式。",
+        "能力是<strong>默认拒绝、逐项授予</strong>的：每个 <b>--grant CAPABILITY</b> 只开一个能力，符合最小权限。",
+        "<b>compose</b> 用于把 Script Program Component 和版本化 Script Adapter 组装成可运行组件。"
+      ]
+    },
+    {
+      "id": "install-windows",
+      "title": "安装 Windows Host",
+      "intro": "Windows 上的 Host 通过仓库里的 <code class=\"inline\">tools/install-windows.ps1</code> 安装。它会把 <code class=\"inline\">sico.exe</code>、<code class=\"inline\">sico-app.exe</code> 和 Runtime <code class=\"inline\">wasmtime.exe</code> 装到目标目录并把 bin 加入 PATH。",
+      "cards": [
+        {
+          "file": "从解压后的 Sico SDK 运行安装器",
+          "code": "// 安装器必须从「已解压的 Sico SDK」运行——它需要 SDK 里的：\n//   bin/sico.exe\n//   bin/sico-app.exe\n//   runtime/wasmtime.exe\n\n// 默认：Install 动作 + User 范围（不需要管理员）\npowershell -ExecutionPolicy Bypass -File tools\\install-windows.ps1\n\n// 装到全机（Machine，需要管理员 PowerShell）\npowershell -ExecutionPolicy Bypass -File tools\\install-windows.ps1 -Scope Machine\n\n// 卸载\npowershell -ExecutionPolicy Bypass -File tools\\install-windows.ps1 -Action Uninstall"
+        },
+        {
+          "file": "验证安装",
+          "code": "// 打开一个「新的」终端（让更新的 PATH 生效），然后：\nsico --version\n\n// 安装成功会打印 SICO_INSTALL_OK、安装路径、以及新增的 PATH 条目。\n// Runtime 固定为 wasmtime 46.0.1，安装器会校验版本。"
+        }
+      ],
+      "notes": [
+        "安装器动作只有两个：<b>Install</b>（默认）和 <b>Uninstall</b>；范围 <b>User</b>（默认，免管理员）或 <b>Machine</b>（需管理员终端）。",
+        "安装器会先在一个临时 staging 目录校验 <code class=\"inline\">sico.exe --version</code> 和 <code class=\"inline\">wasmtime --version</code>，通过后才落到安装目录并更新 PATH。",
+        "Runtime 版本被钉在 <b>wasmtime 46.0.1</b>；版本不符安装会失败。",
+        "<b>必须从解压好的 SDK 目录运行</b>——缺 bin/sico.exe、bin/sico-app.exe 或 runtime/wasmtime.exe 会直接报错退出。",
+        "装完要<strong>开新终端</strong>，PATH 才会生效。"
+      ]
+    }
+  ]
+}
+</script>
+
+<!-- ============================================================
+     呈现层脚本：读取内容层 JSON，渲染 + 语法高亮 + 动效
+     ============================================================ -->
+<script>
+(function () {
+  "use strict";
+
+  var data = JSON.parse(document.getElementById("tutorial-data").textContent);
+
+  // ---- 极简 Sico 语法高亮（顺序敏感）----
+  var KEYWORDS = ["use","fn","end","return","match","let","var","if","for","in","with","try","ok","error","enum","record","newtype","sico","sico-app","cargo","rustup","wasmtime","powershell","git","winget"];
+  function esc(s) { return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+  // 用占位符代替尖括号生成标签，所有 token 正则跑完后再还原，
+  // 避免后续正则匹配到已生成的 HTML（如注释正则吃到 class="tk-cmt" 里的 //）。
+  var LT = "\u0001", GT = "\u0002";
+  function tag(cls, inner) { return LT + 'span class="' + cls + '"' + GT + inner + LT + "/span" + GT; }
+  var KWSET = {};
+  KEYWORDS.forEach(function (k) { KWSET[k] = true; });
+  // 单遍 tokenizer：一条主正则按出现顺序切 token，逐段分类输出。
+  // 后面的输出片段不再被任何正则二次扫描，根治「正则吃到自己生成的 HTML」。
+  function highlight(code) {
+    var src = esc(code);
+    var master = /(\/\/[^\n]*)|("(?:[^"\n]*)")|(\b\d+\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+    var out = "", last = 0, m;
+    while ((m = master.exec(src)) !== null) {
+      out += src.slice(last, m.index);
+      if (m[1] !== undefined) out += tag("tk-cmt", m[1]);
+      else if (m[2] !== undefined) out += tag("tk-str", m[2]);
+      else if (m[3] !== undefined) out += tag("tk-num", m[3]);
+      else {
+        var w = m[4];
+        if (KWSET[w]) out += tag("tk-kw", w);
+        else if (/^[A-Z]/.test(w)) out += tag("tk-type", w);
+        else if (src.slice(master.lastIndex).match(/^\s*\(/)) out += tag("tk-fn", w);
+        else out += w;
+      }
+      last = master.lastIndex;
+    }
+    out += src.slice(last);
+    return out.replace(/\u0001/g, "<").replace(/\u0002/g, ">");
+  }
+
+  // ---- 渲染 ----
+  var content = document.getElementById("content");
+  var tocList = document.getElementById("toc-list");
+
+  data.toc.forEach(function (t) {
+    var a = document.createElement("a");
+    a.href = "#" + t.id;
+    a.textContent = t.label;
+    a.dataset.target = t.id;
+    tocList.appendChild(a);
+  });
+
+  data.sections.forEach(function (sec) {
+    var s = document.createElement("section");
+    s.id = sec.id;
+    var h = document.createElement("h2");
+    h.textContent = sec.title;
+    s.appendChild(h);
+    var p = document.createElement("p");
+    p.innerHTML = sec.intro;
+    s.appendChild(p);
+
+    (sec.cards || []).forEach(function (c) {
+      var card = document.createElement("div");
+      card.className = "code-card";
+      var head = document.createElement("div");
+      head.className = "card-head";
+      var fname = document.createElement("span");
+      fname.textContent = c.file || "";
+      var btn = document.createElement("button");
+      btn.className = "copy-btn";
+      btn.textContent = "复制";
+      btn.addEventListener("click", function () {
+        navigator.clipboard.writeText(c.code).then(function () {
+          btn.textContent = "已复制";
+          btn.classList.add("done");
+          setTimeout(function () { btn.textContent = "复制"; btn.classList.remove("done"); }, 1500);
+        });
+      });
+      head.appendChild(fname);
+      head.appendChild(btn);
+      var pre = document.createElement("pre");
+      pre.innerHTML = highlight(c.code);
+      card.appendChild(head);
+      card.appendChild(pre);
+      s.appendChild(card);
+    });
+
+    (sec.notes || []).forEach(function (n) {
+      var d = document.createElement("div");
+      d.className = "note";
+      d.innerHTML = "• " + n;
+      s.appendChild(d);
+    });
+
+    content.appendChild(s);
+  });
+
+  // ---- 动效：滚动进入视口时淡入 + 导航高亮 ----
+  var cards = document.querySelectorAll(".code-card");
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("visible"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.1 });
+    cards.forEach(function (c) { io.observe(c); });
+
+    var links = tocList.querySelectorAll("a");
+    var sections = document.querySelectorAll("section");
+    var spy = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) {
+          links.forEach(function (l) { l.classList.toggle("active", l.dataset.target === e.target.id); });
+        }
+      });
+    }, { rootMargin: "-40% 0px -55% 0px" });
+    sections.forEach(function (s) { spy.observe(s); });
+  } else {
+    cards.forEach(function (c) { c.classList.add("visible"); });
+  }
+})();
+</script>
+</body>
+</html>

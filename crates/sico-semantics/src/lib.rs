@@ -980,6 +980,19 @@ fn analyze_function(
     // Close indices of open `while` regions, for break/continue validation.
     let mut open_loops: Vec<usize> = Vec::new();
     let region_closes = region_close_map(&function.body);
+    // RFC-0059: for-loop bindings are loop-scoped (RFC-0046 §3 D1). The
+    // build channel drops a for binding's cell at `end for`
+    // (`sico-ir::lower` `cells.remove(binding)`); the check channel must
+    // mirror it or a binding read after the loop passes `check` but is
+    // refused by `build`. `open_to_close` locates a for header's end;
+    // `for_binding_closes` maps that end to its binding name;
+    // `escaped_for_bindings` holds names that have left scope.
+    let open_to_close: BTreeMap<usize, usize> = region_closes
+        .iter()
+        .map(|(end_index, open_index)| (*open_index, *end_index))
+        .collect();
+    let mut for_binding_closes: BTreeMap<usize, String> = BTreeMap::new();
+    let mut escaped_for_bindings: BTreeSet<String> = BTreeSet::new();
     // RFC-0049 (STEP-0329): let-bound bindings keyed by their region's
     // `end` line — they become visible only after the region joins.
     let mut pending_let_binds: BTreeMap<usize, (String, Type)> = BTreeMap::new();
@@ -1065,6 +1078,10 @@ fn analyze_function(
                 };
                 if let Some(name) = line.tokens.get(1) {
                     locals.insert(name.text.clone(), binding_ty);
+                    // RFC-0059: remember which `end for` drops this binding.
+                    if let Some(close_index) = open_to_close.get(&line_index) {
+                        for_binding_closes.insert(*close_index, name.text.clone());
+                    }
                     for scope in &mut open_scopes {
                         scope.1.push(name.text.clone());
                     }
@@ -1215,6 +1232,15 @@ fn analyze_function(
                 }
                 if let Some(close) = region_closes.get(&line_index) {
                     open_loops.retain(|loop_close| *loop_close != line_index);
+                    // RFC-0059: drop the for binding at its `end`, mirroring
+                    // the build channel. Only for-loop bindings are removed:
+                    // `let` cells inside if/while persist in build (verified
+                    // 2026-11-20), so removing them here would create a new
+                    // check-rejects/build-accepts mismatch.
+                    if let Some(name) = for_binding_closes.remove(&line_index) {
+                        locals.remove(&name);
+                        escaped_for_bindings.insert(name);
+                    }
                     if let Some((_, names)) = open_scopes.iter().find(|(c, _)| c == close) {
                         for name in names {
                             locals.remove(name);
@@ -1225,6 +1251,61 @@ fn analyze_function(
             }
             _ => {}
         }
+        // RFC-0059 D2: a read of a for binding after its region closed is
+        // rejected here, matching the build channel's `unresolved value`.
+        // Scan only value-reading line kinds and only identifier tokens that
+        // are not the binding target positions (`let <name>` / `for <name>` /
+        // the LHS of `set`), so redeclarations stay legal. `set <name> = …`
+        // where `<name>` is escaped is intentionally reported (D3).
+        check_escaped_for_refs(line, &escaped_for_bindings, diagnostics);
+    }
+}
+
+/// RFC-0059: report a typed `E2029` for reads of for-loop bindings that left
+/// scope. Mirrors `sico-ir::lower`'s per-region `cells.remove(binding)` so the
+/// check and build channels agree on loop-scoped bindings (RFC-0046 §3 D1).
+fn check_escaped_for_refs(
+    line: &Line,
+    escaped: &BTreeSet<String>,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+) {
+    if escaped.is_empty() {
+        return;
+    }
+    let reading_kinds = matches!(
+        line.kind,
+        LineKind::Expression
+            | LineKind::Return
+            | LineKind::Set
+            | LineKind::While
+            | LineKind::If
+            | LineKind::For
+            | LineKind::Match
+    );
+    if !reading_kinds {
+        return;
+    }
+    for (index, token) in line.tokens.iter().enumerate() {
+        if token.kind != TokenKind::Identifier || !escaped.contains(&token.text) {
+            continue;
+        }
+        // Binding-target positions are not reads:
+        //   `let <name> …`  -> token 1
+        //   `for <name> in …` -> token 1
+        if matches!(line.kind, LineKind::Let | LineKind::For) && index == 1 {
+            continue;
+        }
+        push_diagnostic(
+            diagnostics,
+            "E2029",
+            "UNRESOLVED_NAME",
+            format!(
+                "name {} is not in scope after its for-loop end; bind into an outer variable with set before the loop closes",
+                token.text
+            ),
+            [("name", token.text.as_str())],
+            token.range,
+        );
     }
 }
 
@@ -1511,7 +1592,9 @@ fn region_close_map(body: &[Line]) -> BTreeMap<usize, usize> {
     let mut closes = BTreeMap::new();
     for (index, line) in body.iter().enumerate() {
         match line.kind {
-            LineKind::While | LineKind::If | LineKind::Match => {
+            // RFC-0059: `For` included so a for header's `end` maps back to
+            // it, letting check mirror the build channel's loop-scoped drop.
+            LineKind::While | LineKind::If | LineKind::Match | LineKind::For => {
                 opens.push((line.depth, index));
             }
             LineKind::End => {
