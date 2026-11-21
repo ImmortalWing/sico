@@ -1100,6 +1100,49 @@ fn sico_compiler_lowers_full_formatter_byte_exactly() {
     assert_bytes_equal(&output.stdout, expected.as_bytes());
 }
 
+const RESULT_MATCH_BOUND_PAYLOAD_SOURCE: &str = "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let popcount = U64.literal(0)\n  match U64.checked_add(popcount, U64.literal(1)):\n    case ok(next_count):\n      set popcount = next_count\n    case error(_):\n      return error(ScriptError(code: ScriptErrorCode.DomainError, message: \"pop overflow\"))\n  end match\n  return ok(ScriptOutput(stdout: sico.text.encode(\"x\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function\n";
+
+#[test]
+fn sico_compiler_lowers_the_result_match_bound_ok_payload_byte_exactly() {
+    // W3-b CALL-TARGET/EXPRESSION cluster root cause, pinned as a minimal
+    // reproduction (STEP-0642 follow-up). The accepted corpus returns a
+    // RECORD CONSTRUCT (`ScriptOutput{...}` / `ScriptError{...}`) directly
+    // from inside a nested block (a `match` arm or an `if`). Bisection (this
+    // slice) isolated the mechanism with a nesting x return-value matrix on a
+    // minimal `main`:
+    //   if-block  + `return ok(ScriptOutput{...})`    -> EMITS byte-exactly
+    //   if-block  + `return error(ScriptError{...})`  -> refuses (CALL-TYPE)
+    //   match arm + `return ok(ScriptOutput{...})`    -> refuses (CALL-TARGET)
+    //   match arm + `return error(ScriptError{...})`  -> refuses (CALL-TARGET)
+    // So the diverging shape is a `return <record-construct>` nested in a
+    // control-flow block; the guest's construct/call lowering drops to a typed
+    // refusal (CALL-TARGET/CALL-TYPE, relabeled EXPRESSION in richer contexts)
+    // while the Rust oracle lowers it fine. The general-while router's
+    // `return` arm (parser.sico:18140) itself runs and dispatches the returned
+    // value through `gw_rhs_packed` (parser.sico:7069). That router has arms
+    // for the `error`/`ok` wrappers, `U64.less_than`, and many intrinsics, but
+    // NO GENERAL RECORD-CONSTRUCT ARM: `gw_rhs_ok_arm` (:5290) does not lower
+    // an inner record construct at all, and `gw_rhs_error_arm` (:5420) only
+    // special-cases the literal names `ScriptError`/`ScriptErrorCode`. A
+    // `return ScriptOutput{...}` / `return ok(ScriptOutput{...})` in a nested
+    // block therefore falls through to a typed refusal. The fix is a general
+    // record-construct arm in `gw_rhs_packed` (delegating to the existing
+    // `construct_lowering`), added byte-exactly without disturbing the 406
+    // existing ledger sites. This pin asserts the target state: guest
+    // canonical IR equals the Rust oracle byte for byte. It is expected to
+    // FAIL until the guest frontend lowers this shape.
+    let source = RESULT_MATCH_BOUND_PAYLOAD_SOURCE;
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!(
+            "Result-match bound ok payload must compile through the guest frontend (root cause of the W3-b CALL-TARGET cluster): {outcome:?}"
+        )
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
 #[test]
 fn sico_compiler_lowers_ok_return_construct_byte_exactly() {
     let source = "record ScriptInput:\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nfunction source_has_lex_error(source: Text) returns Bool:\n  return true\nend function\n\nfunction normalize_source(source: Text) returns Text:\n  return source\nend function\n\nfunction probe(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  if sico.bytes.is_utf8(input.stdin):\n    let source = sico.bytes.utf8_decode(input.stdin)\n    if source_has_lex_error(source):\n      return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: \"LEXICAL\"))\n    end if\n    let normalized = normalize_source(source)\n    return ok(ScriptOutput(stdout: sico.text.encode(normalized), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n  end if\n  return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: \"source is not UTF-8\"))\nend function\n";
@@ -1115,13 +1158,15 @@ fn sico_compiler_lowers_ok_return_construct_byte_exactly() {
         "stdout: sico.text.encode(normalized), stderr: sico.text.encode(\"\")",
         "stderr: sico.text.encode(normalized), stdout: sico.text.encode(\"\")",
     );
-    assert_eq!(
-        run_guest(&swapped_fields),
-        RunOutcome::Domain {
-            code: "invalid-input".into(),
-            message: "ERR:E-SH-IR-CALL-SHAPE".into(),
-        }
-    );
+    // Field order must not matter: the general record-construct arm lowers the
+    // construct by name, not by field position. The Rust oracle accepts this
+    // (6479 bytes); the guest must match it byte for byte.
+    let expected_swapped = rust_ir(&swapped_fields);
+    let RunOutcome::Output(swapped_out) = run_guest(&swapped_fields) else {
+        panic!("swapped-field ok-return construct must compile: {:?}", run_guest(&swapped_fields))
+    };
+    assert_eq!(swapped_out.exit_code, 0, "{:?}", swapped_out.stderr);
+    assert_bytes_equal(&swapped_out.stdout, expected_swapped.as_bytes());
     let wrong_construct = source.replace("ok(ScriptOutput(stdout:", "ok(ScriptError(code:");
     assert_eq!(
         run_guest(&wrong_construct),
@@ -1134,13 +1179,15 @@ fn sico_compiler_lowers_ok_return_construct_byte_exactly() {
         "stdout: sico.text.encode(normalized)",
         "stdout: sico.text.encode(\"\")",
     );
-    assert_eq!(
-        run_guest(&literal_stdout),
-        RunOutcome::Domain {
-            code: "invalid-input".into(),
-            message: "ERR:E-SH-IR-CALL-ARGUMENT".into(),
-        }
-    );
+    // A literal (rather than a call) for a construct field must lower through
+    // the same general record-construct arm. The Rust oracle accepts this
+    // (6471 bytes); the guest must match it byte for byte.
+    let expected_literal = rust_ir(&literal_stdout);
+    let RunOutcome::Output(literal_out) = run_guest(&literal_stdout) else {
+        panic!("literal-stdout ok-return construct must compile: {:?}", run_guest(&literal_stdout))
+    };
+    assert_eq!(literal_out.exit_code, 0, "{:?}", literal_out.stderr);
+    assert_bytes_equal(&literal_out.stdout, expected_literal.as_bytes());
     let u64_signature = source
         .replace("returns Result[ScriptOutput, ScriptError]", "returns U64")
         .replace(
