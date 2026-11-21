@@ -7068,6 +7068,7 @@ end function
 
 function gw_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, line_end: U64, expr_start: U64, line_end_offset: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
   let __h218 = U64.literal(0)
+  let grc_err = ""
   let ger_r = ""
   let ger_len = U64.literal(0)
   if is_word(word_at(words, receiver_idx), "error"):
@@ -7075,7 +7076,11 @@ function gw_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_id
     set ger_len = sico.text.length(ger_r)
   end if
   if U64.less_than(U64.literal(0), ger_len):
-    return ger_r
+    if sico.text.starts_with(ger_r, "ERR:"):
+      set grc_err = ger_r
+    else:
+      return ger_r
+    end if
   end if
   let gow_r = ""
   let gow_len2 = U64.literal(0)
@@ -7084,7 +7089,11 @@ function gw_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_id
     set gow_len2 = sico.text.length(gow_r)
   end if
   if U64.less_than(U64.literal(0), gow_len2):
-    return gow_r
+    if sico.text.starts_with(gow_r, "ERR:"):
+      set grc_err = gow_r
+    else:
+      return gow_r
+    end if
   end if
   if is_word(word_at(words, receiver_idx), "U64"):
     let glv_arm_dot = next_index(receiver_idx, line_end)
@@ -7360,11 +7369,223 @@ function gw_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_id
     set gpc_out = sico.text.concat(gpc_out, gpc_pieces)
     return gpc_out
   end if
+  let grc_arm = gw_record_construct_rhs_packed(words, src, name_idx, receiver_idx, line_end, expr_start, cell_names, cell_locals, parameter_count, base)
+  if sico.text.starts_with(grc_arm, "ERR:"):
+    return grc_arm
+  end if
+  let grc_arm_len = sico.text.length(grc_arm)
+  if U64.less_than(U64.literal(0), grc_arm_len):
+    return grc_arm
+  end if
+  if U64.less_than(U64.literal(0), sico.text.length(grc_err)):
+    return grc_err
+  end if
   let gws_multi_next = next_index(receiver_idx, line_end)
   if U64.less_than(gws_multi_next, line_end):
     return gw_rhs_multi_pack(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base)
   end if
   return gw_rhs_single_pack(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base)
+end function
+
+// The `Result[T, E]` variant's payload type name (`ok` -> T, `error` -> E),
+// or "" when the function does not return exactly `Result[<name>, <name>]`.
+// This keeps the general record-construct arm fail-closed against the Rust
+// oracle's `ok(payload)` / `error(payload)` payload-type check: a payload
+// whose record name does not match the arm's declared payload type must not
+// be lowered (e.g. `ok(ScriptError{...})` in a `Result[ScriptOutput, ...]`
+// function).
+function result_variant_named_type(words: List[Text], name_idx: U64, variant: Text) returns Text:
+  let rvn_words_len = sico.list.length(words)
+  let rvn_i = next_index(name_idx, rvn_words_len)
+  let rvn_limit = line_end(words, name_idx)
+  while U64.less_than(rvn_i, rvn_limit):
+    if is_word(word_at(words, rvn_i), "returns"):
+      let rvn_type_idx = next_index(rvn_i, rvn_limit)
+      if is_word(word_at(words, rvn_type_idx), "Result"):
+        let rvn_bracket = next_index(rvn_type_idx, rvn_limit)
+        if is_word(word_at(words, rvn_bracket), "["):
+          let rvn_ok_idx = next_index(rvn_bracket, rvn_limit)
+          let rvn_comma = next_index(rvn_ok_idx, rvn_limit)
+          let rvn_err_idx = next_index(rvn_comma, rvn_limit)
+          let rvn_close = next_index(rvn_err_idx, rvn_limit)
+          if is_word(word_at(words, rvn_comma), ","):
+            if is_word(word_at(words, rvn_close), "]"):
+              if is_word(variant, "ok"):
+                return word_at(words, rvn_ok_idx)
+              end if
+              if is_word(variant, "error"):
+                return word_at(words, rvn_err_idx)
+              end if
+            end if
+          end if
+        end if
+      end if
+      return ""
+    end if
+    set rvn_i = next_index(rvn_i, rvn_limit)
+  end while
+  return ""
+end function
+
+// True when the function's declared return type is exactly `record_name`
+// (a bare record return, not a `Result[...]` wrap). A bare record construct
+// in a `Result`-returning function is a type error and must not be lowered.
+function return_named_type_is(words: List[Text], name_idx: U64, record_name: Text) returns Bool:
+  let rnt_words_len = sico.list.length(words)
+  let rnt_i = next_index(name_idx, rnt_words_len)
+  let rnt_limit = line_end(words, name_idx)
+  while U64.less_than(rnt_i, rnt_limit):
+    if is_word(word_at(words, rnt_i), "returns"):
+      let rnt_type_idx = next_index(rnt_i, rnt_limit)
+      if is_word(word_at(words, rnt_type_idx), record_name):
+        return true
+      end if
+      return false
+    end if
+    set rnt_i = next_index(rnt_i, rnt_limit)
+  end while
+  return false
+end function
+
+// The W3-b CALL-TARGET/CALL-TYPE/EXPRESSION cluster root cause: a
+// `return <record construct>` (bare `RecordName{...}` or wrapped in
+// `ok(...)` / `error(...)`) nested inside a control-flow block was refused by
+// the guest frontend because `gw_rhs_ok_arm` / `gw_rhs_error_arm` only lower
+// the specific ScriptOutput/ScriptError field patterns, and no general
+// record-construct arm existed. This arm delegates to the existing
+// `construct_lowering` and repacks its `instructions\n<result>` output into
+// the four-line `count\nvalue\nty\npieces` pack the `return` arm consumes.
+// It only fires for the shapes it can lower byte-exactly against the Rust
+// oracle; every other receiver returns "" so the existing fallback arms keep
+// their behavior.
+function gw_record_construct_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, line_end: U64, expr_start: U64, cell_names: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
+  let grc_n = sico.list.length(words)
+  let grc_word = word_at(words, receiver_idx)
+  let grc_wrapped = ""
+  let grc_record_idx = receiver_idx
+  if is_word(grc_word, "ok"):
+    set grc_wrapped = "ok"
+    set grc_record_idx = next_index(next_index(receiver_idx, grc_n), grc_n)
+  end if
+  if is_word(grc_word, "error"):
+    set grc_wrapped = "error"
+    set grc_record_idx = next_index(next_index(receiver_idx, grc_n), grc_n)
+  end if
+  let grc_record_name = word_at(words, grc_record_idx)
+  if record_declared(words, grc_record_name):
+    let grc_open = next_index(grc_record_idx, grc_n)
+    if is_word(word_at(words, grc_open), "("):
+      let grc_close = matching_close(words, grc_open, line_end)
+      let grc_outer = grc_close
+      let grc_payload_ok = false
+      if is_word(grc_wrapped, ""):
+        if return_named_type_is(words, name_idx, grc_record_name):
+          if U64.equal(next_index(grc_close, line_end), line_end):
+            set grc_payload_ok = true
+          end if
+        end if
+      else:
+        let grc_payload_type = result_variant_named_type(words, name_idx, grc_wrapped)
+        if is_word(grc_payload_type, grc_record_name):
+          set grc_outer = next_index(grc_close, line_end)
+          if U64.equal(next_index(grc_outer, line_end), line_end):
+            set grc_payload_ok = true
+          end if
+        end if
+      end if
+      if grc_payload_ok:
+        let grc_anchor_offset = word_span_offset(words, src, expr_start, receiver_idx, grc_record_idx)
+        let grc_body = construct_lowering(words, src, name_idx, parameter_count, grc_record_idx, grc_close, base, grc_record_idx, grc_anchor_offset, cell_names, cell_locals, "")
+        if sico.text.starts_with(grc_body, "ERR:"):
+          return grc_body
+        end if
+        let grc_parts = sico.text.split_lines(grc_body)
+        let grc_instructions = word_at(grc_parts, U64.literal(0))
+        let grc_result = gw_decimal_value(word_at(grc_parts, U64.literal(1)))
+        let grc_ty = "{\"kind\":\"named\",\"data\":\""
+        set grc_ty = sico.text.concat(grc_ty, grc_record_name)
+        set grc_ty = sico.text.concat(grc_ty, "\"}")
+        let grc_count = grc_result
+        match U64.checked_sub(grc_result, base):
+          case ok(grc_diff):
+            set grc_count = grc_diff
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        if is_word(grc_wrapped, ""):
+          match U64.checked_add(grc_count, U64.literal(1)):
+            case ok(grc_total):
+              set grc_count = grc_total
+            case error(_):
+              return "ERR:E-SH-IR-RANGE"
+          end match
+          let grc_bpack = sico.text.concat(sico.u64.to_text(grc_count), "\n")
+          set grc_bpack = sico.text.concat(grc_bpack, sico.u64.to_text(grc_result))
+          set grc_bpack = sico.text.concat(grc_bpack, "\n")
+          set grc_bpack = sico.text.concat(grc_bpack, grc_ty)
+          set grc_bpack = sico.text.concat(grc_bpack, "\n")
+          let grc_bpieces = grc_instructions
+          if U64.equal(sico.text.length(grc_bpieces), U64.literal(0)):
+            set grc_bpieces = "-"
+          end if
+          set grc_bpack = sico.text.concat(grc_bpack, grc_bpieces)
+          return grc_bpack
+        end if
+        let grc_result_ty = script_result_return_json(words, name_idx)
+        if U64.equal(sico.text.length(grc_result_ty), U64.literal(0)):
+          return "ERR:E-SH-IR-CALL-TYPE"
+        end if
+        let grc_wrap_result = grc_result
+        match U64.checked_add(grc_result, U64.literal(1)):
+          case ok(grc_wrap_sum):
+            set grc_wrap_result = grc_wrap_sum
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        let grc_wrap_end = word_span_offset(words, src, expr_start, receiver_idx, grc_outer)
+        match U64.checked_add(grc_wrap_end, U64.literal(1)):
+          case ok(grc_wrap_end_off):
+            set grc_wrap_end = grc_wrap_end_off
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        let grc_wrap = "{\"result\":"
+        set grc_wrap = sico.text.concat(grc_wrap, sico.u64.to_text(grc_wrap_result))
+        set grc_wrap = sico.text.concat(grc_wrap, ",\"ty\":")
+        set grc_wrap = sico.text.concat(grc_wrap, grc_result_ty)
+        set grc_wrap = sico.text.concat(grc_wrap, ",\"operation\":{\"op\":\"variant\",\"data\":{\"name\":\"")
+        set grc_wrap = sico.text.concat(grc_wrap, grc_wrapped)
+        set grc_wrap = sico.text.concat(grc_wrap, "\",\"payload\":[")
+        set grc_wrap = sico.text.concat(grc_wrap, sico.u64.to_text(grc_result))
+        set grc_wrap = sico.text.concat(grc_wrap, "]}},\"range\":{\"start\":")
+        set grc_wrap = sico.text.concat(grc_wrap, sico.u64.to_text(expr_start))
+        set grc_wrap = sico.text.concat(grc_wrap, ",\"end\":")
+        set grc_wrap = sico.text.concat(grc_wrap, sico.u64.to_text(grc_wrap_end))
+        set grc_wrap = sico.text.concat(grc_wrap, "}}")
+        match U64.checked_add(grc_count, U64.literal(2)):
+          case ok(grc_total):
+            set grc_count = grc_total
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        let grc_wpack = sico.text.concat(sico.u64.to_text(grc_count), "\n")
+        set grc_wpack = sico.text.concat(grc_wpack, sico.u64.to_text(grc_wrap_result))
+        set grc_wpack = sico.text.concat(grc_wpack, "\n")
+        set grc_wpack = sico.text.concat(grc_wpack, grc_result_ty)
+        set grc_wpack = sico.text.concat(grc_wpack, "\n")
+        let grc_wpieces = grc_instructions
+        if U64.equal(sico.text.length(grc_wpieces), U64.literal(0)):
+          set grc_wpieces = grc_wrap
+        else:
+          set grc_wpieces = sico.text.concat(grc_wpieces, ",")
+          set grc_wpieces = sico.text.concat(grc_wpieces, grc_wrap)
+        end if
+        set grc_wpack = sico.text.concat(grc_wpack, grc_wpieces)
+        return grc_wpack
+      end if
+    end if
+  end if
+  return ""
 end function
 
 function gw_rhs_multi_pack(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, line_end: U64, expr_start: U64, line_end_offset: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
@@ -11426,7 +11647,36 @@ function construct_expression_kind(words: List[Text], name_idx: U64, parameter_c
       return ""
     end if
   end if
-  return construct_intrinsic_kind(words, expr_first, expr_end)
+  let cek_intr_kind = construct_intrinsic_kind(words, expr_first, expr_end)
+  if U64.less_than(U64.literal(0), sico.text.length(cek_intr_kind)):
+    return cek_intr_kind
+  end if
+  if is_word(word_at(words, expr_first), "I64"):
+    if is_word(word_at(words, cek_second), "."):
+      if is_word(word_at(words, cek_third), "literal"):
+        if is_word(word_at(words, next_index(cek_third, expr_end)), "("):
+          return "i64"
+        end if
+      end if
+    end if
+  end if
+  if is_word(word_at(words, expr_first), "U64"):
+    if is_word(word_at(words, cek_second), "."):
+      if is_word(word_at(words, cek_third), "literal"):
+        if is_word(word_at(words, next_index(cek_third, expr_end)), "("):
+          return "u64"
+        end if
+      end if
+    end if
+  end if
+  let cek_call_open = next_index(expr_first, expr_end)
+  if is_word(word_at(words, cek_call_open), "("):
+    let cek_callee = function_declaration_index(words, word_at(words, expr_first))
+    if U64.less_than(cek_callee, sico.list.length(words)):
+      return declared_return_kind(words, next_index(cek_callee, sico.list.length(words)))
+    end if
+  end if
+  return ""
 end function
 
 function construct_user_call_parts(words: List[Text], src: Bytes, name_idx: U64, expr_first: U64, expr_end: U64, result_id: U64, anchor_idx: U64, anchor_offset: U64) returns Text:
@@ -12044,6 +12294,17 @@ function construct_lowering(words: List[Text], src: Bytes, name_idx: U64, parame
         let cl_field_record_len = sico.text.length(cl_field_record)
         if U64.equal(cl_field_record_len, U64.literal(0)):
           return "ERR:E-SH-IR-CONSTRUCT-FIELD"
+        end if
+        let cl_field_kind = record_field_kind(words, cl_record_name, cl_field_name)
+        let cl_value_kind = construct_expression_kind(words, name_idx, parameter_count, cl_value_first, cl_seg_end, cl_value_first)
+        if U64.less_than(U64.literal(0), sico.text.length(cl_field_kind)):
+          if U64.less_than(U64.literal(0), sico.text.length(cl_value_kind)):
+            if is_word(cl_field_kind, cl_value_kind):
+              let cl_kind_ok = true
+            else:
+              return "ERR:E-SH-IR-CALL-TYPE"
+            end if
+          end if
         end if
         if U64.less_than(U64.literal(0), sico.text.length(cl_value_json)):
           if U64.less_than(U64.literal(0), cl_emitted):
@@ -22608,26 +22869,38 @@ function scalar_ir(words: List[Text], src: Bytes) returns Text:
                       let casm_route_ok_case = next_index(line_end(words, casm_route_m), n)
                       let casm_route_set = next_index(line_end(words, casm_route_ok_case), n)
                       if is_word(word_at(words, casm_route_set), "set"):
-                        let casm_json = checked_arithmetic_set_match_ir(words, src, name_idx, body_from, body_end_word, fn_start, function_ordinal, return_type_kind, parameter_count)
-                        if sico.text.starts_with(casm_json, "ERR:"):
-                          return casm_json
+                        // The checked-arithmetic emitter only supports scalar
+                        // (u64/i64) returning functions; a Result/record/enum
+                        // return must fall through to the general while path.
+                        let casm_scalar_ret = false
+                        if is_word(return_type_kind, "u64"):
+                          set casm_scalar_ret = true
                         end if
-                        set function_chunks = sico.arena.push_chunk(function_chunks, casm_json)
-                        let casm_end_function_offset = gw_find_code_text(src, "end function", fn_start)
-                        let casm_fn_end = fn_start
-                        match U64.checked_add(casm_end_function_offset, U64.literal(13)):
-                          case ok(casm_after_end_function):
-                            set casm_fn_end = casm_after_end_function
-                          case error(_):
-                            return "ERR:E-SH-IR-RANGE"
-                        end match
-                        if U64.less_than(source_len, casm_fn_end):
-                          set casm_fn_end = source_len
+                        if is_word(return_type_kind, "i64"):
+                          set casm_scalar_ret = true
                         end if
-                        set source_cursor = casm_fn_end
-                        set i = body_end_word
-                        set prev = "function"
-                        continue
+                        if casm_scalar_ret:
+                          let casm_json = checked_arithmetic_set_match_ir(words, src, name_idx, body_from, body_end_word, fn_start, function_ordinal, return_type_kind, parameter_count)
+                          if sico.text.starts_with(casm_json, "ERR:"):
+                            return casm_json
+                          end if
+                          set function_chunks = sico.arena.push_chunk(function_chunks, casm_json)
+                          let casm_end_function_offset = gw_find_code_text(src, "end function", fn_start)
+                          let casm_fn_end = fn_start
+                          match U64.checked_add(casm_end_function_offset, U64.literal(13)):
+                            case ok(casm_after_end_function):
+                              set casm_fn_end = casm_after_end_function
+                            case error(_):
+                              return "ERR:E-SH-IR-RANGE"
+                          end match
+                          if U64.less_than(source_len, casm_fn_end):
+                            set casm_fn_end = source_len
+                          end if
+                          set source_cursor = casm_fn_end
+                          set i = body_end_word
+                          set prev = "function"
+                          continue
+                        end if
                       end if
                     end if
                 end if
