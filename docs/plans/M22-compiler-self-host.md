@@ -655,7 +655,7 @@ arise from self-hosting.
 
 Validation-host note: STEP-0254 used the pinned Windows MSVC cache. STEP-0280
 subsequently provisioned the local Windows GNU path and ran the real runner
-with `1.98.0-x86_64-pc-windows-gnu` plus the repository-local
+with `1.100.0-x86_64-pc-windows-gnu` plus the repository-local
 `target/tooling/msys2-binutils/mingw64/bin` gcc/dlltool. Reproduce with the
 commands in [the M22 handoff](../handoff-m22.md) §4 and report the actual
 toolchain/runner used; toolchain setup is not a product support claim.

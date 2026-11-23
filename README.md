@@ -19,7 +19,7 @@ sico --version
 
 SDK ZIP 内仍保留 `install-windows.cmd/.ps1`，供自动化、机器级安装和卸载使用。详见[安装与构建](./docs/user-guide/INSTALLATION.md)。
 
-从源码开发时，安装 Git、Rust `1.98.0` 与 PowerShell，然后在仓库根目录执行：
+从源码开发时，安装 Git、Rust `1.100.0` 与 PowerShell，然后在仓库根目录执行：
 
 ```powershell
 cargo build --locked --release -p sico-cli -p sico-app-cli
@@ -109,3 +109,36 @@ sico-app run --allow-unsigned-dev hello.sapp
 - [项目状态与审计记录](./docs/README.md)
 
 根 README 与用户手册只描述当前 `main` 的可执行界面；历史设计与旧命令请从归档分支读取。
+
+## 常用名词解释
+
+术语本身保留英文（它们是稳定的公开标识符），解释用简短中文。
+
+### 产品概念
+
+- **Sico** — Simple Coding，一门面向 AI 理解、生成、检查和修复代码的编程语言。
+- **Component**（组件）— WebAssembly Component 模型的可运行单元，Sico 的编译产物。
+- **WIT** — WebAssembly Interface Types，定义组件接口的语言。
+- **`.sapp`** — Sico 应用包：打包后的可运行应用，含 Component、签名与元数据。
+- **Runtime** — 执行 Component 的运行时，管理 Store 生命周期、限额、调度与取消。
+- **Host**（宿主）— 提供外部能力（存储、HTTP、UI、输入等）的进程侧；授权显式、最小权限、默认拒绝。
+- **`sico` / `sico-app`** — 编译器命令 / 应用打包与执行命令，二者模块边界不同。
+- **授权（capability）** — 外部效应的显式授权；标准库 helper 只能收窄或组合，不可放宽绕过底层 provider。
+
+### 开发与项目概念
+
+- **里程碑 M0–M26** — 项目阶段。M0–M13 为语言基础（已完成），M14+ 为宿主/应用层。
+- **STEP-xxxx** — 单步执行记录，每步唯一编号；非平凡工作必须对应唯一 STEP 与可复现验证器。
+- **RFC** — Request for Comments，语言 / WIT / 诊断合同的提案与冻结。
+- **ADR** — Architecture Decision Record，跨组件 / 跨平台架构决策记录。
+- **出口门（gate）** — 里程碑完成的逐门判据；每道门要有证据与明确的 GO / NO-GO 审计。
+- **oracle（基准实现）** — 参考实现（Rust 前端 / IR 验证器 / 后端），guest 输出与之逐字节比较。
+- **self-host / 自举** — 用 Sico 编译 Sico（M22），目标是 `A == B == C` 固定点。
+- **IR / canonical IR** — 类型化中间表示；canonical IR 是规范化形式，用于逐字节比较。
+- **HIR** — 无类型结构中间表示，带源码映射。
+- **ledger / 账本** — 冻结的站点/词表覆盖记录，逐站记录判定结果。
+- **corpus / 语料** — 冻结的语言测试集（当前 235 条，全部 strict）。
+- **census / 普查** — 统计工具及其冻结工件。
+- **waiver / 豁免** — 已登记的偏差（如 `DIVERGENCE_WAIVER`），须显式登记、不默许。
+- **fuel** — 执行燃料，用于预算计量；M22 出口不以上调限额追认。
+- **证据等级** — `internal-fixture` / `clean-room-consumer` / `external-pilot` / `production`，四类不可互换。

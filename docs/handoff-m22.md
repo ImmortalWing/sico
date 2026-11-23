@@ -1019,7 +1019,7 @@ selfhost_checker.rs rustfmt --check 绿。
 
 ## 5. 环境备忘
 
-- `RUSTUP_TOOLCHAIN=1.98.0-x86_64-pc-windows-gnu`；cargo =
+- `RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-gnu`；cargo =
   `$USERPROFILE/.cargo/bin/cargo.exe`；CLI 在 `target/debug/sico.exe`。
 - runner 测试仓本机不可 cargo 构建（gcc/dlltool 缺失；self-contained 的
   x86_64-w64-mingw32-gcc 无 `as`，dlltool 无法建 import lib——勿再试）。
@@ -1052,7 +1052,7 @@ selfhost_checker.rs rustfmt --check 绿。
 
 ```powershell
 git status --short
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 $binutils = Join-Path (Get-Location) 'target\tooling\msys2-binutils\mingw64\bin'
 $env:Path = "$binutils;$env:Path"
 .\tools\validate-step-0245.ps1

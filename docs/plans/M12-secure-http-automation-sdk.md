@@ -1,20 +1,20 @@
-# M12 plan: Secure HTTP Provider and Automation SDK
+# M12 计划：安全 HTTP Provider 与自动化 SDK
 
-> - status: planned after M11 GO
+> - status: 计划于 M11 GO 之后
 > - created: 2026-07-19
 > - reordered: 2026-07-19
 > - phase: M12
 > - reserved steps: STEP-0111–0118
-> - entry requirement: M11 GO with bounded structured concurrency, plus M10 structured events, redaction and typed cancellation
-> - implementation boundary: HTTP/TLS/DNS/secrets are Host-provider responsibilities, not compiler responsibilities
+> - entry requirement: M11 GO，含受限结构化并发，外加 M10 结构化事件、脱敏与类型化取消
+> - implementation boundary: HTTP/TLS/DNS/secrets 属 Host-provider 职责，而非编译器职责
 
-## 1. Outcome
+## 1. 成果
 
-Make Sico useful for real production API automation without granting ambient network or secret access. A Script must be able to perform bounded HTTPS requests with certificate and hostname verification, safe DNS handling, streaming request/response bodies, explicit redirect rules and Host-injected credentials. The same cancellation, event, redaction and per-run isolation model must cover every network phase.
+让 Sico 在不授予环境网络或机密访问权的前提下，对真实生产 API 自动化真正有用。Script 必须能执行受限的 HTTPS 请求，含证书与主机名校验、安全的 DNS 处理、流式请求/响应体、显式重定向规则与 Host 注入的凭据。同一套取消、事件、脱敏与每次运行隔离模型必须覆盖每个网络阶段。
 
-The target is a secure client-side automation SDK, not a general socket API or web browser. M12 should make common API workflows possible while keeping every endpoint, credential and byte budget auditable.
+目标是安全的客户端自动化 SDK，而非通用 socket API 或 Web 浏览器。M12 应让常见 API 工作流可行，同时保持每个端点、凭据与字节预算可审计。
 
-Representative target flows:
+代表性目标流程：
 
 ```powershell
 sico run fetch.sico --allow-endpoint https://api.example.com:443
@@ -22,53 +22,53 @@ sico run upload.sico --allow-endpoint https://storage.example.com:443 --secret g
 sico watch sync.sico --allow-endpoint https://api.example.com:443
 ```
 
-The command spelling is provisional until STEP-0111 accepts the contract. No M12 syntax or support claim exists merely because this plan reserves it.
+命令拼写为暂定，待 STEP-0111 接受该契约。本计划仅预留 M12 语法或支持，不构成任何支持声明。
 
-## 2. M9–M11 baseline, bottleneck and ordering rationale
+## 2. M9–M11 基线、瓶颈与排序依据
 
-M9 HTTP v0 already proves:
+M9 HTTP v0 已证明：
 
-- a versioned `sico:script/http@0.1.0` Component/Host boundary;
-- no-network-by-default and exact ASCII host/IPv4 plus port grants;
-- GET/POST, bounded URL/headers/body, no redirect following, timeout and typed cancellation;
-- real loopback HTTP execution and package capability mapping;
-- per-Store abandonment rules that prevent worker accumulation.
+- 一个版本化的 `sico:script/http@0.1.0` Component/Host 边界；
+- 默认无网络，以及精确的 ASCII 主机/IPv4 加端口授予；
+- GET/POST、受限的 URL/headers/body、不跟随重定向、超时与类型化取消；
+- 真实的 loopback HTTP 执行与包能力映射；
+- 防止 worker 累积的每 Store 弃用规则。
 
-Its honest limits are no TLS, IPv6/IDNA, proxy, credentials, custom headers, streaming upload, chunked response decoding or DNS pinning. Those limits prevent safe use with most production APIs.
+其诚实的限制是：无 TLS、IPv6/IDNA、代理、凭据、自定义 headers、流式上传、chunked 响应解码或 DNS pinning。这些限制使大多数生产 API 无法安全使用。
 
-M10 is an entry requirement because certificate, redirect, DNS and credential failures must use structured faults/events and mandatory redaction, while client cancellation must reach connect/TLS/read/write phases through one typed path. M11 is an entry requirement because multiple in-flight requests, task cancellation and resource ownership must share one settled Store/arena model rather than forcing the HTTP provider to invent a second scheduler.
+M10 是入口要求，因为证书、重定向、DNS 与凭据失败必须使用结构化 fault/event 与强制脱敏，而客户端取消必须通过单一类型化路径到达 connect/TLS/read/write 各阶段。M11 是入口要求，因为多个进行中请求、任务取消与资源所有权必须共享一个已定的 Store/arena 模型，而不能迫使 HTTP provider 另造第二个调度器。
 
-This internal sequence is chosen while public deployment identity, production credentials, third-party pilots and mobile runners remain unavailable external inputs. M12 does not close or replace those gates. Its exit audit must recheck them and resume any newly unblocked track under separate evidence; secure loopback fixtures and local SDK tests are not production-use evidence.
+此内部顺序是在公共部署身份、生产凭据、第三方试点与移动 runner 仍为不可用的外部输入时选定的。M12 不关闭也不替换这些门。其出口审计必须重新检查它们，并在独立证据下恢复任何新解锁的轨道；安全的 loopback fixture 与本地 SDK 测试不构成生产使用证据。
 
-## 3. Scope and non-goals
+## 3. 范围与非目标
 
-### 3.1 In scope
+### 3.1 范围内
 
-- HTTPS with mature TLS implementation, SNI, certificate-chain and hostname validation;
-- explicit endpoint grants including scheme, canonical host and effective port;
-- IPv4, IPv6 and IDNA canonicalization with DNS rebinding defenses;
-- bounded request headers and streaming request/response bodies;
-- HTTP/1.1 Content-Length, connection-close and chunked transfer handling;
-- explicit redirect policy and cross-origin reauthorization;
-- Host-owned secret references and credential/header injection with redaction;
-- per-Store connection pooling, cancellation, deadlines and persistent-runner isolation;
-- standard-library automation helpers that compile to the same provider boundary;
-- CLI/package/tooling policy integration and actual-platform audit.
+- 使用成熟 TLS 实现的 HTTPS，含 SNI、证书链与主机名校验；
+- 显式端点授予，含 scheme、规范主机与有效端口；
+- IPv4、IPv6 与 IDNA 规范化，含 DNS rebinding 防御；
+- 受限的请求 headers 与流式请求/响应体；
+- HTTP/1.1 的 Content-Length、connection-close 与 chunked transfer 处理；
+- 显式重定向策略与跨源重新授权；
+- Host 所有的 secret 引用与带脱敏的凭据/header 注入；
+- 每 Store 连接池、取消、截止时间与持久 runner 隔离；
+- 编译到同一 provider 边界的标准库自动化 helpers；
+- CLI/包/工具策略集成与实际平台审计。
 
-### 3.2 Non-goals
+### 3.2 非目标
 
-- custom TLS, certificate, cryptographic primitive or random-number implementation;
-- generic TCP/UDP sockets, listening servers, peer-to-peer or raw packet access;
-- ambient proxy/environment discovery, unrestricted system proxy use or PAC execution;
-- browser cookies, JavaScript, HTML, CORS emulation or a browser security model;
-- automatic credential discovery from environment, home directories or cloud metadata;
-- wildcard internet access as the default grant;
-- WebSocket, HTTP/2, HTTP/3 or QUIC in v1 unless STEP-0111 separately proves necessity and bounded support;
-- transparent decompression without an explicit expanded-byte limit;
-- a second provider-owned task scheduler or any concurrency semantics outside the M11 Runtime contract;
-- public registry deployment, mobile Runtime completion or unsupported-platform claims.
+- 自定义 TLS、证书、密码原语或随机数实现；
+- 通用 TCP/UDP socket、监听服务器、点对点或原始报文访问；
+- 环境代理/环境发现、无限制的系统代理使用或 PAC 执行；
+- 浏览器 cookies、JavaScript、HTML、CORS 模拟或浏览器安全模型；
+- 从环境、主目录或云元数据自动发现凭据；
+- 将通配互联网访问作为默认授予；
+- v1 中的 WebSocket、HTTP/2、HTTP/3 或 QUIC，除非 STEP-0111 单独证明其必要性与有界支持；
+- 无显式展开字节上限的透明解压；
+- 第二个 provider 所有的任务调度器，或 M11 Runtime 契约之外的任何并发语义；
+- 公共 registry 部署、移动 Runtime 完成或未支持平台声明。
 
-## 4. Architecture and ownership
+## 4. 架构与所有权
 
 ```text
 Sico source and standard-library helper
@@ -79,337 +79,337 @@ Sico source and standard-library helper
   → runner policy: endpoint grants, budgets, cancellation, events
 ```
 
-| Concern | Owner | Explicit boundary |
+| 关注点 | 所有者 | 显式边界 |
 |---|---|---|
-| source typing/effects for HTTP operations | semantics/IR | no TLS/socket types or dependencies |
-| Component import/lift-lower | codegen | no DNS, trust store or credential implementation |
-| request/response/resource schema | versioned WIT/RFC | no platform policy hidden in compiler |
-| TLS/DNS/HTTP transport | separate Host-provider module/crate | uses a mature audited library; no custom crypto |
-| endpoint/secret grants | runner/Host policy and manifest intersection | default deny; exact identities |
-| ergonomic JSON/form/pagination helpers | standard library | lower to provider API; no authority widening |
-| execution plans, diagnostics and redaction display | tooling | no secret bytes and no direct network authority |
+| HTTP 操作的源类型/效应 | semantics/IR | 无 TLS/socket 类型或依赖 |
+| Component 导入/lift-lower | codegen | 无 DNS、信任库或凭据实现 |
+| 请求/响应/资源 schema | versioned WIT/RFC | 编译器不隐藏平台策略 |
+| TLS/DNS/HTTP 传输 | 独立 Host-provider 模块/crate | 使用成熟且经审计的库；无自定义 crypto |
+| 端点/secret 授予 | runner/Host 策略与 manifest 交集 | 默认拒绝；精确身份 |
+| 易用的 JSON/form/pagination helpers | standard library | 降级到 provider API；不扩大权限 |
+| 执行计划、诊断与脱敏显示 | tooling | 无 secret 字节，无直接网络权限 |
 
-The preferred implementation is a separable provider crate/module under the runner boundary, with narrow typed configuration and no dependency from compiler crates. If offline dependency availability blocks a mature TLS stack, M12 pauses at the contract/prototype gate rather than implementing TLS manually.
+首选实现是 runner 边界下的可分离 provider crate/module，配置类型狭窄，且编译器 crates 不依赖它。若离线依赖可用性阻挡成熟 TLS 栈，M12 会在契约/原型门处暂停，而不是手动实现 TLS。
 
-## 5. Versioned contracts to freeze in STEP-0111
+## 5. 在 STEP-0111 冻结的版本化契约
 
-### 5.1 Provider and WIT versioning
+### 5.1 Provider 与 WIT 版本化
 
-M12 introduces a new compatible major/minor identity rather than mutating `sico:script/http@0.1.0` silently. The RFC must decide whether this is `http@0.2.0` or a new `secure-http@0.1.0` package based on WIT compatibility evidence.
+M12 引入新的兼容 major/minor 身份，而不是静默改动 `sico:script/http@0.1.0`。RFC 必须基于 WIT 兼容性证据决定这是 `http@0.2.0` 还是新的 `secure-http@0.1.0` 包。
 
-The contract needs:
+该契约需要：
 
-- immutable request head: method, URL, bounded headers and options;
-- affine request-body writer/output resource;
-- response head plus affine response-body input resource;
-- explicit finish/close/drop and EOF/error distinctions;
-- structured HTTP/TLS/DNS/permission/limit/cancel errors;
-- cancellation token ownership through the runner rather than guest-forged control;
-- no exposure of sockets, certificates' private keys or raw secret storage.
+- 不可变请求头：method、URL、受限 headers 与 options；
+- affine 请求体 writer/output 资源；
+- 响应头加 affine 响应体 input 资源；
+- 显式的 finish/close/drop 与 EOF/error 区分；
+- 结构化的 HTTP/TLS/DNS/permission/limit/cancel 错误；
+- 取消 token 由 runner 持有，而非 guest 伪造的控制；
+- 不暴露 socket、证书私钥或原始 secret 存储。
 
-The existing buffered HTTP v0 remains supported as a bounded compatibility profile. Buffered and streaming consumption of the same body cannot be mixed.
+现有 buffered HTTP v0 仍作为有界兼容 profile 受支持。同一 body 的 buffered 与流式消费不能混用。
 
-### 5.2 Endpoint authority
+### 5.2 端点权威
 
-Candidate grant identity:
+候选授予身份：
 
 ```text
 scheme + canonical host + effective port
 ```
 
-Examples:
+示例：
 
-- `https://api.example.com:443` does not grant `http://api.example.com:80`;
-- a DNS name grant does not grant a literal IP URL;
-- an IPv6 literal grant is distinct from a DNS name resolving to that address;
-- omitted ports canonicalize to the scheme default before policy comparison;
-- user-info, fragments and ambiguous/noncanonical authority forms are rejected.
+- `https://api.example.com:443` 不授予 `http://api.example.com:80`；
+- DNS 名称授予不授予字面 IP URL；
+- IPv6 字面授予与解析到该地址的 DNS 名称不同；
+- 省略的端口在策略比较前规范化为 scheme 默认值；
+- user-info、fragment 以及含糊/非规范 authority 形式被拒绝。
 
-No wildcard is accepted in v1 unless a later narrowly specified suffix policy proves resistant to public-suffix and confusion attacks. Path-prefix restriction may be added as a narrowing policy, never as a substitute for endpoint identity.
+v1 不接受任何通配符，除非后来窄化的后缀策略证明能抵御 public-suffix 与混淆攻击。路径前缀限制可作为收窄策略加入，但绝不能替代端点身份。
 
-### 5.3 TLS trust policy
+### 5.3 TLS 信任策略
 
-- TLS uses a mature library and secure protocol defaults; no SSL or legacy downgrade fallback.
-- SNI and certificate hostname checks use the same canonical host identity.
-- Trust roots come from an explicitly selected Host trust mode: audited system roots or an explicitly provided pinned/bundled root set.
-- invalid chain, expired/not-yet-valid certificate, wrong hostname, unknown issuer and malformed handshake produce structured failures. Revocation/policy status is enforced only when the selected trust mode provides a verifiable mechanism; unsupported revocation checking is reported explicitly rather than claimed silently.
-- certificate verification cannot be disabled by guest code. Any development-only insecure mode must be an explicit Host flag, visually noisy, excluded from packages and unavailable in normal execution plans.
-- optional public-key/certificate pinning, if accepted, narrows system trust and is bound to an exact endpoint.
+- TLS 使用成熟库与安全协议默认值；无 SSL 或遗留降级回退。
+- SNI 与证书主机名检查使用同一规范主机身份。
+- 信任根来自显式选择的 Host 信任模式：经审计的系统根，或显式提供的 pinned/bundled 根集。
+- 无效链、过期/未生效证书、错误主机名、未知签发者与畸形握手产生结构化失败。仅当所选信任模式提供可验证机制时才执行吊销/策略状态；不支持的吊销检查被显式报告，而非静默声称。
+- guest 代码不能禁用证书校验。任何仅开发用的不安全模式必须是显式 Host 标志，视觉上醒目，排除在包之外，且在正常执行计划中不可用。
+- 可选的公钥/证书 pinning（若被接受）收窄系统信任，并绑定到精确端点。
 
-### 5.4 DNS and address policy
+### 5.4 DNS 与地址策略
 
-- IDNA conversion and Unicode display are separated; policy compares canonical ASCII host identity.
-- DNS results are validated once per connection attempt and the chosen IP is pinned for that socket.
-- redirect and connection reuse re-run the required policy checks.
-- loopback, link-local, multicast, unspecified, documentation, carrier-grade NAT and private ranges are denied for DNS hostnames by default unless an explicit private-network grant exists.
-- literal private/loopback endpoints require a literal, explicit development/test grant.
-- resolution result counts, address bytes and connect attempts are bounded; no unbounded search/fallback loop.
+- IDNA 转换与 Unicode 显示分离；策略比较规范 ASCII 主机身份。
+- DNS 结果每次连接尝试校验一次，所选 IP 在该 socket 上固定。
+- 重定向与连接复用重新运行所需策略检查。
+- 默认情况下，DNS 主机名拒绝 loopback、link-local、multicast、unspecified、documentation、carrier-grade NAT 与私有范围，除非存在显式私有网络授予。
+- 字面私有/loopback 端点需要字面、显式的开发/测试授予。
+- 解析结果数量、地址字节与连接尝试有界；无无界搜索/回退循环。
 
-### 5.5 Redirect policy
+### 5.5 重定向策略
 
-- default is no automatic redirect, preserving M9 behavior;
-- optional automatic redirects are capped at five;
-- same-origin redirects require the same exact grant;
-- cross-origin redirects require a separate endpoint grant and reauthorization;
-- `Authorization`, cookies and all secret-derived headers are stripped whenever origin changes, even if the destination is also granted;
-- HTTPS-to-HTTP downgrade is denied;
-- method rewriting follows an explicitly frozen status-code matrix; ambiguous behavior is refused;
-- redirect loops return a structured error.
+- 默认不自动重定向，保留 M9 行为；
+- 可选自动重定向上限为五；
+- 同源重定向需要同一精确授予；
+- 跨源重定向需要单独的端点授予与重新授权；
+- 只要源改变，`Authorization`、cookies 与所有 secret 派生的 headers 都被剥离，即使目标也被授予；
+- 拒绝 HTTPS 到 HTTP 的降级；
+- method 重写遵循显式冻结的状态码矩阵；拒绝含糊行为；
+- 重定向循环返回结构化错误。
 
-### 5.6 Secret and credential model
+### 5.6 Secret 与凭据模型
 
-Scripts reference opaque secret names/handles, never ambient environment variables or raw Host secret stores. Candidate capability identity:
+Script 引用不透明 secret 名称/句柄，绝不引用环境变量或原始 Host secret 存储。候选能力身份：
 
 ```text
 secret.use:<name> + exact endpoint + injection policy
 ```
 
-The Host may inject an authorized secret into a frozen header/query/signing policy without returning the secret bytes to the guest. Initial v1 should prefer header injection (`Authorization`, API-key header) over arbitrary template expansion.
+Host 可将经授权的 secret 注入冻结的 header/query/signing 策略，而无需把 secret 字节返回给 guest。v1 初期应优先 header 注入（`Authorization`、API-key header），而非任意模板展开。
 
-Rules:
+规则：
 
-- package manifest, Host grants and invocation request intersect exactly;
-- a secret grant is endpoint- and injection-policy-specific;
-- secret names are safe metadata; secret values never enter debug maps, events, cache keys, command lines or normal errors;
-- stdout/stderr, Runtime events, DAP variables and AI summaries pass through mandatory value/fingerprint redaction;
-- redirects never forward secret-derived material across origin;
-- secret buffers are bounded, owned, zeroized where the chosen implementation can guarantee it and never persisted by Sico caches.
+- 包 manifest、Host 授予与调用请求精确相交；
+- secret 授予针对端点与注入策略；
+- secret 名称是安全元数据；secret 值绝不进入 debug 映射、事件、缓存键、命令行或普通错误；
+- stdout/stderr、Runtime 事件、DAP 变量与 AI 摘要经过强制值/指纹脱敏；
+- 重定向绝不跨源转发 secret 派生材料；
+- secret 缓冲区有界、归所有权所有，在所选实现能保证的情况下清零，且绝不由 Sico 缓存持久化。
 
-### 5.7 Streaming and resource bounds
+### 5.7 流式与资源界限
 
-Candidate hard limits for STEP-0111 acceptance:
+STEP-0111 接受的候选硬限制：
 
-- URL at most 8 KiB;
-- at most 256 headers; serialized request/response headers at most 64 KiB;
-- header name at most 256 bytes and value at most 8 KiB;
-- stream chunk at most 64 KiB;
-- queue depth 1 per body direction to preserve backpressure;
-- default request and response body budget 64 MiB each;
-- Host ceiling at most 1 GiB per direction per request;
-- at most 16 in-flight requests and 32 pooled connections per Store;
-- at most 8 connections per endpoint;
-- connect/TLS/first-byte/total/idle deadlines all explicit and bounded;
-- at most five redirects and a bounded DNS/address attempt count.
+- URL 至多 8 KiB；
+- 至多 256 个 headers；序列化请求/响应 headers 至多 64 KiB；
+- header 名称至多 256 字节，值至多 8 KiB；
+- 流块至多 64 KiB；
+- 每个 body 方向队列深度 1 以保持背压；
+- 默认请求与响应体预算各 64 MiB；
+- Host 上限每请求每方向至多 1 GiB；
+- 每 Store 至多 16 个进行中请求与 32 个池化连接；
+- 每端点至多 8 个连接；
+- connect/TLS/first-byte/total/idle 截止时间全部显式且有界；
+- 至多五次重定向，DNS/地址尝试次数有界。
 
-The total body budget is independent from memory usage: bytes move in bounded chunks, but cumulative accounting still prevents unlimited transfer by default. Limit increases require Host policy and cannot be selected solely by guest code.
+总 body 预算独立于内存使用：字节以有界块移动，但累计记账仍默认防止无限传输。提高限制需要 Host 策略，且不能仅由 guest 代码选择。
 
-### 5.8 Transfer and content coding
+### 5.8 传输与内容编码
 
-- Content-Length and chunked framing are parsed strictly; conflicting or duplicate ambiguous lengths fail closed;
-- malformed chunk sizes, trailers and premature EOF are structured errors;
-- connection-close framing remains bounded by the response budget;
-- automatic decompression is off in initial v1 unless expanded-byte accounting is implemented;
-- if gzip/br is later enabled, compressed and expanded limits are separate and decompression bombs fail before unbounded allocation;
-- streaming upload supports known-length and chunked modes only when the provider can cancel blocked writes and preserve backpressure.
+- 严格解析 Content-Length 与 chunked framing；冲突或重复的含糊长度失败关闭；
+- 畸形块大小、trailers 与过早 EOF 是结构化错误；
+- connection-close framing 仍受响应预算约束；
+- 初始 v1 关闭自动解压，除非实现展开字节记账；
+- 若稍后启用 gzip/br，压缩与展开限制分开，解压炸弹在无界分配前失败；
+- 仅当 provider 能取消阻塞写入并保持背压时，流式上传才支持 known-length 与 chunked 模式。
 
-## 6. Execution sequence
+## 6. 执行顺序
 
-### STEP-0111: secure HTTP/provider/authority RFC
+### STEP-0111：安全 HTTP/provider/authority RFC
 
-Deliver:
+交付：
 
-- RFC selecting the WIT version, endpoint identity, TLS trust mode, DNS/private-address policy, redirect matrix, secret model and resource bounds;
-- provider module boundary and dependency selection criteria;
-- strict schema/fixture corpus for grants, URLs, headers, TLS/DNS errors and secret references;
-- compatibility story for HTTP v0 buffered clients;
-- threat model and platform evidence plan.
+- 选择 WIT 版本、端点身份、TLS 信任模式、DNS/私有地址策略、重定向矩阵、secret 模型与资源界限的 RFC；
+- provider 模块边界与依赖选择标准；
+- 针对授予、URL、headers、TLS/DNS 错误与 secret 引用的严格 schema/fixture 语料；
+- HTTP v0 buffered 客户端的兼容性说明；
+- 威胁模型与平台证据计划。
 
-Exit evidence:
+出口证据：
 
-- all ambiguous/noncanonical authorities, wildcard grants, oversize inputs and cross-origin secret cases fail in fixtures;
-- mature TLS dependency is available and license/supply-chain constraints are recorded;
-- no implementation/support claim before acceptance.
+- 所有含糊/非规范 authority、通配授予、超限输入与跨源 secret 案例在 fixture 中失败；
+- 成熟 TLS 依赖可用，且记录 license/供应链约束；
+- 接受前不声称实现/支持。
 
-### STEP-0112: TLS transport and certificate validation
+### STEP-0112：TLS 传输与证书校验
 
-Deliver:
+交付：
 
-- HTTPS connection path in the Host provider using the accepted mature TLS library;
-- SNI, chain, hostname and validity checks;
-- explicit system-root and test/pinned-root modes;
-- structured handshake/certificate failures and M10 redacted events.
+- 使用已接受的成熟 TLS 库的 Host provider HTTPS 连接路径；
+- SNI、链、主机名与有效性检查；
+- 显式系统根与测试/pinned 根模式；
+- 结构化握手/证书失败与 M10 脱敏事件。
 
-Exit evidence:
+出口证据：
 
-- local deterministic CA server plus valid leaf succeeds through real `sico run`;
-- wrong hostname, expired/not-yet-valid, unknown issuer, malformed chain, invalid signature and protocol downgrade fail closed;
-- HTTP remains available only under an explicit `http://` grant;
-- guest cannot disable verification or inject trust roots.
+- 本地确定性 CA 服务器加有效 leaf 通过真实 `sico run` 成功；
+- 错误主机名、过期/未生效、未知签发者、畸形链、无效签名与协议降级失败关闭；
+- HTTP 仅在显式 `http://` 授予下可用；
+- guest 不能禁用校验或注入信任根。
 
-### STEP-0113: canonical endpoints, IPv6/IDNA and DNS pinning
+### STEP-0113：规范端点、IPv6/IDNA 与 DNS pinning
 
-Deliver:
+交付：
 
-- strict URL/authority canonicalizer shared by policy and transport;
-- IPv6 literal and IDNA handling;
-- bounded resolution and chosen-address pinning;
-- private/special-address classification and explicit private-network grants.
+- 策略与传输共享的严格 URL/authority 规范化器；
+- IPv6 字面与 IDNA 处理；
+- 有界解析与所选地址固定；
+- 私有/特殊地址分类与显式私有网络授予。
 
-Exit evidence:
+出口证据：
 
-- Unicode/punycode equivalents cannot bypass grants;
-- decimal/octal/hex IPv4 tricks, IPv4-mapped IPv6 and zone/scope ambiguity fail closed or canonicalize once;
-- DNS answer changes cannot redirect an existing authorized connection;
-- DNS hostname resolving to a denied private address is refused before connect;
-- exact development loopback grants still support deterministic tests.
+- Unicode/punycode 等价形式不能绕过授予；
+- 十进制/八进制/十六进制 IPv4 技巧、IPv4-mapped IPv6 与 zone/scope 含糊失败关闭或一次性规范化；
+- DNS 答案变化不能重定向既有授权连接；
+- 解析到被拒私有地址的 DNS 主机名在连接前被拒绝；
+- 精确开发 loopback 授予仍支持确定性测试。
 
-### STEP-0114: streaming request and response bodies
+### STEP-0114：流式请求与响应体
 
-Deliver:
+交付：
 
-- affine request writer and response reader resources;
-- known-length, chunked and connection-close transfer paths under one budget model;
-- cancellation-aware connect/TLS/write/read workers or async implementation;
-- strict trailer/framing parser and exact drop/close behavior.
+- affine 请求 writer 与响应 reader 资源；
+- 一个预算模型下的 known-length、chunked 与 connection-close 传输路径；
+- 感知取消的 connect/TLS/write/read worker 或异步实现；
+- 严格 trailer/framing 解析器与精确的 drop/close 行为。
 
-Exit evidence:
+出口证据：
 
-- 1 MiB, 16 MiB and 256 MiB upload/download roundtrips are byte-exact with bounded RSS;
-- slow producer/consumer demonstrates backpressure without queue growth;
-- cancel during DNS/connect/TLS/upload/header/body/flush returns one typed terminal outcome;
-- limit, limit+1, malformed chunk, premature EOF, duplicate length and use-after-close cases fail closed.
+- 1 MiB、16 MiB 与 256 MiB 上传/下载往返字节精确，RSS 有界；
+- 慢生产者/消费者演示背压且队列不增长；
+- DNS/connect/TLS/upload/header/body/flush 期间取消返回单一类型化终局结果；
+- limit、limit+1、畸形块、过早 EOF、重复长度与 use-after-close 案例失败关闭。
 
-### STEP-0115: redirect and origin-transition policy
+### STEP-0115：重定向与源转换策略
 
-Deliver:
+交付：
 
-- opt-in redirect engine implementing the accepted status/method matrix;
-- exact same-origin/cross-origin reauthorization;
-- secret/header stripping and downgrade refusal;
-- redirect chain events without leaking sensitive URLs/query values.
+- 实现已接受状态/方法矩阵的 opt-in 重定向引擎；
+- 精确的同源/跨源重新授权；
+- secret/header 剥离与降级拒绝；
+- 不泄漏敏感 URL/query 值的重定向链事件。
 
-Exit evidence:
+出口证据：
 
-- same-origin allowed chain, ungranted origin, separately granted origin, loop, >5 hops and HTTPS downgrade cases;
-- authorization never crosses origin;
-- POST/body replay happens only when the contract marks it replay-safe and the body is reproducible within bounds;
-- cancellation and time budget cover the entire chain, not each hop independently.
+- 同源允许链、未授予源、单独授予源、循环、>5 跳与 HTTPS 降级案例；
+- 授权绝不跨源；
+- 仅当契约标记为可安全重放且 body 在界限内可重现时，才发生 POST/body 重放；
+- 取消与时间预算覆盖整条链，而非每跳独立。
 
-### STEP-0116: Host secret provider and redaction
+### STEP-0116：Host secret provider 与脱敏
 
-Deliver:
+交付：
 
-- opaque secret registry/provider interface owned by the Host;
-- exact package/Host/invocation intersection for `secret.use`;
-- authorized header injection and optional narrowly scoped signing adapter;
-- shared redaction integration for Runtime events, DAP, CLI and AI summaries.
+- Host 所有的不透明 secret registry/provider 接口；
+- `secret.use` 的精确包/Host/调用交集；
+- 经授权的 header 注入与可选的窄范围 signing 适配器；
+- 针对 Runtime 事件、DAP、CLI 与 AI 摘要的共享脱敏集成。
 
-Exit evidence:
+出口证据：
 
-- scripts can use an authorized token without reading its raw bytes;
-- missing/wrong secret, wrong endpoint, wrong injection policy and capability drift fail closed;
-- canary secret bytes and the exact encoded forms covered by the accepted redaction contract never appear in logs, faults, maps, cache, process argv or tooling output;
-- redirects, retries, cancellation and Host failures do not leak or persist secret material.
+- script 无需读取原始字节即可使用经授权 token；
+- 缺失/错误 secret、错误端点、错误注入策略与能力漂移失败关闭；
+- canary secret 字节与已接受脱敏契约覆盖的精确编码形式绝不出现在日志、fault、映射、缓存、进程 argv 或工具输出中；
+- 重定向、重试、取消与 Host 失败不泄漏或持久化 secret 材料。
 
-### STEP-0117: connection lifecycle, SDK and tooling integration
+### STEP-0117：连接生命周期、SDK 与工具集成
 
-Deliver:
+交付：
 
-- per-Store connection pool and explicit idle/connection ceilings;
-- standard-library helpers for JSON request/response, form/query encoding, pagination and retry policy;
-- retry classification limited to idempotent/replayable operations with one total deadline/budget;
-- CLI/package grants and `sico.execution-plan` extensions for endpoints and opaque secret names;
-- watch/debug/AI integrations consuming M10 events without receiving secrets.
+- 每 Store 连接池与显式 idle/connection 上限；
+- 用于 JSON 请求/响应、form/query 编码、分页与重试策略的标准库 helpers；
+- 重试分类限于幂等/可重放操作，且单一总截止时间/预算；
+- 针对端点与不透明 secret 名称的 CLI/包授予与 `sico.execution-plan` 扩展；
+- 消费 M10 事件但不接收 secret 的 watch/debug/AI 集成。
 
-Exit evidence:
+出口证据：
 
-- connection reuse occurs only within the same Store/authority set; no socket or credential survives the run;
-- persistent runner generations with different grants cannot reuse authority-bearing pool state;
-- retry storms, 429/5xx, disconnect and cancellation stay within attempt/time/body budgets;
-- SDK helpers compile to the same provider imports and cannot bypass policy;
-- shell metacharacters and secret names remain direct bounded arguments/data.
+- 连接复用仅发生在同一 Store/authority 集合内；运行结束后无 socket 或凭据存活；
+- 不同授予的持久 runner 代不能复用承载权限的池状态；
+- 重试风暴、429/5xx、断开与取消保持在尝试/时间/体预算内；
+- SDK helpers 编译到同一 provider 导入，不能绕过策略；
+- shell 元字符与 secret 名称仍为直接有界参数/数据。
 
-### STEP-0118: M12 security, performance and platform exit audit
+### STEP-0118：M12 安全、性能与平台出口审计
 
-Deliver:
+交付：
 
-- aggregate validator for STEP-0111–0117 plus M0–M11 regression;
-- TLS/DNS/redirect/secret threat audit and mutation corpus;
-- throughput, latency, RSS, cancellation and connection-lifecycle report;
-- actual platform matrix, GO/NO-GO and residual-risk register.
+- STEP-0111–0117 加 M0–M11 回归的聚合验证器；
+- TLS/DNS/重定向/secret 威胁审计与变异语料；
+- 吞吐、延迟、RSS、取消与连接生命周期报告；
+- 实际平台矩阵、GO/NO-GO 与残余风险登记。
 
-Exit evidence is defined in sections 8–10.
+出口证据在第 8–10 节定义。
 
-## 7. Threat model
+## 7. 威胁模型
 
-M12 must explicitly test:
+M12 必须显式测试：
 
-- certificate/hostname validation bypass and insecure fallback;
-- Unicode/IDNA, IPv4 textual and IPv6 canonicalization confusion;
-- DNS rebinding and private-network/metadata-service access;
-- redirect-based authority expansion and credential forwarding;
-- request smuggling through conflicting lengths/chunk framing;
-- response splitting and oversized header/trailer fields;
-- decompression/body amplification and slowloris-style stalls;
-- retry amplification and non-idempotent body replay;
-- secret disclosure through logs, errors, debug variables, AI summaries, argv or cache;
-- connection/socket/credential leakage across Store or watch generations;
-- cancellation races leaving workers or sockets alive.
+- 证书/主机名校验绕过与不安全回退；
+- Unicode/IDNA、IPv4 文本与 IPv6 规范化混淆；
+- DNS rebinding 与私有网络/元数据服务访问；
+- 基于重定向的权限扩大与凭据转发；
+- 通过冲突长度/chunk framing 的请求走私；
+- 响应拆分与超大 header/trailer 字段；
+- 解压/体放大与 slowloris 式停滞；
+- 重试放大与非幂等体重放；
+- 通过日志、错误、调试变量、AI 摘要、argv 或缓存泄漏 secret；
+- 跨 Store 或 watch 代的连接/socket/凭据泄漏；
+- 取消竞态使 worker 或 socket 存活。
 
-Hard security gates:
+硬安全门：
 
-- no verification-disable path available to normal guest/package execution;
-- no connection begins before canonical endpoint and address policy pass;
-- no cross-origin secret forwarding;
-- no ambient env/home/cloud-metadata credential discovery;
-- every parser and queue has byte/item/time bounds;
-- every network operation belongs to one Store and one terminal outcome;
-- mutation, truncation, replay and mix-and-match fixtures fail closed.
+- 正常 guest/包执行无校验禁用路径；
+- 规范端点与地址策略通过前不开始连接；
+- 无跨源 secret 转发；
+- 无环境/主目录/云元数据凭据自动发现；
+- 每个解析器与队列都有字节/项/时间界限；
+- 每个网络操作属于一个 Store 与一个终局结果；
+- 变异、截断、重放与混合匹配 fixture 失败关闭。
 
-## 8. Performance and resource plan
+## 8. 性能与资源计划
 
-Hard limits come from the accepted RFC. Latency/throughput figures are measured non-SLA goals unless STEP-0111 explicitly promotes them.
+硬限制来自已接受 RFC。除非 STEP-0111 显式提升，延迟/吞吐数值是测量性的非 SLA 目标。
 
-Minimum matrix:
+最小矩阵：
 
-- 1/16/256 MiB upload and download, exact bytes and peak RSS;
-- small JSON request latency separated into DNS, connect, TLS, first byte and body;
-- cold TLS connection versus same-Store pooled connection;
-- slow upload/download backpressure;
-- cancellation during every phase;
-- 1, 8 and 16 concurrent in-flight requests without a parallel language scheduler, driven by Host/provider tests;
-- 100 sequential Stores and watch generations with handle/socket/RSS accounting;
-- redirect chains, retries and secret injection overhead;
-- invalid certificate/DNS/authority cases complete within bounded time.
+- 1/16/256 MiB 上传与下载，精确字节与峰值 RSS；
+- 小 JSON 请求延迟分解为 DNS、connect、TLS、first byte 与 body；
+- 冷 TLS 连接对比同 Store 池化连接；
+- 慢上传/下载背压；
+- 每个阶段的取消；
+- 无并行语言调度器下 1、8 与 16 个并发进行中请求，由 Host/provider 测试驱动；
+- 100 个顺序 Store 与 watch 代，含 handle/socket/RSS 记账；
+- 重定向链、重试与 secret 注入开销；
+- 无效证书/DNS/authority 案例在有界时间内完成。
 
-Candidate goals to freeze in STEP-0111:
+STEP-0111 冻结的候选目标：
 
-- memory growth remains independent of 256 MiB body size apart from fixed chunk/pool buffers;
-- fired cancellation token is observed within 100 ms at provider polling/async boundaries;
-- same-Store pooled request avoids a second DNS/TCP/TLS handshake;
-- no idle pool survives Store teardown;
-- full execution remains within the total deadline even across redirects/retries.
+- 除固定块/池缓冲区外，内存增长独立于 256 MiB 体大小；
+- 已触发取消 token 在 provider 轮询/异步边界 100 ms 内被观察到；
+- 同 Store 池化请求避免第二次 DNS/TCP/TLS 握手；
+- Store 拆除后无空闲池存活；
+- 即使跨重定向/重试，完整执行仍在总截止时间内。
 
-Raw samples, host load, TLS library/version, trust mode, server fixture and platform are recorded. Public internet timing is observational only and cannot replace deterministic local TLS fixtures.
+记录原始样本、主机负载、TLS 库/版本、信任模式、服务器 fixture 与平台。公共互联网计时仅作观察，不能替代确定性本地 TLS fixture。
 
-## 9. Platform evidence policy
+## 9. 平台证据策略
 
-- Windows x64 is the initial execution target inherited from M9/M10 evidence.
-- TLS root-store, DNS, IPv6 and signal behavior must be rerun natively before claiming Linux or macOS.
-- A local deterministic TLS/DNS test environment is required on every claimed platform.
-- Public HTTPS smoke tests may supplement but never replace local certificate/error fixtures.
-- Android/Harmony require their separate Runtime/Host tracks and do not inherit desktop provider claims.
-- Cross-compilation and WIT/schema parsing count as contract evidence only.
+- Windows x64 是继承 M9/M10 证据的初始执行目标。
+- 声明 Linux 或 macOS 前，必须原生重跑 TLS root-store、DNS、IPv6 与 signal 行为。
+- 每个声明的平台都需要本地确定性 TLS/DNS 测试环境。
+- 公共 HTTPS 冒烟测试可补充，但绝不替代本地证书/错误 fixture。
+- Android/Harmony 需要各自的 Runtime/Host 轨道，不继承桌面 provider 声明。
+- 交叉编译与 WIT/schema 解析仅计为契约证据。
 
-## 10. M12 exit gate
+## 10. M12 出口门
 
-M12 is GO only when:
+仅当满足以下全部条件时，M12 为 GO：
 
-1. a versioned secure HTTP WIT/provider contract coexists with HTTP v0 without silent semantic mutation;
-2. real HTTPS succeeds with valid trust and rejects all required certificate/hostname failures;
-3. endpoint canonicalization, DNS pinning and private-address policy resist the documented confusion/rebinding corpus;
-4. streaming request/response bodies preserve exact bytes, backpressure, cumulative budgets and bounded RSS;
-5. redirects never widen authority or forward secrets across origin;
-6. Host secret use is exact, opaque to guest code and redacted across CLI/events/DAP/AI/cache;
-7. cancellation, timeout, retry and connection pooling have one bounded lifecycle per Store;
-8. standard-library/tooling helpers cannot bypass provider or manifest policy;
-9. the complete M0–M11 regression is green;
-10. platform support is limited to actual native execution evidence.
+1. 版本化安全 HTTP WIT/provider 契约与 HTTP v0 共存，且无静默语义变更；
+2. 真实 HTTPS 在有效信任下成功，并拒绝所有要求的证书/主机名失败；
+3. 端点规范化、DNS pinning 与私有地址策略抵御文档化的混淆/绑定语料；
+4. 流式请求/响应体保留精确字节、背压、累计预算与有界 RSS；
+5. 重定向绝不扩大权限或跨源转发 secret；
+6. Host secret 使用精确、对 guest 代码不透明，且在 CLI/事件/DAP/AI/缓存中脱敏；
+7. 取消、超时、重试与连接池每 Store 单一有界生命周期；
+8. 标准库/工具 helpers 不能绕过 provider 或 manifest 策略；
+9. 完整 M0–M11 回归为绿色；
+10. 平台支持限于实际原生执行证据。
 
-Any custom/insecure TLS fallback, ambient credential discovery, unbounded body/queue, cross-origin credential leak or Store-crossing socket reuse is an automatic NO-GO.
+任何自定义/不安全 TLS 回退、环境凭据发现、无界体/队列、跨源凭据泄漏或跨 Store socket 复用自动判为 NO-GO。
 
-## 11. Successor and external-gate recheck
+## 11. 后继与外部门复查
 
-M12 intentionally leaves general sockets, servers, browser state, HTTP/2+, ambient credentials and mobile Runtime completion outside this milestone. A successor is numbered only after STEP-0118 records actual residual risk and checks whether public hosting credentials/domain, third-party pilots, live-model credentials or Android runners have become available.
+M12 有意将通用 socket、服务器、浏览器状态、HTTP/2+、环境凭据与移动 Runtime 完成排除在本里程碑之外。仅当 STEP-0118 记录实际残余风险并检查公共托管凭据/域名、第三方试点、live-model 凭据或 Android runner 是否已可用后，才编号后继里程碑。
 
-Any newly available M7/M6 external track may resume in parallel as separately numbered work. It must not be folded into M12, used to widen HTTP authority or used to weaken this exit gate.
+任何新可用的 M7/M6 外部轨道可作为独立编号工作并行恢复。它不得并入 M12，不得用于扩大 HTTP 权限，也不得用于削弱本出口门。
