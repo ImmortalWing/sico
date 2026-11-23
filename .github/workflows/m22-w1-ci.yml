@@ -49,7 +49,7 @@ jobs:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+          $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
           rustup toolchain install $env:RUSTUP_TOOLCHAIN --component clippy --component rustfmt
           $gnuBin = Join-Path $env:MSYS2_LOCATION 'mingw64\bin'
           if (-not (Test-Path -LiteralPath (Join-Path $gnuBin 'dlltool.exe'))) {

@@ -50,7 +50,7 @@ Set-Location $repoRoot
 
 $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe"
 if (-not (Test-Path $cargo)) { Write-Error 'cargo not found'; exit 1 }
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 $env:SICO_SELFHOST_COMPONENT_CACHE = '0'
 $env:RUST_TEST_THREADS = '1'
 $env:SICO_PYTHON = & (Join-Path $repoRoot 'tools\ensure-python.ps1')

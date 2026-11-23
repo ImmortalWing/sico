@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
 $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 
 $parser = Get-Content -LiteralPath (Join-Path $repo 'selfhost\parser.sico') -Raw
 $tests = Get-Content -LiteralPath (Join-Path $repo 'runner\sico-runner\tests\selfhost_parser.rs') -Raw

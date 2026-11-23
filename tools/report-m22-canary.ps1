@@ -42,7 +42,7 @@ New-Item -ItemType Directory -Path $temp | Out-Null
 try {
     if (-not $ComponentPath) {
         if ($SkipBuild) { throw '-SkipBuild requires -ComponentPath' }
-        $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+        $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
         $binutils = Join-Path $root 'target\tooling\msys2-binutils\mingw64\bin'
         if (Test-Path -LiteralPath $binutils -PathType Container) {
             $env:Path = "$binutils;$env:Path"

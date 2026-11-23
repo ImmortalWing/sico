@@ -50,7 +50,7 @@ try {
     # the repo-local MSYS2 binutils (gcc for `ring`, dlltool) on PATH — the
     # same provisioning tools/run-ci.ps1 applies (STEP-0261 host note: the
     # evidence machine changed on 2026-09-23 and has no MSVC).
-    $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+    $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
     $binutils = Join-Path $root 'target\tooling\msys2-binutils\mingw64\bin'
     if (Test-Path -LiteralPath $binutils -PathType Container) {
         $env:Path = "$binutils;$env:Path"

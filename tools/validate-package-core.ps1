@@ -14,7 +14,7 @@
     must be re-pinned deliberately (update the committed .wasm + .sha256), not
     absorbed silently.
 
-    The toolchain is the repo-pinned 1.98.0-x86_64-pc-windows-gnu. The gnu
+    The toolchain is the repo-pinned 1.100.0-x86_64-pc-windows-gnu. The gnu
     target needs MinGW binutils on PATH for windows-sys raw-dylib; this script
     locates the repo-local msys2-binutils cache the same way tools/run-ci.ps1
     does, falling back to the sibling main checkout when run from an external
@@ -68,7 +68,7 @@ $cores = @(
     }
 )
 
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
 
 function Find-Binutils {

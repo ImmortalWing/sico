@@ -32,7 +32,7 @@ if ($bCases.Count -ne 66 -or $snapshots.Count -ne 58 -or $mutations.Count -ne 12
 }
 
 $previousToolchain = $env:RUSTUP_TOOLCHAIN
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 try {
   & $CargoPath test --offline --locked -p sico-hir --quiet
   if ($LASTEXITCODE -ne 0) { throw 'STEP-0022 HIR tests failed' }

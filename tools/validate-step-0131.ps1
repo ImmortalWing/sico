@@ -146,7 +146,7 @@ $probeTarget = Join-Path $repo 'crates/sico-ir/tests/step0131_registry_probe.rs'
 Copy-Item -Path (Join-Path $probe 'registry_probe.rs') -Destination $probeTarget -Force
 try {
     $cargo = Join-Path $env:USERPROFILE '.cargo/bin/cargo.exe'
-    $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+    $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
     $logFile = Join-Path $probe 'cargo.log'
     # Invoke via cmd so cargo's stderr never trips PowerShell's error stream.
     cmd /c "`"$cargo`" test --locked --offline -p sico-ir --test step0131_registry_probe > `"$logFile`" 2>&1"

@@ -6,7 +6,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export RUSTUP_TOOLCHAIN=1.98.0-x86_64-unknown-linux-gnu
+export RUSTUP_TOOLCHAIN=1.100.0-x86_64-unknown-linux-gnu
 WORK="$ROOT/target/evidence/step-0109/linux"
 mkdir -p "$WORK"
 rm -rf "$WORK"

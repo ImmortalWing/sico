@@ -11,7 +11,7 @@ Set-Location $repo
 
 $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe"
 if (-not (Test-Path $cargo)) { throw 'cargo not found' }
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 $env:SICO_TEST_WASMTIME = & (Join-Path $repo 'tools\ensure-wasmtime.ps1')
 
 # Fresh-host prerequisites (STEP-0196). The GNU toolchain's dlltool lives

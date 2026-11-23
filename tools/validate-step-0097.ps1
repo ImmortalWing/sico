@@ -7,7 +7,7 @@ $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
 if (-not (Test-Path -LiteralPath $cargo)) {
     $cargo = (Get-Command cargo -ErrorAction Stop).Source
 }
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 . (Join-Path $root 'tools\lib\native-command.ps1')
 Invoke-NativeChecked $cargo @(
     'test', '--release', '--offline', '--locked', '--manifest-path', $runnerManifest,
@@ -18,7 +18,7 @@ Invoke-NativeChecked $cargo @(
     '--all-targets', '--', '-D', 'warnings'
 ) 'native-runner-clippy-failed|STEP-0097'
 
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 Invoke-NativeChecked $cargo @(
     'test', '--offline', '-p', 'sico-observability', '-p', 'sico-codegen-wasm'
 ) 'contract-codegen-regression|STEP-0097'

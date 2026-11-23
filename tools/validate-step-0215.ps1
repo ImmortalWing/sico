@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path $RepositoryRoot).Path
 $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 
 # STEP-0278 (W1 consolidation, restart-assessment §5 item 1): the legacy
 # per-unit lexer/tokens pair was retired in favor of the integrated

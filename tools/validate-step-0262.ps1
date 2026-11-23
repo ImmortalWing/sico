@@ -41,7 +41,7 @@ foreach ($suffix in @('-L', '-E1', '-D0', '-RS')) {
 Push-Location $root
 try {
     # GNU toolchain + repo-local MSYS2 binutils (STEP-0261 host note).
-    $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+    $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
     $binutils = Join-Path $root 'target\tooling\msys2-binutils\mingw64\bin'
     if (Test-Path -LiteralPath $binutils -PathType Container) {
         $env:Path = "$binutils;$env:Path"

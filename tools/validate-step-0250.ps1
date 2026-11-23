@@ -16,7 +16,7 @@ foreach ($marker in @(
 
 Push-Location $root
 try {
-    $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+    $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
     & $CargoPath build --locked --offline -p sico-cli
     if ($LASTEXITCODE -ne 0) { throw 'sico CLI build failed' }
     & $CargoPath test --locked --offline --manifest-path .\runner\sico-runner\Cargo.toml --test selfhost_local_bounds -- --test-threads=1
