@@ -66,13 +66,9 @@ end function
 "#;
 
 fn sico_exe() -> PathBuf {
-    let mut path = std::env::current_exe().unwrap();
-    // target/debug/deps/test_command-... -> target/debug/sico.exe
-    path.pop();
-    if path.ends_with("deps") {
-        path.pop();
-    }
-    path.push("sico.exe");
+    // Cargo-provided path to the `sico` bin; independent of the target layout
+    // (deps/ subdir + hash-in-filename), unlike current_exe()-based derivation.
+    let path = PathBuf::from(env!("CARGO_BIN_EXE_sico"));
     assert!(
         path.is_file(),
         "build the sico CLI first ({} missing)",
