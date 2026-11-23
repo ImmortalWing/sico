@@ -232,3 +232,58 @@ git diff --check
 
 - [x] **W3-a**：`formatter.sico` 整组件与 Rust 生产输出逐字节等同。**【2026-11-18 addendum：已闭环——STEP-0626 整份 `formatter.sico`（`A:main`/`B:run`）各发射 28,459 B、与 Rust oracle 100% 逐字节等同并通过 `wasmparser::Validator`（总燃料 486.2e9 = 标准预算 800e9 的 60.8%，未上调）；MS-081..084 翻转入账（`LEDGER_CURRENT sites=405`）；详见 [`STEP-0626`](./docs/steps/STEP-0626-m22-w3a-formatter-component-closure-and-hidden-issues-audit.md) 与 [`docs/STATUS.md`](./docs/STATUS.md) 2026-11-18 条。】【历史 addendum，2026-11-08：已首次测量（STEP-0608，仅测量片）——整份 `formatter.sico` 经 guest `--emit-component-hex`（标准预算，未上调）⇒ typed refusal `ERR:E-SH-CG-IR-EMIT`，仅耗 ~0.03% fuel ⇒ 与燃料墙正交。具名缺口 = `sico.bytes.is_utf8` 被用作 `if` 条件（`formatter.sico:818`）；guest 发射前即拒绝、无字节可比对 ⇒ 需补一个发射器臂（本片未做），W3-a 未闭合。】**
 
+
+
+### 原 §10.1.4 owner 三项裁决全文（2026-11-08 addendum；2026-11-21 精简归档）
+
+- **owner 三项裁决（2026-11-08，addendum）——D-A 授权 / D-B 否决 / D-C 解除暂停**：owner 就 §10.1.4 收敛出的两个悬决项拍板，本条只做登记（纯登记/文档片，零代码/零 WIT/零测试/零语料/零限额改动）。①**D-A（op 级燃料仪器化剖析 + gcc）已授权、进行中**：`runner/sico-runner` 生产侧 fuel 读数/epoch·opcode 钩授权与本机 gcc 安装授权均已给出，剖析工作由另一代理在跑（本登记片不跑 cargo/剖析）。②**D-B（燃料限额上调 / D8 重基线）正式否决**：**不上调 fuel 限额**——依据 **STEP-0600** 实测 2× 燃料（1.6T）全量 331 站点只转绿 **5/331 = 1.51%**；**STEP-0606** 证明二次增长下「限额翻倍只多解锁一步 n」⇒ **上调限额买不回站点**，真正杠杆是降低 match 重扫与 `text_concat` 装配的复杂度。③**D-C（M22 暂停）解除**：2026-10-30 的「M22 暂停」（只允许测量/诊断片、不允许特征实现片）**正式解除**，`selfhost/parser.sico` / `selfhost/codegen.sico` 热文件可开特征实现片，**仍须遵守 §10.2「两热点文件同时只允许一个写入方」与逐片纪律（HEAD/diff/SHA 记录、并发改动后重验证）**。**由此，上列 §10.1.4 各条中「在 owner 裁决前只允许测量片/诊断片，不允许特征实现片」「须先解除暂停」「D8 限额裁决待裁」等表述自 2026-11-08 起已被本裁决取代**（历史叙述保留、以本 addendum 订正为准）；**「下一刀」据 D-B/D-A 订正为：op 级燃料剖析 → 据剖析结果定优化刀（match-dispatcher 重扫 / `text_concat` 装配二选一或并进），不再走 B3（§10.1.4 已实测否决）、也不走限额上调（D-B 否决）**。**门状态不变**：未翻任何门，M22 overall 仍 NO-GO。
+
+### 原 §10.1.4 执行脉络表 0579/0626 行全文（2026-11-21 精简归档）
+
+- `| 2026-11-07 | STEP-0579 | match 密度分账「字面成立、无判别力」（密度↔span Spearman ρ=0.883，尺寸梯度混淆）⇒ **match 主刀否决**；M22 收敛为 op 级燃料剖析 / owner D8 二选一；附文档治理只读清单（README 26 组同号等，处置属 owner 裁决） |`
+- `| 2026-11-18 | STEP-0626 | **W3-a 闭环**：map/list cell + \`map.get/put/empty[Text,U64]\` 臂 + 三处游标 ⇒ 整份 \`formatter.sico\` **28,459 B 与 Rust oracle 逐字节等同**（总燃料 486.2e9 = 标准预算 800e9 的 60.8%；validator pass）；MS-081..084 翻转 \`ir-equal+component-equal\`；同步产出全仓 12 项隐藏缺陷与优化方向审计（A1–A5/B1–B2/C1–C5，按 owner 指令只登记不改码）；**M22 overall 仍 NO-GO** |`
+
+
+### 原 §10.1 审计基线与判定全文（2026-10-24 快照；2026-11-21 精简归档）
+
+- 已提交 HEAD `54b6d9758a4709f5e6fb9d6982854704fbcbd285` 的独立 CI run `40053245939` 为 success；它只证明 STEP-0534 快照，不证明未提交的 STEP-0535。
+- 当前 STEP-0535 仍未提交、未推送；其 173 条 `selfhost_compiler` 测试和 runner clippy 已在本机复跑通过，格式问题后被并发修改修复。`target/tmp/step0535/battery.log` 仍含 integrity/fmt 两类 exit 1，故 `BATTERY_GREEN 23/23` 尚无可用证据。
+- 4 个合成 `match` fixture 的组件逐字节等同是有效局部证据；“42/519 形状面已闭合”未获逐站点证明，且 `selfhost/parser.sico` 的 `is_ident_byte`、`type_json` 含未测复杂 case 体。当前只能宣称 **4 个形状通过**。
+- 出口口径：门 1/5 GO，门 2 PARTIAL，门 3/6 NO-GO；门 4 在 `B(S)` 实测前不得沿用 GO，门 7 在下列证据问题修复前不得给完成信用。M22 overall 保持 **NO-GO**。
+- 畸形容错差距：Result 投影只比较槽数而未比较完整 Wasm 类型序列；variant 模式未拒绝非 variant 值。它们尚未证明可由合法 Sico 源触发，但必须作为 canonical-IR 边界的 fail-closed 缺口整改。
+- 原注（2026-11-21 归档时）：本基线为 2026-10-24 审计时点快照；其中「出口阻塞红测」与「畸形容错差距」已分别由 §10.11-A / R0.3 收口（红测 5→0：0605/0609 转绿、0626 翻转 MS-081..084）。当前门状态以 `docs/STATUS.md` 为准（M22 overall 仍 NO-GO）。
+
+### 原 §10.1.4 执行脉络表已转绿/被取代行全文（2026-11-21 精简归档）
+
+- `| 2026-11-07 | STEP-0602/0604 | 出口阻塞红测定性 = guest 前端「快速 typed refusal」族，与燃料墙正交；0604 三处订正（账本同步冻结非当下红、emitter-vocabulary 前提关闭、整测试 wall-clock 上修 5.5–7.0 s） |`
+- `| 2026-11-07 | STEP-0605 | STEP-0571 §3 配方落地 ⇒ \`step0519\`/\`step0520\` 转绿（逐字节等同）；账本纯行号位移重冻结 |`
+- `| 2026-11-08 | STEP-0609 | \`direct_list_empty_return_ir\` ⇒ \`step0507\`/\`step0526\` 转绿（同根因，订正旧登记）⇒ 出口阻塞红测 5→3，剩账本 firmware（MS-081 燃料墙）族 |`
+- `| 2026-11-08 | STEP-0608/0610/0612 | W3-a 整文件测量链：\`is_utf8\` 臂落地 → 真挡板 = **guest-only multi-block-\`run\`**（0612 订正 0610「两侧共享」——oracle 早已可发整份 formatter）→ 切片 O1→G3；登记 W3-b 杠杆（42 accepted 中 37 条含控制流） |`
+- `| 2026-11-18 | STEP-0625 | intrinsic-membership mask 降燃料（字节恒等）⇒ 整份 formatter 从 \`FuelExhausted\` 翻为快速 typed refusal；揭出 **map 系 helper 无发射臂**（直连 \`ERR:E-SH-CG-IR-FLAT\`） |`
+- 原注（2026-11-21 归档时）：0602/0604/0605/0609 对应红测已全部转绿；0608/0610/0612 的 W3-a 链已被 STEP-0626 闭环取代；0625 被 0626 包含。判定级结论保留于 AGENTS.md 表（0579/0606/0611/0623/0626），逐步权威登记以 `docs/STATUS.md` 为准。
+
+### 原 §10.1.1 看板摘要、§10.10 已完成清单、§10.11-A 收口段全文（2026-11-21 精简归档）
+
+#### §10.1.1 原文
+
+| 阶段 | 状态 |
+|---|---|
+| R0 证据整改 | **已收口**（owner 审计 2026-10-24） |
+| R1 `match` 与共享算子 | 进行中：M-g1 门已拆、B4 已转绿；519/519 未闭合 |
+| R2 宿主族与整源前端 | 未闭合（T3–T20 未动） |
+| R3/R4 语料与 bundle | W3-a 已闭环（STEP-0626）；W3-b/W4/W5 未开始 |
+| R5 自举与预算 | 未进入 |
+| R6 最终出口 | 未进入（门 6 有 2026-10-25 GO 快照，终裁未做） |
+
+#### §10.10 原文
+
+- [x] **入口与自举合同**（门 5 GO）；**L1 声明子集**（门 1 限子集 GO）；**`parser.sico` 前端 IR 差分** 149/149
+- [x] **STEP-0534 独立 CI**（run `40053245939` @`54b6d97`，不外推 0535）；**STEP-0535 四合成形状**逐字节等同
+- [x] **T1 `sico.text.concat` 族**六项族级判据闭合；**T2 已测子形状**（前端 325/332，整族未闭）；**`match` 前端局部覆盖** 57/519
+- [x] **P0/P1/P2 装配与尺度**（D1 绿 / D2 结构性）；**B2 值索引**（回绿 4/364 = 1.10%，既有 32 站恒等）
+- [x] **W3-a 整份 `formatter.sico` 组件闭环（STEP-0626，2026-11-18）**：28,459 B 逐字节、486.2e9 fuel（标准预算 60.8%）、validator pass、MS-081..084 翻转
+- [x] **IR-only 预算观察**（门 4 前置观察，非 B(S) 完整自编译预算）
+
+#### §10.11-A 原文
+
+2026-10-24 owner 审计 R0 exit 达成；出口阻塞红测 5 项已全部转绿（`step0519`/`step0520`←STEP-0605，`step0507`/`step0526`←STEP-0609，账本 firmware MS-081 族←STEP-0626 翻转）；当前红测状态以固件实测与 STATUS 为准；emitter-vocabulary「第 13 拍必红」前提已关闭（STEP-0604）。

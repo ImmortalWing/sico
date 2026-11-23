@@ -59,8 +59,14 @@ SCHEMA = "sico.m22.match-coverage.v1"
 # STEP-0627 closed the B1 no-`while` general-route gap, adding a `gw_*`
 # fallback gate to `scalar_ir` whose `checked_add` end-offset guard adds one
 # more; the candidate set is 406.  The 2026-11-20 guest enum-emission routes
-# add six more `checked_add` guards, so the candidate set is 412.
-EXPECTED_SITES = 412
+# add six more `checked_add` guards, so the candidate set is 412.  The W3-b
+# nested-return record-construct route (`gw_record_construct_rhs_packed`, the
+# STEP-0642 `gw_rhs_packed` rename plus its `checked_add` count / wrap-end
+# guards) adds four more, so the candidate set is 416.  The W3-b bare-parameter
+# construct-field route (`construct_field_value_ir`, the `read_local` end-offset
+# guard for a bare function parameter used as a record field value) adds one
+# more, so the candidate set is 417.
+EXPECTED_SITES = 417
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -253,11 +259,13 @@ def main() -> int:
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 412 candidate sites of the frozen S (the 396 of "
+            "count -- the 416 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
-            "the 2 added by the STEP-0623 variant-construct leading-let scan "
-            "and the 1 added by the STEP-0627 no-while general-route gate, "
-            "plus 6 added by the 2026-11-20 guest enum-emission routes)"
+            "the 2 added by the STEP-0623 variant-construct leading-let scan, "
+            "the 1 added by the STEP-0627 no-while general-route gate, "
+            "6 added by the 2026-11-20 guest enum-emission routes, and the 4 "
+            "added by the W3-b nested-return record-construct route "
+            "gw_record_construct_rhs_packed)"
         ),
         "sites": records,
     }
