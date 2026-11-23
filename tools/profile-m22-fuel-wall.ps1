@@ -77,17 +77,20 @@ param(
 $ErrorActionPreference = "Continue"
 
 function Resolve-Toolchain {
-  $env:RUSTUP_TOOLCHAIN = "1.98.0-x86_64-pc-windows-gnu"
+  $env:RUSTUP_TOOLCHAIN = "1.100.0-x86_64-pc-windows-gnu"
 }
 
 function Resolve-TestBinary {
   param([string]$Explicit)
   if ($Explicit -ne "") { return $Explicit }
-  $deps = "runner/sico-runner/target/debug/deps"
-  $cands = Get-ChildItem -Path $deps -Filter "selfhost_compiler-*.exe" -ErrorAction SilentlyContinue |
+  # Locate the prebuilt self-hosting test binary without depending on the
+  # Cargo target layout (deps/ subdir + hash-in-filename, which moved under
+  # 1.100): search the whole runner target root instead.
+  $targetRoot = "runner/sico-runner/target"
+  $cands = Get-ChildItem -Path $targetRoot -Recurse -Filter "selfhost_compiler-*.exe" -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending
   if (-not $cands -or $cands.Count -eq 0) {
-    throw "no prebuilt selfhost_compiler-*.exe under $deps; the runner could not be recompiled on this host (no gcc.exe), so a prebuilt binary is required"
+    throw "no prebuilt selfhost_compiler-*.exe under $targetRoot; the runner could not be recompiled on this host (no gcc.exe), so a prebuilt binary is required"
   }
   return $cands[0].FullName
 }
