@@ -8,7 +8,7 @@ Set-Location $repo
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe"
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 & $cargo build -q -p sico-cli --offline
 if ($LASTEXITCODE -ne 0) { throw 'sico build failed' }
 $sico = Join-Path $repo 'target\debug\sico.exe'

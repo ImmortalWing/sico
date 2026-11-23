@@ -120,7 +120,7 @@ if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
 [System.IO.File]::WriteAllText($lockPath, "$PID`n")
 
 # --- environment (same as tools/validate-m22-s5.ps1) ----------------------
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 $env:SICO_SELFHOST_COMPONENT_CACHE = '0'
 $env:RUST_TEST_THREADS = '1'
 $env:SICO_PYTHON = & (Join-Path $repoRoot 'tools\ensure-python.ps1')

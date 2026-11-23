@@ -44,7 +44,7 @@ try {
     # `ring` and dlltool from target/tooling/msys2-binutils, which are not
     # present on this host right now; switching toolchains forces a full
     # rebuild that cannot complete. Pin the toolchain that matches the cache.
-    $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-msvc'
+    $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-msvc'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     & $CargoPath test --locked --offline --manifest-path .\runner\sico-runner\Cargo.toml --test selfhost_compiler -- --test-threads=1
     if ($LASTEXITCODE -ne 0) { throw 'self-host compiler differential failed' }

@@ -30,7 +30,7 @@ if (-not $compilerTest.Contains('sico_compiler_lowers_the_formatter_intrinsic_pr
 
 Push-Location $root
 try {
-    $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+    $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
     & $CargoPath test --locked --offline -p sico-codegen-wasm
     if ($LASTEXITCODE -ne 0) { throw 'sico-codegen-wasm regression failed' }
     & $CargoPath build --locked --offline -p sico-cli

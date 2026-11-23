@@ -26,7 +26,7 @@ try {
     # This host's runner artifacts are built with the pinned MSVC toolchain
     # (STEP-0254 environment note); the GNU flow lacks a C compiler for
     # `ring` and msys2-binutils for dlltool on this machine.
-    $env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-msvc'
+    $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-msvc'
     & $CargoPath build --locked --offline -p sico-cli
     if ($LASTEXITCODE -ne 0) { throw 'sico CLI build failed' }
     & $CargoPath test --locked --offline --manifest-path .\runner\sico-runner\Cargo.toml --test selfhost_compiler -- --test-threads=1

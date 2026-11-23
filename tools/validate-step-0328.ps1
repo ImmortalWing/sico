@@ -16,7 +16,7 @@
 $repo = Split-Path -Parent $PSScriptRoot
 $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe"
 if (-not (Test-Path $cargo)) { throw 'cargo not found' }
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 
 $json = Get-Content (Join-Path $repo 'tests/language-matrix/application-profile-v0.json') -Raw | ConvertFrom-Json
 $row = $json.matrix.executable.'infix-comparison-conditions'

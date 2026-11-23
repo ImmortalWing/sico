@@ -5,7 +5,7 @@
 
 $ErrorActionPreference = "Stop"
 $cargo = "$env:USERPROFILE\.cargo\bin\cargo.exe"
-$env:RUSTUP_TOOLCHAIN = "1.98.0-x86_64-pc-windows-gnu"
+$env:RUSTUP_TOOLCHAIN = "1.100.0-x86_64-pc-windows-gnu"
 $failures = @()
 
 function Invoke-Step {
