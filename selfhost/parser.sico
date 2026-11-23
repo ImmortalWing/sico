@@ -11485,8 +11485,12 @@ function construct_intrinsic_kind(words: List[Text], value_first: U64, value_end
               if is_word(cik_member, "concat"):
                 set cik_kind = "string"
               else:
-                if is_word(cik_member, "length"):
-                  set cik_kind = "u64"
+                if is_word(cik_member, "join"):
+                  set cik_kind = "string"
+                else:
+                  if is_word(cik_member, "length"):
+                    set cik_kind = "u64"
+                  end if
                 end if
               end if
             end if
@@ -11512,6 +11516,145 @@ function construct_intrinsic_kind(words: List[Text], value_first: U64, value_end
     end if
   end if
   return cik_kind
+end function
+
+// The canonical-IR `ty` JSON of a field projection that the construct-expression
+// path may lower. A scalar field keeps the flat {"kind":...} form; a
+// List[<scalar>] field lowers to the nested list(<inner>) form the oracle emits,
+// so a construct field value may project a List field (e.g. to pass
+// input.arguments to sico.text.join). Named-type fields (an enum-code member)
+// and a List whose element is not a scalar stay "" -- fail-closed, not lowered.
+function record_field_projection_ty_json(words: List[Text], record_name: Text, field_name: Text) returns Text:
+  let rfpt_scalar = record_field_kind(words, record_name, field_name)
+  if U64.less_than(U64.literal(0), sico.text.length(rfpt_scalar)):
+    set rfpt_scalar = sico.text.concat("{\"kind\":\"", rfpt_scalar)
+    return sico.text.concat(rfpt_scalar, "\"}")
+  end if
+  if is_word(record_field_type_word(words, record_name, field_name), "List"):
+    let rfpt_inner = record_field_list_inner_scalar_kind(words, record_name, field_name)
+    if U64.less_than(U64.literal(0), sico.text.length(rfpt_inner)):
+      let rfpt_list = sico.text.concat("{\"kind\":\"list\",\"data\":{\"kind\":\"", rfpt_inner)
+      return sico.text.concat(rfpt_list, "\"}}")
+    end if
+  end if
+  return ""
+end function
+
+// The scalar kind of the element type of a List[<scalar>] field, read straight
+// off the record declaration (the type spans List [ <inner> ]); "" when the field
+// is absent, is not a one-level List[<scalar>], or the element is not a scalar.
+// Deeper nesting stays fail-closed.
+function record_field_list_inner_scalar_kind(words: List[Text], record_name: Text, field_name: Text) returns Text:
+  let rfl_words_len = sico.list.length(words)
+  let rfl_i = U64.literal(0)
+  let rfl_prev = ""
+  let rfl_result = ""
+  let rfl_found = false
+  while U64.less_than(rfl_i, rfl_words_len):
+    if rfl_found:
+      set rfl_i = rfl_words_len
+    else:
+      let rfl_token = word_at(words, rfl_i)
+      let rfl_line_start = false
+      if is_word(rfl_prev, ""):
+        set rfl_line_start = true
+      end if
+      if is_word(rfl_prev, "<nl>"):
+        set rfl_line_start = true
+      end if
+      if is_word(rfl_token, "record"):
+        if rfl_line_start:
+          let rfl_name_idx = next_index(rfl_i, rfl_words_len)
+          if U64.equal(rfl_name_idx, rfl_words_len):
+            return ""
+          end if
+          let rfl_current = word_at(words, rfl_name_idx)
+          let rfl_j = next_index(rfl_name_idx, rfl_words_len)
+          if is_word(word_at(words, rfl_j), ":"):
+            set rfl_j = next_index(rfl_j, rfl_words_len)
+          end if
+          let rfl_done = false
+          while U64.less_than(rfl_j, rfl_words_len):
+            if rfl_done:
+              break
+            end if
+            let rfl_fw = word_at(words, rfl_j)
+            if is_word(rfl_fw, "end"):
+              let rfl_end_next = word_at(words, next_index(rfl_j, rfl_words_len))
+              if is_word(rfl_end_next, "record"):
+                set rfl_j = next_index(rfl_j, rfl_words_len)
+                set rfl_j = next_index(rfl_j, rfl_words_len)
+                set rfl_done = true
+                break
+              end if
+            end if
+            let rfl_fname_idx = rfl_j
+            let rfl_is_field = false
+            if is_word(rfl_fw, "field"):
+              set rfl_fname_idx = next_index(rfl_j, rfl_words_len)
+              set rfl_is_field = true
+            end if
+            let rfl_colon_idx = next_index(rfl_fname_idx, rfl_words_len)
+            if is_word(word_at(words, rfl_colon_idx), ":"):
+              set rfl_is_field = true
+            end if
+            if rfl_is_field:
+              let rfl_type_start = next_index(rfl_colon_idx, rfl_words_len)
+              let rfl_type_end = line_end(words, rfl_type_start)
+              if is_word(rfl_current, record_name):
+                if is_word(word_at(words, rfl_fname_idx), field_name):
+                  let rfl_list_word = word_at(words, rfl_type_start)
+                  let rfl_open_idx = next_index(rfl_type_start, rfl_words_len)
+                  let rfl_inner_idx = next_index(rfl_open_idx, rfl_words_len)
+                  let rfl_close_idx = next_index(rfl_inner_idx, rfl_words_len)
+                  if is_word(rfl_list_word, "List"):
+                    if is_word(word_at(words, rfl_open_idx), "["):
+                      if U64.less_than(rfl_close_idx, rfl_type_end):
+                        if is_word(word_at(words, rfl_close_idx), "]"):
+                          set rfl_result = record_scalar_kind(word_at(words, rfl_inner_idx))
+                          set rfl_found = true
+                          break
+                        end if
+                      end if
+                    end if
+                  end if
+                  set rfl_found = true
+                  break
+                end if
+              end if
+              set rfl_j = rfl_type_end
+            else:
+              set rfl_j = next_index(rfl_j, rfl_words_len)
+            end if
+          end while
+          set rfl_i = rfl_j
+          set rfl_prev = "record"
+          continue
+        end if
+      end if
+      set rfl_prev = rfl_token
+      set rfl_i = next_index(rfl_i, rfl_words_len)
+    end if
+  end while
+  return rfl_result
+end function
+
+// The project instruction for a construct-expression field projection whose ty
+// is already the canonical type JSON (scalar flat form or nested list form).
+function construct_field_projection_instruction_json(result_id: U64, ty_json: Text, base_idx: U64, field_name: Text, dot_offset: U64, field_end: U64) returns Text:
+  let cfpij_json = "{\"result\":"
+  set cfpij_json = sico.text.concat(cfpij_json, sico.u64.to_text(result_id))
+  set cfpij_json = sico.text.concat(cfpij_json, ",\"ty\":")
+  set cfpij_json = sico.text.concat(cfpij_json, ty_json)
+  set cfpij_json = sico.text.concat(cfpij_json, ",\"operation\":{\"op\":\"project\",\"data\":{\"base\":")
+  set cfpij_json = sico.text.concat(cfpij_json, sico.u64.to_text(base_idx))
+  set cfpij_json = sico.text.concat(cfpij_json, ",\"field\":\"")
+  set cfpij_json = sico.text.concat(cfpij_json, field_name)
+  set cfpij_json = sico.text.concat(cfpij_json, "\"}},\"range\":{\"start\":")
+  set cfpij_json = sico.text.concat(cfpij_json, sico.u64.to_text(dot_offset))
+  set cfpij_json = sico.text.concat(cfpij_json, ",\"end\":")
+  set cfpij_json = sico.text.concat(cfpij_json, sico.u64.to_text(field_end))
+  return sico.text.concat(cfpij_json, "}}")
 end function
 
 function construct_project_instruction_json(result_id: U64, field_kind: Text, base_idx: U64, field_name: Text, dot_offset: U64, field_end: U64) returns Text:
@@ -11792,7 +11935,7 @@ function construct_expression_parts(words: List[Text], src: Bytes, name_idx: U64
       if U64.less_than(cep_param, parameter_count):
         let cep_record = parameter_type_word(words, name_idx, cep_param)
         if record_named_type(cep_record):
-          let cep_field_kind = record_field_kind(words, cep_record, cep_field)
+          let cep_field_kind = record_field_projection_ty_json(words, cep_record, cep_field)
           if U64.less_than(U64.literal(0), sico.text.length(cep_field_kind)):
             let cep_dot_offset = word_span_offset(words, src, anchor_offset, anchor_idx, cep_second)
             let cep_field_offset = word_span_offset(words, src, anchor_offset, anchor_idx, cep_third)
@@ -11803,7 +11946,7 @@ function construct_expression_parts(words: List[Text], src: Bytes, name_idx: U64
               case error(_):
                 return "ERR:E-SH-IR-RANGE"
             end match
-            set cep_json = construct_project_instruction_json(result_id, cep_field_kind, cep_param, cep_field, cep_dot_offset, cep_field_end)
+            set cep_json = construct_field_projection_instruction_json(result_id, cep_field_kind, cep_param, cep_field, cep_dot_offset, cep_field_end)
             return sico.text.concat("1\n", sico.text.concat(sico.text.concat(sico.u64.to_text(result_id), "\n"), cep_json))
           end if
         end if
@@ -11851,6 +11994,9 @@ function construct_intrinsic_parts(words: List[Text], src: Bytes, name_idx: U64,
   let cip_expected = U64.literal(1)
   if is_word(cip_family, "text"):
     if is_word(cip_member, "concat"):
+      set cip_expected = U64.literal(2)
+    end if
+    if is_word(cip_member, "join"):
       set cip_expected = U64.literal(2)
     end if
   end if
@@ -12119,6 +12265,24 @@ function construct_field_value_ir(words: List[Text], src: Bytes, name_idx: U64, 
             return "ERR:E-SH-IR-RANGE"
         end match
         return read_local_instruction_json(result_id, cfv_cell_kind, cfv_cell, cfv_ident_offset, cfv_ident_end)
+      end if
+    end if
+    let cfv_param_idx = binding_parameter_index(words, name_idx, cfv_first)
+    if U64.less_than(cfv_param_idx, parameter_count):
+      let cfv_param_kind = binding_parameter_kind(words, name_idx, cfv_first)
+      if sico.text.starts_with(cfv_param_kind, "ERR:"):
+        return cfv_param_kind
+      end if
+      if U64.less_than(U64.literal(0), sico.text.length(cfv_param_kind)):
+        let cfv_param_offset = word_span_offset(words, src, anchor_offset, anchor_idx, value_first)
+        let cfv_param_end = cfv_param_offset
+        match U64.checked_add(cfv_param_offset, sico.bytes.length(sico.text.encode(cfv_first))):
+          case ok(cfv_after_param):
+            set cfv_param_end = cfv_after_param
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        return read_local_instruction_json(result_id, cfv_param_kind, cfv_param_idx, cfv_param_offset, cfv_param_end)
       end if
     end if
     return "ERR:E-SH-IR-CONSTRUCT-VALUE"

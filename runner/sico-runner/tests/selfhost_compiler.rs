@@ -1227,6 +1227,59 @@ fn sico_compiler_lowers_ok_return_construct_byte_exactly() {
     assert_bytes_equal(&recovered.stdout, expected.as_bytes());
 }
 
+/// W3-b CALL-TARGET slice (CT2): a *nested* intrinsic as a construct field
+/// value. The outer `text.encode` wraps an inner `text.join`, so the field
+/// value is an intrinsic call whose argument is itself an intrinsic call. The
+/// guest must flatten the call tree into a sequential instruction chain (inner
+/// W3-b nested-intrinsic construct field value, measured against the oracle.
+///
+/// W3-b CT2: a *nested* intrinsic as a construct field value, where the inner
+/// intrinsic's argument is a `List[...]` field projection.
+///
+/// `text.encode` wraps `text.join(input.arguments, " ")`: the field value is an
+/// intrinsic call whose argument is itself an intrinsic call over a `List[Text]`
+/// field projection. The guest flattens the call tree inner-first (project the
+/// List field, const the separator, join, then encode) and the construct field
+/// references the outermost result id, byte-equal to the oracle.
+///
+/// This rests on the construct-expression projection path lowering a one-level
+/// `List[<scalar>]` field to the oracle's nested `list(<inner>)` type form. Two
+/// boundaries are untouched and stay typed refusals: binding a List to a local
+/// `let`/`set` *cell* stays the STEP-0613g refusal (pinned by the codegen
+/// boundary test), and named-type (enum-code) field projections stay fail-closed.
+#[test]
+fn sico_compiler_lowers_nested_intrinsic_construct_field_byte_exactly() {
+    let base = "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\nend enum\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return ok(ScriptOutput(stdout: __EXPR__, stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function\n";
+
+    // CT2: `text.encode` wrapping `text.join` over the `List[Text]` field with a
+    // literal separator -- byte-equal to the oracle.
+    let source = base.replace("__EXPR__", "sico.text.encode(sico.text.join(input.arguments, \" \"))");
+    let expected = rust_ir(&source);
+    let outcome = run_guest(&source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("nested join-over-List-field construct field must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+
+    // Narrow routing holds: an unrecognized inner intrinsic member stays a typed
+    // refusal (only recognized intrinsics lower), and it must not emit approximate
+    // component bytes.
+    let unknown_inner = base.replace("__EXPR__", "sico.text.encode(sico.text.frobnicate(input.arguments, \" \"))");
+    assert_eq!(
+        run_guest(&unknown_inner),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TARGET".into(),
+        }
+    );
+
+    let RunOutcome::Output(recovered) = run_guest(&source) else {
+        panic!("valid nested intrinsic must compile after typed refusals")
+    };
+    assert_bytes_equal(&recovered.stdout, expected.as_bytes());
+}
+
 #[test]
 fn sico_compiler_lowers_main_condition_byte_exactly() {
     let source = "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nfunction probe(input: ScriptInput) returns U64:\n  if sico.bytes.is_utf8(input.stdin):\n    return U64.literal(1)\n  end if\n  return U64.literal(0)\nend function\n";
@@ -10225,8 +10278,8 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
     );
     assert_eq!(
         ledger.sites.len(),
-        412,
-        "the ledger registers the 412 candidate sites"
+        417,
+        "the ledger registers the 417 candidate sites"
     );
 
     // The site list itself must stay derived from the frozen S: every entry
@@ -10375,8 +10428,8 @@ fn every_match_site_is_measured_on_the_component_axis() {
         serde_json::from_str(MATCH_COVERAGE_LEDGER).expect("the match site ledger is valid JSON");
     assert_eq!(
         ledger.sites.len(),
-        412,
-        "the ledger registers the 412 candidate sites"
+        417,
+        "the ledger registers the 417 candidate sites"
     );
     // A `closure-too-large` residue is honest (a named not-comparable, IR
     // witnessed by the whole-file pin) only when its file is pinned AND its
@@ -10394,7 +10447,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         silent_skips.is_empty(),
-        "{} of the 412 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
+        "{} of the 417 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
         silent_skips.len()
     );
     // A site with no compared-source digest was never compiled -- unless it is
@@ -10409,7 +10462,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unmeasured.is_empty(),
-        "{} of the 412 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
+        "{} of the 417 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
         unmeasured.len()
     );
     let unnamed: Vec<&str> = ledger
@@ -13043,3 +13096,9 @@ fn w3b_measure_accepted_corpus_component_parity() {
         report_path.display()
     );
 }
+
+
+
+
+
+
