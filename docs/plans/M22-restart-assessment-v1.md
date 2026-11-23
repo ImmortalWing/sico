@@ -1,190 +1,164 @@
-# M22 restart assessment — keep / refactor / re-author, by layer
+# M22 重启评估——按层「保留 / 重构 / 重写」
 
-> Status: drafted 2026-09-24 as the R0 decision input (M22–M26 route replan v1
-> §3, STEP-0264); planning-only — it inventories what exists, judges what a
-> restart would throw away, and defines what "re-implement M22" means under
-> each R0 option; it freezes no contract and reserves no STEP numbers.
+> 状态：2026-09-24 起草，作为 R0 决策输入（M22–M26 路线重规划 v1
+> §3、STEP-0264）；仅用于规划——它盘点现状、判断重启会丢弃什么，
+> 并定义在每种 R0 选项下「重新实现 M22」的含义；不冻结任何契约，
+> 不预留任何 STEP 编号。
 
-## 1. Question and method
+## 1. 问题与方法
 
-Owner question (2026-09-24): "查看M22已有步骤，是不是需要回退重新开始。
-规划好之后重新实现M22." Method: measured inventory of every selfhost layer
-(line counts from `wc -l selfhost/*.sico`, 2026-09-24 working tree), the
-review's structural findings (`docs/reports/m22-quality-review-2026-09-20.md`),
-the post-review STEP trajectory (0260–0262 + uncommitted WIP), and a
-per-layer keep/refactor/re-author verdict. No code was modified for this
-assessment.
+Owner 提问（2026-09-24）：「查看M22已有步骤，是不是需要回退重新开始。
+规划好之后重新实现M22。」方法：对每个 selfhost 层做实测盘点
+（行数取自 `wc -l selfhost/*.sico`，2026-09-24 工作树），
+评审的结构性发现（`docs/reports/m22-quality-review-2026-09-20.md`），
+评审后的 STEP 轨迹（0260–0262 + 未提交 WIP），
+以及逐层的「保留/重构/重写」判定。本次评估未修改任何代码。
 
-## 2. Asset inventory (measured)
+## 2. 资产盘点（实测）
 
-| Layer | Files (lines) | What it is | Verdict |
+| 层 | 文件（行数） | 是什么 | 判定 |
 |---|---|---|---|
-| L1 formatter | `formatter.sico` (827) | S1: byte-exact + idempotent on the frozen 215-source corpus; runs on its own sources through the real runner | **Keep.** Closed slice, real differential evidence |
-| L1 checker subset | `compiler_lexer.sico` (462), `compiler_parser.sico` (686), `compiler_semantics.sico` (749), `checker.sico` (42) | S2: 215/215 frozen outcomes (116 lexical / 34 identity / 65 accepted / 0 unsupported) | **Keep + harden** (fingerprint rules P2, sha gate) |
-| Corpus + harness | `corpus-v0.json`, `script-build-corpus-v0.json`, `tools/validate-step-0245/0261.ps1`, `tools/fixtures/step-0NNN/`, STEP-0254 prepared-compiler harness (66.99 s serial suite) | The oracle, the evidence chain, the iteration loop | **Keep unconditionally.** Restarting would re-buy the most expensive infrastructure |
-| S3/S4 lowering machines | `parser.sico` (12,739 — 75% of selfhost) | Lossless token walk + declaration parse + the general lowering machines (straight-line environment, guard chains, general-while with packed frame stack, gw last-resort routing) | **Keep the machines; re-author decision pending R0** (§4) |
-| Integrated compiler | `compiler.sico` (430) + `parser_driver.sico` (49) | The Component that links the modular chain; S5 codegen seam | **Keep + widen** (S5 is a declared queue item, not a defect) |
-| Legacy S3 lexer/parser | `lexer.sico` (117), `tokens.sico` (459), `declaration_parser.sico` (371) | Pre-integration era units; review P2 flags near-duplication with `compiler_lexer`/`compiler_parser` | **Consolidate** into the modular chain; do not maintain two lexers |
-| Rust oracle + differential tests | `runner/sico-runner/tests/selfhost_*.rs` | The other half of every differential | **Keep** — the Rust oracle is never retired (M22 non-goals) |
+| L1 formatter | `formatter.sico` (827) | S1：在冻结的 215 源语料上逐字节等同且幂等；经真实 runner 运行于自身源文件之上 | **保留。** 已闭合切片，真实差分证据 |
+| L1 checker 子集 | `compiler_lexer.sico` (462), `compiler_parser.sico` (686), `compiler_semantics.sico` (749), `checker.sico` (42) | S2：215/215 冻结结果（116 词法 / 34 恒等 / 65 接受 / 0 不支持） | **保留 + 加固**（指纹规则 P2、sha 门禁） |
+| 语料 + 测试台架 | `corpus-v0.json`, `script-build-corpus-v0.json`, `tools/validate-step-0245/0261.ps1`, `tools/fixtures/step-0NNN/`, STEP-0254 预备编译器测试台架（66.99 s 串行套件） | oracle、证据链与迭代回路 | **无条件保留。** 重启会重新买下最昂贵的基础设施 |
+| S3/S4 lowering 机器 | `parser.sico` (12,739 — 占 selfhost 的 75%) | 无损 token 遍历 + 声明解析 + 通用 lowering 机器（直线环境、守卫链、带打包帧栈的 general-while、gw 最后手段路由） | **保留机器；重写决策待 R0**（§4） |
+| 集成编译器 | `compiler.sico` (430) + `parser_driver.sico` (49) | 连接模块化链路的 Component；S5 codegen 接缝 | **保留 + 扩宽**（S5 是已声明的队列项，而非缺陷） |
+| 旧版 S3 lexer/parser | `lexer.sico` (117), `tokens.sico` (459), `declaration_parser.sico` (371) | 集成前的单元；评审 P2 指出与 `compiler_lexer`/`compiler_parser` 近乎重复 | **整合**进模块化链路；不维护两个 lexer |
+| Rust oracle + 差分测试 | `runner/sico-runner/tests/selfhost_*.rs` | 每次差分测试的另一半 | **保留**——Rust oracle 永不退役（M22 非目标） |
 
-Working-tree state (preserved per AGENTS.md §1, not committed by this
-assessment): `parser.sico` +228/−34 extends `parameters_ir` toward the
-`Map[Text,U64]` parameter surface (`nearest_match` frontier,
-`E-SH-IR-UNRESOLVED`) with bracket-depth-aware comma counting, plus a
-`dump_nm_region_ir` oracle probe in `selfhost_compiler.rs`. This is coherent
-next-frontier work in the STEP-0262 line, not scratch; before any restart
-wave lands it must be either landed as its own STEP or its value absorbed
-into the re-authored source. It is left untouched.
+工作树状态（按 AGENTS.md §1 保留，本次评估未提交）：
+`parser.sico` +228/−34 将 `parameters_ir` 朝 `Map[Text,U64]` 参数面扩展
+（`nearest_match` 前沿、`E-SH-IR-UNRESOLVED`），带括号深度感知的逗号计数，
+另有 `selfhost_compiler.rs` 中的 `dump_nm_region_ir` oracle 探针。
+这是 STEP-0262 线路上连贯的下一前沿工作，不是临时草稿；在任何重启波次
+落地前，它要么作为独立 STEP 落地，要么其价值被吸收进重写后的源码。
+此处保持原样。
 
-## 3. Verdict: no git-level rollback; a three-layer restart
+## 3. 判定：不做 git 级回滚；三层重启
 
-**Wholesale rollback (abandon STEP-0178→0262 and restart M22 from a clean
-tree) is rejected on the evidence:**
+**整体回滚（放弃 STEP-0178→0262，从干净树重启 M22）基于证据被否决：**
 
-1. The closed slices are real. S1 byte-exactness + idempotence and the S2
-   215/215 closure are differential facts about the *corpus*, independent of
-   how the S3/S4 source layer is organized. Re-deriving them would repeat
-   paid work and add re-freeze risk.
-2. The infrastructure is the expensive half. Frozen corpora, validators,
-   fixtures, the 12× faster prepared-compiler harness, and the Rust oracle
-   suite are exactly what any restart — conservative or radical — needs on
-   day one.
-3. The trajectory has already turned. The review's "shape enumeration
-   machine" verdict was measured at `acb5113` (2026-09-20). Since then
-   STEP-0260 (general-while convergence), 0261 (packed while-frame stack)
-   and 0262 (gw last-resort routing) are *general machines*, not per-shape
-   templates — formatter coverage moved 16 → 17 → 22 of 30 functions in
-   three STEPs. Restarting now would discard precisely the generalization
-   the review demanded.
+1. 已闭合切片是真实的。S1 逐字节等同 + 幂等与 S2 的 215/215 闭合，
+   是关于 *corpus* 的差分事实，与 S3/S4 源层的组织方式无关。
+   重新推导它们会重复已付出的工作并增加重冻结风险。
+2. 基础设施是昂贵的那一半。冻结语料、验证器、fixtures、
+   快 12× 的预备编译器测试台架，以及 Rust oracle 套件，
+   正是任何重启——无论是保守还是激进——第一天就需要的东西。
+3. 轨迹已经转向。评审的「形状枚举机器」判定是在 `acb5113`
+   （2026-09-20）实测的。此后 STEP-0260（general-while 收敛）、
+   0261（打包 while 帧栈）与 0262（gw 最后手段路由）都是 *通用机器*，
+   而非逐形状模板——formatter 覆盖率在三个 STEP 中从 30 个函数中的
+   16 → 17 → 22。现在重启恰恰会丢弃评审所要求的泛化。
 
-**What "重新实现 M22" therefore means: re-author the S3/S4 source layer
-under an R0 architecture decision, keep everything else, and pay the
-consolidation debts.** Two layers genuinely deserve rewrite, and both are
-gated on R0 rather than on taste:
+**因此「重新实现 M22」的含义是：在 R0 架构决策下重写 S3/S4 源层，
+保留其余一切，并偿付整合欠账。** 两层确实值得重写，且两者都由
+R0 而非品味决定：
 
-- the *data model* of the lowering pipeline (SOA parallel arrays + JSON
-  string payloads inside `parser.sico`), and
-- the *authored shape* of the selfhost sources themselves (the ceremony tax
-  recorded in M22 plan §8 that the 12.7k-line file pays per line).
+- lowering 管线的 *数据模型*（`parser.sico` 内部的 SOA 并行数组 + JSON
+  字符串载荷），以及
+- selfhost 源码本身的 *作者形状*（M22 计划 §8 记录的仪式税，
+  该 12.7k 行文件每行都在支付）。
 
-## 4. What re-implementation means under each R0 option
+## 4. 每种 R0 选项下「重新实现」的含义
 
-### Option A — records RFC (`List[record]` becomes executable)
+### Option A——records RFC（`List[record]` 变得可执行）
 
-A versioned record/struct type (field access, record literals, typed
-record lists) added to the language under the full RFC-0033 gate: explicit
-desugar, source-map identity, formatter idempotence, typed diagnostics,
-measured consumer. The selfhost sources are then **re-authored** on records
-— the parallel-array simulation in `parser.sico` and the 18 parallel
-`List[Text]` columns in `compiler_semantics.sico` collapse into typed
-shapes. STEP-0270's later EC-4 census measured 360 direct list-ceremony
-lines in 16,931 selfhost lines (2.13% ceiling proxy), so a large line-count
-reduction is not evidenced. The *lowering machines' logic* is
-language-shape-independent: they are re-hosted against the record-based AST,
-re-verified byte-exact against the Rust oracle, not re-discovered.
+在完整 RFC-0033 门控下向语言加入带版本的 record/struct 类型（字段访问、
+record 字面量、类型化 record 列表）：显式 desugar、源码映射恒等、
+formatter 幂等、类型化诊断、已测消费者。随后 selfhost 源码基于 records
+**重写**——`parser.sico` 中的并行数组模拟与 `compiler_semantics.sico`
+中的 18 个并行 `List[Text]` 列收缩为类型化形状。STEP-0270 后续的 EC-4
+普查测得 16,931 行 selfhost 中有 360 行直接 list 仪式代码（2.13% 上限代理），
+因此大的行数减少并未被证据支持。*lowering 机器的逻辑*与语言形状无关：
+它们被重新挂载到基于 record 的 AST 上、对照 Rust oracle 重新逐字节验证，
+而非重新发现。
 
-- Cost: the RFC itself is a major language-surface change (parser,
-  semantics, IR, verifier, codegen, formatter, diagnostics — the whole
-  M3/M14 machinery). This is months-scale, and it is the same feature the
-  application profile and AI-generated code want (M14/M23 ergonomics).
-- Reuse: corpus, harness, validators, Rust oracle, S1/S2 slices, machine
-  logic, S5 seam. Re-convergence order: re-authored sources → canary
-  (formatter byte-exact again) → selfhost source set → S5 → S6.
-- Trigger condition: records judged the better investment *now* (see §6).
+- 成本：RFC 本身是一次重大语言面变更（parser、semantics、IR、verifier、
+  codegen、formatter、diagnostics——整个 M3/M14 机制）。这是月级规模，
+  且正是应用 profile 与 AI 生成代码想要的功能（M14/M23 人体工学）。
+- 复用：corpus、测试台架、验证器、Rust oracle、S1/S2 切片、机器逻辑、
+  S5 接缝。再收敛顺序：重写后的源码 → canary（formatter 再次逐字节等同）
+  → selfhost 源码集 → S5 → S6。
+- 触发条件：records 被判定为 *现在* 更好的投资（见 §6）。
 
-### Option B — SOA freeze ADR
+### Option B——SOA 冻结 ADR
 
-Struct-of-arrays stays; an ADR freezes it as the permanent self-host
-architecture with a written spec (column invariants, append-only
-discipline, the consolidation debts of §5 as mandatory follow-ups). The
-S3/S4 source layer is then **refactored in place**, not re-authored:
-extract the general machines from `parser.sico` into modules with named
-column contracts, consolidate the legacy lexer/parser units, and keep
-lowering under the canary gate (replan §3 R2/R3).
+Struct-of-arrays 保留；一份 ADR 将其冻结为永久 self-host 架构，附书面规范
+（列不变量、append-only 纪律、§5 的整合欠账作为强制后续项）。随后 S3/S4
+源层**就地重构**，而非重写：从 `parser.sico` 中抽出通用机器进入带命名列契约
+的模块，整合旧版 lexer/parser 单元，并让 lowering 保持在 canary 门控下
+（重规划 §3 R2/R3）。
 
-- Cost: days-to-weeks scale; no language change; re-freeze of corpus
-  contents is minimal (byte-exactness is against the Rust oracle, and the
-  Sico sources are the *input*, not the frozen bytes — only re-baselined
-  canary fixtures move).
-- Ceiling: the ceremony tax stays until batch 3 lands (M23), so selfhost
-  sources keep paying verbosity per line; convergence is slower per
-  function than under Option A's re-authored sources would be.
+- 成本：数天到数周规模；无语言变更；corpus 内容的重冻结极小
+  （逐字节等同是针对 Rust oracle 的，而 Sico 源是 *输入*，不是冻结字节
+  ——只有重新基线化的 canary fixtures 会变动）。
+- 上限：仪式税在 batch 3 落地（M23）前一直存在，因此 selfhost 源码
+  每行持续支付冗长成本；每函数的收敛速度慢于 Option A 重写源之下
+  可能达到的速度。
 
-**Assessment recommendation:** Option B is the default-under-uncertainty;
-Option A becomes preferred if either (a) R1 budget curves show the SOA
-codebase's fuel/line cost superlinear enough to threaten the S6 closure
-budget, or (b) the owner judges records valuable for M14/M23 independent of
-M22 (they are — the same §8 friction list says so). The decision is the
-R0 document's; this assessment supplies the cost table above.
+**评估建议：** Option B 是不确定下的默认；Option A 变得优先，若满足以下
+任一：(a) R1 预算曲线显示 SOA 代码库的 fuel/行成本超线性到足以威胁 S6
+闭合预算，或 (b) owner 判定 records 对 M14/M23 有价值且独立于 M22
+（确实如此——同一份 §8 摩擦清单如此说明）。决策属于 R0 文档；本评估
+提供上文的成本表。
 
-## 5. Consolidation debts to pay under either option
+## 5. 两种选项下都要偿付的整合欠账
 
-1. **One lexer, one declaration parser.** Retire `lexer.sico` /
-   `tokens.sico` / `declaration_parser.sico` in favor of the integrated
-   `compiler_lexer` / `compiler_parser` chain (review P2 duplication; the
-   `<`-token defect branch in `tokens.sico:431-435` dies with it).
-2. **Fingerprint rules.** Replace keyword-fingerprint semantic checks in
-   `compiler_semantics.sico` (E7001/E7002, `Stream` literals) with
-   structural checks, or record them as declared-subset limitations with a
-   rename-safety corpus (review P2).
-3. **`selfhost_checker.rs` sha gate.** Validate `source_sha256` like
-   `bootstrap_bundle.rs` does (review P0-5 follow-up).
-4. **Indentation-as-semantics proxy.** The `same(raw, line)` declaration/
-   statement discrimination must gain a 0-indent corpus case or a declared
-   refusal (review P2).
-5. **Working-tree WIP.** Land or absorb the Map-parameter WIP before the
-   first restart wave touches `parser.sico` (§2).
+1. **一个 lexer、一个声明 parser。** 退役 `lexer.sico` /
+   `tokens.sico` / `declaration_parser.sico`，改用集成的
+   `compiler_lexer` / `compiler_parser` 链路（评审 P2 重复；
+   `tokens.sico:431-435` 中的 `<`-token 缺陷分支随之消亡）。
+2. **指纹规则。** 用结构检查替换 `compiler_semantics.sico` 中的
+   关键字指纹语义检查（E7001/E7002、`Stream` 字面量），或将其登记为
+   带重命名安全语料的已声明子集限制（评审 P2）。
+3. **`selfhost_checker.rs` sha 门禁。** 像 `bootstrap_bundle.rs` 那样
+   校验 `source_sha256`（评审 P0-5 后续）。
+4. **缩进即语义代理。** `same(raw, line)` 的声明/语句判别必须增加一个
+   0 缩进 corpus 用例，或一项已声明拒绝（评审 P2）。
+5. **工作树 WIP。** 在首个重启波次触及 `parser.sico` 之前，落地或吸收
+   Map 参数 WIP（§2）。
 
-## 6. Sequenced restart plan (the "重新实现" order)
+## 6. 排序后的重启计划（「重新实现」顺序）
 
-1. **R1 instrumentation first** (replan §3): canary coverage reporting in
-   the STEP-0261-style validator; budget probe at 1k/4k/8k lines measuring
-   *consumed* fuel, stack high-water, wall time; compilation-unit context
-   draft. These numbers are the Option-A-vs-B evidence and are
-   decision-independent.
-2. **R0 decision** (owner, with §4's cost table + R1 numbers): records RFC
-   or SOA freeze ADR. One document, bounded.
-3. **W1 — consolidation** (§5 items 1–4): mechanical, corpus-guarded, no
-   lowering semantics change; suite + canary must stay green.
-4. **W2 — source-layer re-authoring per R0**: Option A → re-author on
-   records, re-host machines, re-converge canary; Option B → machine
-   extraction + module split under the canary gate. Either way: S1/S2
-   slices and Rust oracle untouched; every wave re-pins the canary.
-5. **W3 — S5 widening → S6 closure → S7 audit** per ADR-0015 and the M22
-   plan exit gates, unchanged.
+1. **先做 R1 插桩**（重规划 §3）：STEP-0261 风格验证器中的 canary 覆盖率报告；
+   1k/4k/8k 行的预算探针，测量 *已消耗* fuel、栈高水位、墙钟时间；
+   编译单元上下文草稿。这些数字是 Option A 对 Option B 的证据，
+   且与决策无关。
+2. **R0 决策**（owner，依据 §4 成本表 + R1 数字）：records RFC 或
+   SOA 冻结 ADR。单一文档，有界。
+3. **W1——整合**（§5 项 1–4）：机械式、corpus 守护、无 lowering 语义变更；
+   套件 + canary 必须保持绿色。
+4. **W2——按 R0 重写源层**：Option A → 基于 records 重写、重新挂载机器、
+   再收敛 canary；Option B → 在 canary 门控下做机器抽取 + 模块拆分。
+   无论哪种方式：S1/S2 切片与 Rust oracle 不动；每波都重新钉定 canary。
+5. **W3——S5 扩宽 → S6 闭合 → S7 审计**，按 ADR-0015 与 M22
+   计划的出口门，不变。
 
-Stop-loss (replan R3) is armed from W2 S3/S4 onward: 4 consecutive
-implementation STEPs with zero current-phase canary growth and an unmoved
-refusal frontier declare S6 not demonstrated on the current surface. Stalled
-implementation STEPs count; documentation/measurement-only STEPs do not.
-After the formatter reaches 30/30, the remaining frozen selfhost source-set
-differential is the canary. The accepted Option A decision remains recorded;
-the stop-loss triggers M23 Route B, not an unreviewed architecture switch.
+止损（重规划 R3）从 W2 S3/S4 起启用：连续 4 个实现 STEP，若当前阶段的
+canary 增长为零且拒绝前沿未移动，则宣告 S6 在当前面上未获证明。停滞的
+实现 STEP 计数；仅文档/测量的 STEP 不计数。当 formatter 达到 30/30 后，
+剩余冻结的 selfhost 源码集差分即 canary。已接受的 Option A 决策保持登记；
+止损触发 M23 Route B，而非未经评审的架构切换。
 
-## 7. Entry gate / Exit gates / Non-goals
+## 7. 入口门 / 出口门 / 非目标
 
-**Entry gate:** STEP-0264 replan accepted; this assessment registered
-(STEP-0265); working-tree WIP preserved and dispositioned (§2).
+**入口门：** STEP-0264 重规划已接受；本评估已登记（STEP-0265）；
+工作树 WIP 已保留并处置（§2）。
 
-**Exit gates:** every layer in §2 carries an explicit verdict; R0 decision
-document exists before any W2 source change; W1 consolidation lands with
-suite + canary green; the restart plan in §6 is the binding execution
-order.
+**出口门：** §2 中每一层都带明确判定；任何 W2 源变更前 R0 决策文档已存在；
+W1 整合落地时套件 + canary 为绿色；§6 的重启计划是约束性的执行顺序。
 
-**Non-goals:** no git history rewrite or commit reversion; no retirement of
-the Rust oracle; no language-surface change by this document (Option A's
-RFC is a separate contract); no STEP numbers reserved; no performance
-claim; S6's A=B=C contract unchanged.
+**非目标：** 不重写 git 历史或回退提交；不退役 Rust oracle；本文档不做
+语言面变更（Option A 的 RFC 是独立契约）；不预留 STEP 编号；不做性能
+声称；S6 的 A=B=C 契约不变。
 
-## 8. Risks
+## 8. 风险
 
-- **Sunk-cost defense.** "Keep everything" can itself be the bias. The
-  mitigation is the stop-loss: four stalled W2 S3/S4 implementation STEPs
-  declare Route B, while the accepted Option A decision remains in the
-  register — the assessment defends *assets*, not *trajectory*.
-- **R1 measurement gaming.** Fuel numbers depend on input choice; the
-  probe pins corpus inputs (1k/4k/8k lines from the frozen set), not
-  ad-hoc programs.
-- **Option A scope bleed.** Records are an application-profile feature;
-  the RFC must stay minimal (records + typed record lists only) or it
-  becomes an M14 rewrite wearing an M22 label.
+- **沉没成本辩护。** 「保留一切」本身可能就是偏误。缓解手段是止损：
+  四个停滞的 W2 S3/S4 实现 STEP 宣告 Route B，而已接受的 Option A 决策
+  仍留在登记册中——本评估捍卫的是 *资产*，而非 *轨迹*。
+- **R1 测量博弈。** Fuel 数字取决于输入选择；探针钉定 corpus 输入
+  （来自冻结集合的 1k/4k/8k 行），而非临时程序。
+- **Option A 范围蔓延。** Records 是应用 profile 特性；RFC 必须保持最小
+  （仅 records + 类型化 record 列表），否则它会变成披着 M22 标签的
+  M14 重写。

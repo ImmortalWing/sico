@@ -15,7 +15,7 @@
       4. Build the host probe (codec-probe.exe).
       5. Run codec-probe -> decode corpus, encode stability, refusals.
 
-    The toolchain is the repo-pinned 1.98.0-x86_64-pc-windows-gnu. That
+    The toolchain is the repo-pinned 1.100.0-x86_64-pc-windows-gnu. That
     target needs MinGW binutils (as/dlltool) on PATH for windows-sys
     raw-dylib; this script locates the repo-local msys2-binutils cache the
     same way tools/run-ci.ps1 does, falling back to the sibling main
@@ -43,7 +43,7 @@ $coreWasm = Join-Path $guest 'target\wasm32-unknown-unknown\release\sico_image_c
 $probeExe = Join-Path $host_ 'target\release\codec-probe.exe'
 $report = Join-Path $results 'probe-report.json'
 
-$env:RUSTUP_TOOLCHAIN = '1.98.0-x86_64-pc-windows-gnu'
+$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
 $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
 
 # Locate MinGW binutils (as.exe / dlltool.exe) required by the gnu target.

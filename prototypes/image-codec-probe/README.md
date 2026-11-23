@@ -16,7 +16,7 @@ claims **no capability**. Nothing here is runtime/platform support.
 ## Verdict: `package-route-feasible`
 
 Recorded in `results/probe-report.json` after a clean run on this host
-(Windows x64, `1.98.0-x86_64-pc-windows-gnu`, wasmtime `=47.0.2`):
+(Windows x64, `1.100.0-x86_64-pc-windows-gnu`, wasmtime `=47.0.2`):
 
 | Check | Result |
 | --- | --- |

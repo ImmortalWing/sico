@@ -49,7 +49,7 @@ G1/G2/G3 达成、G4 **未整体达成**（G4a `click` 达成、G4b `select` 缺
 | 渲染器语料 | `crates/sico-ui-renderer-d2d/tests/` | `frame_corpus.rs`（4 冻结帧）、`event_corpus.rs`（3 冻结事件）、`layout_corpus.rs`（4 场景布局/命中） |
 
 这些入口都是 `cargo test --offline --test <name> -- --test-threads=1`（runner 独立 workspace，
-工具链 `1.98.0-x86_64-pc-windows-gnu`）。渲染器 crate 的真实窗口生命周期测试是 opt-in
+工具链 `1.100.0-x86_64-pc-windows-gnu`）。渲染器 crate 的真实窗口生命周期测试是 opt-in
 `#[ignore]`（`real_window_lifecycle_via_windowed_backend`），headless 不开真窗。
 
 ## 已知限制（诚实收窄）
