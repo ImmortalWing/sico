@@ -1,38 +1,37 @@
 {
   "schema": "sico.m22.w3b-component-parity.v1",
-  "generated_by": "tools/measure-m22-w3b-components.py (via tests/selfhost_compiler.rs::w3b_measure_accepted_corpus_component_parity)",
+  "generated_by": "tools/measure-m22-w3b-components.py --write-artifact (via tests/selfhost_compiler.rs::w3b_measure_accepted_corpus_component_parity)",
   "source_manifest_sha256": "dd0104978e955673b3b5f29210961320b48e79428999ea84ab03b6059bbb87c9",
   "measurement": "guest --emit-component-hex vs sico build --profile script-v0, both over the 42 accepted corpus entries",
   "verdict_families": {
-    "ERR:E-SH-IR-CALL-ARITY": 1,
-    "ERR:E-SH-IR-CALL-SHAPE": 1,
-    "ERR:E-SH-IR-CALL-TARGET": 11,
-    "ERR:E-SH-IR-CALL-TYPE": 6,
-    "ERR:E-SH-IR-CONSTRUCT-VALUE": 5,
-    "ERR:E-SH-IR-EXPRESSION": 2,
+    "ERR:E-SH-IR-CALL-ARGUMENT": 5,
+    "ERR:E-SH-IR-CALL-SHAPE": 2,
+    "ERR:E-SH-IR-CALL-TARGET": 2,
+    "ERR:E-SH-IR-CALL-TARGET,{\"result\":2,\"ty\":{\"kind\":\"bytes\"},\"operation\":{\"op\":\"intrinsic\",\"data\":{\"name\":\"sico.text.encode\",\"arguments\":[1]}},\"range\":{\"start\":546,\"end\":674}}": 1,
+    "ERR:E-SH-IR-CALL-TYPE": 3,
+    "ERR:E-SH-IR-CONSTRUCT-VALUE": 3,
+    "ERR:E-SH-IR-EXPRESSION": 7,
     "ERR:E-SH-IR-GWPACK-OTHER": 1,
-    "ERR:E-SH-IR-MATCH-SHAPE": 8,
-    "ERR:E-SH-IR-RETURN-TYPE": 1,
-    "component-equal": 2,
-    "guest-other": 3,
-    "rust-refused": 1
+    "ERR:E-SH-IR-STATEMENT": 5,
+    "component-equal-frozen-drift": 13
   },
   "frozen_digest_drift": 42,
   "honesty": "measurement only; no gate flipped; component-equal requires guest bytes == rust bytes == frozen component_sha256 + wasmparser::Validator; digest drift is reported, never silently rebaselined",
   "entries": [
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "5bb0652f399965db9cf317372a443c5512ddc02d257c53b8453508b53ca64d0f",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 4214,
+      "guest_component_sha256": "27f1f5e74c7e5627ffc6b65ed51d2a7395a1e6cfe0932b2ec7238d6e141bc6e0",
       "path": "tests/end-to-end/bit-ops-bitboard.sico",
       "rust_component_bytes": 4214,
       "rust_component_sha256": "27f1f5e74c7e5627ffc6b65ed51d2a7395a1e6cfe0932b2ec7238d6e141bc6e0",
-      "source_sha256": "82201926dc60b39e3889054d6241b690d8d0c4f7a60d9ef7e3f0cbf2dc54f4af"
+      "source_sha256": "82201926dc60b39e3889054d6241b690d8d0c4f7a60d9ef7e3f0cbf2dc54f4af",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT",
       "frozen_component_sha256": "3248b2638e5af0a083db6bb3416ed583cf8ad955fdbb24eb34c8669cbb96c316",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -40,10 +39,11 @@
       "path": "tests/end-to-end/block-solver.sico",
       "rust_component_bytes": 44561,
       "rust_component_sha256": "ee0b71e4af713b14599287542ee3cac61bbc9db268de60ad15aded4466854dac",
-      "source_sha256": "08a113456719d407c470bfec16cb5bea4c3f2d373017b1cda8a13bdbf8e01829"
+      "source_sha256": "08a113456719d407c470bfec16cb5bea4c3f2d373017b1cda8a13bdbf8e01829",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-GWPACK-OTHER",
       "frozen_component_sha256": "24220e2d721a9278d62dd18964fba14f2bf8632cb4dace7427aeee3ec6670e09",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -51,29 +51,32 @@
       "path": "tests/end-to-end/capability-state-machine.sico",
       "rust_component_bytes": 13143,
       "rust_component_sha256": "f8fe2860365d2ba9e689f79763decdda84a0acfe9386824a5e5508e94e344647",
-      "source_sha256": "12208bb4f98ce7ed2eeead5176675ff89af8c15dea8561ead1d6f552aee00b2a"
+      "source_sha256": "12208bb4f98ce7ed2eeead5176675ff89af8c15dea8561ead1d6f552aee00b2a",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "1ca47408b0118c3b136024c196bb15b62f33c591a59734ab65b82b1c879769d7",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 7253,
+      "guest_component_sha256": "74d879d265cc6a37aa9efe857deeefd1c5096f22446de370567ecef985d515e5",
       "path": "tests/end-to-end/checked-mul-div.sico",
       "rust_component_bytes": 7253,
       "rust_component_sha256": "74d879d265cc6a37aa9efe857deeefd1c5096f22446de370567ecef985d515e5",
-      "source_sha256": "b09d07796e8de46d172844d90f1fe5a65166ca64edc727a78d1bdf9b4a1a87cb"
+      "source_sha256": "b09d07796e8de46d172844d90f1fe5a65166ca64edc727a78d1bdf9b4a1a87cb",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "475032d05f4101af86b113f0675bb8ad0eb4ab46acec9996d67c09aea0c83513",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 2214,
+      "guest_component_sha256": "e0ef054ab156901c0a3ae06e04600d0992f35f8e0a78c83a4f00f44f83798b6c",
       "path": "tests/end-to-end/control-flow-counter.sico",
       "rust_component_bytes": 2214,
       "rust_component_sha256": "e0ef054ab156901c0a3ae06e04600d0992f35f8e0a78c83a4f00f44f83798b6c",
-      "source_sha256": "146ed3169bce3869c1798a89b3e0ee835a5ba727da411ea9fa863893f59f66f0"
+      "source_sha256": "146ed3169bce3869c1798a89b3e0ee835a5ba727da411ea9fa863893f59f66f0",
+      "validator_status": "accepted"
     },
     {
       "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION",
@@ -84,21 +87,23 @@
       "path": "tests/end-to-end/error-propagation.sico",
       "rust_component_bytes": 2775,
       "rust_component_sha256": "71f8cdf2b05524b6145377efc4bffcecddf75107b14c710e6d28759d88668e81",
-      "source_sha256": "f0b87b08d73b51ea5377b07e72563131f26a26cb08a8e14ff59c9d8d879ca121"
+      "source_sha256": "f0b87b08d73b51ea5377b07e72563131f26a26cb08a8e14ff59c9d8d879ca121",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "rust-refused:E2029 D:\\SorftWare\\sico\\runner\\sico-runner\\..\\..\\tests/end-to-end/for-loop-collections.sico:44:37 name k is not in scope after its for-loop end; bind into an outer variable with set before the loop closes\n",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-SHAPE",
       "frozen_component_sha256": "6cffe99ab578e8d9b84b3e50774bc0cffa95f32ad1117f0fe93aa66afa33431b",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
       "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "path": "tests/end-to-end/for-loop-collections.sico",
-      "rust_component_bytes": 0,
-      "rust_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "source_sha256": "0a553b8b9b32c5d7fb18d53d8ea01450182f233616dd53ccebac2c4a6aa6d4af"
+      "rust_component_bytes": 3456,
+      "rust_component_sha256": "86578cbc52975c4e24e63f209497d4f83034bc977e08b9cef603a706c455f041",
+      "source_sha256": "0a553b8b9b32c5d7fb18d53d8ea01450182f233616dd53ccebac2c4a6aa6d4af",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT",
       "frozen_component_sha256": "b2295aae539f97f3a682c1784cc43106dd8073b7e2f9220c4c940764473311eb",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -106,10 +111,11 @@
       "path": "tests/end-to-end/for-loop-i64.sico",
       "rust_component_bytes": 2468,
       "rust_component_sha256": "cdbfd349062622ced0afdeed4ca2909552c9d15e579bb2f8c8b2fa49d494c798",
-      "source_sha256": "d3e4b536e08e70244a19aeeec5e711d037624bbcd99784459ef5e5a2bc2dd332"
+      "source_sha256": "d3e4b536e08e70244a19aeeec5e711d037624bbcd99784459ef5e5a2bc2dd332",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-GWPACK-OTHER",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT",
       "frozen_component_sha256": "aca8ab95a0cdebd597dac54313960394cf1b3181a5b9b5b542f7ca73fb76862f",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -117,10 +123,11 @@
       "path": "tests/end-to-end/for-loop-words.sico",
       "rust_component_bytes": 2422,
       "rust_component_sha256": "aa75c70676402b53e54f4f77dc72222171da47db3b23b7355ae63993d83f8abc",
-      "source_sha256": "3707d46a81319ff4e9d78d43bebc902647452e7cd4a19b36251a9f6d7a1e7dd2"
+      "source_sha256": "3707d46a81319ff4e9d78d43bebc902647452e7cd4a19b36251a9f6d7a1e7dd2",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:unsupported codegen source shape",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
       "frozen_component_sha256": "d11773864106e6eb1b3a1b07c953f2d48de3db8b6e92192407da4a6d0082c4fd",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -128,32 +135,35 @@
       "path": "tests/end-to-end/infix-equality.sico",
       "rust_component_bytes": 1783,
       "rust_component_sha256": "01c59cc180cd360fdb652afa3d8fedf294d629733e55d1678e510ce35eb39641",
-      "source_sha256": "d627c86daa8e72f7941efba4d06d6d9c8967b0497dec8fb84e37cce913a130f8"
+      "source_sha256": "d627c86daa8e72f7941efba4d06d6d9c8967b0497dec8fb84e37cce913a130f8",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:unsupported codegen source shape",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "7567a5cd34b6e1d0110f183203eac942360df003097b1590ed27ebc028855c8b",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 2118,
+      "guest_component_sha256": "6e6be2934aad0437f543c23b377eccc80549ffd87f223860213188f890756d44",
       "path": "tests/end-to-end/list-i64-family.sico",
       "rust_component_bytes": 2118,
       "rust_component_sha256": "6e6be2934aad0437f543c23b377eccc80549ffd87f223860213188f890756d44",
-      "source_sha256": "9574a41e578eec19a1514ea695dcbf49eb1ead1eec427fe7883d43b3a5a231bc"
+      "source_sha256": "9574a41e578eec19a1514ea695dcbf49eb1ead1eec427fe7883d43b3a5a231bc",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "8139d2db3cf2256ac3bd891e5deef84a2ea33606c61d01dc7809baeb5bc902f4",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 3045,
+      "guest_component_sha256": "c35669dc9f306fa0cc4b2ece337f9fa7768c1f8a7d7bb47481059664033258ac",
       "path": "tests/end-to-end/list-i64-sort.sico",
       "rust_component_bytes": 3045,
       "rust_component_sha256": "c35669dc9f306fa0cc4b2ece337f9fa7768c1f8a7d7bb47481059664033258ac",
-      "source_sha256": "a096a99dc9848e883638d37bf6e317372aa82d5705f640f551379e6b7f8fb048"
+      "source_sha256": "a096a99dc9848e883638d37bf6e317372aa82d5705f640f551379e6b7f8fb048",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-SHAPE",
       "frozen_component_sha256": "33fca760686d383322a34f7116f131e4179900b1a920a92931a95d481fe01a31",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -161,7 +171,8 @@
       "path": "tests/end-to-end/list-numeric.sico",
       "rust_component_bytes": 6432,
       "rust_component_sha256": "70e0596abceb6eccab6d75d9e18a83b4ca87c5e0aa27364c26edc84a8db07d85",
-      "source_sha256": "4a782b958c0b87f1d1db91a986141c230a26ecd8209d7458df65a3e14e3ca71a"
+      "source_sha256": "4a782b958c0b87f1d1db91a986141c230a26ecd8209d7458df65a3e14e3ca71a",
+      "validator_status": "not-run"
     },
     {
       "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE",
@@ -172,7 +183,8 @@
       "path": "tests/end-to-end/map-keys-traversal.sico",
       "rust_component_bytes": 7734,
       "rust_component_sha256": "862bd202087f2b311945e6756415933782612eb4c06a150f1d8fcfb96962d3df",
-      "source_sha256": "bfe68df0c1ee9e6a3c75fc1e552510d5beb351892abf8e09abb27182ee35e43b"
+      "source_sha256": "bfe68df0c1ee9e6a3c75fc1e552510d5beb351892abf8e09abb27182ee35e43b",
+      "validator_status": "not-run"
     },
     {
       "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE",
@@ -183,10 +195,11 @@
       "path": "tests/end-to-end/map-set-frequency.sico",
       "rust_component_bytes": 6032,
       "rust_component_sha256": "f52091a50a7bcec3f171dd6c64e590640eb4b904cfedd0cedbd77a7f659c0cea",
-      "source_sha256": "c197010aa3876d4e8594ba4ab49c13d09ec35b67a6bf05849544bf431c6e6232"
+      "source_sha256": "c197010aa3876d4e8594ba4ab49c13d09ec35b67a6bf05849544bf431c6e6232",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT",
       "frozen_component_sha256": "711ee92678a27784093db60523c8b0f1b98092333335ecacddfcd8c5af850a0c",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -194,32 +207,35 @@
       "path": "tests/end-to-end/modules-report/main.sico",
       "rust_component_bytes": 1519,
       "rust_component_sha256": "04aac90067a25f4f27f584cd25f304c98ff9657c84eacf6f0e929dc9398b4d83",
-      "source_sha256": "2d162494354f9e951ea1ae686bf03a0871643f7bb1af6c96c24f99ba80712b50"
+      "source_sha256": "2d162494354f9e951ea1ae686bf03a0871643f7bb1af6c96c24f99ba80712b50",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARITY",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "c8a0fba9a6322b5d613294f06730605d1f380ee2ef3124dd8d66e2b9ad62e87b",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 4131,
+      "guest_component_sha256": "ee9ce98c74abd3e4411cf3bfb708896faf3181a1d9a1a290774b195566d2eab6",
       "path": "tests/end-to-end/prng-xorshift.sico",
       "rust_component_bytes": 4131,
       "rust_component_sha256": "ee9ce98c74abd3e4411cf3bfb708896faf3181a1d9a1a290774b195566d2eab6",
-      "source_sha256": "da35b62147ec78b4f1481170e497267dd4f8c39033b0f7b0745c8c2f4dfd3adc"
+      "source_sha256": "da35b62147ec78b4f1481170e497267dd4f8c39033b0f7b0745c8c2f4dfd3adc",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-RETURN-TYPE",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "5549ab003829af13c247c1206c4d0704b19cdf297fc46f1db120fd53afc6669c",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 1955,
+      "guest_component_sha256": "469205987c325a7873d40f2ff6dc8b314d9e363b77db6d60f2d407db6ad35aa3",
       "path": "tests/end-to-end/record-basic.sico",
       "rust_component_bytes": 1955,
       "rust_component_sha256": "469205987c325a7873d40f2ff6dc8b314d9e363b77db6d60f2d407db6ad35aa3",
-      "source_sha256": "0e9fa21403a12cd8716ad211da18cb5fe8c646818c8a167f3480954175ccc514"
+      "source_sha256": "0e9fa21403a12cd8716ad211da18cb5fe8c646818c8a167f3480954175ccc514",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION",
       "frozen_component_sha256": "ed7f202200ad9df4940f69ec6edb73060202e3145626778ef15e07d3bf6ba0ac",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -227,21 +243,23 @@
       "path": "tests/end-to-end/record-copy-on-write.sico",
       "rust_component_bytes": 1606,
       "rust_component_sha256": "f555ea100b864c60259d81b83fa7eefac15ae1ade82a762d6cb9c81de0f5bec5",
-      "source_sha256": "82d119983a138cb1e6dc8a748f5d9777172283cfe0f2ff70cabb03868729d280"
+      "source_sha256": "82d119983a138cb1e6dc8a748f5d9777172283cfe0f2ff70cabb03868729d280",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "450d5529858743d766fef5184970b7c72366471e3d3450fa690b3f056e9505a6",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 2036,
+      "guest_component_sha256": "d9c2a6c91e0502f3e90cf386384b71a661a585316238295ed7c5a36cea953f31",
       "path": "tests/end-to-end/record-list-field.sico",
       "rust_component_bytes": 2036,
       "rust_component_sha256": "d9c2a6c91e0502f3e90cf386384b71a661a585316238295ed7c5a36cea953f31",
-      "source_sha256": "353ae3f752ff27f150e9584a012125ff77dd85c6389fd16fa14acb912809a224"
+      "source_sha256": "353ae3f752ff27f150e9584a012125ff77dd85c6389fd16fa14acb912809a224",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-SHAPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE",
       "frozen_component_sha256": "0c05659aedb61fe00acfdee6c2a315fa52aa77efe1ef919e53fc7684d5e79453",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -249,18 +267,20 @@
       "path": "tests/end-to-end/record-list-of-records.sico",
       "rust_component_bytes": 5870,
       "rust_component_sha256": "7944a9494a245c0b7724f73ed9b1d86ddcb341638b6a4f240b43440dbdcf3c23",
-      "source_sha256": "14b2f01b96edb7f69ae246a89dd7b6a176492bd6c7f90e089b662e1d94e3c067"
+      "source_sha256": "14b2f01b96edb7f69ae246a89dd7b6a176492bd6c7f90e089b662e1d94e3c067",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "27b51a32acdf6879cd0dff16e832a69a38e355d2950958c9f2b66c09b79f2a2e",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 1815,
+      "guest_component_sha256": "582a0d559bb9bf80eac9870be8e907d0917f1ee97416090e84d27895021e8e59",
       "path": "tests/end-to-end/record-nested.sico",
       "rust_component_bytes": 1815,
       "rust_component_sha256": "582a0d559bb9bf80eac9870be8e907d0917f1ee97416090e84d27895021e8e59",
-      "source_sha256": "0b300449650f50baf2558d51d9a9fe3ddd7a81b46db35d53c39051555dc204f4"
+      "source_sha256": "0b300449650f50baf2558d51d9a9fe3ddd7a81b46db35d53c39051555dc204f4",
+      "validator_status": "accepted"
     },
     {
       "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION",
@@ -271,32 +291,35 @@
       "path": "tests/end-to-end/recursion-depth.sico",
       "rust_component_bytes": 2459,
       "rust_component_sha256": "ab651904d3ad2f634b40348e66ac0e54db6d4bde8679210da82dfe8cf82bedb1",
-      "source_sha256": "61b4af1298a5ff201f93506148e05f69f16738a5decf9fe2e12764125c145a33"
+      "source_sha256": "61b4af1298a5ff201f93506148e05f69f16738a5decf9fe2e12764125c145a33",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "b5ed7232ba6cc320bfc19bee8e9cef1ef001a3f8ab55d498d112794524c76d0a",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 1238,
+      "guest_component_sha256": "be4b50e20ad0c23595cec0f22e5f2451510137ca812e834c78ea01a062085ad0",
       "path": "tests/end-to-end/recursion-unbounded.sico",
       "rust_component_bytes": 1238,
       "rust_component_sha256": "be4b50e20ad0c23595cec0f22e5f2451510137ca812e834c78ea01a062085ad0",
-      "source_sha256": "8118d317845b29333046fcd7703aa6919a023991bf3456558b54ea9171d0cadf"
+      "source_sha256": "8118d317845b29333046fcd7703aa6919a023991bf3456558b54ea9171d0cadf",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "4dd8d22b9364e993dad8282db6426c80135f35707166db0b926958098dc0affc",
       "frozen_digest": "frozen-drift",
-      "guest_component_bytes": 0,
-      "guest_component_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "guest_component_bytes": 1236,
+      "guest_component_sha256": "e8d4d24dc4e00ce44d882134efeef36fa041032c3d5d8ae496ee414294192ec5",
       "path": "tests/end-to-end/script-args-echo.sico",
       "rust_component_bytes": 1236,
       "rust_component_sha256": "e8d4d24dc4e00ce44d882134efeef36fa041032c3d5d8ae496ee414294192ec5",
-      "source_sha256": "e2361739be335cf298071ba3950eee2ca2ab0b062bf6ed004e9d7d4f3193306a"
+      "source_sha256": "e2361739be335cf298071ba3950eee2ca2ab0b062bf6ed004e9d7d4f3193306a",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "component-equal",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "3e41db2f7f30d51f61dc177f6bcfe78b1c69700414cdf0e48a842842bb2cd542",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 981,
@@ -304,7 +327,8 @@
       "path": "tests/end-to-end/script-echo.sico",
       "rust_component_bytes": 981,
       "rust_component_sha256": "5169d04a97f57dd9dcc38850db88d9f52b17283d1d460e375c5f1ce40f102574",
-      "source_sha256": "006ecd7e2f5127016c8ff7336d7d7e7851cb59f7c4ae275f7250322669adc31a"
+      "source_sha256": "006ecd7e2f5127016c8ff7336d7d7e7851cb59f7c4ae275f7250322669adc31a",
+      "validator_status": "accepted"
     },
     {
       "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE",
@@ -315,7 +339,8 @@
       "path": "tests/end-to-end/script-file-transform.sico",
       "rust_component_bytes": 3780,
       "rust_component_sha256": "469076d302074959b6ec416ba315ce3f86c2756e0e1ee33ea8d80a2fe05d55e1",
-      "source_sha256": "62026231d878b7f33da59d182604d673647ea8d35ef6618b58a20e343158e39a"
+      "source_sha256": "62026231d878b7f33da59d182604d673647ea8d35ef6618b58a20e343158e39a",
+      "validator_status": "not-run"
     },
     {
       "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE",
@@ -326,10 +351,11 @@
       "path": "tests/end-to-end/script-fs-escape.sico",
       "rust_component_bytes": 3785,
       "rust_component_sha256": "cf183b30d7860bc762760c35776470edb5568e2d72e1fe35d27bcedf3ccd6c6d",
-      "source_sha256": "74d00e25104c5621507734d4e8c18f6b901063f7fab046a54a6dfec2df083303"
+      "source_sha256": "74d00e25104c5621507734d4e8c18f6b901063f7fab046a54a6dfec2df083303",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT",
       "frozen_component_sha256": "bea7104192ee9fd9ee6cb3f55f6c0df611cd34302bef2d97529738b9d6ce4d68",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -337,10 +363,11 @@
       "path": "tests/end-to-end/script-http-request.sico",
       "rust_component_bytes": 2905,
       "rust_component_sha256": "d9d6b4da8a5613e2f8f5c4185bf3721c9c5eaddebc67e5d7599242021e4a69aa",
-      "source_sha256": "a9a85daa04e6a570a16726bd33fb0922cfb319fb4d29f4e2e4fc4d2e1e978670"
+      "source_sha256": "a9a85daa04e6a570a16726bd33fb0922cfb319fb4d29f4e2e4fc4d2e1e978670",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE",
       "frozen_component_sha256": "b7e8fbe4915839fc57b24216dd4a801da8a7004e79451d2db8b6185bc56492bc",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -348,7 +375,8 @@
       "path": "tests/end-to-end/script-http2-request.sico",
       "rust_component_bytes": 3018,
       "rust_component_sha256": "fa9e4a2542bd10008613741bf2b697ab10628c0e343de3511b45aac353dd7808",
-      "source_sha256": "dbdf545ea612e7dca6d527c13b1bbc12312e6480c9c56e7a63be3b9c1efa6f09"
+      "source_sha256": "dbdf545ea612e7dca6d527c13b1bbc12312e6480c9c56e7a63be3b9c1efa6f09",
+      "validator_status": "not-run"
     },
     {
       "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
@@ -359,10 +387,11 @@
       "path": "tests/end-to-end/script-json-filter.sico",
       "rust_component_bytes": 4000,
       "rust_component_sha256": "99a09d111e1d65b4e8ca0e671ea7ee0e44373963a5ef8d36d48bd4e816d59fca",
-      "source_sha256": "43a4f01262450896204be38c40c3dbc87ab661db778db5f8b0696411d057eb8b"
+      "source_sha256": "43a4f01262450896204be38c40c3dbc87ab661db778db5f8b0696411d057eb8b",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "component-equal",
+      "axis_verdict": "component-equal-frozen-drift",
       "frozen_component_sha256": "cbf333eea4fa69cb2417d6095aa560ebe331909b878228d033a5e496de16b641",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 943,
@@ -370,10 +399,11 @@
       "path": "tests/end-to-end/script-reject.sico",
       "rust_component_bytes": 943,
       "rust_component_sha256": "09024d9b53ed7136c8dc293fa0de67c7dd10226e5a2f6b8920a05f8c142f8b54",
-      "source_sha256": "ce083b6302bfa558902f329949baf95c3cb28978d7679a7d8d601d1df334744d"
+      "source_sha256": "ce083b6302bfa558902f329949baf95c3cb28978d7679a7d8d601d1df334744d",
+      "validator_status": "accepted"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT",
       "frozen_component_sha256": "0d8ead62684296fc21a743fc407c676262a638128ef96acae614963ae2a3f8b6",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -381,10 +411,11 @@
       "path": "tests/end-to-end/script-stream-passthrough.sico",
       "rust_component_bytes": 4395,
       "rust_component_sha256": "1576f0f29a767774d993970b1c3b68b327e34e585514b4a993b03d9cc77bfef1",
-      "source_sha256": "21de14e2409afffa2d23c032ed7c5019dbbde391b490d8983d394ea99dcfc4ed"
+      "source_sha256": "21de14e2409afffa2d23c032ed7c5019dbbde391b490d8983d394ea99dcfc4ed",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT",
       "frozen_component_sha256": "ebd374beb8103ed130f9e5384c271dada7c51882a2f9fe445a954e45f47300fc",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -392,10 +423,11 @@
       "path": "tests/end-to-end/script-stream-pump.sico",
       "rust_component_bytes": 2416,
       "rust_component_sha256": "3ce5b88a77fa138a853e2d1e56138805e35c41a3db56544995c5ec249b94faad",
-      "source_sha256": "b0bf8a7db328e3e06aaeb85b3cc2d7a5a37f5270596bfe42779ae92a19d8266d"
+      "source_sha256": "b0bf8a7db328e3e06aaeb85b3cc2d7a5a37f5270596bfe42779ae92a19d8266d",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT",
       "frozen_component_sha256": "2b14e24faf0e00b6ce58a9cc8949483264f8a6465e0060de93a29e036de4a4e0",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -403,10 +435,11 @@
       "path": "tests/end-to-end/script-stream-read-once.sico",
       "rust_component_bytes": 2261,
       "rust_component_sha256": "25eb9d38371269d2bdd17d8936eda8fa31eec78cf24b6e53c1654b2fc66f88ca",
-      "source_sha256": "029fd226ebb53da25795e392c546ed1ebfd6c39a617c9278da4dfe8408057f01"
+      "source_sha256": "029fd226ebb53da25795e392c546ed1ebfd6c39a617c9278da4dfe8408057f01",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT",
       "frozen_component_sha256": "5a80e8ae9d1aa5bfcbb1f7a1ec5760d1414638efe42865dff438d74f52aca415",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -414,10 +447,11 @@
       "path": "tests/end-to-end/script-stream-use-after-close.sico",
       "rust_component_bytes": 2532,
       "rust_component_sha256": "28ff31ec931729d741b928a00f0d8d39a24c7175dbcaaa3aeab26735b5ffa019",
-      "source_sha256": "adaddb874fdc2cc490305139151dc0922ecc17d97fb1e962b5b13c053d7e8470"
+      "source_sha256": "adaddb874fdc2cc490305139151dc0922ecc17d97fb1e962b5b13c053d7e8470",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-MATCH-SHAPE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION",
       "frozen_component_sha256": "683c2064a96364c1b852b7bcef9ee645fcff9255c659b77224f9041cb812162b",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -425,10 +459,11 @@
       "path": "tests/end-to-end/script-task-cancelled.sico",
       "rust_component_bytes": 1553,
       "rust_component_sha256": "b744944b7d13853f2e050ee0256ddeaa7cd15546ae3c12e1f754f502436e0b9c",
-      "source_sha256": "1641f2f550f98f3542fd594000cf577818a62aed16a4249dee029424dea3ceb4"
+      "source_sha256": "1641f2f550f98f3542fd594000cf577818a62aed16a4249dee029424dea3ceb4",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION",
       "frozen_component_sha256": "ed01997dc391a1bb3704343f5b0104dac97c5818c5eae7186ea97411b87b7609",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -436,10 +471,11 @@
       "path": "tests/end-to-end/script-task-collect.sico",
       "rust_component_bytes": 1463,
       "rust_component_sha256": "ad491a85173ead99e33cfec6ea71724ab0c3008c3daa40b73d67894810461eb4",
-      "source_sha256": "63873e384ee2f0ea5020761edc7bac497ab611b913097473ddcfd698038b3d7d"
+      "source_sha256": "63873e384ee2f0ea5020761edc7bac497ab611b913097473ddcfd698038b3d7d",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION",
       "frozen_component_sha256": "b98bb1e146e50109efe1531e1d6aecbdc045e60fc0f2c64a5b5a79372399aabe",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -447,10 +483,11 @@
       "path": "tests/end-to-end/script-task-pair.sico",
       "rust_component_bytes": 1259,
       "rust_component_sha256": "59b7a6d4dfb0104b0f463b903539eefb59e6426848aa351758fdbbddff29841c",
-      "source_sha256": "e0e29d7f24607a3627cad5a7171eb6ac6bd8a78286fccfe0f50944601c52599b"
+      "source_sha256": "e0e29d7f24607a3627cad5a7171eb6ac6bd8a78286fccfe0f50944601c52599b",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET,{\"result\":2,\"ty\":{\"kind\":\"bytes\"},\"operation\":{\"op\":\"intrinsic\",\"data\":{\"name\":\"sico.text.encode\",\"arguments\":[1]}},\"range\":{\"start\":546,\"end\":674}}",
       "frozen_component_sha256": "61ffc141befc7769ff7eaaa010ee3bc06828a38aedec0f811f098ed4843729a5",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -458,10 +495,11 @@
       "path": "tests/end-to-end/script-word-count.sico",
       "rust_component_bytes": 2313,
       "rust_component_sha256": "b7e18328d2b0ef62b410f9fe7211877d34076a8d2e93fde3bca15ae5dac23b5f",
-      "source_sha256": "e18905d956eecdec05e423a9541c1cdf1f9c7d84b937549352cd99a54c2cb7f7"
+      "source_sha256": "e18905d956eecdec05e423a9541c1cdf1f9c7d84b937549352cd99a54c2cb7f7",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:unsupported codegen source shape",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT",
       "frozen_component_sha256": "6a2324e39dce8d907010cbb364f3462f59a69f99252c9725f95d1cbacd377868",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -469,10 +507,11 @@
       "path": "tests/end-to-end/stdlib-batch2.sico",
       "rust_component_bytes": 8532,
       "rust_component_sha256": "dc80dddf19a924f7d6e87ee07d03a464b3146df12863757e67009549334876c3",
-      "source_sha256": "c831dd4ddcac9e901604b6d55ef3afafdf2b1a1063a64f9c123e68c296fc29c5"
+      "source_sha256": "c831dd4ddcac9e901604b6d55ef3afafdf2b1a1063a64f9c123e68c296fc29c5",
+      "validator_status": "not-run"
     },
     {
-      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE",
+      "axis_verdict": "guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION",
       "frozen_component_sha256": "f567487f87bc55eb9a6308845b5e7c8a6b4a81c865b6cf7b3d24f452b334a48b",
       "frozen_digest": "frozen-drift",
       "guest_component_bytes": 0,
@@ -480,7 +519,8 @@
       "path": "tests/end-to-end/stream-transform.sico",
       "rust_component_bytes": 6626,
       "rust_component_sha256": "14820ad1cd38b4ce9bdbd6254eef75e471712c904ee059e21a03178f5070167f",
-      "source_sha256": "4062af6659847d19e68d9cc97d072a15bb84fc0fc322f6d3880cc0f79115baec"
+      "source_sha256": "4062af6659847d19e68d9cc97d072a15bb84fc0fc322f6d3880cc0f79115baec",
+      "validator_status": "not-run"
     }
   ]
 }

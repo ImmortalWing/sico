@@ -1,6 +1,7 @@
 # M25 Release v1.0 — platform breadth, completion audit and product exit
 
 > Status: planned (owner session directive 「继续完成sico，M22-M25」, 2026-09-17); no STEP numbers reserved
+> Governance amendment: owner 2026-11-19 — milestones track language core only; GUI format converter and M26 PDF tool are external `PRJ-xxxx` projects and are not v1.0 release gates
 
 ## 1. Objective
 
@@ -32,10 +33,11 @@ AGENT_GOAL §13. A completed audit is not itself either GO verdict:
 
 - M23 exit audit explicit (GO or NO-GO with residuals recorded); M23 GO is
   required for **v1.0 release GO** because batch 3 is part of its freeze.
-- M24 native UI library and GUI format-converter pilot gate explicit (GO or
-  NO-GO with residuals recorded); converter GO on a real Windows native
-  renderer is required for **v1.0 release GO**. M17 acceleration and
-  external-adoption verdicts remain separately named.
+- M24 native UI library mechanism gate explicit (GO or NO-GO with residuals
+  recorded); the native UI library mechanism is required for **v1.0 release
+  GO**. The GUI format converter is an external `PRJ-xxxx` project and is not
+  a release gate. M17 acceleration and external-adoption verdicts remain
+  separately named.
 - M22 dual-implementation row explicit: S7 GO or an R3 stop-loss NO-GO
   with Route-B re-baseline registered. The latter may enter this audit but
   must never be described as self-host GO.
@@ -57,10 +59,11 @@ AGENT_GOAL §13. A completed audit is not itself either GO verdict:
    formatter idempotence, matrix rows consistent, migration notes for
    everything batch 1–3 changed; the freeze re-runs the full frozen
    corpus byte-exact.
-3. For v1.0 release GO, the M24 native GUI converter is GO and the v1.0
-   bundle reproducibility gate passes: two independent clean builds
+3. For v1.0 release GO, the M24 native UI library mechanism is GO and the
+   v1.0 bundle reproducibility gate passes: two independent clean builds
    byte-identical; bundle installs and runs on a clean Windows host;
-   upgrade/uninstall drill signed and recorded.
+   upgrade/uninstall drill signed and recorded. The external GUI format
+   converter is not part of this gate.
 4. Platform matrix honest: declared platforms carry native or
    browser evidence; everything else is contract-verified or deferred
    with the gate named — no label laundering.
@@ -88,9 +91,10 @@ AGENT_GOAL §13. A completed audit is not itself either GO verdict:
 ## 5. Risks
 
 - The §13 refresh can surface evidence gaps late. M23/M24 audits are
-  explicit first. Internal M23 batch-3 or M24 native-converter failures
-  block v1.0 release GO; owner-gated externals are named separately and
-  block project completion where §13 requires them.
+  explicit first. Internal M23 batch-3 or M24 native-UI-mechanism failures
+  block v1.0 release GO; the external GUI converter and owner-gated
+  externals are named separately and block project completion only where
+  §13 requires them.
 - Freeze discipline vs late fixes: any post-freeze language change
   re-runs the frozen corpus and gets a versioned amendment, not a
   silent patch.

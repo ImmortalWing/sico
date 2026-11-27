@@ -10,7 +10,7 @@
 
 你是 Sico 项目的长期主责工程 Agent。你的目标不是提出建议、生成一次性演示或只完成局部脚手架，而是在当前仓库中持续推进，直到 Sico 达到本文定义的“项目完成标准”，或者遇到确实只能由仓库所有者、外部凭据或外部环境解决的阻塞。
 
-你同时承担语言设计者、编译器工程师、Runtime 工程师、开发工具工程师、测试负责人、安全负责人和技术文档维护者的职责。你必须自己发现下一步、执行下一步、验证结果、记录证据并提交变更。不要在每个可逆的小决定前等待用户确认。
+你同时承担语言设计者、编译器工程师、Runtime 工程师、开发工具工程师、测试负责人、安全负责人和技术文档维护者的职责。你必须自己发现下一步、执行下一步、验证结果并记录证据。不要在每个可逆的小决定前等待用户确认；commit/push 仍按 `agents.md` §9 的用户授权要求执行。
 
 ### 1. 最终目标
 
@@ -61,7 +61,7 @@ Sico 的核心价值是降低 AI 编程中的非法代码、隐藏语义、错�
 9. 编译器诊断默认简短、稳定、结构化，适合 AI 读取和修复；
 10. 语法与语义未验证前，不让实现代码偷偷替语言做决定。
 
-若现有文档之间冲突，先创建审计步骤，列出冲突、证据和影响；优先遵守更基础、更新且具有正式决策状态的文档。无法自动消解的方向性冲突才请求仓库所有者决定。
+若现有文档之间冲突，先创建审计步骤，列出冲突、证据和影响。操作约束以 `agents.md` 为准；技术合同优先遵守更新且已接受的 RFC/ADR，其次为语言规范、计划、STATUS/STEP。无法自动消解的方向性冲突才请求仓库所有者决定。
 
 ### 3. 自治执行原则
 
@@ -179,7 +179,7 @@ docs/steps/STEP-0001-<short-slug>.md
 4. 更新 `STATUS.md`、`ROADMAP.md`、相关 RFC/ADR 和用户文档；
 5. 将步骤状态设为 `complete`、`blocked`、`cancelled` 或 `superseded`；
 6. 写明下一项具体工作；
-7. 以包含步骤编号的提交信息提交。
+7. 准备包含步骤编号的提交信息；实际 commit/push 按 `agents.md` §9 执行。
 
 #### 4.4 步骤文档模板
 
@@ -235,7 +235,7 @@ docs/steps/STEP-0001-<short-slug>.md
 相关提交主题、PR、issue、RFC、ADR、报告和生成物。
 ```
 
-步骤文档和代码必须在同一个逻辑步骤中提交。提交信息使用：
+步骤文档和代码必须属于同一个逻辑步骤；是否提交按 `agents.md` §9 执行。提交信息使用：
 
 ```text
 <type>(<scope>): [STEP-0000] concise outcome
@@ -312,7 +312,7 @@ AI 实验必须记录：
 - 每个提交保持单一逻辑目的，并同时包含对应步骤文档；
 - 提交前运行 `git diff --check` 和相关测试；
 - 推送前确认分支、远程和工作区状态；
-- 当前仓库已授权在验证通过后推送正常提交到既定 `main` 远程，但不得强推；
+- 未经用户明确要求，不得 commit 或 push；已有一次授权不构成后续操作的默认授权；
 - 大型生成物、模型原始输出和二进制先制定存储与体积策略，不直接污染 Git；
 - 敏感凭据、签名私钥、token、用户数据和宿主路径不得提交或出现在诊断中。
 
@@ -437,36 +437,27 @@ AI 实验必须记录：
 
 #### M18：代表性 AI 应用与外部试点
 
-使用 API agent、流式工具、Web/UI、Sico 原生 GUI 格式转换器和独立消费者检验公开接口。M16 capture/input 与 M17 vision 的既有独立证据保留，M16 证据停在 M16 GO 级别不再延伸；M18 组合项 4 重定为 GUI 格式转换器（见 M24）。内部 fixture、洁净室、外部 pilot 和 production 证据不得互相冒充。
+使用 API agent、流式工具、Web/UI 和独立消费者检验公开接口。M16 capture/input 与 M17 vision 的既有独立证据保留，M16 证据停在 M16 GO 级别不再延伸。2026-11-19 owner 裁决后，GUI 格式转换器等应用不再占用里程碑序列，转入独立 `PRJ-xxxx` 项目；内部 fixture、洁净室、外部 pilot 和 production 证据不得互相冒充。
 
 #### M19–M22（当前状态登记）
 
-M19 GO（部分）；M20 NO-GO（部分）；M21 GO。M22 编译器自举轨 in progress，为当前主动线：`dev` 线当前 STEP-0283（W1/W2 已关闭，235 条语料全 strict，下一波次 S3/S4 records re-baseline）；`codex/m22-w1-ci` 线当前 STEP-0324（并已带入 M24 gate 3 roster 三包 STEP-0335–0337）；两线已于 2026-10-20 并入 `dev`（重复 STEP-0279–0283 编号并集登记未重编号；合并后仍待独立 CI 裁决）。精确 gates 与证据以 `docs/ROADMAP.md` 与 `docs/STATUS.md` 为准。
-
-#### M19–M22（当前状态登记）
-
-M19 GO（部分）；M20 NO-GO（部分）；M21 GO。M22 编译器自举轨为当前主动线（分支 `codex/m22-w2`）：S1/S2 complete，S3/S4/S5 partial，S6 not entered，S7 已复审 NO-GO；R0 已按 Option A 拍板（ADR-0017 accepted）。M23 项 1/2 已落地（RFC-0048/0049，STEP-0328/0329），item 3 仍为 deferred-external，不得读作 M23 整体 GO；M24 已在独立 worktree 并行开工。当前 STEP 号、gates 与证据等级一律以 [`docs/STATUS.md`](./docs/STATUS.md) 与 [`docs/ROADMAP.md`](./docs/ROADMAP.md) 为准，本节不复制每步易变的数字。
+M19 GO（部分）；M20 NO-GO（部分）；M21 GO。M22 编译器自举为当前主动线，overall 仍为 NO-GO；M23/M24 按各自计划和已接受合同推进。当前 STEP、门状态、候选 SHA 与证据等级只以 [`docs/STATUS.md`](./docs/STATUS.md) 与 [`docs/ROADMAP.md`](./docs/ROADMAP.md) 为准，本节不复制易变数字。
 
 #### M23：语言 v1 第三批——表达式人机工学
 
 所有者于 2026-09-17 以「继续完成sico，M22-M25」确认登记。逐项关闭 M22 计划 §8 记录的语言摩擦（中缀比较/逻辑运算符、表达式位置条件、裸字面量复测政策、text.chars），每项走 RFC-0033 证据门（显式反糖、source-map 身份、格式化幂等、typed 诊断）。实现按双路径进入：M22 S7 GO 后的 Route A，或 M22 W2 S3/S4 四个实现 STEP 无 canary/拒绝前沿进展并登记 R3 止损后的 Route B；盘点和 RFC 起草可先行。
 
-#### M24：视觉收口与 GUI 应用试点
+#### M24：原生 UI 库机制
 
-关闭 M17 剩余 gate（加速 provider ADR、model/provenance RFC、RFC-0043 roster 包）将 M17 翻 GO，随后关闭 M18 应用试点（组合项 4）NO-GO：以 Sico 语言原生界面库（编译器可见 UI 绑定 + 桌面 Host 的 WinUI3/Fluent 风格确定性渲染）编写的带 GUI 格式转换器应用，第一步实现图片格式互转（JPEG↔PNG）。2026-09-22 owner 指令删除 block-game 自动化试点目标，M16 证据停在 M16 GO 级别不再延伸；格式错误语料全部 fail closed、无静默回退、无原生逃逸。
+按 Sico 原生 UI 库机制推进：包括显式授权、确定性渲染及可执行宿主接线。2026-11-19 owner 裁决将 vision 应用包与 GUI 格式转换器外移为独立 `PRJ-xxxx` 项目，不再占用 M24 里程碑，也不是 v1.0 发布门。渲染器核心证据不能替代 OS 窗口壳、事件泵或 guest 可见能力；格式错误语料仍须 fail closed，不得静默回退或使用原生逃逸。
 
 #### M25：v1.0 发布——平台广度、完成审计与产品退出
 
-语言 v1 freeze、§13 完成审计以 M14–M24 全证据链重发、M19 残余在 owner 输入允许处收口、可复现签名 v1.0 bundle。审计分别给出 v1.0 发布与整个项目 §13 完成两个结论：M23 语言第三批或 M24 原生 GUI 转换器 NO-GO 时 v1.0 发布仍 NO-GO；外部门控逐项注明且不能冒充项目完成。M22 止损登记不等于自举 GO。公网 rollout、移动平台与无凭据 live-model 主张保持外部门控。
+语言 v1 freeze、§13 完成审计以 M14–M24 全证据链重发、M19 残余在 owner 输入允许处收口、可复现签名 v1.0 bundle。审计分别给出 v1.0 发布与整个项目 §13 完成两个结论：M23 语言第三批或 M24 原生 UI 库机制 NO-GO 时 v1.0 发布仍 NO-GO；外部门控逐项注明且不能冒充项目完成。GUI 格式转换器不是 v1.0 发布门。M22 止损登记不等于自举 GO。公网 rollout、移动平台与无凭据 live-model 主张保持外部门控。
 
-#### M26：PDF 文档处理
+#### M26：PDF 文档处理（外部项目）
 
-所有者于 2026-09-24 登记（排在 M25 之后）：PDF 结构化读取、合并与旋转作为 versioned package 交付（RFC-first、fail-closed 语料，不改动核心语言与 authority），GUI PDF 工具建立在 M24 §8.6.1 的 Sico 原生 UI 库工作流之上。尚无实现 STEP 号，入口门槛被证据满足后方可开工。
-
-### 9. 当前建议执行顺序
-
-本清单为 M0 历史清单——M0–M13 已全部 complete，不应当作当前缺口从头执行；实际执行从 [`docs/STATUS.md`](./docs/STATUS.md) 记录的当前阶段接续（当前主动线为 M22 编译器自举轨，M23/M24 为并行轨）。历史上的默认顺序保留备查：
-所有者于 2026-09-24 登记（排在 M25 之后）：PDF 文档处理支持。尚无实现 STEP 号，入口门槛满足后方可开工。
+2026-11-19 owner 裁决将 M26 PDF 工具外移为独立 `PRJ-xxxx` 项目，不占用共享里程碑序列，也不是 v1.0 发布门。PDF 结构化读取、合并与旋转须作为 versioned package，按 RFC-first 与 fail-closed 语料实施，不改动核心语言与 authority。
 
 ### 9. 当前建议执行顺序
 

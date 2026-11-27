@@ -1,0 +1,3232 @@
+{
+  "schema": "sico.m22.script-build-corpus.v1",
+  "generated_by": "tools/freeze-m22-script-build-corpus.py",
+  "compiler": {
+    "version": "sico 0.1.0",
+    "sha256": "2dc3921153bfd0d439254328cfcb809fdd4d3c7569ff0cff8536fe8b8e7112d5",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "host": "x86_64-pc-windows-msvc",
+    "toolchain_channel": "1.100.0"
+  },
+  "validator": {
+    "tool": "tools/m22-wasm-validate",
+    "wasmparser": "0.253.0",
+    "accepted_files": 42
+  },
+  "source_corpus_sha256": "7ff05ff4eace76537021bbcb7fd3e1fffbb0857db5c790fce355a07819cb8ad4",
+  "previous_manifest_sha256": "dd0104978e955673b3b5f29210961320b48e79428999ea84ab03b6059bbb87c9",
+  "entry_count": 235,
+  "accepted_count": 42,
+  "refused_count": 193,
+  "honesty": "versioned baseline over the same 235 sources as v0; v0 is preserved; every accepted component is double-built and validated by wasmparser 0.253.0; local MSVC evidence is not independent CI",
+  "entries": [
+    {
+      "path": "semantic-cases/affine-resources/invalid/borrow-across-await.sico",
+      "source_sha256": "ac9824f0a1e18396c199ee53c38c60add8cabace96ce8b522778621181bf9fa3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "8df2aad8cf5b52311c41ea029637b02930124a660ea78274f88e0d29697a2aff"
+    },
+    {
+      "path": "semantic-cases/affine-resources/invalid/use-after-close.sico",
+      "source_sha256": "f0a581ab5249ddbb9795a9d787db59e8aaefe70c3dac2fe0e64d990edf2461e6",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "cf52665720e1f77a9cd4af74d0686f47547a0ac5100299be3c992cd037d8f73b"
+    },
+    {
+      "path": "semantic-cases/affine-resources/invalid/use-after-move.sico",
+      "source_sha256": "d2acd9cf1cf8c6c713c8d24bc76c1f481c5d1cb9e22566ae515ec205c30564bc",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "959860a9671900bf574f777c325ede8c01c9e7d6cc1ced57179075017153d3fc"
+    },
+    {
+      "path": "semantic-cases/affine-resources/valid/close-once.sico",
+      "source_sha256": "a1e898ae6123c444b17e4a0ee18ded16d1df298b10a6d0cc5d81c50523fb48dd",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "486eb0465098a5a3ef04fd218acefbdbc309b8c0e1851f307ae4590a93d5ecff"
+    },
+    {
+      "path": "semantic-cases/affine-resources/valid/scoped-cleanup.sico",
+      "source_sha256": "c980e27c6f5ca0897e455b85c86d5d519afbd7958170365c794019a58231d56c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "33f44a886fdbd9988ee8505cea5a9ed880f08de12ba31150627acfc55baad07b"
+    },
+    {
+      "path": "semantic-cases/component-call/invalid/trap-as-domain-error.sico",
+      "source_sha256": "14114d113c86818e1a6d7db0876612d5cc297d1d7e3430829a89ef863a42fca3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "635cc6b293d9b8d326dceacd21a3559398ea9952aed680428cef2829fdc7a61d"
+    },
+    {
+      "path": "semantic-cases/component-call/invalid/version-as-type.sico",
+      "source_sha256": "65cf25ddf7bd253868cb05e5338cb2821bbbca83807cdc07477fd826ea14ce87",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "ac5b5dd967eb6f61d12ce768c7f66ac7304d330be343e4e50b2d84ea15c06fc3"
+    },
+    {
+      "path": "semantic-cases/component-call/valid/separated-call-outcome.sico",
+      "source_sha256": "ac2666acd84caacd437ec8d3d0525725deb774657a5d6dc8641ad452828957f0",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "e47804fc2011eb958aff81deb496e38a67d9c1a2056639a2679b806a418024ff"
+    },
+    {
+      "path": "semantic-cases/component-call/valid/wit-safe-interface.sico",
+      "source_sha256": "627e59202ba9d359956a6c256ca89cd151c638fa2d2aaa491ac404c1e1645917",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "7e83e45020b8c22c8b029e0967a416d6807b39b95b48207347ea4a4737013b40"
+    },
+    {
+      "path": "semantic-cases/effects-capabilities/invalid/undeclared-capability.sico",
+      "source_sha256": "39ede8057bc9c04f751526586a3f42b7945d53fd5e59ef2a4c42701b8b1200a7",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "bdbbb955ab0b2771b9f4a1ad2eea523ab41e7b57e758f07a5a2ed300ed97678c"
+    },
+    {
+      "path": "semantic-cases/effects-capabilities/invalid/undeclared-effect.sico",
+      "source_sha256": "97d583b102e6bb8fd42585f40fbdfbb21ae7a81026a0a0324ad4d46b6f737876",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "f54d74c5cf27c15bde1fe214a3c403f0aa7d8b5b358e261a5ceb18e0f4081bfb"
+    },
+    {
+      "path": "semantic-cases/effects-capabilities/valid/explicit-boundary.sico",
+      "source_sha256": "13b4bd3d9db04627724ce6d8082fc534943cf5ac22c16b3a0c26895af155f281",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "0e6edea64b550f90732cbd53e19f7f2ad425ba556b2009b09e03932b12b87c9a"
+    },
+    {
+      "path": "semantic-cases/effects-capabilities/valid/pure-boundary.sico",
+      "source_sha256": "167a246d3363d9c527f9f183d37f5901a952ade11b2c84adf4f9d9c6e805b87b",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "692cee17eb9ee63b895408daf84ddd8a08c0cc2e6580289cc468bc719732fafd"
+    },
+    {
+      "path": "semantic-cases/exhaustive-match/invalid/missing-variant.sico",
+      "source_sha256": "2ad90cdf95bea2353004d53755017153375aed9f78ba551a77f8e59be5e80ba3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "2fbada16296c1a4be578f102d597cf021ebee6c73c80cc9a95310fe21e20faf3"
+    },
+    {
+      "path": "semantic-cases/exhaustive-match/invalid/unreachable-branch.sico",
+      "source_sha256": "69bbe07b4c6952f152fa7b7d087154e0f75770766ab0bce100c86d354a68134b",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "c2ebb23bcddf649808ce8886d7a8800ef9d0254faeb8bef2f50fdde31e8563fe"
+    },
+    {
+      "path": "semantic-cases/exhaustive-match/invalid/wildcard-sealed-enum.sico",
+      "source_sha256": "d23ac6a1b50ca19a6188ac62c98fbcac2932b2b4c1401fa09319cf5f6442d5a8",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "5da8a9f7e8dbd9935d0ae5bdab3fdcd08bf5ecf1c1bf7b5e9cd9b03c960673c5"
+    },
+    {
+      "path": "semantic-cases/exhaustive-match/invalid/wildcard-sealed-product.sico",
+      "source_sha256": "05219aad46f99c485cb1ecdc668ad9c8310411e04fac94000976c177d120b17b",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "813144683ee938ee35928ad1d985579e9a3d2ad70bce4c9e2cf99f11601f55f5"
+    },
+    {
+      "path": "semantic-cases/exhaustive-match/valid/all-product-cases.sico",
+      "source_sha256": "0b2016e00bc81eaa29672804852cbd1eb47c3f3a0c626e5a782b84f30d498cc1",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "b08a50100a7486efc7fa2a5809787f01834dd77e226dce7f0c3de96e06fbfeb4"
+    },
+    {
+      "path": "semantic-cases/exhaustive-match/valid/all-variants.sico",
+      "source_sha256": "be79981fd65fdbd1f4d332b7395f3893b83f44d9f7a21d5d039b7447315d7fc4",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "444a033294256fa6265eb8777234ebc28c69bba32ff77c7a435248bf0fd0b2a6"
+    },
+    {
+      "path": "semantic-cases/exhaustive-match/valid/ignore-payload.sico",
+      "source_sha256": "614522a6a0148e5a854b58867366b29426df802f2ba1f0affa89329f6c8c2388",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "c97d4b4be172127600b261b4118d7bcce8e81ab386f78df9631deeac8d568ba5"
+    },
+    {
+      "path": "semantic-cases/future-task/invalid/await-twice.sico",
+      "source_sha256": "66c2a3b41eafcdcc8e38a0a72b60f586286bc2d8000dc9bc4805cf8245870a6c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "7d6d79922d51b752d4e7b2e3ef7bc36213d77d37d43e028544efb2bf5648bb2f"
+    },
+    {
+      "path": "semantic-cases/future-task/invalid/detached-spawn.sico",
+      "source_sha256": "dd4e84293c02b7757af06020a75bbf5272a917a72db33fa585e42c23c884cffb",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "4bab67a1bdd0b4538b361f3fd00dcb46dfa8d9c48085262b1866a72940ff09c3"
+    },
+    {
+      "path": "semantic-cases/future-task/invalid/scope-nesting-limit.sico",
+      "source_sha256": "055eadb924c5bd60ca7ddd04019b8017ed2fc74c6421e26fa76d8a269b557e6e",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "6fcf2c07125bee41451fe8fe47c2ee21fdda1eafbb4eb83de7150caacfea7968"
+    },
+    {
+      "path": "semantic-cases/future-task/invalid/task-escapes-scope.sico",
+      "source_sha256": "e4d1837dffdc75393db36968df3ec599b3252812176cca9fcc72d1f83e6cc875",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "69280b97e9cf1f666beca9f62d40dd50c0067c2bec7c1fbf7eedb24df2f673ea"
+    },
+    {
+      "path": "semantic-cases/future-task/invalid/uncollected-task.sico",
+      "source_sha256": "cf34dedb3be7dca739a8a79174976b7ff2af44fadcac96f9cd0c05ea0488fa00",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "bf9533a56629a6b5a792f41bd4711497ed696a6a13a370cc77f5091fab0c0c47"
+    },
+    {
+      "path": "semantic-cases/future-task/valid/await-once.sico",
+      "source_sha256": "92033188b13fbcd46c1f6a952b6f4fd5133b3a45f2044b0af9eefe77720833d3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "66845bb72f519b2131ac392d78dc89a5a3c5e68c63ceb5e617a6e46efb6b71dc"
+    },
+    {
+      "path": "semantic-cases/future-task/valid/structured-pair.sico",
+      "source_sha256": "661440ce323330b14a1b8a584a286e833fe03aa16976c21296526858116ed13c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "ff0b91a4d63240ff45cc101fbd9370c0e15b1baa7d3e7f310d86468b382223fb"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/invalid/invariant-violation.sico",
+      "source_sha256": "3ed65efc4a21267d33677c6ddf9f6a10b8a022b3b85da14c095c7b8f136dbe34",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "f391585f254edf5f65cb9443cf504b9ea1d2f13fcd51ae1f6a1ad564095a96d3"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/invalid/missing-field.sico",
+      "source_sha256": "c473803c72769d379d63a8d361c8c7864fb5ff005d7f4b97084fc0943578c616",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "2f528704d7685c341338a1ac0c3ad04e728089b718663bcfb660853b61eea3db"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/invalid/nominal-confusion.sico",
+      "source_sha256": "9dbfc37064698821107ca153a677ee76ddf3fae92caaa7d243a98d2490b9548c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "0f930ee946005421c4467d462f990ace06d32d72465f8e5279255e37dda3f32b"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/invalid/structural-record-confusion.sico",
+      "source_sha256": "47d295505b4ef85b5caabe97c2192add677645e47a71915e17fde2aad3185f57",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "e4a13a0271d62811e96cc865911a1aa8b636c4e8513a4e5e73b7c6fac49fa7dd"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/invalid/unknown-field.sico",
+      "source_sha256": "b86864accfaa6a52050030e59a85d6b7cd2c924146c51e9fac203ce8dc5b4626",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "9721c9fbc9a9b761f38b6caef9d494bead57fd5ac423fc7ff2843b5c3f898026"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/valid/complete-record.sico",
+      "source_sha256": "bb36add74d94597cedbc190464e960f7362e3b5a98351a74796bd269a121d489",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "2427a88ca8ef1eec6f511798a1591778bdb4c22814c99d51528d528198419c0d"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/valid/nominal-id.sico",
+      "source_sha256": "99487921b51e4cc96d7bf91130d4413609eb264a66b0af3784fa0a3894966e0e",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "b7eb51f9d8d52921fc273db7c7368b03af23fd1535501688b144f839a3c269d0"
+    },
+    {
+      "path": "semantic-cases/nominal-invariants/valid/satisfied-invariant.sico",
+      "source_sha256": "e41c96c9e027ec92fd9cf353939c4777dc09e4bad1e6be2619dd5228258fff5c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "66b61e476fa7e04cebf777c68c33138ced38c05561dc3d0cb8c292a3336c9197"
+    },
+    {
+      "path": "semantic-cases/numbers-units/invalid/cross-currency.sico",
+      "source_sha256": "f8e211325d4837e8b38ba53ad740762cdf95054beb148e66f9d285ae2cde3c70",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "659ad2fe6397fb6e6eddc4c63e503bd704e8e0e283f639cc12f3c0d1161230c4"
+    },
+    {
+      "path": "semantic-cases/numbers-units/invalid/implicit-int-to-float.sico",
+      "source_sha256": "2f2d37fe9fff257d3b822d310ff38cf61b0da596bf6e42e0e516d1f115e261d2",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "d917af7f0e99f9f2943954101a490afb1534212ad34304e6d26244bdbc2f4f9d"
+    },
+    {
+      "path": "semantic-cases/numbers-units/invalid/mixed-unit.sico",
+      "source_sha256": "75a3f43e88c84549d7d977b0456abf55a6438143a20901df666bdae46f391853",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "3b66fc2bcd5f8da96b2ad377d6c216e1ea88782acfb08f6e81ba5fe11a0ecd37"
+    },
+    {
+      "path": "semantic-cases/numbers-units/invalid/text-as-int.sico",
+      "source_sha256": "f76e0635397bec916c4f434c91619ee059aa81536ca8128af41f8e6a42106a87",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "a640ad5f032a5b30e456118ebbc5361789ff91f63c5067221101686e4ed8eecd"
+    },
+    {
+      "path": "semantic-cases/numbers-units/valid/explicit-int-to-float.sico",
+      "source_sha256": "c7eb25687ff95965e71e5db028d7883b32bf77d2eedcd84fcf4faad0f68fdd47",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "c2c8b38b70a54adeb1278941af3401062d482560ccf9458d9ea555b14ba9c4a7"
+    },
+    {
+      "path": "semantic-cases/numbers-units/valid/int-arbitrary-precision.sico",
+      "source_sha256": "4ee03eb37248db66d9159bfe1463f4dc34c5b81ce92c3270a7e3fbe363763f74",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "e2cb0873211edf6b88606e44fc8fb778fed11fc45cff0144266072ce053ef06a"
+    },
+    {
+      "path": "semantic-cases/numbers-units/valid/typed-bytes.sico",
+      "source_sha256": "7ef41d6ba82f246fffbc814db94f7414ad389333b58dc3bab27879c968b854c1",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "1fba5582895f60cb62c3851650a305d68d2c6cf0a62a2dbac63cc965fd314ec2"
+    },
+    {
+      "path": "semantic-cases/numbers-units/valid/typed-currency.sico",
+      "source_sha256": "5a512438cd3189975b2f8c3f2d4354a27e4a4aff0339793dd4ed1f0220ba779c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "08234b91f560f74e8c5159936c7416c7891dc2675f34f2adad1b8a823ab46e8a"
+    },
+    {
+      "path": "semantic-cases/result-mapping/invalid/catch-all-error-map.sico",
+      "source_sha256": "823fed2c175781a31422312df5cd3532008e4f6a13521adb6a5efc9882179783",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "3d586ac66641efff35e23c9b0587f7d52cb680e8d2efb485b08590d137ae9328"
+    },
+    {
+      "path": "semantic-cases/result-mapping/invalid/error-type-mismatch.sico",
+      "source_sha256": "273888f1c2d7c9d41c62f1678ec75750fa412a939a5a355332e23db2fe3ed3a0",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "b033480f6c8e7b6fe6202457394dadeb08d4140ce93ac5dab6324ff6b626b3d8"
+    },
+    {
+      "path": "semantic-cases/result-mapping/invalid/incomplete-error-map.sico",
+      "source_sha256": "c8144f57838e356e2d89bc10478a4a91d3b20cb2e9136a3e7e7023368c432c4f",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "5ef6489af98e47796d73a00e7a5806893c776d11fdffd0b40dab5182284ba705"
+    },
+    {
+      "path": "semantic-cases/result-mapping/invalid/unhandled-result.sico",
+      "source_sha256": "0b8f4ceaf9e1939f5100dcc9409782b99181b78cd3779e741910058a2d2db5f8",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "e58fbc772b248fdd76a3bd4e95fa3620342738a447fcd830965858724b52d9db"
+    },
+    {
+      "path": "semantic-cases/result-mapping/valid/explicit-result-handle.sico",
+      "source_sha256": "1f1c1b761676af3dd31da6f53f1d0ea3c28f8da657670d9464fe921cbe034f0c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "0686ff30e19c974aed225f07eef52b987b445668a89914eb923ba6b103652f36"
+    },
+    {
+      "path": "semantic-cases/result-mapping/valid/same-error-try.sico",
+      "source_sha256": "264a378e5c090b526d825e551cb362fda0cdc5ec5194175539c14b6c92d7fc0b",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "ee58eefa57175c9d4f58f4ff0cd8d0818b03e3bb36d7a76b61939de1848b0b3e"
+    },
+    {
+      "path": "semantic-cases/result-mapping/valid/total-error-map.sico",
+      "source_sha256": "25efeb36dd9855535c4f4742cc3b51cb530a131a963543dce64fc94bc342d21c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "53fb67ccfd2c5c1f65653df3d2d31a424f2bb521e97b71ad67c6d74d27c70761"
+    },
+    {
+      "path": "semantic-cases/revision/invalid/missing-commit-revision.sico",
+      "source_sha256": "6b1c9f21f4e736b9c2a3f49bc83b6616eba7060f65a19fffe004406fbd123011",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "36a3abbdc424715369a596d14f2e56a47bdd965de2b32818c9cc390d37b68c4a"
+    },
+    {
+      "path": "semantic-cases/revision/invalid/unchecked-stale-result.sico",
+      "source_sha256": "11aafc2eb7b1f6c338386009ce5a4720ee94a694f0f7e4e9c9dc0d84b389b7b2",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "8f73a13b5d283548a04049c8f8de406fd06cfa199f2b9e17d8f9817bb4ce5255"
+    },
+    {
+      "path": "semantic-cases/revision/valid/stale-load-ignored.sico",
+      "source_sha256": "66f0517ad70d8280ba8b16ab6f3729cafddc350a7b657317a5eb8a59866b1358",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "778021418a4b137c1e2c948aceaf8d54deca6a78cb4a0ec00342b4c50dce453d"
+    },
+    {
+      "path": "semantic-cases/revision/valid/versioned-commit.sico",
+      "source_sha256": "81272242eb584daeb7ee896bd47409db24ef6640b74cdd878a14a0cd13f31e00",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "f4f7f4c0fd1fcc91c47c86c189a3bdb114f1074c4adfe327afb385a5d33c2f4f"
+    },
+    {
+      "path": "semantic-cases/stream/invalid/missing-await.sico",
+      "source_sha256": "74779a2c37bc217cf71db8222e0e136979dfecb7c3f0a670bc797e1e33da4edf",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "5949b322604bf4732c228fb5530757a31e024c2fdbfb42c667f272d06ff70757"
+    },
+    {
+      "path": "semantic-cases/stream/invalid/unbounded-collect.sico",
+      "source_sha256": "97c97baa05d3e2ccc9b1d4ddd6823017345e8bf2439f10f52e7fb38c31032d27",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "4286c9cff25de58aa5f91333cf5083eb154ec8eee378b62d6dbc3ef46b0d2e96"
+    },
+    {
+      "path": "semantic-cases/stream/valid/bounded-collect.sico",
+      "source_sha256": "eea1eefa6f699beff13ef8501154403d1ebed0715bdf578667d03ec4a748a467",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "ed19eeb1d50f4ecc580f8e93c399f464d8e1c2bfcf0417cf1f799cb41bfec421"
+    },
+    {
+      "path": "semantic-cases/stream/valid/pull-one.sico",
+      "source_sha256": "6b32c204fb2ea628ab4e75586167d41672a0ed3e9db83de3f015a991f19f4d14",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1013"
+      ],
+      "build_diagnostic_sha256": "72c0394f01de10978eaf1f54301f9e22c0683d06686d1605a5f433a74dda3490"
+    },
+    {
+      "path": "syntax-candidates/b/affine-resources/invalid/borrow-across-await.sico",
+      "source_sha256": "c5020348c755d7750e86276a4a93d3e469ba441ff4e48faffb2f2afaba44603c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5003"
+      ],
+      "build_diagnostic_sha256": "f9879475f7c3c41298616b49143e506c086d5a24e4cbb61b23210571ea52cc5d"
+    },
+    {
+      "path": "syntax-candidates/b/affine-resources/invalid/use-after-close.sico",
+      "source_sha256": "2455d62825595f14bd8e1e9922c2f3239498c4605ff4665bd8776c7e269f45f5",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5002"
+      ],
+      "build_diagnostic_sha256": "83d0e78611fd72a1585e2659b29d6467b4762991fc966aad7a1640ba28c1a8a5"
+    },
+    {
+      "path": "syntax-candidates/b/affine-resources/invalid/use-after-move.sico",
+      "source_sha256": "0688b3cc56b26676ce5a310a8ddfc24b025043956a0d73844020d3d1408c4630",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5001"
+      ],
+      "build_diagnostic_sha256": "3760eb3d217d229383a1e85801458a4a1abcf5545d718f40fc945ad042f154ef"
+    },
+    {
+      "path": "syntax-candidates/b/affine-resources/valid/close-once.sico",
+      "source_sha256": "056dc678156b97ebaba8ce7be5948bed2c02bf05595f5efdc3b3d99f20597d16",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "143030c1aea0920607846a6dfbbce00dc205abb4fa917f6298ee9634e982bfec"
+    },
+    {
+      "path": "syntax-candidates/b/affine-resources/valid/scoped-cleanup.sico",
+      "source_sha256": "9f17d2dcd670963f6fe3e53fa0cfe5047cc2a72df683beda788a64af1daff092",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "2fcc04024262ff8294e843d8010778289f62677b27904bcb6a41d09e541cb4c3"
+    },
+    {
+      "path": "syntax-candidates/b/component-call/invalid/trap-as-domain-error.sico",
+      "source_sha256": "d1c3495546be282a63af4a33037589d756ad727f28557129a73ac9dbe395eb4c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E6002"
+      ],
+      "build_diagnostic_sha256": "0e0f0467cf2e29dddc893a1623d7f79a46131096534dc29d4b2a8edee3906dd9"
+    },
+    {
+      "path": "syntax-candidates/b/component-call/invalid/version-as-type.sico",
+      "source_sha256": "dfdadfcdccd6d68472c3756185cf6e1855fa952c51e65de5c0fea3385703797c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E6001"
+      ],
+      "build_diagnostic_sha256": "5c0a0763f64f05a36b1ba1642b1191b10106815af010a7e9f9eb6b72d745fbfa"
+    },
+    {
+      "path": "syntax-candidates/b/component-call/valid/separated-call-outcome.sico",
+      "source_sha256": "211cd39824f101add79d12eecbef6fa8924a41b2bba2d4e23877ea7197f70825",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "cd02cc2f213d786ac13fe1dd231f4b5d9e8ea81a1fd9b3f216d619cc7ab0ab3a"
+    },
+    {
+      "path": "syntax-candidates/b/component-call/valid/wit-safe-interface.sico",
+      "source_sha256": "98a68b6dadbb4177b7c76be48244a1edc0775669208715d43bb77fcd9ff6f768",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "cf33bddcad867c3b26fe0432a8a36be646889114f1de6c7f0f71c42167a2a4f8"
+    },
+    {
+      "path": "syntax-candidates/b/effects-capabilities/invalid/undeclared-capability.sico",
+      "source_sha256": "a1e1011b98c3682926e59d391925ac757f34421e9434b9cbc70bb21412639698",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E4001"
+      ],
+      "build_diagnostic_sha256": "9cd7f835aedf19d6173ec77824138bf89be198756c1d514159e7e4280dd5ec83"
+    },
+    {
+      "path": "syntax-candidates/b/effects-capabilities/invalid/undeclared-effect.sico",
+      "source_sha256": "56403c2e529d49a569a524bf52736e85a383460264927e5903612630675cd8f2",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E4002"
+      ],
+      "build_diagnostic_sha256": "a8c652d177d7068da2ccce665bd310414def0468fed6b606d21d16e3427c3f77"
+    },
+    {
+      "path": "syntax-candidates/b/effects-capabilities/valid/explicit-boundary.sico",
+      "source_sha256": "1e6a250e5e5f6cca73676bc650aed66668aea23102b4cc52395a9908bbb04f13",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "c5fcd8e511ee73a33bc1872b37d6092d991c9a48855c02074d5f7e49d7897776"
+    },
+    {
+      "path": "syntax-candidates/b/effects-capabilities/valid/pure-boundary.sico",
+      "source_sha256": "bee7fd1491ac3ad8fc9e596bd748eae5932a9011585ff03e61650cb4ee780f17",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "914ae68616647af5c9cf048627ad5a2651860fbcc64fa1fea0c165bf6422fca6"
+    },
+    {
+      "path": "syntax-candidates/b/exhaustive-match/invalid/missing-variant.sico",
+      "source_sha256": "0fcd5e63cc62427b5e3bc5920d7e27797732fa20d67e1aac002e8ab599a12783",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3001"
+      ],
+      "build_diagnostic_sha256": "ee144df67b650cf2e773d68837a8630bbe66bf098d1e7648072b64772004bee0"
+    },
+    {
+      "path": "syntax-candidates/b/exhaustive-match/invalid/unreachable-branch.sico",
+      "source_sha256": "5d9d34eb0f410ccc1576f9a2d12b79384967f05ac0cae229618aecd26135314d",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3003"
+      ],
+      "build_diagnostic_sha256": "6e494eb04b889e760aa8052d4cc63cfe9926c3ef8f00499556be1c996c49edd7"
+    },
+    {
+      "path": "syntax-candidates/b/exhaustive-match/invalid/wildcard-sealed-enum.sico",
+      "source_sha256": "75d3b729cdfa9294380c8f549f798559cda87b229809220b400d5d4b829b6030",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3002"
+      ],
+      "build_diagnostic_sha256": "a287189c4c437c04da77f6c9c3975d3e2ba152ee6e2e90b46a8b14ffcad67389"
+    },
+    {
+      "path": "syntax-candidates/b/exhaustive-match/invalid/wildcard-sealed-product.sico",
+      "source_sha256": "bfec2c0801a2c8b0ad50675f9b588aa1efa3c6b094b1b4c2d2028a13255535c1",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3002"
+      ],
+      "build_diagnostic_sha256": "cf59cf7d1698aca0d6e4f8faacb85a694c3a1598b6cb7fe452fc1da4ae8e97e5"
+    },
+    {
+      "path": "syntax-candidates/b/exhaustive-match/valid/all-product-cases.sico",
+      "source_sha256": "3d52d687cf9651fd8235b76e7db80e64cda0c2e910b8aedbd0dd759cb5804bc1",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "fa104da2893b44a2b7107a46493cfb26dcd293fe55b06e284bb96a984d6e2d6f"
+    },
+    {
+      "path": "syntax-candidates/b/exhaustive-match/valid/all-variants.sico",
+      "source_sha256": "ca58520cb126fad8f1699217fb1817e3f4d6d676aa21201ed251405c0019f938",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "4ef4541480feb4da52c49d4642e6f2f9583627a3f40968ef6d9967438e5195e1"
+    },
+    {
+      "path": "syntax-candidates/b/exhaustive-match/valid/ignore-payload.sico",
+      "source_sha256": "0348babd287973f27fb6d2241ee6cb49786424667edc6e71741f4bab69e7e6ae",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "fa001e8e9bd2482a49600ae613433a8b727dc81bd52a71f2335a741d085aa452"
+    },
+    {
+      "path": "syntax-candidates/b/future-task/invalid/await-twice.sico",
+      "source_sha256": "ec7a0129bc40d059a975a930f1bd1af5ef813d32a6d4cceea93f8bd1bb706528",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5101"
+      ],
+      "build_diagnostic_sha256": "7a077c4fcdf6490457f2a2a47170c3f55a2c2647096298613119e079066c3161"
+    },
+    {
+      "path": "syntax-candidates/b/future-task/invalid/detached-spawn.sico",
+      "source_sha256": "ac97be02a2b0f5a78ed12440eb24afa97b696e8f927df635fd1b7d7c5fa38b66",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5104"
+      ],
+      "build_diagnostic_sha256": "4b36cb306fa86541ef71d0217ef3d9a09d3150e85172fe40cf65f0e22b376737"
+    },
+    {
+      "path": "syntax-candidates/b/future-task/invalid/scope-nesting-limit.sico",
+      "source_sha256": "fed0cf29e071d98d02d833f860e4637618436392a31214e1334417076182091d",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5105"
+      ],
+      "build_diagnostic_sha256": "14c98d08dda32b1fcc72afda544b7a8b56138af5528d90f839cccfa3c42c2194"
+    },
+    {
+      "path": "syntax-candidates/b/future-task/invalid/task-escapes-scope.sico",
+      "source_sha256": "989174268e2ae702256b760d66df862f57a17d86e303de4f56d393dd39a3d021",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5102"
+      ],
+      "build_diagnostic_sha256": "c85f6f6786e64f3ea9c8bb85c52148b2df5acb336233720ba5c688b0e28a8175"
+    },
+    {
+      "path": "syntax-candidates/b/future-task/invalid/uncollected-task.sico",
+      "source_sha256": "ae287968a291f83a7e7d385ab4e22694dab32545feffab2f5744e8cdd350aee2",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5103"
+      ],
+      "build_diagnostic_sha256": "88d613b7cd53686971d1195ecf4490eb39864ce5a3c058e09f33b3fdc37ceca8"
+    },
+    {
+      "path": "syntax-candidates/b/future-task/valid/await-once.sico",
+      "source_sha256": "0fe28bda5ae1811413f0b8a240635b85d87c2956fd142d716b12411cd05a847f",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "e6c09184442af67b10a3b0d2e2545cf35493f7aa756793892a7c8fede0b31a3a"
+    },
+    {
+      "path": "syntax-candidates/b/future-task/valid/structured-pair.sico",
+      "source_sha256": "bd91a471a128f3b6a36b863b1eea8606977b5c93c61ea42298405e7adae9035a",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "4e18d312b8204680d82d25c304720e34f33c5b41c9273d02847be0cc26654334"
+    },
+    {
+      "path": "syntax-candidates/b/indentation/invalid/zero-indent-recovery-declaration.sico",
+      "source_sha256": "932667296121d4716415301ab02e6858971c0f665a1b6122940d0bfe7b63200a",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E1001"
+      ],
+      "build_diagnostic_sha256": "a544cd5755ea37435a6fae5d9c85a30aca6ece5e9a477bb07a8778ee2ec82612"
+    },
+    {
+      "path": "syntax-candidates/b/indentation/invalid/zero-indent-stale-result.sico",
+      "source_sha256": "c7e683bb590478c7bf197329a1f4b6db9b46aaff6cbaa491b4c69f948fe47744",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E7002"
+      ],
+      "build_diagnostic_sha256": "0a2c6f7361c57f80b8a182a160be069bc9affc58bdde49a09de8c601ddb20d31"
+    },
+    {
+      "path": "syntax-candidates/b/indentation/invalid/zero-indent-undeclared-capability.sico",
+      "source_sha256": "67ef33f37778e3d7c6bf735f0ee20e4223872ca0c453ca9ab5d889fad92657bc",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2031",
+        "E4001",
+        "E4002"
+      ],
+      "build_diagnostic_sha256": "91a3d88776fa1ef3a56b11206b45a8f62752227a2f0183171f4aeaaea32f08bc"
+    },
+    {
+      "path": "syntax-candidates/b/indentation/valid/zero-indent-mid-statement.sico",
+      "source_sha256": "71cae7f9658e7d3fb3ca04691e6e6bfbf9c26566919dbdd0c4a368cfa2406366",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "8069e54782b754c75ade29f633824809800c4701ac1dc722c36ac5680d3a1722"
+    },
+    {
+      "path": "syntax-candidates/b/indentation/valid/zero-indent-return.sico",
+      "source_sha256": "0892ca20fe8e4dcb3a367235857c771efe5745949cd511ed59fe079948d32268",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "b6c245d3aed6ff00b91270858a8055bb0ad1ed23012f55cc4889a33b21dcbea1"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/invalid/invariant-violation.sico",
+      "source_sha256": "04f1fae06008d0a42476501a97c99bfc01daf064c078d0a1328b800320cc6760",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2020"
+      ],
+      "build_diagnostic_sha256": "ccb03989a0da366abe1d7b0dff69d9255d61973fd663930de47d6ef005c57042"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/invalid/missing-field.sico",
+      "source_sha256": "80412c26555cf1cd5911a32289560a415336c2a83611d893cbcbe14f14a0768d",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2010"
+      ],
+      "build_diagnostic_sha256": "590615c0e30391653a7092c233614337b0565affa47af2ff091e4d72a1ca50fd"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/invalid/nominal-confusion.sico",
+      "source_sha256": "fe09d5defcbffea401932319d4755dde7f7eb7fa4acdf216bcde1b4c052ae6f6",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2001"
+      ],
+      "build_diagnostic_sha256": "4e867845f86428834daafc88d51188e477cda7ef86706290dc0c39f6b1a11f9e"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/invalid/structural-record-confusion.sico",
+      "source_sha256": "62b5227631aa9cbecdbdccf3fc995e4e148d802d55ca6a3020a840282ad6658d",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2001"
+      ],
+      "build_diagnostic_sha256": "b695e71c6451907facb6178cdb8fe09afc28eba17fab202a71ba9b2f05b0517e"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/invalid/unknown-field.sico",
+      "source_sha256": "6775000902b45312a807fa1c06d54de073888191832b5f0162770004f669ad38",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2011"
+      ],
+      "build_diagnostic_sha256": "b7d606cf5f8756ac009986a711f303de6783bc8ecc203dbf1c7ca9ceff681c12"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/valid/complete-record.sico",
+      "source_sha256": "dbcb7d3d33327bdeb9323410fbc4b0e5263b8985c876d16305421fcedaaab91b",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "7cac36db149a1641c6277fba634b96c6c31aca6958bb4a2b62bf350493eb739c"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/valid/nominal-id.sico",
+      "source_sha256": "98fbbb520cd43fdd2b594c458cbdcafe857f2d3f010cd12398ea60ca532550d6",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "af1ba08b0330db7340ec87e15bbba669ba13961d59b41a15bb277cbf07873a16"
+    },
+    {
+      "path": "syntax-candidates/b/nominal-invariants/valid/satisfied-invariant.sico",
+      "source_sha256": "a26dfec90568a74fc54e5599aa9960df9304194c127c657574b84bcece8dd592",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "115f3c20d4e3cb4ccfb210dc6c202bcd1894b9637cfa6c4a712b3822416eb5ef"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/invalid/cross-currency.sico",
+      "source_sha256": "b2672a2eea2f80ab47c1b7edbd8614de8db79bd21141a9c40ec159106190060a",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2001"
+      ],
+      "build_diagnostic_sha256": "da8222307a59fc3d2bcbe38c2635f981dbaaaf5a630d658c2b0e7f0427fed1e4"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/invalid/implicit-int-to-float.sico",
+      "source_sha256": "5ccbb22a4cbe911a7754613a86dd73f63153f128d7916fa3bc51f4faf0908c5a",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2002"
+      ],
+      "build_diagnostic_sha256": "ea950c3b06a1905958b61f4797012b0bd1fc915cca7df7be30e8cd3bb0ddf6a4"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/invalid/mixed-unit.sico",
+      "source_sha256": "1e190ecbc49df72e64732abb7d1151d29d04ba3769c29213686e2c9909959de7",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2001"
+      ],
+      "build_diagnostic_sha256": "670afd0be48cfc2393a2a1e32cb0804f07a9494d176526019f0735967ce54152"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/invalid/text-as-int.sico",
+      "source_sha256": "87cb2b7c81b798e5931b09c75b3dd3cb7cb39b1c0431de87f2dc1e25ff9f2dd0",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2001"
+      ],
+      "build_diagnostic_sha256": "584d92dd71c473618fa207a01d432c71d1001c8a6149e61e5b9bad78b90e8132"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/valid/explicit-int-to-float.sico",
+      "source_sha256": "d658e878a593379ac3aa1c7f7c972869c950abaded763f9acda483bab85e3df0",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "e2a7ba6340617091625978a77e7395a519c716b03b37461e2af2fb21e9ac306e"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/valid/int-arbitrary-precision.sico",
+      "source_sha256": "88cd906c8a72072cc3cdd01d65ac97756194498a97fd696bf2a3e038b55d79a3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "7e4170ee2297ecec848d9c72d9ab139897663051e7d74253f3b6edb10ea8dd5b"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/valid/typed-bytes.sico",
+      "source_sha256": "c2697ae0b66ac3fed9064ac7d50e5b7be8efdd4787f030db5baf4b9bc91591fd",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "2942e034636f1f60621ccf73017f2ca0a8d996c07f49e563f36133680bd98bb5"
+    },
+    {
+      "path": "syntax-candidates/b/numbers-units/valid/typed-currency.sico",
+      "source_sha256": "286f0bf7fe13bd7bdd8a99a7d8f70773b6a21d0ac2f179c739205adb8f52c927",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "682d6b5e814881ba35dcdc98c44b6aab23b90243dabd3be4f4ad9fedc2b901c0"
+    },
+    {
+      "path": "syntax-candidates/b/result-mapping/invalid/catch-all-error-map.sico",
+      "source_sha256": "b96a64ca33f1e304b0338ef36281bc31e9b6b19fafc1b4f2f2475e60656b9ee3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3103"
+      ],
+      "build_diagnostic_sha256": "dfd2262b5421731a4c8a4b071ee43316293b4c0ce9dc6ceb24e32b781186da82"
+    },
+    {
+      "path": "syntax-candidates/b/result-mapping/invalid/error-type-mismatch.sico",
+      "source_sha256": "3831c74a68f832041525fa2b2f31265dffce71990393a510d052f1c218e8b894",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3101"
+      ],
+      "build_diagnostic_sha256": "7c91b6d2ce12576c0e1e5c6d7db43ee92013bd0276722345552ebe7ea469c11f"
+    },
+    {
+      "path": "syntax-candidates/b/result-mapping/invalid/incomplete-error-map.sico",
+      "source_sha256": "a540760aea4de2aacddec5817cf05a04faefbb8e7c3132669af677f55fa346af",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3102"
+      ],
+      "build_diagnostic_sha256": "fe9489b0b9bbbb39a46b8c69906ecda318c311da33183b2748d63503359bd8b5"
+    },
+    {
+      "path": "syntax-candidates/b/result-mapping/invalid/unhandled-result.sico",
+      "source_sha256": "0208ed8db960310ea735443611b646fceae7f9b164cd92f0308bf9b026e2a64f",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E3104"
+      ],
+      "build_diagnostic_sha256": "9d7edcf2bd1e8e63b0d1e41c1b067e18ec16d548beeafcd9e443261840f5e17a"
+    },
+    {
+      "path": "syntax-candidates/b/result-mapping/valid/explicit-result-handle.sico",
+      "source_sha256": "71893ef1aa6a6fd4242048b7dc88b5345e179bafba845f11a3b4eceb741cec02",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "0f7e4c44009b8296e5dcaeb77b8e670ad5d9846a3dd0ef3fc016ed1f78df8cb3"
+    },
+    {
+      "path": "syntax-candidates/b/result-mapping/valid/same-error-try.sico",
+      "source_sha256": "9dee12a1d67f89576a0cca4988291377841b7603a4c10cd89edeccdf7f2155ef",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "fd24197056078415c1c6f50d567cc9a69664a54ce8eba153990de227dc193146"
+    },
+    {
+      "path": "syntax-candidates/b/result-mapping/valid/total-error-map.sico",
+      "source_sha256": "bb2e369cb6c69b2530257a4bb84536e7e7b13c71d6f0a7d940bf7657a2a2718e",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "5e5f72d3893ab8483abc9db7ee3d826df0b84f4a4e12a67ecb7182d1caab88bd"
+    },
+    {
+      "path": "syntax-candidates/b/revision/invalid/cross-payload-guard-stale-result.sico",
+      "source_sha256": "1c627e6999d0bb318ac0b68d88b5cfb3d6704296c7fc37f7ce528f2bb739c5cd",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E7002"
+      ],
+      "build_diagnostic_sha256": "2ef7b20110199be89a1ce41aabab7a0aee2d4af89cad372520fe1948898fa8b4"
+    },
+    {
+      "path": "syntax-candidates/b/revision/invalid/missing-commit-revision.sico",
+      "source_sha256": "4fe16c6bddfa9829b9487a9bdb9b57b8213bd2202e53b3f35f24a6761779af44",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E7001"
+      ],
+      "build_diagnostic_sha256": "eb0a69e632f2554981629df7b32182d2a57d27a0875bf7993ce3187b7d0638fe"
+    },
+    {
+      "path": "syntax-candidates/b/revision/invalid/unchecked-stale-result-renamed.sico",
+      "source_sha256": "a51bc41fcdbf19fadb462fa4709476568bc944f8c99d8d0ee94c54071ddb0e7e",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E7002"
+      ],
+      "build_diagnostic_sha256": "be8d8b2ac0114866ee90b0961a107a0e3e7b6bc3275c8a9bf3a0720b83fe0cc7"
+    },
+    {
+      "path": "syntax-candidates/b/revision/invalid/unchecked-stale-result.sico",
+      "source_sha256": "ccb843af39b9a9a56fa0a7f2ba03d86c119b1a134d8902ae59bec45d1bad4baf",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E7002"
+      ],
+      "build_diagnostic_sha256": "2d2efdf31059a89fa25e388d74cd340978c1bfe302085f696b6b8ac525d17817"
+    },
+    {
+      "path": "syntax-candidates/b/revision/valid/stale-load-ignored-renamed.sico",
+      "source_sha256": "e34105d57f5020107bd25c3b0095c581917d4a5edb33e459d7185919438f9dc3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "e7c8f08448bd103b4c566e06149b2bfd596e23f7cd96e2c6418a52dfe0a4b992"
+    },
+    {
+      "path": "syntax-candidates/b/revision/valid/stale-load-ignored.sico",
+      "source_sha256": "d8b86c8804b2150c2305d35c49e7229c85ceb4f3723c70d1657e61dcb2054688",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "5938285ef4b0fdb4f14638021a678dfd36978989e8a24e30c9731617a133caed"
+    },
+    {
+      "path": "syntax-candidates/b/revision/valid/versioned-commit.sico",
+      "source_sha256": "a153e82375b88f7eddcc03de86a3c6d936e9ac33a4d166ca2e0d330dd2c3daf9",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "2b361068a2bd7c2c2817d6d93d2d7c0cea56d897eda15222e9aee8f77a21a372"
+    },
+    {
+      "path": "syntax-candidates/b/stream/invalid/missing-await.sico",
+      "source_sha256": "73e5aeaa60ccca59d4468c7b91d814d447d882ffaf94f147b7b82b947493d1d9",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5202"
+      ],
+      "build_diagnostic_sha256": "4c8396d9caa4b6c7942e40d951e89bbb63e83258eb33139cb37c4fb8174cbc6f"
+    },
+    {
+      "path": "syntax-candidates/b/stream/invalid/unbounded-collect.sico",
+      "source_sha256": "3ba3844b52ee19d352295b302db8f05c4b9a572e50d33ee3ee65ca2af843756f",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E5201"
+      ],
+      "build_diagnostic_sha256": "7a985cc9e85ba940427a5916612daa78f87decbc56b8f9c5ece1c4fee792ff64"
+    },
+    {
+      "path": "syntax-candidates/b/stream/valid/bounded-collect.sico",
+      "source_sha256": "cb51a30a76230a3d0cb3b04d8a7e545752c52f84cbe614a44debfcf6670896b5",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "c30d08c5341fe6ee64d081110df030b2f4e531e8dc4493f56fd929c84132bb54"
+    },
+    {
+      "path": "syntax-candidates/b/stream/valid/pull-one.sico",
+      "source_sha256": "24452ae66058616b07099a471d5888de54c6a07a6dfe25458e85197409166c00",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "86a197217372738f8e2af464101dca497bfda543fde0af6bd724b55d3d9da51e"
+    },
+    {
+      "path": "syntax-candidates/c/affine-resources/invalid/borrow-across-await.sico",
+      "source_sha256": "1c4fff0f823278e90b6cd1c2d7479634007fd1a1625d82129cc7666a709e0f07",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "696e64a8548d8d1231f1b234441361518106da4c206d99f782b2c5cdd5821ea6"
+    },
+    {
+      "path": "syntax-candidates/c/affine-resources/invalid/use-after-close.sico",
+      "source_sha256": "4b0585f19d3f4a196f5c61ac98e828b608463d1dff6f71845c1f6b4527e2ee9f",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "4f8f56cfd24e5979ba3b3ef4324e7a7e23186cbe4995c411f522ff08381d4390"
+    },
+    {
+      "path": "syntax-candidates/c/affine-resources/invalid/use-after-move.sico",
+      "source_sha256": "6ed876bc2281f75770bdef5b1984f92eb1bd6ce80d5205ff68a0a94e129174e8",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "938c5675e27c82f6f01299de7965d0965ed3809a69bbe61aefc24c66284d5da4"
+    },
+    {
+      "path": "syntax-candidates/c/affine-resources/valid/close-once.sico",
+      "source_sha256": "c1b042b4c144f0fefa01baf46fdbc6212a931203c68db50dcc770b376e658898",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "f0fa25faf7751f0ce8fda4f4c0f7e0baa65e1ff876998dd0e15f03ab30099851"
+    },
+    {
+      "path": "syntax-candidates/c/affine-resources/valid/scoped-cleanup.sico",
+      "source_sha256": "297c5ac7a5d99b1776cea61a7a3fe791335dd307cf3cb39b162c30b3ba4c5666",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "c299005bde4ec40423b8d7497b5790cf2be199c5583ca9c79d78f69b1da6e060"
+    },
+    {
+      "path": "syntax-candidates/c/component-call/invalid/trap-as-domain-error.sico",
+      "source_sha256": "213c07b57e3804d3470b9a1f44fc2103d72d90f73c7c89757c0ce6b9ab665d92",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "d43ad3b98734faebb4b3021d18b04645f346db24c642e1b0c47ad6d9fc549627"
+    },
+    {
+      "path": "syntax-candidates/c/component-call/invalid/version-as-type.sico",
+      "source_sha256": "00034ca69c217f0762cc77da261ccc09b3248db4153985e222156adaddeb8dc7",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "77c16ba6c8db19e5b14e48543a799dc5b4254cceac2952ab3c5a1c21734aa697"
+    },
+    {
+      "path": "syntax-candidates/c/component-call/valid/separated-call-outcome.sico",
+      "source_sha256": "3d3deaec930a5bc80b9ca70ad651514b10a46d0ecba1d6476b55a07992284cfd",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "0ade62a785f38a4e7cdbdd3f1d86a4ad8736a51a07e2b286117257e2eeace886"
+    },
+    {
+      "path": "syntax-candidates/c/component-call/valid/wit-safe-interface.sico",
+      "source_sha256": "9bde9bfd91d3a89c4d1028855a58fec7515509bdc37968f2ee7f4b6d0fedad82",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "3c399edf7a9a9381c207d6541584904124fabe5af54f277b135d6f03083f775b"
+    },
+    {
+      "path": "syntax-candidates/c/effects-capabilities/invalid/undeclared-capability.sico",
+      "source_sha256": "06a7e3810495f2a0f130a63bcd5b6222c8003c97c9e77bde388b32906df4c9bd",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "a42bf0593138f63e99eea979f901eae102d4056fd8ff9889c276c961f4c76c58"
+    },
+    {
+      "path": "syntax-candidates/c/effects-capabilities/invalid/undeclared-effect.sico",
+      "source_sha256": "70e61acabe1bd0dd9dc39f3aef7422b9d705d663766088a3d445b0530295934c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "2201a7a357029bb5449985b10f3d7941b4451e451dfe33281450426b9b56c638"
+    },
+    {
+      "path": "syntax-candidates/c/effects-capabilities/valid/explicit-boundary.sico",
+      "source_sha256": "a512fa17e6a4486aad486b39b1d20d2304371348040825450605ca64ee2c16be",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "192297d22648d6fdd567e4a9d174ae6ccbf60240170dbf22ed186698d3bd9d3f"
+    },
+    {
+      "path": "syntax-candidates/c/effects-capabilities/valid/pure-boundary.sico",
+      "source_sha256": "568045f238bd0e1e05e0d797bb6f0ccaa032f0a2b4bd73d0c1d0450898c863df",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "02c8fa99fb3c31c8c3d606a56174c2991a65876a238fda4d66d415bd3324fe69"
+    },
+    {
+      "path": "syntax-candidates/c/exhaustive-match/invalid/missing-variant.sico",
+      "source_sha256": "19fcdefe78afb1d6dbb9dd68e9f8a879322953f95e69be999aec5a735a31d834",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "459781ca9b26cfd11882f346e1860dbc638c40d5673393cd860fcddce095c070"
+    },
+    {
+      "path": "syntax-candidates/c/exhaustive-match/invalid/unreachable-branch.sico",
+      "source_sha256": "520e81ecf4eff45d42eebb67b662ab6d22303f734300131d98e927342ec7df40",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "3460e9af3ed669bf138e7dcb7626bc7bfef48a7a4de15249c8cf05c9188e3e43"
+    },
+    {
+      "path": "syntax-candidates/c/exhaustive-match/invalid/wildcard-sealed-enum.sico",
+      "source_sha256": "6898486d777ef533eba97f209264b973fe73add72a671ddd44242c318b42c822",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "e76197a5b392a463dde985d536751ac54f60add0b9230319011410c1ae1bd448"
+    },
+    {
+      "path": "syntax-candidates/c/exhaustive-match/invalid/wildcard-sealed-product.sico",
+      "source_sha256": "adae7adec8c287350ef8dfecbea15efaa229f8bc3b085d06b7290394e66581e1",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "1105217ceaf55f5f0d9631351ece1b0453642afc498aee3855d8c9c20301f67a"
+    },
+    {
+      "path": "syntax-candidates/c/exhaustive-match/valid/all-product-cases.sico",
+      "source_sha256": "3e9664ae1c62db8ac6ebbc56fddda568b79472d51a04d93bcf4358d8af9534c0",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "a49819116a73c091f982063aca6bf5abb93c7a2fd01d1f8a97150339d0732571"
+    },
+    {
+      "path": "syntax-candidates/c/exhaustive-match/valid/all-variants.sico",
+      "source_sha256": "fdd873b2b1ad224337025be9ff946cbffc0f315e981b194e03da4641855b6748",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "1108bfb0c8416bc1d879abe7349c8a94fc1affd7464acb8fa3e50788454e26c6"
+    },
+    {
+      "path": "syntax-candidates/c/exhaustive-match/valid/ignore-payload.sico",
+      "source_sha256": "93b9a8778123ed1e62ad26459de81ea4f4c72a1ed1dd74b712d653a2535a0dcd",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "c98899c2368acfa56972a8982668252408da065a40ce49455c374165b4b273db"
+    },
+    {
+      "path": "syntax-candidates/c/future-task/invalid/await-twice.sico",
+      "source_sha256": "46152c71af3c45466da4b98f8a865f9b19ecf0291c9186cb0bf0779b57a18974",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "528e935583567e98b3f81687e232d7849cf7a8dd24a52942d48c62bf9675cbc5"
+    },
+    {
+      "path": "syntax-candidates/c/future-task/invalid/detached-spawn.sico",
+      "source_sha256": "fa56551ab1ababd6d8d50ac3aa71aff6e160e89fc72338700057bd17cc080c7e",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "a6c1eea5461298932e0f0f3519db111bb982d06051efd4675183b20d520ed335"
+    },
+    {
+      "path": "syntax-candidates/c/future-task/invalid/scope-nesting-limit.sico",
+      "source_sha256": "989fb7415b20a01c853d7161492c5e43005be9a4f1b0242d55851d04a01e65c2",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "e938fd8009bde3da529464cd7222a01051e26bef860f081db67329f7d07fa8cf"
+    },
+    {
+      "path": "syntax-candidates/c/future-task/invalid/task-escapes-scope.sico",
+      "source_sha256": "56692c4c5a13ef4cf54798d237da3e63a3b0fa3ce4a3b9c2af3607534b0ef265",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "f993d5d6f0d1c7720356075797e4c1068d752a216937cf51aa330fa114e9c35f"
+    },
+    {
+      "path": "syntax-candidates/c/future-task/invalid/uncollected-task.sico",
+      "source_sha256": "05100960f2ac9c17f455a0f8422e7c46a1ecd0e4ca3d0640cdfc9230a9ff42a4",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "53189c4008bcaec0d9c3905300b79dd78bd0e39960e2ca6d8e0443e9bbf1a633"
+    },
+    {
+      "path": "syntax-candidates/c/future-task/valid/await-once.sico",
+      "source_sha256": "f546fdbff6dd7b41a5e45899e8579ce0a2cb13528e3e048d34c8e3142af3ef86",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "4d884a1c6652869250d5496478fd809092c41668990bf07cfcf15db2d6ef9373"
+    },
+    {
+      "path": "syntax-candidates/c/future-task/valid/structured-pair.sico",
+      "source_sha256": "27b3f87d03c7189eda78c4c3ffd039886016984be7039cb82aa1f3003a61d4f7",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "bb29dd7fcdf034662be4b9bda3875a833043ee45ee0979246525fa1cac660470"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/invalid/invariant-violation.sico",
+      "source_sha256": "e4ebc40f21f8f8b0212be9cb256f5d77174fa5c4fe1d1b5dd48938527662ae30",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "2a2c007d5092d5d6f92c4751ec93f2b64bbff5ba9f815d900d2972b5f4d77c27"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/invalid/missing-field.sico",
+      "source_sha256": "6517709ac56bacecfe7aef69135fde984353ce972ac99e899295f3cf1a8d5fce",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "3e551bbc78428652f3f64d4c7aa24b6d1f7089d0124bd71f496bd7d05e9d7e2c"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/invalid/nominal-confusion.sico",
+      "source_sha256": "51aaf00585a1feeac135ab7fc9e8f0017ea31bb052d2fb20ca4463e814f262cf",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "14ef0b468170709fa6749c27ebc6ca9556588c0415096feedc4af3948965bea8"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/invalid/structural-record-confusion.sico",
+      "source_sha256": "96c58bb474b863353ec6c7b69cfd2848a905ff783cc3291af88bfd4bb359124d",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "3f102a559f8651c01dd5f5d631bc69b352d328929b062d640f92fffe96b009ba"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/invalid/unknown-field.sico",
+      "source_sha256": "2e53e96553ff75176c51e0203067b5213010f02d07efd89ea0ff2b33d69d3f7b",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "c149df826dc41464e46c454e92f93d0a4801c7e70082153d69e0d02387e7000a"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/valid/complete-record.sico",
+      "source_sha256": "220598b2bcaf366263749482d84a1c44401afbdc7abc07c821dcbc8d4dc91583",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "ccec83f1aaa0189dbd1048bc7dd47a2239208331b57576528ab7d98f4f009381"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/valid/nominal-id.sico",
+      "source_sha256": "ea133212e0263fef9c78ca28dc94e6306993f23574c737d92f89afa1143a9d1e",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "77655b263669724d05db1b5133ecf21341d4a7125aae885d6944907d8f35b0f0"
+    },
+    {
+      "path": "syntax-candidates/c/nominal-invariants/valid/satisfied-invariant.sico",
+      "source_sha256": "5f39717c42d10abb788d14db9903225e097497b6b746f140c9961ad4c80f1b73",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "e6216c20c0c7b90fff48d82a0f2de577ddbd749710b61f4355d29726effbf936"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/invalid/cross-currency.sico",
+      "source_sha256": "094e01da1b60f77278cffa2664bb0b54bbe62ffcc4c7310d44940ab7bc7847aa",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "2c0e9daa585911b19dd9273a8be85ee54eef4704c28a95f5476728ad934bea52"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/invalid/implicit-int-to-float.sico",
+      "source_sha256": "d8f736317a510ed548b6df5555e128cd4322c417912a3de1853fc76f730861c4",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "f4082a50d6e4cec175f38fc85f3eb92794e434ea1b316b6c1f4ef7f68bedc4f5"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/invalid/mixed-unit.sico",
+      "source_sha256": "988863bd593bff305020a4c9b7887147214856591884be106c27e7c3247c0519",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "8c65136a8eb846ac4d353fa14097c10f24e62a8f88244ee6bc0bc27b004378a8"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/invalid/text-as-int.sico",
+      "source_sha256": "50d0638c016a6fa155b27f2a4c102b4a208c1233a0dc22f95bb70c05837179f3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "4271899ed1e9997db6620a82f40ebd5fa71bdf0a61747eed9dc22018f0689108"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/valid/explicit-int-to-float.sico",
+      "source_sha256": "f11540bb57187c8373d6c31d68895fb526fb145f03b8a179caf7c62ad7a0a163",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "993d6eaf25f3105f268108d992ce5b2e72da133886f43220cf04c822e5d73047"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/valid/int-arbitrary-precision.sico",
+      "source_sha256": "183c1cb37cc7e149fe8762a417a13f502a929e30417835dfc37013441acbda44",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "446d951e387cd32be7b72448172836c755869ae2091c7257000daf2d99b8b1b1"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/valid/typed-bytes.sico",
+      "source_sha256": "4098c99a022c10b4afba649499ee20806d7717256b604fe490cf2318bff5c646",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "a4d67cf420ce871ec2fb2bc4622bc84ffa2f5dab9cb23b85a4a0160db80a27fa"
+    },
+    {
+      "path": "syntax-candidates/c/numbers-units/valid/typed-currency.sico",
+      "source_sha256": "a58c93912552d4713d7f60eb28bb356dcd12386b057ef656095be85518ae62f3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "ec7a8411abc775d3d101c7d422715704d4330f6f5ff99b393c1f941677b0d568"
+    },
+    {
+      "path": "syntax-candidates/c/result-mapping/invalid/catch-all-error-map.sico",
+      "source_sha256": "d0e247ed5f6273cdf6bb0138e3291e321d9e0b1318ff02060782479166e64c28",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "add0e68d7e672797903a07c92f2b9e6ef81b18883f25d8daa00b10b1708e2c35"
+    },
+    {
+      "path": "syntax-candidates/c/result-mapping/invalid/error-type-mismatch.sico",
+      "source_sha256": "1d450eff234e4fc89e17e3ccf18eb198bcf5766c78fa9eb9f4ebd219b855010c",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "1a713ce6854e1356c5f0573694c857bbb68810de91d8d3d2ecd595e6b5dec26a"
+    },
+    {
+      "path": "syntax-candidates/c/result-mapping/invalid/incomplete-error-map.sico",
+      "source_sha256": "97b16118a4fee8e4d1931d3abbd683fdf3917b6972bdfea1baec27a0c3c2758f",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "35e067e7dc820c5d750da61a7f51bc24f73684f3bc17f7f38bf52ecfdbf4c4b7"
+    },
+    {
+      "path": "syntax-candidates/c/result-mapping/invalid/unhandled-result.sico",
+      "source_sha256": "5d4eef50cd5ef197f99b9b3f90c2e0c0bdbf8558f01d4b11171e3fccaf1dfe24",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "fb83932537852072db7f55a3f20bff192e408d3f61e26fea65ca72176c047d89"
+    },
+    {
+      "path": "syntax-candidates/c/result-mapping/valid/explicit-result-handle.sico",
+      "source_sha256": "76bf39e4d6ac5df92f930260f947f8ad79de7363ea8770f58db540c197fb06d2",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "9409ab8ceec2fbce85e3f688a42e8e06e58f5174ae3c54b7d1fba1fad6d06750"
+    },
+    {
+      "path": "syntax-candidates/c/result-mapping/valid/same-error-try.sico",
+      "source_sha256": "3bb1e4af816ee89d5d5a9c890403b6f9215a01fe313f8de405f7d8115a544688",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "0b955dab5fadfa6e669036fae9fc13774578253490ff28aa49097cb5535aec1f"
+    },
+    {
+      "path": "syntax-candidates/c/result-mapping/valid/total-error-map.sico",
+      "source_sha256": "4ad29e54b43aa87a0f1da328df0830091351b9f0e2a79fda1783ac0fc4bbc304",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "f5eaca557e2df4cb0904e16a671d2cc89aa1f85065843a8ef382b037a8e796f7"
+    },
+    {
+      "path": "syntax-candidates/c/revision/invalid/missing-commit-revision.sico",
+      "source_sha256": "7090f21308e2b7043d3e1af4dcc60a202ddd13842e47dba6235a2b9a97dfe2de",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "33e944f78223078047477cb6272c793afc7848ae336321ba46f6f5bdd5c57478"
+    },
+    {
+      "path": "syntax-candidates/c/revision/invalid/unchecked-stale-result.sico",
+      "source_sha256": "2b02c6472b81c3c79632b5ec8bb0f975fda94ec5ce826c0a1e76d148d62f60b5",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "e5f1dff4e04ae32b1aa0f1a59eb02032af903cc2d3d07366969e70ea3500c3d8"
+    },
+    {
+      "path": "syntax-candidates/c/revision/valid/stale-load-ignored.sico",
+      "source_sha256": "a570b50bd2fb8112dc9c8aeb2554754d682fa0e28a0a0d3f40d81c5122794a57",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "090cf3103027b46292949fc7b093b6f7593df82ef88d9b2c9860e78191489c31"
+    },
+    {
+      "path": "syntax-candidates/c/revision/valid/versioned-commit.sico",
+      "source_sha256": "c93f7737ef964f80ef632b0d87295dc9e7363ad4a2dc002ff8da9268e47a2735",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "487e0909c711ddb2c4b77e6f8ecd66faf2851879c95893e08baf308b664e9d3d"
+    },
+    {
+      "path": "syntax-candidates/c/stream/invalid/missing-await.sico",
+      "source_sha256": "42d7e77e71a834de03aeb12e7adcadd400bc79f2a9af4e3730883c3178cd1285",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "29a66de226a53a194b8133f3ed3c4468347e35b34d233eb65b9dda4619b7b70f"
+    },
+    {
+      "path": "syntax-candidates/c/stream/invalid/unbounded-collect.sico",
+      "source_sha256": "3a8caa24683697cc8632a5787591aaaa216171929274a55cfa496f37a43e7896",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "5a1c26c7ef12326e4694ebe4a74c71effccef01980637b13420f2a804a926a41"
+    },
+    {
+      "path": "syntax-candidates/c/stream/valid/bounded-collect.sico",
+      "source_sha256": "18186b24841ddf67e583483da528f6910f995fd5c0c899a768b2dccc18db1262",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "52b285cc514937ede19378b1fe2ba07132389a006b9263649ecafb2cd3e01c9b"
+    },
+    {
+      "path": "syntax-candidates/c/stream/valid/pull-one.sico",
+      "source_sha256": "8a8ef10f82bc106d9be9e0d436f4bb0000dc045dc2f4fdf514d8ddd92ce3c4a5",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "LEXICAL"
+      ],
+      "build_diagnostic_sha256": "5356367ef6f7e15fe2e821e4a1e145e2f63ce9dc16a46bb56b764e2bda12370b"
+    },
+    {
+      "path": "tests/end-to-end/answer.sico",
+      "source_sha256": "2c19f9055a3c3da0021f6752e1203c80ae2dad6a2db6f38ce8c74fd3e1bbd0d3",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "c37bd57157e87447cdc1ac47e3109e1b50af8dcca61facddc221292d70c6a125"
+    },
+    {
+      "path": "tests/end-to-end/bit-ops-bitboard.sico",
+      "source_sha256": "82201926dc60b39e3889054d6241b690d8d0c4f7a60d9ef7e3f0cbf2dc54f4af",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "27f1f5e74c7e5627ffc6b65ed51d2a7395a1e6cfe0932b2ec7238d6e141bc6e0",
+      "component_bytes": 4214,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/block-solver.sico",
+      "source_sha256": "08a113456719d407c470bfec16cb5bea4c3f2d373017b1cda8a13bdbf8e01829",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "ee0b71e4af713b14599287542ee3cac61bbc9db268de60ad15aded4466854dac",
+      "component_bytes": 44561,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/capability-state-machine.sico",
+      "source_sha256": "12208bb4f98ce7ed2eeead5176675ff89af8c15dea8561ead1d6f552aee00b2a",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "f8fe2860365d2ba9e689f79763decdda84a0acfe9386824a5e5508e94e344647",
+      "component_bytes": 13143,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/checked-mul-div.sico",
+      "source_sha256": "b09d07796e8de46d172844d90f1fe5a65166ca64edc727a78d1bdf9b4a1a87cb",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "74d879d265cc6a37aa9efe857deeefd1c5096f22446de370567ecef985d515e5",
+      "component_bytes": 7253,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/control-flow-counter.sico",
+      "source_sha256": "146ed3169bce3869c1798a89b3e0ee835a5ba727da411ea9fa863893f59f66f0",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "e0ef054ab156901c0a3ae06e04600d0992f35f8e0a78c83a4f00f44f83798b6c",
+      "component_bytes": 2214,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/error-propagation.sico",
+      "source_sha256": "f0b87b08d73b51ea5377b07e72563131f26a26cb08a8e14ff59c9d8d879ca121",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "71f8cdf2b05524b6145377efc4bffcecddf75107b14c710e6d28759d88668e81",
+      "component_bytes": 2775,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/for-loop-collections.sico",
+      "source_sha256": "0a553b8b9b32c5d7fb18d53d8ea01450182f233616dd53ccebac2c4a6aa6d4af",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "86578cbc52975c4e24e63f209497d4f83034bc977e08b9cef603a706c455f041",
+      "component_bytes": 3456,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/for-loop-i64.sico",
+      "source_sha256": "d3e4b536e08e70244a19aeeec5e711d037624bbcd99784459ef5e5a2bc2dd332",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "cdbfd349062622ced0afdeed4ca2909552c9d15e579bb2f8c8b2fa49d494c798",
+      "component_bytes": 2468,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/for-loop-words.sico",
+      "source_sha256": "3707d46a81319ff4e9d78d43bebc902647452e7cd4a19b36251a9f6d7a1e7dd2",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "aa75c70676402b53e54f4f77dc72222171da47db3b23b7355ae63993d83f8abc",
+      "component_bytes": 2422,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/infix-equality.sico",
+      "source_sha256": "d627c86daa8e72f7941efba4d06d6d9c8967b0497dec8fb84e37cce913a130f8",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "01c59cc180cd360fdb652afa3d8fedf294d629733e55d1678e510ce35eb39641",
+      "component_bytes": 1783,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/list-i64-family.sico",
+      "source_sha256": "9574a41e578eec19a1514ea695dcbf49eb1ead1eec427fe7883d43b3a5a231bc",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "6e6be2934aad0437f543c23b377eccc80549ffd87f223860213188f890756d44",
+      "component_bytes": 2118,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/list-i64-sort.sico",
+      "source_sha256": "a096a99dc9848e883638d37bf6e317372aa82d5705f640f551379e6b7f8fb048",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "c35669dc9f306fa0cc4b2ece337f9fa7768c1f8a7d7bb47481059664033258ac",
+      "component_bytes": 3045,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/list-numeric.sico",
+      "source_sha256": "4a782b958c0b87f1d1db91a986141c230a26ecd8209d7458df65a3e14e3ca71a",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "70e0596abceb6eccab6d75d9e18a83b4ca87c5e0aa27364c26edc84a8db07d85",
+      "component_bytes": 6432,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/map-keys-traversal.sico",
+      "source_sha256": "bfe68df0c1ee9e6a3c75fc1e552510d5beb351892abf8e09abb27182ee35e43b",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "862bd202087f2b311945e6756415933782612eb4c06a150f1d8fcfb96962d3df",
+      "component_bytes": 7734,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/map-set-frequency.sico",
+      "source_sha256": "c197010aa3876d4e8594ba4ab49c13d09ec35b67a6bf05849544bf431c6e6232",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "f52091a50a7bcec3f171dd6c64e590640eb4b904cfedd0cedbd77a7f659c0cea",
+      "component_bytes": 6032,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/modules-report/main.sico",
+      "source_sha256": "2d162494354f9e951ea1ae686bf03a0871643f7bb1af6c96c24f99ba80712b50",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "04aac90067a25f4f27f584cd25f304c98ff9657c84eacf6f0e929dc9398b4d83",
+      "component_bytes": 1519,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/modules-report/math_util.sico",
+      "source_sha256": "ffdbc5417f4d1f92ae12d79fb33f55288f8dde9b41f3577f28522d90a9e7fbb8",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E8010"
+      ],
+      "build_diagnostic_sha256": "946d761db4b00283778c6ef9b4fd04dfbfe3584029ec99bc9caf2c275dd6fcba"
+    },
+    {
+      "path": "tests/end-to-end/prng-xorshift.sico",
+      "source_sha256": "da35b62147ec78b4f1481170e497267dd4f8c39033b0f7b0745c8c2f4dfd3adc",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "ee9ce98c74abd3e4411cf3bfb708896faf3181a1d9a1a290774b195566d2eab6",
+      "component_bytes": 4131,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/record-basic.sico",
+      "source_sha256": "0e9fa21403a12cd8716ad211da18cb5fe8c646818c8a167f3480954175ccc514",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "469205987c325a7873d40f2ff6dc8b314d9e363b77db6d60f2d407db6ad35aa3",
+      "component_bytes": 1955,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/record-copy-on-write.sico",
+      "source_sha256": "82d119983a138cb1e6dc8a748f5d9777172283cfe0f2ff70cabb03868729d280",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "f555ea100b864c60259d81b83fa7eefac15ae1ade82a762d6cb9c81de0f5bec5",
+      "component_bytes": 1606,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/record-list-field.sico",
+      "source_sha256": "353ae3f752ff27f150e9584a012125ff77dd85c6389fd16fa14acb912809a224",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "d9c2a6c91e0502f3e90cf386384b71a661a585316238295ed7c5a36cea953f31",
+      "component_bytes": 2036,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/record-list-of-records.sico",
+      "source_sha256": "14b2f01b96edb7f69ae246a89dd7b6a176492bd6c7f90e089b662e1d94e3c067",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "7944a9494a245c0b7724f73ed9b1d86ddcb341638b6a4f240b43440dbdcf3c23",
+      "component_bytes": 5870,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/record-nested.sico",
+      "source_sha256": "0b300449650f50baf2558d51d9a9fe3ddd7a81b46db35d53c39051555dc204f4",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "582a0d559bb9bf80eac9870be8e907d0917f1ee97416090e84d27895021e8e59",
+      "component_bytes": 1815,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/record-refusal-duplicate-field.sico",
+      "source_sha256": "0cd6a8da94db772e91d9cb45cdd7e9dd6be7309917c6c31a58bba0866740a389",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2021"
+      ],
+      "build_diagnostic_sha256": "7bd7720320593aa40b04a44bde9f9d347b49201e43da726f2b1c3beaa8923194"
+    },
+    {
+      "path": "tests/end-to-end/record-refusal-empty.sico",
+      "source_sha256": "4831920569c8f02d576ea0ee1ce1d13b10154d8d79a64ccbbbbb1d4339da95a7",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2022"
+      ],
+      "build_diagnostic_sha256": "16e2858440b5c1508691cfb04f037d6d66cf543ced122457185f6417dbd7fb40"
+    },
+    {
+      "path": "tests/end-to-end/record-refusal-equality.sico",
+      "source_sha256": "a61d438a9c0d88261f05b8412e5cfc5837c8f7abf62008847ff0706065d63e88",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2024"
+      ],
+      "build_diagnostic_sha256": "2ab8c86daabf5e5e8ada7ad09a8ed5bb47cac0aee56e42c30bc88afb875cc40f"
+    },
+    {
+      "path": "tests/end-to-end/record-refusal-field-set.sico",
+      "source_sha256": "3141aa3a93d6d26c293c66c2254eb4ab1198c53cd9c52c0f995ebd6686da201f",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2023"
+      ],
+      "build_diagnostic_sha256": "3f9a54616bbc88443d94123bb69ae6d83f3dcd9679db34579acb906b3314f523"
+    },
+    {
+      "path": "tests/end-to-end/record-refusal-missing-field.sico",
+      "source_sha256": "f7a96af367acbd25a56ba237ec6b543b8fbd243632e438346e5d545a2dbbb829",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2010"
+      ],
+      "build_diagnostic_sha256": "07530cc14fe25ead484e6e7a7b34b1160caec73055bb28e4e4cb56c3e5d1100e"
+    },
+    {
+      "path": "tests/end-to-end/record-refusal-nominal.sico",
+      "source_sha256": "850d0e2e009d4265136a8f238491177bbc3abd8d00284eec5fe60044afa09d15",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2001"
+      ],
+      "build_diagnostic_sha256": "859974c4952419932b2596aec61fc70ee76f896d8dd5451e4c344600b84d6402"
+    },
+    {
+      "path": "tests/end-to-end/record-refusal-unknown-access.sico",
+      "source_sha256": "35db2d167ddab382ea2c1ec6ef222ab2e13afbc5bf1e2852b4403d4fec1c2235",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 1,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "E2011"
+      ],
+      "build_diagnostic_sha256": "36868b77b0db45c1430dd611e615c99724e6b5fd99ae81cab9e17f6b654920c1"
+    },
+    {
+      "path": "tests/end-to-end/recursion-depth.sico",
+      "source_sha256": "61b4af1298a5ff201f93506148e05f69f16738a5decf9fe2e12764125c145a33",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "ab651904d3ad2f634b40348e66ac0e54db6d4bde8679210da82dfe8cf82bedb1",
+      "component_bytes": 2459,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/recursion-unbounded.sico",
+      "source_sha256": "8118d317845b29333046fcd7703aa6919a023991bf3456558b54ea9171d0cadf",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "be4b50e20ad0c23595cec0f22e5f2451510137ca812e834c78ea01a062085ad0",
+      "component_bytes": 1238,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-args-echo.sico",
+      "source_sha256": "e2361739be335cf298071ba3950eee2ca2ab0b062bf6ed004e9d7d4f3193306a",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "e8d4d24dc4e00ce44d882134efeef36fa041032c3d5d8ae496ee414294192ec5",
+      "component_bytes": 1236,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-echo.sico",
+      "source_sha256": "006ecd7e2f5127016c8ff7336d7d7e7851cb59f7c4ae275f7250322669adc31a",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "5169d04a97f57dd9dcc38850db88d9f52b17283d1d460e375c5f1ce40f102574",
+      "component_bytes": 981,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-file-transform.sico",
+      "source_sha256": "62026231d878b7f33da59d182604d673647ea8d35ef6618b58a20e343158e39a",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "469076d302074959b6ec416ba315ce3f86c2756e0e1ee33ea8d80a2fe05d55e1",
+      "component_bytes": 3780,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-fs-escape.sico",
+      "source_sha256": "74d00e25104c5621507734d4e8c18f6b901063f7fab046a54a6dfec2df083303",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "cf183b30d7860bc762760c35776470edb5568e2d72e1fe35d27bcedf3ccd6c6d",
+      "component_bytes": 3785,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-http-request.sico",
+      "source_sha256": "a9a85daa04e6a570a16726bd33fb0922cfb319fb4d29f4e2e4fc4d2e1e978670",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "d9d6b4da8a5613e2f8f5c4185bf3721c9c5eaddebc67e5d7599242021e4a69aa",
+      "component_bytes": 2905,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-http2-request.sico",
+      "source_sha256": "dbdf545ea612e7dca6d527c13b1bbc12312e6480c9c56e7a63be3b9c1efa6f09",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "fa9e4a2542bd10008613741bf2b697ab10628c0e343de3511b45aac353dd7808",
+      "component_bytes": 3018,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-json-filter.sico",
+      "source_sha256": "43a4f01262450896204be38c40c3dbc87ab661db778db5f8b0696411d057eb8b",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "99a09d111e1d65b4e8ca0e671ea7ee0e44373963a5ef8d36d48bd4e816d59fca",
+      "component_bytes": 4000,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-reject.sico",
+      "source_sha256": "ce083b6302bfa558902f329949baf95c3cb28978d7679a7d8d601d1df334744d",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "09024d9b53ed7136c8dc293fa0de67c7dd10226e5a2f6b8920a05f8c142f8b54",
+      "component_bytes": 943,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-stream-passthrough.sico",
+      "source_sha256": "21de14e2409afffa2d23c032ed7c5019dbbde391b490d8983d394ea99dcfc4ed",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "1576f0f29a767774d993970b1c3b68b327e34e585514b4a993b03d9cc77bfef1",
+      "component_bytes": 4395,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-stream-pump.sico",
+      "source_sha256": "b0bf8a7db328e3e06aaeb85b3cc2d7a5a37f5270596bfe42779ae92a19d8266d",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "3ce5b88a77fa138a853e2d1e56138805e35c41a3db56544995c5ec249b94faad",
+      "component_bytes": 2416,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-stream-read-once.sico",
+      "source_sha256": "029fd226ebb53da25795e392c546ed1ebfd6c39a617c9278da4dfe8408057f01",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "25eb9d38371269d2bdd17d8936eda8fa31eec78cf24b6e53c1654b2fc66f88ca",
+      "component_bytes": 2261,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-stream-use-after-close.sico",
+      "source_sha256": "adaddb874fdc2cc490305139151dc0922ecc17d97fb1e962b5b13c053d7e8470",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "28ff31ec931729d741b928a00f0d8d39a24c7175dbcaaa3aeab26735b5ffa019",
+      "component_bytes": 2532,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-task-cancelled.sico",
+      "source_sha256": "1641f2f550f98f3542fd594000cf577818a62aed16a4249dee029424dea3ceb4",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "b744944b7d13853f2e050ee0256ddeaa7cd15546ae3c12e1f754f502436e0b9c",
+      "component_bytes": 1553,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-task-collect.sico",
+      "source_sha256": "63873e384ee2f0ea5020761edc7bac497ab611b913097473ddcfd698038b3d7d",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "ad491a85173ead99e33cfec6ea71724ab0c3008c3daa40b73d67894810461eb4",
+      "component_bytes": 1463,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-task-pair.sico",
+      "source_sha256": "e0e29d7f24607a3627cad5a7171eb6ac6bd8a78286fccfe0f50944601c52599b",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "59b7a6d4dfb0104b0f463b903539eefb59e6426848aa351758fdbbddff29841c",
+      "component_bytes": 1259,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/script-word-count.sico",
+      "source_sha256": "e18905d956eecdec05e423a9541c1cdf1f9c7d84b937549352cd99a54c2cb7f7",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "b7e18328d2b0ef62b410f9fe7211877d34076a8d2e93fde3bca15ae5dac23b5f",
+      "component_bytes": 2313,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/stdlib-batch2.sico",
+      "source_sha256": "c831dd4ddcac9e901604b6d55ef3afafdf2b1a1063a64f9c123e68c296fc29c5",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "dc80dddf19a924f7d6e87ee07d03a464b3146df12863757e67009549334876c3",
+      "component_bytes": 8532,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/stream-transform.sico",
+      "source_sha256": "4062af6659847d19e68d9cc97d072a15bb84fc0fc322f6d3880cc0f79115baec",
+      "rust_script_build": "accepted",
+      "rust_script_build_exit": 0,
+      "component_sha256": "14820ad1cd38b4ce9bdbd6254eef75e471712c904ee059e21a03178f5070167f",
+      "component_bytes": 6626,
+      "component_reproducible": true,
+      "validator_status": "accepted",
+      "build_diagnostic_ids": [],
+      "build_diagnostic_sha256": "cb72777f3c9a69472f86e3bf3005d270dba7d115307fc58e65cfd71a7a202b75"
+    },
+    {
+      "path": "tests/end-to-end/truth.sico",
+      "source_sha256": "c79aa63f858ab3913c256cb7234d00badefb53d065fb883d330f3a99c77c401a",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "07e6b6661d7810733c1fed6f21088d7227a9c9c8abe2889aa3cdae4c8d8e5a6f"
+    },
+    {
+      "path": "tests/end-to-end/unit.sico",
+      "source_sha256": "7b52f1ad2d33476bc40fb131ac6a97700c2095397e4a5e5e88fdfd66db37471a",
+      "rust_script_build": "refused",
+      "rust_script_build_exit": 2,
+      "component_sha256": null,
+      "component_bytes": null,
+      "component_reproducible": false,
+      "validator_status": "not-run",
+      "build_diagnostic_ids": [
+        "SCRIPT_ABI"
+      ],
+      "build_diagnostic_sha256": "6d1a956a689db4df01e95e043a8450293f7c60f2493ec3f4a3f5269317ad2b5b"
+    }
+  ]
+}

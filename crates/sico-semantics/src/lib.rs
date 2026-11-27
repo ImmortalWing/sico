@@ -984,14 +984,15 @@ fn analyze_function(
     // build channel drops a for binding's cell at `end for`
     // (`sico-ir::lower` `cells.remove(binding)`); the check channel must
     // mirror it or a binding read after the loop passes `check` but is
-    // refused by `build`. `open_to_close` locates a for header's end;
-    // `for_binding_closes` maps that end to its binding name;
-    // `escaped_for_bindings` holds names that have left scope.
+    // refused by `build`. Each active name keeps the locals value it
+    // shadowed so closing a loop can restore an outer binding instead of
+    // confusing a later same-name binding with the escaped one.
     let open_to_close: BTreeMap<usize, usize> = region_closes
         .iter()
         .map(|(end_index, open_index)| (*open_index, *end_index))
         .collect();
     let mut for_binding_closes: BTreeMap<usize, String> = BTreeMap::new();
+    let mut active_for_bindings: BTreeMap<String, Vec<Option<Type>>> = BTreeMap::new();
     let mut escaped_for_bindings: BTreeSet<String> = BTreeSet::new();
     // RFC-0049 (STEP-0329): let-bound bindings keyed by their region's
     // `end` line — they become visible only after the region joins.
@@ -1077,6 +1078,11 @@ fn analyze_function(
                     }
                 };
                 if let Some(name) = line.tokens.get(1) {
+                    let shadowed = active_for_bindings.entry(name.text.clone()).or_default();
+                    if shadowed.is_empty() {
+                        escaped_for_bindings.remove(&name.text);
+                    }
+                    shadowed.push(locals.get(&name.text).cloned());
                     locals.insert(name.text.clone(), binding_ty);
                     // RFC-0059: remember which `end for` drops this binding.
                     if let Some(close_index) = open_to_close.get(&line_index) {
@@ -1184,6 +1190,9 @@ fn analyze_function(
                 // (numeric in both supported forms), never the Result
                 // shape itself.
                 locals.insert(line.tokens[1].text.clone(), value.ty.clone());
+                if !active_for_bindings.contains_key(&line.tokens[1].text) {
+                    escaped_for_bindings.remove(&line.tokens[1].text);
+                }
                 for scope in &mut open_scopes {
                     scope.1.push(line.tokens[1].text.clone());
                 }
@@ -1226,6 +1235,9 @@ fn analyze_function(
             LineKind::End => {
                 if let Some((name, ty)) = pending_let_binds.remove(&line_index) {
                     locals.insert(name.clone(), ty);
+                    if !active_for_bindings.contains_key(&name) {
+                        escaped_for_bindings.remove(&name);
+                    }
                     for scope in &mut open_scopes {
                         scope.1.push(name.clone());
                     }
@@ -1238,8 +1250,16 @@ fn analyze_function(
                     // 2026-11-20), so removing them here would create a new
                     // check-rejects/build-accepts mismatch.
                     if let Some(name) = for_binding_closes.remove(&line_index) {
-                        locals.remove(&name);
-                        escaped_for_bindings.insert(name);
+                        let shadowed = active_for_bindings.get_mut(&name).and_then(Vec::pop);
+                        if let Some(shadowed) = shadowed {
+                            if let Some(shadowed) = shadowed {
+                                locals.insert(name, shadowed);
+                            } else {
+                                active_for_bindings.remove(&name);
+                                locals.remove(&name);
+                                escaped_for_bindings.insert(name);
+                            }
+                        }
                     }
                     if let Some((_, names)) = open_scopes.iter().find(|(c, _)| c == close) {
                         for name in names {

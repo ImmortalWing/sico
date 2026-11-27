@@ -71,10 +71,19 @@ GUEST_HELPER_BODIES = {
     "sico.text.concat": "cg_concat_helper_body_hex",
     "sico.text.length": "cg_text_length_helper_body_hex",
     "sico.list.append": "cg_list_append_helper_body_hex",
+    "sico.list.append[I64]": "cg_list_append_scalar_helper_body_hex",
     "sico.list.append[U64]": "cg_list_append_scalar_helper_body_hex",
+    "sico.list.empty[I64]": "cg_collection_empty_helper_body_hex",
     "sico.list.empty[U64]": "cg_collection_empty_helper_body_hex",
+    "sico.list.get[I64]": "cg_list_get_scalar_helper_body_hex",
     "sico.list.get[U64]": "cg_list_get_scalar_helper_body_hex",
+    "sico.list.length[I64]": "cg_list_length_helper_body_hex",
     "sico.list.length[U64]": "cg_list_length_helper_body_hex",
+    "sico.list.max[I64]": "cg_list_max_i64_helper_body_hex",
+    "sico.list.max[U64]": "cg_list_max_u64_helper_body_hex",
+    "sico.list.min[I64]": "cg_list_min_i64_helper_body_hex",
+    "sico.list.min[U64]": "cg_list_min_u64_helper_body_hex",
+    "sico.list.sort[I64]": "cg_list_sort_i64_helper_body_hex",
     "sico.map.empty[Text,U64]": "cg_collection_empty_helper_body_hex",
     "sico.map.get[Text,U64]": "cg_map_get_text_u64_helper_body_hex",
     "sico.map.put[Text,U64]": "cg_map_put_text_u64_helper_body_hex",
@@ -83,6 +92,7 @@ GUEST_HELPER_BODIES = {
     "sico.text.starts_with": "cg_starts_with_helper_body_hex",
     "sico.text.trim": "cg_text_trim_helper_body_hex",
     "sico.u64.to_text": "cg_u64_to_text_helper_body_hex",
+    "sico.i64.to_text": "cg_i64_to_text_helper_body_hex",
 }
 
 # A monomorphized collection or record-list intrinsic: the backend leaks the
@@ -374,17 +384,33 @@ def main() -> int:
     work = ROOT / "target" / "tmp" / "m22-emitter-vocabulary"
     work.mkdir(parents=True, exist_ok=True)
 
-    # The closure rule must reproduce the ledger's own closure verdicts.
-    mismatches = 0
+    # Every recorded group must describe the current closure input, not merely
+    # the current line number.  Closure-too-large outcomes carry no input digest.
+    groups: dict[tuple[str, str], list[dict[str, object]]] = {}
     for site in ledger["sites"]:
-        if not site["verdict"].startswith("closure-too-large"):
-            continue
-        _, reason = closure(sources[site["path"]], site["function"])
-        if reason != site["verdict"]:
+        groups.setdefault((str(site["path"]), str(site["function"])), []).append(site)
+    mismatches = 0
+    for (path, function), members in groups.items():
+        body, reason = closure(sources[path], function)
+        expected_source = "" if reason else sha256_text(f"{PRELUDE}{body}\n{RUN}")
+        first = members[0]
+        if reason:
+            if str(first["verdict"]) != reason:
+                mismatches += 1
+                print(
+                    f"  CLOSURE MISMATCH {first['id']}: census={reason} "
+                    f"ledger={first['verdict']}",
+                    file=sys.stderr,
+                )
+        elif str(first["source_sha256"]) != expected_source:
             mismatches += 1
-            print(f"  CLOSURE MISMATCH {site['id']}: census={reason} ledger={site['verdict']}", file=sys.stderr)
+            print(
+                f"  SOURCE MISMATCH {first['id']}: {path}:{function} "
+                f"ledger={first['source_sha256']} current={expected_source}",
+                file=sys.stderr,
+            )
     if mismatches:
-        print(f"EMITTER_VOCABULARY_RED closure-rule mismatches={mismatches}", file=sys.stderr)
+        print(f"EMITTER_VOCABULARY_RED closure/source mismatches={mismatches}", file=sys.stderr)
         return 1
 
     binary = pathlib.Path(arguments.dump_binary) if arguments.dump_binary else None

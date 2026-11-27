@@ -1,0 +1,9 @@
+[package]
+name = "m22-wasm-validate"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+wasmparser = "=0.253.0"

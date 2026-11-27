@@ -1375,7 +1375,11 @@ mod tests {
         }));
         assert_eq!(left, right);
         let labels = KEYWORDS.iter().copied().collect::<BTreeSet<_>>();
-        assert_eq!(labels.len(), KEYWORDS.len(), "KEYWORDS must not contain duplicates");
+        assert_eq!(
+            labels.len(),
+            KEYWORDS.len(),
+            "KEYWORDS must not contain duplicates"
+        );
         // M21: completion must offer every language control-flow keyword, not
         // merely be internally duplicate-free. This is the assertion that was
         // missing when `for`/`in`/`while`/`set`/`break`/`continue`/`try` landed.

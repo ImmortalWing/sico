@@ -32,8 +32,8 @@
 ## 4. 具名剩余工作（不属本片）
 
 1. **guest 前端形状前沿 39 条**：全部是 M22 长期登记的自举形状门，需逐族实现片（M22 主体，非单片可闭）。
-2. **冻结语料整体过期 42/42**：`script-build-corpus-v0.json` 冻结于 2026-09-24，其后 Rust oracle 输出因 batch4 enum 段变更 ⇒ 需 owner 授权重冻结；本片拒绝静默改冻结值。
-3. **E2029 语义冲突 1 条**：`for-loop-collections.sico` 被并发 RFC-0059 合法拒绝，accepted 归属需 owner 裁决。
+2. **冻结语料整体过期 42/42**：`script-build-corpus-v0.json` 冻结于 2026-09-24（commit `550059a`）。**2026-11-27 实测订正**：初稿把漂移归因于 batch4 enum IR 段不成立；`9aa8eca` 与 `94ea1fa` 前后对同一 42 条源码产出的 Component SHA **42/42 相同**，batch4 checkpoint 不是这批 Component 漂移的原因。冻结编译器分别用 Rust 1.98/1.100 构建后均复现 42/42 旧 SHA，且 Rust 1.100 的冻结编译器对当前源码也复现 42/42 旧 SHA，排除工具链与源码依赖上下文。`e963872` 的父提交仍为 42/42 旧 SHA，而 `e963872`（STEP-0351）仅把 Script 固定内存从 1024 页改为 2048 页后即 0/42；后续后端演进又把当前组件改为 33792 页。因此首个全量漂移边界是 Rust 后端合同变更，不是 guest 缺陷或测量器 bug；当前 SHA 还包含后续后端变化。需 owner 授权版本化重冻结，不得静默改冻结值。
+3. **E2029 重绑定误报 1 条**：`for-loop-collections.sico` 的精确诊断为 `44:37`，指向第二个 `for k in s2:` 循环体内的 `k`（[源码](./../../tests/end-to-end/for-loop-collections.sico#L43)）。它不是循环结束后读取：第二个 `for` 已重新绑定 `k`，但 `sico-semantics` 的 `escaped_for_bindings` 按名称全局保存第一个循环的出域绑定，进入第二个循环时未清除或遮蔽，导致后续循环体读取被误报。故这是 RFC-0059 实现缺陷，不是 accepted/refused 语义归属待裁决项。
 
 ## 5. 未做 / 留后续
 
@@ -44,3 +44,12 @@
 ## 6. 证据等级
 
 internal-fixture / 本机快照（MSVC + repo-local msys2 binutils）。**未翻任何 M22 出口门。**
+
+## 7. 2026-11-27 冻结漂移取证补充
+
+- 快照：HEAD `2e2c4d48eebb47556aa6b7717a19fbb0ac1b0b59`，冻结 manifest SHA-256 `dd0104978e955673b3b5f29210961320b48e79428999ea84ab03b6059bbb87c9`。235 条源 SHA 全部与冻结值一致。
+- 用 Rust 1.100 构建的冻结编译器 `550059a` 直接重放当前 235 条源码：**verdict 235/235、diagnostic IDs 235/235、diagnostic SHA 235/235、accepted Component SHA 42/42** 与冻结 manifest 相同。同一冻结源码分别用 Rust 1.98 与 1.100 构建编译器，42 条 Component 也全等；故工具链和构建目录/依赖上下文均被实证排除。
+- 当前 Rust 编译器（binary SHA-256 `1512af9d28b0a28c4c4c86ab8e6a7c5ce70a2a6e0e2516923314ac877d7895e7`）重放 235 条：**234/235 verdict 相同**；唯一变化是 `for-loop-collections.sico` accepted→refused `E2029`。精确诊断为 `44:37`，位于第二个 `for k in s2:` 的循环体；实现把第一个循环出域的 `k` 永久保存在按名称索引的 `escaped_for_bindings` 中，第二个循环重新绑定 `k` 时未清除该记录，故属于重绑定误报，而非语义变化。193 条冻结拒绝中 **58 条 ID 由 `LEXICAL` 变为 `E1013`**，**77 条 diagnostic SHA 变化**（116 条不变）。41 条当前 accepted 连续两次构建逐字节相同、通过 `wasmparser::Validator`，但 **0/41 等于冻结 Component SHA**。
+- `9aa8eca`（batch4 前）与 `94ea1fa`（batch4 checkpoint）对当前 42 条源码的 Component SHA **42/42 相同**；`94ea1fa` 与当前 HEAD 对仍 accepted 的 41 条也 **41/41 相同**。batch4 的 IR `enums` 段缺口是 guest 前端问题，不是本批 Rust Component digest 漂移原因。
+- 本轮生成的 **668** 个 Component 文件（含重复构建）全部通过 `wasmparser 0.253.0` 验证。证据为 `internal-fixture`，本机 Rust 1.100 MSVC；未跑 GNU CI、未改冻结 manifest、未 commit/push。
+- 处置建议：这不是“换 Rust 重编译即可”的工具链问题，而是 Rust oracle 合同已合法演进。E2029 一项应先修复重绑定误报并复测；随后由 owner 授权生成**新版本化基线**（绑定编译器/工具链/manifest SHA、全 235 条双构建、拒绝诊断与 validator 证据、独立 CI），保留 v0 供历史差分；不得静默覆盖旧 SHA。
