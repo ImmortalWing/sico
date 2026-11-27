@@ -339,8 +339,7 @@ fn run_executes_a_script_package_end_to_end() {
     fs::remove_file(package).unwrap();
 }
 
-const DEV_SEED_HEX: &str =
-    "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+const DEV_SEED_HEX: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 
 /// M4 audit: the `explicit trust` gate was marked pass, but no CLI test ever
 /// exercised `pack --sign-key` → `inspect --trusted-key`; all run tests used

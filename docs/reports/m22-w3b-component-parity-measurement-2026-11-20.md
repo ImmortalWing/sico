@@ -21,10 +21,10 @@
 ## 2. 三个具名发现
 
 1. **guest 前端形状前沿是主体缺口（39/42）**：拒绝身份全部是 M22 长期登记的自举形状门（`ERR:E-SH-IR-CALL-TARGET` = 内建白名单、`MATCH-SHAPE` = 匹配路由、`CALL-TYPE`/`CONSTRUCT-VALUE` 等）。这与 handoff/STEP-0534/0536/0608 的既有判读一致；本片的新增价值是**把它们钉到 42 条真实语料的具体路径**，而不是合成 fixture。
-2. **冻结语料整体过期（42/42 digest 漂移）**：`script-build-corpus-v0.json` 冻结于 2026-09-24（commit `550059a`），其后 commit `94ea1fa` 改变了 Rust oracle 的 canonical IR 组件输出（batch4 enum 段相关）。实测每条源文件 `source_sha256` 与冻结值完全一致（源未变），而 `rust_component_sha256` 全部与冻结值不同 ⇒ 漂移来自 oracle 输出变更，非 guest 缺陷、非测量器 bug。
-3. **一条 accepted 语料已被新语义合法拒绝（1/42）**：`for-loop-collections.sico` 在 for 循环外读取循环变量 `k`，被本会话并发落地的 RFC-0059 / E2029 拒绝。该语料在冻结时是 accepted，当前 Rust oracle 判 refused，属冻结语料与新语义的冲突。
+2. **冻结语料整体过期（42/42 digest 漂移）**：`script-build-corpus-v0.json` 冻结于 2026-09-24（commit `550059a`）。**2026-11-27 取证订正**：旧归因“batch4 enum 段变更”不成立；`9aa8eca` 与 `94ea1fa` 前后对同一 42 条源码产出的 Component SHA **42/42 相同**，batch4 checkpoint 不是这批 Component 漂移的原因。冻结源码在冻结编译器下用 Rust 1.98 与 1.100 构建均得到 42/42 冻结 SHA；Rust 1.100 构建的冻结编译器直接编译当前源码仍得到 42/42 冻结 SHA，排除工具链和依赖源码上下文。`e963872` 的父提交 `e1e73ec` 仍复现 42/42，而 `e963872`（STEP-0351）把每个 Script 组件的固定线性内存从 1024 页改为 2048 页后，42/42 同时漂移；当前组件经后续后端演进已声明 33792 页。故首个全量漂移边界是 Rust 后端合同变更；当前 digest 还包含后续变化，不能只归因于内存。漂移不是 guest 缺陷或测量器 bug，重冻结须 owner 授权并版本化。
+3. **一条 accepted 语料被 E2029 误拒（1/42）**：`for-loop-collections.sico` 的精确诊断为 `44:37`，指向第二个 `for k in s2:` 循环体内的 `k`（[源码](../../tests/end-to-end/for-loop-collections.sico#L43)）。它不是循环结束后读取：第二个 `for` 已重新绑定 `k`，但 `sico-semantics` 的 `escaped_for_bindings` 按名称全局保存第一个循环的出域绑定，进入第二个循环时未清除或遮蔽，导致后续循环体读取被误报。故这是 RFC-0059 实现缺陷，不是 accepted/refused 语义归属待裁决项。
 
-以上三项均**不在测量片的处理权限内**：①需逐族前沿门实现片（M22 主体），②需 owner 授权重冻结冻结语料，③需 owner 裁决 accepted/refused 归属。
+以上三项中，前两项需 owner 决策（逐族实现、授权版本化重冻结）；第三项已有精确实现归因，应修复 E2029 的重绑定误报后复测，不得把它登记为语言语义冲突。
 
 ## 3. 诚实收窄
 
@@ -32,3 +32,9 @@
 - 2 条 `component-equal` 的 guest 与 Rust sha 相同（`script-echo` 981 B / `script-reject`），但 frozen sha 仍为旧值 ⇒ 严格按判据它们记 `component-equal`（guest==Rust+Validator），但 `frozen_digest=frozen-drift` 单列；二者不矛盾。
 - 测量器初版把源文件复制到临时目录导致 `modules-report/main.sico` 的 `use math_util` 找不到（伪 `rust-refused:E8004`）；已修为在源原路径 build，重测该条为真实 guest 拒绝 `ERR:E-SH-IR-CALL-TARGET`。初版还把 guest 空组件（sha `e3b0c442`）误并入 digest 漂移，已拆成独立 `axis_verdict` / `frozen_digest` 两字段。
 - 本机 MSVC + repo-local msys2 binutils，`internal-fixture` 证据；未翻任何 M22 门，M22 overall 仍 NO-GO。
+
+## 4. 2026-11-27 全量冻结重放补充
+
+冻结 commit `550059a` 的编译器用 Rust 1.100 构建后，直接对当前 235 条源码重放，**235/235 verdict、235/235 diagnostic IDs、235/235 diagnostic SHA、42/42 accepted Component SHA** 全部复现冻结 manifest；冻结源码分别用 Rust 1.98/1.100 构建编译器时，42 条 Component 也全等。这同时排除工具链、构建目录和依赖源码上下文。
+
+当前编译器重放同一 235 条源码则为 **234/235 verdict 相同**：`for-loop-collections.sico` 因 `E2029` 从 accepted 变 refused；193 条冻结拒绝中 58 条 `LEXICAL`→`E1013`，77 条 diagnostic SHA 变化。41 条当前 accepted 双构建逐字节稳定且通过 validator，但 0/41 匹配冻结 Component SHA。完整取证与处置边界见 [STEP-0642 §7](../steps/STEP-0642-m22-w3b-component-parity-measurement.md#7-2026-11-27-冻结漂移取证补充)。

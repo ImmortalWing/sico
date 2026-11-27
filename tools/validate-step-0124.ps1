@@ -71,12 +71,12 @@ foreach ($needle in @(
         'M12 full GO + M13 closure',
         'M14 application-ready language',
         'M16 Native Automation',
-        'M17 Vision/Model packages',
+        'M17 vision packages',
         '非玩具搜索算法',
         'M23 language v1 batch 3',
-        'M24 vision/native GUI pilot',
+        'M24 native UI library mechanism',
         'M25 v1.0 release verdict',
-        'M26 PDF package and native GUI'
+        'M26 PDF tools'
     )) {
     if ($roadmap -notlike "*$needle*") { throw "roadmap invariant missing: $needle" }
 }
@@ -107,6 +107,8 @@ $routeTexts = @{
     m24 = Get-Content (Join-Path $root 'docs\plans\M24-vision-closure-gui-application-pilot.md') -Raw -Encoding UTF8
     m25 = Get-Content (Join-Path $root 'docs\plans\M25-release-v1-completion.md') -Raw -Encoding UTF8
     adr17 = Get-Content (Join-Path $root 'docs\adr\ADR-0017-selfhost-data-model-architecture-v0.md') -Raw -Encoding UTF8
+    roadmap = $roadmap
+    direction = $direction
 }
 function Assert-CurrentRoute([hashtable]$texts) {
     # Case-project README (案例项目/俄罗斯方块消除) removed by owner directive 2026-11-19;
@@ -131,8 +133,17 @@ function Assert-CurrentRoute([hashtable]$texts) {
     if ($texts.m25 -notmatch 'v1\.0 release\s+GO/NO-GO' -or
         $texts.m25 -notmatch 'project §13 completion GO/NO-GO' -or
         $texts.m25 -notmatch 'M23 batch 3 is GO' -or
-        $texts.m25 -notmatch 'M24 native GUI converter is GO') {
-        throw 'M25 must separate release from project completion and gate release on M23/M24'
+        $texts.m25 -notmatch 'M24 native UI library mechanism is GO' -or
+        $texts.m25 -notmatch 'GUI format converter is an external' -or
+        $texts.m25 -notmatch 'is not\s+a release gate' -or
+        $texts.m25 -match 'M24 native GUI converter is GO') {
+        throw 'M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter'
+    }
+    if ($texts.roadmap -notmatch 'GUI 格式转换器已外移为外部项目，非发布门' -or
+        $texts.direction -notmatch 'M25 v1\.0 发布门只依赖语言核心' -or
+        $texts.direction -notmatch 'GUI 格式转换器（STEP-0258 重定名）' -or
+        $texts.direction -notmatch 'PRJ-xxxx') {
+        throw 'ROADMAP and DIRECTION must retain the 2026-11-19 external-project boundary'
     }
 }
 Assert-CurrentRoute $routeTexts
@@ -147,12 +158,15 @@ if ($SelfTest) {
         try { Assert-CurrentRoute $mutated } catch { $rejected = $true }
         if (-not $rejected) { throw "route validator accepted forbidden mutation: $name" }
     }
-    Assert-MutationRejected 'old-M18-pilot' 'case' 'M18/M24 的方块游戏应用试点已由 STEP-0258 删除' 'M18 完整应用试点'
     Assert-MutationRejected 'M23-single-route' 'm23' 'Route B after an M22 R3 stop-loss declaration' 'implementation waits for M22 S7 only'
     Assert-MutationRejected 'M22-stalls-excluded' 'route' 'implementation STEP counts' 'implementation STEP does not count'
     Assert-MutationRejected 'M24-reference-only-GO' 'm24' 'gate 2 remains NO-GO/deferred' 'gate 2 remains GO'
     Assert-MutationRejected 'M25-conflated-verdict' 'm25' 'project §13 completion GO/NO-GO' 'complete-with-deferrals'
-    Write-Output 'STEP_0124_NEGATIVE_OK cases=old-M18-pilot,M23-single-route,M22-stalls-excluded,M24-reference-only-GO,M25-conflated-verdict'
+    Assert-MutationRejected 'M25-converter-gate' 'm25' 'M24 native UI library mechanism is GO' 'M24 native GUI converter is GO'
+    Assert-MutationRejected 'M25-converter-not-external' 'm25' 'The GUI format converter is an external' 'The GUI format converter is a required'
+    Assert-MutationRejected 'M25-roadmap-converter-gate' 'roadmap' 'GUI 格式转换器已外移为外部项目，非发布门' 'GUI 格式转换器必须 GO 才能发布'
+    Assert-MutationRejected 'M25-direction-converter-gate' 'direction' 'M25 v1.0 发布门只依赖语言核心' 'M25 v1.0 发布门依赖外部 GUI 转换器'
+    Write-Output 'STEP_0124_NEGATIVE_OK cases=M23-single-route,M22-stalls-excluded,M24-reference-only-GO,M25-conflated-verdict,M25-converter-gate,M25-converter-not-external,M25-roadmap-converter-gate,M25-direction-converter-gate'
 }
 
 # The planning decision must not RESERVE future STEP numbers. A STEP number
@@ -167,4 +181,4 @@ foreach ($step in $roadmapSteps) {
     }
 }
 
-Write-Output 'STEP_0124_OK milestones=M14-M26 steps=unreserved layers=language,web-ui,native-automation,vision-model,applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,vision-closure-gui-application,release-v1-completion,pdf-document-processing'
+Write-Output 'STEP_0124_OK milestones=M14-M26 steps=unreserved layers=language,web-ui,native-automation,external-vision-model,external-applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,native-ui-mechanism,release-v1-completion,external-pdf-document-processing'

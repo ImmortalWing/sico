@@ -402,6 +402,22 @@ fn for_binding_copied_out_via_set_stays_legal() {
 }
 
 #[test]
+fn sequential_for_bindings_can_reuse_the_same_name() {
+    let text = "function total(values: List[I64]) returns I64:\n  let sum = I64.literal(0)\n  for n in values:\n    set sum = n\n  end for\n  for n in values:\n    set sum = n\n  end for\n  return sum\nend function\n";
+    let source = SourceFile::from_text(SourceId::new(0), "rfc59-rebind.sico", text).unwrap();
+    let analysis = analyze(&source).unwrap();
+    assert!(analysis.is_success(), "{:?}", analysis.diagnostics);
+}
+
+#[test]
+fn let_can_rebind_a_name_after_its_for_loop_closed() {
+    let text = "function pick(values: List[I64]) returns I64:\n  for n in values:\n    set values = values\n  end for\n  let n = I64.literal(7)\n  return n\nend function\n";
+    let source = SourceFile::from_text(SourceId::new(0), "rfc59-let-rebind.sico", text).unwrap();
+    let analysis = analyze(&source).unwrap();
+    assert!(analysis.is_success(), "{:?}", analysis.diagnostics);
+}
+
+#[test]
 fn if_and_while_let_bindings_remain_visible_after_region() {
     // Counter-check for RFC-0059's refined scope: `let` inside if/while becomes
     // a function-wide cell in the build channel, so check must NOT reject a

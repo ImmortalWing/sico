@@ -15,10 +15,10 @@ use std::{
 use clap::{Arg, ArgAction, ArgMatches, Command as ClapCommand};
 use serde::Serialize;
 use sico_host_core::{
-    capability_fingerprint, HostStore, InstallOptions, PermissionChoice, PermissionOutcome,
-    PermissionPrompt, PermissionSession, PermissionStore, RenderPlan, UiModel,
+    HostStore, InstallOptions, PermissionChoice, PermissionOutcome, PermissionPrompt,
+    PermissionSession, PermissionStore, RenderPlan, UiModel, capability_fingerprint,
 };
-use sico_package::{sha256_hex, verify_trusted, TrustPolicy, TrustStatus};
+use sico_package::{TrustPolicy, TrustStatus, sha256_hex, verify_trusted};
 use sico_runtime::{HostLimits, prepare_storage, run_authorized_package};
 
 mod platform;
@@ -110,11 +110,7 @@ fn open_subcommand() -> ClapCommand {
         .arg(Arg::new("package").required(true))
         .arg(store_arg())
         .arg(trusted_key_arg())
-        .arg(
-            Arg::new("runtime")
-                .long("runtime")
-                .value_name("WASMTIME"),
-        )
+        .arg(Arg::new("runtime").long("runtime").value_name("WASMTIME"))
         .arg(
             Arg::new("grant")
                 .long("grant")
@@ -129,9 +125,7 @@ fn open_subcommand() -> ClapCommand {
 }
 
 fn store_arg() -> Arg {
-    Arg::new("store")
-        .long("store")
-        .value_name("DIRECTORY")
+    Arg::new("store").long("store").value_name("DIRECTORY")
 }
 
 fn trusted_key_arg() -> Arg {
@@ -236,11 +230,7 @@ fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error
     } else {
         None
     };
-    Ok((
-        opened,
-        storage,
-        resolve_runtime(matches)?,
-    ))
+    Ok((opened, storage, resolve_runtime(matches)?))
 }
 
 /// Resolves the on-disk host store, defaulting to a per-user location so a
@@ -257,16 +247,17 @@ fn resolve_store(matches: &ArgMatches) -> PathBuf {
 
 #[cfg(windows)]
 fn default_host_store() -> PathBuf {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let local = std::env::var_os("LOCALAPPDATA").map_or_else(|| PathBuf::from("."), PathBuf::from);
     local.join("Sico").join("host-store")
 }
 
 #[cfg(not(windows))]
 fn default_host_store() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    home.join(".local").join("share").join("sico").join("host-store")
+    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    home.join(".local")
+        .join("share")
+        .join("sico")
+        .join("host-store")
 }
 
 /// Resolves the Wasmtime executable, defaulting to the same lookup order as

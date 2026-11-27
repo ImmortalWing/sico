@@ -248,6 +248,21 @@ function cg_u64_to_text_helper_body_hex(alloc_index: U64) returns Text:
   return cguthbh_out
 end function
 
+// The `sico.i64.to_text` helper body, including sign handling and the
+// overflow-safe magnitude calculation for i64::MIN.
+function cg_i64_to_text_helper_body_hex(alloc_index: U64) returns Text:
+  let cgithbh_out = "02047f017e4118"
+  set cgithbh_out = sico.text.concat(cgithbh_out, "10")
+  set cgithbh_out = sico.text.concat(cgithbh_out, cg_leb_hex(alloc_index))
+  set cgithbh_out = sico.text.concat(cgithbh_out, "21012000500440200141303a0000200141010f0b200042005304402000427f8542017c210505200021050b")
+  set cgithbh_out = sico.text.concat(cgithbh_out, "41182102024003402005500d012002417f6a2102200120026a2005420a82a741306a3a00002005420a8021050c000b0b")
+  set cgithbh_out = sico.text.concat(cgithbh_out, "200042005304402002417f6a2102200120026a412d3a00000b411820026b21032003")
+  set cgithbh_out = sico.text.concat(cgithbh_out, "10")
+  set cgithbh_out = sico.text.concat(cgithbh_out, cg_leb_hex(alloc_index))
+  set cgithbh_out = sico.text.concat(cgithbh_out, "21042004200120026a2003fc0a0000200420030b")
+  return cgithbh_out
+end function
+
 // The `sico.list.append` helper body: `(table, count) = append(table, count, ptr, len)`.
 //
 // The five i32 locals are the new count, the base pointer, the capacity,
@@ -302,6 +317,43 @@ end function
 function cg_list_get_scalar_helper_body_hex() returns Text:
   let cglgsbh_out = "02017f017e20022001ad5a04404101210342002104054100210320002002a74103746a29030021040b200320040b"
   return cglgsbh_out
+end function
+
+// The `sico.list.sort[I64]` helper body: stable signed insertion sort into a
+// fresh table. The allocator call is the only function index in the body.
+function cg_list_sort_i64_helper_body_hex(alloc_index: U64) returns Text:
+  let cglssih_out = "02037f027e200141037410"
+  set cglssih_out = sico.text.concat(cglssih_out, cg_leb_hex(alloc_index))
+  set cglssih_out = sico.text.concat(cglssih_out, "2102200220002001410374fc0a000020014102490440200220010f0b4101210302400340200320014f0d01200220034103746a290300210520032104024003402004450d012002200441016b4103746a290300210620062005550440200220044103746a20063703002004417f6a21040c010b0c010b0b200220044103746a2005370300200341016a21030c000b0b200220010b")
+  return cglssih_out
+end function
+
+// The `sico.list.min[I64]` helper body: the signed minimum, or the default
+// when the list is empty. It calls nothing and is frozen verbatim.
+function cg_list_min_i64_helper_body_hex() returns Text:
+  let cglsmih_out = "02017f027e200145044020020f0b200029030021044101210302400340200320014f0d01200020034103746a290300210520052004530440200521040b200341016a21030c000b0b20040b"
+  return cglsmih_out
+end function
+
+// The `sico.list.max[I64]` helper body: the signed maximum, or the default
+// when the list is empty. It calls nothing and is frozen verbatim.
+function cg_list_max_i64_helper_body_hex() returns Text:
+  let cglsxih_out = "02017f027e200145044020020f0b200029030021044101210302400340200320014f0d01200020034103746a290300210520052004550440200521040b200341016a21030c000b0b20040b"
+  return cglsxih_out
+end function
+
+// The `sico.list.min[U64]` helper body: the unsigned minimum, or the default
+// when the list is empty. It calls nothing and is frozen verbatim.
+function cg_list_min_u64_helper_body_hex() returns Text:
+  let cglsmuh_out = "02017f027e200145044020020f0b200029030021044101210302400340200320014f0d01200020034103746a290300210520052004540440200521040b200341016a21030c000b0b20040b"
+  return cglsmuh_out
+end function
+
+// The `sico.list.max[U64]` helper body: the unsigned maximum, or the default
+// when the list is empty. It calls nothing and is frozen verbatim.
+function cg_list_max_u64_helper_body_hex() returns Text:
+  let cglsxuh_out = "02017f027e200145044020020f0b200029030021044101210302400340200320014f0d01200020034103746a290300210520052004560440200521040b200341016a21030c000b0b20040b"
+  return cglsxuh_out
 end function
 
 // The `sico.list.length[U64]` helper body: `(table, count) = length(table, count)`.
@@ -1711,6 +1763,9 @@ function cgs_cell_flat_hex(bytes: Bytes, ty: U64) returns Text:
   if cg_is_word(ccfh_kind, "bytes"):
     return "017f017f"
   end if
+  if cg_is_word(ccfh_kind, "named"):
+    return cgs_flat_hex(bytes, ty)
+  end if
   if cg_is_word(ccfh_kind, "list"):
     return cgs_flat_hex(bytes, ty)
   end if
@@ -1935,20 +1990,83 @@ function cgs_decimal_u64(value: Text) returns U64:
   return cdu_parsed
 end function
 
-// Signed LEB128 of a non-negative value as hex byte pairs. The signed form
-// differs from the unsigned one once bit 6 of the final byte would be set, so
-// 64 encodes as `c000` and not as `40`.
+// True when `value` is a canonical unsigned decimal with at most twenty
+// digits. The checked parse below enforces the U64 range.
+function cgs_u64_decimal_ok(value: Text) returns Bool:
+  let cudo_len = sico.text.length(value)
+  if U64.equal(cudo_len, U64.literal(0)):
+    return false
+  end if
+  if U64.less_than(U64.literal(20), cudo_len):
+    return false
+  end if
+  let cudo_bytes = sico.text.encode(value)
+  if U64.less_than(U64.literal(1), cudo_len):
+    let cudo_first = sico.bytes.at(cudo_bytes, U64.literal(0), I64.literal(0))
+    if cg_byte_eq(cudo_first, I64.literal(48)):
+      return false
+    end if
+  end if
+  let cudo_index = U64.literal(0)
+  while U64.less_than(cudo_index, cudo_len):
+    let cudo_byte = sico.bytes.at(cudo_bytes, cudo_index, I64.literal(0))
+    if cgs_is_digit_byte(cudo_byte):
+      set cudo_index = cg_next(cudo_index)
+    else:
+      return false
+    end if
+  end while
+  return true
+end function
+
+// The checked U64 value of a canonical unsigned decimal; 0 on overflow.
+function cgs_u64_decimal(value: Text) returns U64:
+  let cud_bytes = sico.text.encode(value)
+  let cud_len = sico.text.length(value)
+  let cud_index = U64.literal(0)
+  let cud_parsed = U64.literal(0)
+  while U64.less_than(cud_index, cud_len):
+    match U64.checked_mul(cud_parsed, U64.literal(10)):
+      case ok(cud_shifted):
+        let cud_digit = cgs_decimal_digit(sico.bytes.at(cud_bytes, cud_index, I64.literal(0)))
+        match U64.checked_add(cud_shifted, cud_digit):
+          case ok(cud_next):
+            set cud_parsed = cud_next
+          case error(_):
+            return U64.literal(0)
+        end match
+      case error(_):
+        return U64.literal(0)
+    end match
+    set cud_index = cg_next(cud_index)
+  end while
+  return cud_parsed
+end function
+
+// Signed LEB128 of the i64 bit pattern in `value`. U64 constants use the same
+// i64.const encoding, so bit 63 controls arithmetic sign extension.
 function cgs_sleb_hex(value: U64) returns Text:
   let csh_n = value
   let csh_out = ""
   let csh_more = U64.literal(1)
+  let csh_all = U64.literal(18446744073709551615)
+  let csh_sign_extend = U64.shl(U64.literal(127), U64.literal(57))
   while U64.equal(csh_more, U64.literal(1)):
     let csh_low = U64.bit_and(csh_n, U64.literal(127))
+    let csh_negative = U64.shr(csh_n, U64.literal(63))
     set csh_n = U64.shr(csh_n, U64.literal(7))
+    if U64.equal(csh_negative, U64.literal(1)):
+      set csh_n = U64.bit_or(csh_n, csh_sign_extend)
+    end if
     let csh_byte = U64.bit_or(csh_low, U64.literal(128))
-    if U64.equal(csh_n, U64.literal(0)):
-      let csh_sign = U64.equal(U64.bit_and(csh_low, U64.literal(64)), U64.literal(0))
-      if csh_sign:
+    let csh_sign = U64.bit_and(csh_low, U64.literal(64))
+    if U64.equal(csh_sign, U64.literal(64)):
+      if U64.equal(csh_n, csh_all):
+        set csh_byte = csh_low
+        set csh_more = U64.literal(0)
+      end if
+    else:
+      if U64.equal(csh_n, U64.literal(0)):
         set csh_byte = csh_low
         set csh_more = U64.literal(0)
       end if
@@ -1964,14 +2082,19 @@ end function
 // match the backend's `i64.const` of the same value.
 function cgs_sleb_neg_hex(magnitude: U64) returns Text:
   let csnh_all = U64.literal(18446744073709551615)
-  let csnh_value = cgs_add(cgs_sub(csnh_all, magnitude), U64.literal(1))
+  let csnh_value = cgs_sub(csnh_all, magnitude)
+  set csnh_value = cgs_add(csnh_value, U64.literal(1))
+  let csnh_sign_extend = U64.shl(U64.literal(127), U64.literal(57))
   let csnh_out = ""
   let csnh_more = U64.literal(1)
   while U64.equal(csnh_more, U64.literal(1)):
     let csnh_low = U64.bit_and(csnh_value, U64.literal(127))
     let csnh_byte = U64.bit_or(csnh_low, U64.literal(128))
+    let csnh_negative = U64.shr(csnh_value, U64.literal(63))
     set csnh_value = U64.shr(csnh_value, U64.literal(7))
-    set csnh_value = U64.bit_or(csnh_value, cgs_sub(csnh_all, U64.literal(127)))
+    if U64.equal(csnh_negative, U64.literal(1)):
+      set csnh_value = U64.bit_or(csnh_value, csnh_sign_extend)
+    end if
     let csnh_sign = U64.bit_and(csnh_low, U64.literal(64))
     if U64.equal(csnh_sign, U64.literal(64)):
       if U64.equal(csnh_value, csnh_all):
@@ -2584,8 +2707,15 @@ function cgs_project_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0:
   if U64.equal(cph_count, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
   end if
-  let cph_result_slots = cgs_type_slots(bytes, cgj_member(bytes, instr, "ty"))
-  if U64.equal(cph_result_slots, cph_count):
+  let cph_base_flat = cgs_flat_hex(bytes, cph_base_ty)
+  let cph_result_flat = cgs_flat_hex(bytes, cgj_member(bytes, instr, "ty"))
+  if U64.equal(sico.text.length(cph_base_flat), U64.literal(0)):
+    return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  if U64.equal(sico.text.length(cph_result_flat), U64.literal(0)):
+    return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  if U64.equal(sico.text.length(cph_result_flat), cgs_mul(cph_count, U64.literal(4))):
     let cph_out = ""
     let cph_base0 = cgs_sub(cph_base_slot, U64.literal(1))
     let cph_offset0 = cgs_sub(cph_offset, U64.literal(1))
@@ -2594,8 +2724,17 @@ function cgs_project_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0:
       let cph_src_base = cgs_add(cph_base0, cph_offset0)
       let cph_src = cgs_add(cph_src_base, cph_index)
       let cph_dst = cgs_add(result0, cph_index)
-      set cph_out = sico.text.concat(cph_out, cgs_local_get_hex(cph_src))
-      set cph_out = sico.text.concat(cph_out, cgs_local_set_hex(cph_dst))
+      let cph_src_kind = cgs_flat_slot_kind(cph_base_flat, cgs_add(cph_offset0, cph_index))
+      let cph_dst_kind = cgs_flat_slot_kind(cph_result_flat, cph_index)
+      if U64.equal(sico.text.length(cph_src_kind), U64.literal(0)):
+        return "ERR:E-SH-CG-IR-EMIT"
+      end if
+      if cg_is_word(cph_src_kind, cph_dst_kind):
+        set cph_out = sico.text.concat(cph_out, cgs_local_get_hex(cph_src))
+        set cph_out = sico.text.concat(cph_out, cgs_local_set_hex(cph_dst))
+      else:
+        return "ERR:E-SH-CG-IR-EMIT"
+      end if
       set cph_index = cg_next(cph_index)
     end while
     return cph_out
@@ -2609,6 +2748,19 @@ function cgs_construct_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result
   let cch_fields = cgj_member(bytes, data, "fields")
   if U64.equal(cch_fields, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  let cch_record_name = cgs_named_text(bytes, cgj_member(bytes, instr, "ty"))
+  let cch_record_flat = ""
+  if U64.less_than(U64.literal(0), sico.text.length(cch_record_name)):
+    if cg_is_word(cgj_ident_text(bytes, cgj_member(bytes, data, "name")), cch_record_name):
+      let cch_name_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    set cch_record_flat = cgs_flat_hex(bytes, cgj_member(bytes, instr, "ty"))
+    if U64.equal(sico.text.length(cch_record_flat), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
   end if
   let cch_out = ""
   let cch_offset = U64.literal(0)
@@ -2626,6 +2778,35 @@ function cgs_construct_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result
     let cch_count = cgs_type_slots(bytes, cch_ty)
     if U64.equal(cch_count, U64.literal(0)):
       return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.less_than(U64.literal(0), sico.text.length(cch_record_name)):
+      let cch_field_name = cgj_ident_text(bytes, cgj_member(bytes, cch_item, "name"))
+      let cch_declared_offset = cgs_record_field_offset(bytes, cch_record_name, cch_field_name)
+      let cch_declared_count = cgs_record_field_slots(bytes, cch_record_name, cch_field_name)
+      if U64.equal(cch_declared_offset, U64.literal(0)):
+        return "ERR:E-SH-CG-IR-EMIT"
+      end if
+      if U64.equal(cch_declared_count, cch_count):
+        let cch_declared_ok = I64.literal(1)
+      else:
+        return "ERR:E-SH-CG-IR-EMIT"
+      end if
+      let cch_source_flat = cgs_flat_hex(bytes, cch_ty)
+      if U64.equal(sico.text.length(cch_source_flat), cgs_mul(cch_count, U64.literal(4))):
+        let cch_flat_ok = I64.literal(1)
+      else:
+        return "ERR:E-SH-CG-IR-EMIT"
+      end if
+      let cch_type_index = U64.literal(0)
+      while U64.less_than(cch_type_index, cch_count):
+        let cch_declared_kind = cgs_flat_slot_kind(cch_record_flat, cgs_add(cgs_sub(cch_declared_offset, U64.literal(1)), cch_type_index))
+        let cch_source_kind = cgs_flat_slot_kind(cch_source_flat, cch_type_index)
+        if cg_is_word(cch_declared_kind, cch_source_kind):
+          set cch_type_index = cg_next(cch_type_index)
+        else:
+          return "ERR:E-SH-CG-IR-EMIT"
+        end if
+      end while
     end if
     let cch_src0 = cgs_sub(cch_src, U64.literal(1))
     let cch_i = U64.literal(0)
@@ -3049,21 +3230,31 @@ function cgs_const_string_hex(bytes: Bytes, run: U64, instr: U64, data: U64, res
 end function
 
 // The bytes of a `const_i64` or `const_u64` instruction.
-//
-// A negative `const_i64` is a signed `i64.const`; the leading `-` routes to
-// the negative path. A negative value on the U64 side cannot reach this shape
-// (the frontend's U64 range gate rejects it), so this branch only ever carries
-// the I64 constant.
-function cgs_const_hex(bytes: Bytes, data: U64, result0: U64) returns Text:
+// Negative values are valid only for signed I64 constants.
+function cgs_const_hex(bytes: Bytes, data: U64, result0: U64, signed: Bool) returns Text:
   let cch_text = cgj_value_text(bytes, data)
   if sico.text.starts_with(cch_text, "-"):
-    return cgs_const_i64_neg_hex(bytes, data, result0)
-  end if
-  if cgs_decimal_bad(cch_text):
+    if signed:
+      return cgs_const_i64_neg_hex(bytes, data, result0)
+    end if
     return "ERR:E-SH-CG-IR-EMIT"
   end if
-  let cch_value = cgs_decimal_u64(cch_text)
-  return sico.text.concat(cgs_i64_const_hex(cch_value), cgs_local_set_hex(result0))
+  if cgs_u64_decimal_ok(cch_text):
+    let cch_parsed = cgs_u64_decimal(cch_text)
+    if signed:
+      if U64.less_than(U64.literal(9223372036854775807), cch_parsed):
+        return "ERR:E-SH-CG-IR-EMIT"
+      end if
+    end if
+    if U64.equal(cch_parsed, U64.literal(0)):
+      if U64.equal(sico.text.length(cch_text), U64.literal(1)):
+        return sico.text.concat(cgs_i64_const_hex(cch_parsed), cgs_local_set_hex(result0))
+      end if
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    return sico.text.concat(cgs_i64_const_hex(cch_parsed), cgs_local_set_hex(result0))
+  end if
+  return "ERR:E-SH-CG-IR-EMIT"
 end function
 
 // The bytes of a negative `const_i64`: the signed `i64.const` of the value.
@@ -3093,14 +3284,17 @@ function cgs_const_i64_neg_hex(bytes: Bytes, data: U64, result0: U64) returns Te
     case error(_):
       return "ERR:E-SH-CG-IR-EMIT"
   end match
-  if cgs_decimal_bad(ccin_mag_text):
-    return "ERR:E-SH-CG-IR-EMIT"
+  if cgs_u64_decimal_ok(ccin_mag_text):
+    let ccin_parsed = cgs_u64_decimal(ccin_mag_text)
+    if U64.equal(ccin_parsed, U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.less_than(U64.literal(9223372036854775808), ccin_parsed):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    return sico.text.concat(sico.text.concat("42", cgs_sleb_neg_hex(ccin_parsed)), cgs_local_set_hex(result0))
   end if
-  let ccin_magnitude = cgs_decimal_u64(ccin_mag_text)
-  if U64.equal(ccin_magnitude, U64.literal(0)):
-    return "ERR:E-SH-CG-IR-EMIT"
-  end if
-  return sico.text.concat(sico.text.concat("42", cgs_sleb_neg_hex(ccin_magnitude)), cgs_local_set_hex(result0))
+  return "ERR:E-SH-CG-IR-EMIT"
 end function
 
 // The bytes of a `call` instruction: the flat slots of every argument, then
@@ -3365,6 +3559,39 @@ function cgs_intrinsic_bit(name: Text) returns U64:
   if cg_is_word(name, "sico.u64.to_text"):
     return U64.literal(16384)
   end if
+  if cg_is_word(name, "sico.i64.to_text"):
+    return U64.literal(262144)
+  end if
+  if cg_is_word(name, "sico.list.append[I64]"):
+    return U64.literal(524288)
+  end if
+  if cg_is_word(name, "sico.list.empty[I64]"):
+    return U64.literal(1048576)
+  end if
+  if cg_is_word(name, "sico.list.get[I64]"):
+    return U64.literal(2097152)
+  end if
+  if cg_is_word(name, "sico.list.max[I64]"):
+    return U64.literal(4194304)
+  end if
+  if cg_is_word(name, "sico.list.min[I64]"):
+    return U64.literal(8388608)
+  end if
+  if cg_is_word(name, "sico.list.min[I64]"):
+    return U64.literal(16777216)
+  end if
+  if cg_is_word(name, "sico.list.max[U64]"):
+    return U64.literal(33554432)
+  end if
+  if cg_is_word(name, "sico.list.min[U64]"):
+    return U64.literal(67108864)
+  end if
+  if cg_is_word(name, "sico.list.sort[I64]"):
+    return U64.literal(16777216)
+  end if
+  if cg_is_word(name, "sico.list.length[I64]"):
+    return U64.literal(134217728)
+  end if
   return U64.literal(0)
 end function
 
@@ -3488,10 +3715,22 @@ function cgs_helper_index_masked(fn_count: U64, mask: U64, wanted: Text) returns
   if U64.equal(cchm_utf8, U64.literal(1)):
     set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
   end if
+  if cg_is_word(wanted, "sico.i64.to_text"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.i64.to_text"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
   if cg_is_word(wanted, "sico.list.append"):
     return cgs_add(cchm_base, cchm_rank)
   end if
   if U64.equal(cgs_intrinsic_present(mask, "sico.list.append"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
+  if cg_is_word(wanted, "sico.list.append[I64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.append[I64]"), U64.literal(1)):
     set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
   end if
   if cg_is_word(wanted, "sico.list.append[U64]"):
@@ -3500,10 +3739,22 @@ function cgs_helper_index_masked(fn_count: U64, mask: U64, wanted: Text) returns
   if U64.equal(cgs_intrinsic_present(mask, "sico.list.append[U64]"), U64.literal(1)):
     set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
   end if
+  if cg_is_word(wanted, "sico.list.empty[I64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.empty[I64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
   if cg_is_word(wanted, "sico.list.empty[U64]"):
     return cgs_add(cchm_base, cchm_rank)
   end if
   if U64.equal(cgs_intrinsic_present(mask, "sico.list.empty[U64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
+  if cg_is_word(wanted, "sico.list.get[I64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.get[I64]"), U64.literal(1)):
     set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
   end if
   if cg_is_word(wanted, "sico.list.get[U64]"):
@@ -3512,10 +3763,46 @@ function cgs_helper_index_masked(fn_count: U64, mask: U64, wanted: Text) returns
   if U64.equal(cgs_intrinsic_present(mask, "sico.list.get[U64]"), U64.literal(1)):
     set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
   end if
+  if cg_is_word(wanted, "sico.list.length[I64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.length[I64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
   if cg_is_word(wanted, "sico.list.length[U64]"):
     return cgs_add(cchm_base, cchm_rank)
   end if
   if U64.equal(cgs_intrinsic_present(mask, "sico.list.length[U64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
+  if cg_is_word(wanted, "sico.list.max[I64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.max[I64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
+  if cg_is_word(wanted, "sico.list.max[U64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.max[U64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
+  if cg_is_word(wanted, "sico.list.min[I64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.min[I64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
+  if cg_is_word(wanted, "sico.list.min[U64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.min[U64]"), U64.literal(1)):
+    set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
+  end if
+  if cg_is_word(wanted, "sico.list.sort[I64]"):
+    return cgs_add(cchm_base, cchm_rank)
+  end if
+  if U64.equal(cgs_intrinsic_present(mask, "sico.list.sort[I64]"), U64.literal(1)):
     set cchm_rank = cgs_add(cchm_rank, U64.literal(1))
   end if
   if cg_is_word(wanted, "sico.map.empty[Text,U64]"):
@@ -3670,9 +3957,9 @@ end function
 //
 // The backend emits a collection helper call as the arguments' flat slots in
 // order, then the call itself, then the result's flat slots in reverse order
-// (`emit_collection_call`, crates/sico-codegen-wasm/src/lib.rs).  Every
-// collection helper of the guest's vocabulary returns two slots, so the two
-// result stores are the same two stores for all of them.
+// (`emit_collection_call`, crates/sico-codegen-wasm/src/lib.rs). Pair results
+// are stored high slot then low slot; the scalar I64 min/max result is stored
+// directly into its one result slot.
 //
 // The gates fail closed: the helper name, the argument count, every
 // argument's kind and the result's slot count are checked before a single
@@ -3684,9 +3971,33 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
   end if
   let ccch_known = U64.literal(0)
   let ccch_arg_count = U64.literal(0)
+  if cg_is_word(name, "sico.list.empty[I64]"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(0)
+  end if
   if cg_is_word(name, "sico.list.empty[U64]"):
     set ccch_known = U64.literal(1)
     set ccch_arg_count = U64.literal(0)
+  end if
+  if cg_is_word(name, "sico.list.sort[I64]"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(1)
+  end if
+  if cg_is_word(name, "sico.list.min[I64]"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(2)
+  end if
+  if cg_is_word(name, "sico.list.max[I64]"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(2)
+  end if
+  if cg_is_word(name, "sico.list.max[U64]"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(2)
+  end if
+  if cg_is_word(name, "sico.list.min[U64]"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(2)
   end if
   if cg_is_word(name, "sico.map.empty[Text,U64]"):
     set ccch_known = U64.literal(1)
@@ -3695,6 +4006,10 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
   if cg_is_word(name, "sico.text.split_lines"):
     set ccch_known = U64.literal(1)
     set ccch_arg_count = U64.literal(1)
+  end if
+  if cg_is_word(name, "sico.list.get[I64]"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(2)
   end if
   if cg_is_word(name, "sico.list.get[U64]"):
     set ccch_known = U64.literal(1)
@@ -3709,6 +4024,10 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
     set ccch_arg_count = U64.literal(3)
   end if
   if cg_is_word(name, "sico.list.append"):
+    set ccch_known = U64.literal(1)
+    set ccch_arg_count = U64.literal(2)
+  end if
+  if cg_is_word(name, "sico.list.append[I64]"):
     set ccch_known = U64.literal(1)
     set ccch_arg_count = U64.literal(2)
   end if
@@ -3737,6 +4056,14 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
   end if
   if cg_is_word(name, "sico.text.split_lines"):
     if U64.equal(cgs_collection_arg_is(bytes, run, data, U64.literal(0), "string", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
+  if cg_is_word(name, "sico.list.get[I64]"):
+    if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.equal(cgs_collection_arg_is(bytes, run, data, U64.literal(1), "u64", vindex), U64.literal(0)):
       return "ERR:E-SH-CG-IR-EMIT"
     end if
   end if
@@ -3775,6 +4102,51 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
       return "ERR:E-SH-CG-IR-EMIT"
     end if
   end if
+  if cg_is_word(name, "sico.list.sort[I64]"):
+    if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
+  if cg_is_word(name, "sico.list.min[I64]"):
+    if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.equal(cgs_collection_arg_is(bytes, run, data, U64.literal(1), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
+  if cg_is_word(name, "sico.list.max[I64]"):
+    if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.equal(cgs_collection_arg_is(bytes, run, data, U64.literal(1), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
+  if cg_is_word(name, "sico.list.max[U64]"):
+    if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "u64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.equal(cgs_collection_arg_is(bytes, run, data, U64.literal(1), "u64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
+  if cg_is_word(name, "sico.list.min[U64]"):
+    if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "u64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.equal(cgs_collection_arg_is(bytes, run, data, U64.literal(1), "u64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
+  if cg_is_word(name, "sico.list.append[I64]"):
+    if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+    if U64.equal(cgs_collection_arg_is(bytes, run, data, U64.literal(1), "i64", vindex), U64.literal(0)):
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
   if cg_is_word(name, "sico.list.append[U64]"):
     if U64.equal(cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "u64", vindex), U64.literal(0)):
       return "ERR:E-SH-CG-IR-EMIT"
@@ -3792,10 +4164,31 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
     end if
   end if
   let ccch_result_slots = cgs_type_slots(bytes, cgj_member(bytes, instr, "ty"))
-  if U64.equal(ccch_result_slots, U64.literal(2)):
-    let ccch_result_ok = I64.literal(1)
+  let ccch_scalar_result = U64.literal(0)
+  if cg_is_word(name, "sico.list.min[I64]"):
+    set ccch_scalar_result = U64.literal(1)
+  end if
+  if cg_is_word(name, "sico.list.max[I64]"):
+    set ccch_scalar_result = U64.literal(1)
+  end if
+  if cg_is_word(name, "sico.list.max[U64]"):
+    set ccch_scalar_result = U64.literal(1)
+  end if
+  if cg_is_word(name, "sico.list.min[U64]"):
+    set ccch_scalar_result = U64.literal(1)
+  end if
+  if U64.equal(ccch_scalar_result, U64.literal(1)):
+    if U64.equal(ccch_result_slots, U64.literal(1)):
+      let ccch_scalar_result_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
   else:
-    return "ERR:E-SH-CG-IR-EMIT"
+    if U64.equal(ccch_result_slots, U64.literal(2)):
+      let ccch_pair_result_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
   end if
   let ccch_helper = cgs_helper_index_masked(fn_count, mask, name)
   if U64.equal(ccch_helper, U64.literal(0)):
@@ -3830,6 +4223,10 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
   let ccch_call = "10"
   set ccch_call = sico.text.concat(ccch_call, cg_leb_hex(ccch_helper))
   set ccch_out = sico.text.concat(ccch_out, ccch_call)
+  if U64.equal(ccch_scalar_result, U64.literal(1)):
+    set ccch_out = sico.text.concat(ccch_out, cgs_local_set_hex(result0))
+    return ccch_out
+  end if
   let ccch_result_high = cgs_add(result0, U64.literal(1))
   let ccch_result_low = result0
   set ccch_out = sico.text.concat(ccch_out, cgs_local_set_hex(ccch_result_high))
@@ -3837,12 +4234,12 @@ function cgs_collection_call_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
   return ccch_out
 end function
 
-// The `sico.list.length[U64]` call: the helper returns the `(table, count)`
-// pair, and the call site keeps only the count and widens it into the scalar
-// U64 result slot (the backend's `emit_collection_call` ListLength arm). The
-// dropped table is abandoned on the operand stack at the return, exactly as
-// the backend leaves it.
-function cgs_list_length_u64_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, vindex: List[U64], fn_count: U64, mask: U64) returns Text:
+// A monomorphized `sico.list.length` call: the helper returns the `(table,
+// count)` pair, and the call site keeps only the count and widens it into the
+// scalar U64 result slot (the backend's `emit_collection_call` ListLength arm).
+// The dropped table is abandoned on the operand stack at the return, exactly
+// as the backend leaves it.
+function cgs_list_length_monomorph_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, element_kind: Text, helper_name: Text, vindex: List[U64], fn_count: U64, mask: U64) returns Text:
   let clluh_arguments = cgj_member(bytes, data, "arguments")
   if U64.equal(clluh_arguments, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
@@ -3855,7 +4252,7 @@ function cgs_list_length_u64_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
   if U64.less_than(U64.literal(0), clluh_second):
     return "ERR:E-SH-CG-IR-EMIT"
   end if
-  let clluh_arg_ok = cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), "u64", vindex)
+  let clluh_arg_ok = cgs_collection_arg_is_list_of(bytes, run, data, U64.literal(0), element_kind, vindex)
   if U64.equal(clluh_arg_ok, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
   end if
@@ -3871,7 +4268,7 @@ function cgs_list_length_u64_hex(bytes: Bytes, run: U64, instr: U64, data: U64, 
   if U64.equal(clluh_slot, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
   end if
-  let clluh_helper = cgs_helper_index_masked(fn_count, mask, "sico.list.length[U64]")
+  let clluh_helper = cgs_helper_index_masked(fn_count, mask, helper_name)
   if U64.equal(clluh_helper, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
   end if
@@ -4110,9 +4507,30 @@ function cgs_intrinsic_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result
     return cgs_starts_with_hex(bytes, run, instr, data, result0, vindex, fn_count, mask)
   end if
   if cg_is_word(cih_name, "sico.u64.to_text"):
-    return cgs_u64_to_text_hex(bytes, run, instr, data, result0, vindex, fn_count, mask)
+    return cgs_to_text_hex(bytes, run, instr, data, result0, vindex, fn_count, mask, cih_name)
+  end if
+  if cg_is_word(cih_name, "sico.i64.to_text"):
+    return cgs_to_text_hex(bytes, run, instr, data, result0, vindex, fn_count, mask, cih_name)
+  end if
+  if cg_is_word(cih_name, "sico.list.empty[I64]"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
   end if
   if cg_is_word(cih_name, "sico.list.empty[U64]"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
+  end if
+  if cg_is_word(cih_name, "sico.list.sort[I64]"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
+  end if
+  if cg_is_word(cih_name, "sico.list.min[I64]"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
+  end if
+  if cg_is_word(cih_name, "sico.list.max[I64]"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
+  end if
+  if cg_is_word(cih_name, "sico.list.max[U64]"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
+  end if
+  if cg_is_word(cih_name, "sico.list.min[U64]"):
     return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
   end if
   if cg_is_word(cih_name, "sico.map.empty[Text,U64]"):
@@ -4124,13 +4542,22 @@ function cgs_intrinsic_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result
   if cg_is_word(cih_name, "sico.map.put[Text,U64]"):
     return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
   end if
+  if cg_is_word(cih_name, "sico.list.get[I64]"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
+  end if
   if cg_is_word(cih_name, "sico.list.get[U64]"):
     return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
   end if
+  if cg_is_word(cih_name, "sico.list.length[I64]"):
+    return cgs_list_length_monomorph_hex(bytes, run, instr, data, result0, "i64", cih_name, vindex, fn_count, mask)
+  end if
   if cg_is_word(cih_name, "sico.list.length[U64]"):
-    return cgs_list_length_u64_hex(bytes, run, instr, data, result0, vindex, fn_count, mask)
+    return cgs_list_length_monomorph_hex(bytes, run, instr, data, result0, "u64", cih_name, vindex, fn_count, mask)
   end if
   if cg_is_word(cih_name, "sico.list.append"):
+    return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
+  end if
+  if cg_is_word(cih_name, "sico.list.append[I64]"):
     return cgs_collection_call_hex(bytes, run, instr, data, result0, cih_name, vindex, fn_count, mask)
   end if
   if cg_is_word(cih_name, "sico.list.append[U64]"):
@@ -4161,7 +4588,7 @@ end function
 //
 // This lives in its own function, not inline in `cgs_intrinsic_hex`, so the
 // dispatcher stays inside the guest frontend's self-hosting statement frontier
-// (the STEP-0560 `cgs_list_length_u64_hex` pattern).
+// (the STEP-0560 `cgs_list_length_monomorph_hex` pattern).
 function cgs_is_utf8_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, vindex: List[U64], fn_count: U64, mask: U64) returns Text:
   let ciuh_arguments = cgj_member(bytes, data, "arguments")
   if U64.equal(ciuh_arguments, U64.literal(0)):
@@ -4229,7 +4656,7 @@ end function
 //
 // This lives in its own function, not inline in `cgs_intrinsic_hex`, so the
 // dispatcher stays inside the guest frontend's self-hosting statement frontier
-// (the STEP-0560 `cgs_list_length_u64_hex` pattern).
+// (the STEP-0560 `cgs_list_length_monomorph_hex` pattern).
 function cgs_text_trim_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, vindex: List[U64], fn_count: U64, mask: U64) returns Text:
   let ctth_arguments = cgj_member(bytes, data, "arguments")
   if U64.equal(ctth_arguments, U64.literal(0)):
@@ -4421,10 +4848,10 @@ function cgs_op_hex(bytes: Bytes, run: U64, instr: U64, vindex: List[U64], fn_co
     return cgs_enum_variant_hex(bytes, run, instr, coph_data, coph_result0)
   end if
   if cg_is_word(coph_name, "const_i64"):
-    return cgs_const_hex(bytes, coph_data, coph_result0)
+    return cgs_const_hex(bytes, coph_data, coph_result0, true)
   end if
   if cg_is_word(coph_name, "const_u64"):
-    return cgs_const_hex(bytes, coph_data, coph_result0)
+    return cgs_const_hex(bytes, coph_data, coph_result0, false)
   end if
   if cg_is_word(coph_name, "const_string"):
     return cgs_const_string_hex(bytes, run, instr, coph_data, coph_result0)
@@ -4434,6 +4861,21 @@ function cgs_op_hex(bytes: Bytes, run: U64, instr: U64, vindex: List[U64], fn_co
   end if
   if cg_is_word(coph_name, "call"):
     return cgs_call_hex(bytes, run, instr, coph_data, coph_result0, vindex)
+  end if
+  if cg_is_word(coph_name, "bit_and"):
+    return cgs_binary_fixed_hex(bytes, instr, coph_data, coph_result0, "bit_and", vindex)
+  end if
+  if cg_is_word(coph_name, "bit_or"):
+    return cgs_binary_fixed_hex(bytes, instr, coph_data, coph_result0, "bit_or", vindex)
+  end if
+  if cg_is_word(coph_name, "bit_xor"):
+    return cgs_binary_fixed_hex(bytes, instr, coph_data, coph_result0, "bit_xor", vindex)
+  end if
+  if cg_is_word(coph_name, "shl"):
+    return cgs_binary_fixed_hex(bytes, instr, coph_data, coph_result0, "shl", vindex)
+  end if
+  if cg_is_word(coph_name, "shr"):
+    return cgs_binary_fixed_hex(bytes, instr, coph_data, coph_result0, "shr", vindex)
   end if
   if cg_is_word(coph_name, "equal_fixed"):
     return cgs_equal_fixed_hex(bytes, run, coph_data, coph_result0, vindex)
@@ -4447,6 +4889,9 @@ function cgs_op_hex(bytes: Bytes, run: U64, instr: U64, vindex: List[U64], fn_co
   if cg_is_word(coph_name, "checked_mul"):
     return cgs_checked_mul_hex(bytes, run, instr, coph_data, coph_result0, vindex)
   end if
+  if cg_is_word(coph_name, "checked_div"):
+    return cgs_checked_div_hex(bytes, run, instr, coph_data, coph_result0, vindex)
+  end if
   if cg_is_word(coph_name, "less_fixed"):
     return cgs_less_fixed_hex(bytes, run, coph_data, coph_result0, vindex)
   end if
@@ -4454,6 +4899,102 @@ function cgs_op_hex(bytes: Bytes, run: U64, instr: U64, vindex: List[U64], fn_co
     return cgs_const_bool_hex(bytes, coph_data, coph_result0)
   end if
   return "ERR:E-SH-CG-IR-EMIT"
+end function
+
+function cgs_binary_fixed_hex(bytes: Bytes, instr: U64, data: U64, result0: U64, operation: Text, vindex: List[U64]) returns Text:
+  let cbf_result_ty = cgj_member(bytes, instr, "ty")
+  if U64.equal(cbf_result_ty, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  let cbf_result_kind = cgj_ident_text(bytes, cgj_member(bytes, cbf_result_ty, "kind"))
+  let cbf_result_ok = I64.literal(0)
+  if cg_is_word(cbf_result_kind, "i64"):
+    set cbf_result_ok = I64.literal(1)
+  else:
+    if cg_is_word(cbf_result_kind, "u64"):
+      set cbf_result_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
+  end if
+  let cbf_layout_ok = I64.literal(0)
+  if U64.equal(cgs_type_slots(bytes, cbf_result_ty), U64.literal(1)):
+    set cbf_layout_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  let cbf_left_key = "left"
+  let cbf_right_key = "right"
+  if cg_is_word(operation, "shl"):
+    set cbf_left_key = "value"
+    set cbf_right_key = "amount"
+  else:
+    if cg_is_word(operation, "shr"):
+      set cbf_left_key = "value"
+      set cbf_right_key = "amount"
+    end if
+  end if
+  let cbf_left_text = cgj_value_text(bytes, cgj_member(bytes, data, cbf_left_key))
+  let cbf_right_text = cgj_value_text(bytes, cgj_member(bytes, data, cbf_right_key))
+  let cbf_left_slot = cgs_value_slot(vindex, cbf_left_text)
+  let cbf_right_slot = cgs_value_slot(vindex, cbf_right_text)
+  if U64.equal(cbf_left_slot, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  if U64.equal(cbf_right_slot, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  let cbf_left_ty = cgs_value_ty(vindex, cbf_left_text)
+  let cbf_right_ty = cgs_value_ty(vindex, cbf_right_text)
+  if U64.equal(cbf_left_ty, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  if U64.equal(cbf_right_ty, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  let cbf_left_ok = I64.literal(0)
+  if cg_is_word(cgj_ident_text(bytes, cgj_member(bytes, cbf_left_ty, "kind")), cbf_result_kind):
+    set cbf_left_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  let cbf_right_ok = I64.literal(0)
+  if cg_is_word(cgj_ident_text(bytes, cgj_member(bytes, cbf_right_ty, "kind")), cbf_result_kind):
+    set cbf_right_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  let cbf_opcode = ""
+  if cg_is_word(operation, "bit_and"):
+    set cbf_opcode = "83"
+  else:
+    if cg_is_word(operation, "bit_or"):
+      set cbf_opcode = "84"
+    else:
+      if cg_is_word(operation, "bit_xor"):
+        set cbf_opcode = "85"
+      else:
+        if cg_is_word(operation, "shl"):
+          set cbf_opcode = "86"
+        else:
+          if cg_is_word(operation, "shr"):
+            if cg_is_word(cbf_result_kind, "u64"):
+              set cbf_opcode = "88"
+            else:
+              set cbf_opcode = "87"
+            end if
+          else:
+            return "ERR:E-SH-CG-IR-EMIT"
+          end if
+        end if
+      end if
+    end if
+  end if
+  let cbf_out = cgs_local_get_hex(cgs_sub(cbf_left_slot, U64.literal(1)))
+  set cbf_out = sico.text.concat(cbf_out, cgs_local_get_hex(cgs_sub(cbf_right_slot, U64.literal(1))))
+  set cbf_out = sico.text.concat(cbf_out, cbf_opcode)
+  set cbf_out = sico.text.concat(cbf_out, cgs_local_set_hex(result0))
+  return cbf_out
 end function
 
 // The bytes of a fixed-width equality comparison: the two operand slots, the
@@ -5530,6 +6071,10 @@ function cgs_core_types_hex(bytes: Bytes) returns Text:
   if U64.equal(cctsh_utf8, U64.literal(1)):
     set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
   end if
+  let cctsh_i64_to_text = cgs_intrinsic_present(cctsh_mask, "sico.i64.to_text")
+  if U64.equal(cctsh_i64_to_text, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
   if U64.equal(cctsh_concat, U64.literal(1)):
     set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
   end if
@@ -5553,20 +6098,56 @@ function cgs_core_types_hex(bytes: Bytes) returns Text:
   if U64.equal(cctsh_list_append, U64.literal(1)):
     set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
   end if
+  let cctsh_list_append_i64 = cgs_intrinsic_present(cctsh_mask, "sico.list.append[I64]")
+  if U64.equal(cctsh_list_append_i64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
   let cctsh_list_append_u64 = cgs_intrinsic_present(cctsh_mask, "sico.list.append[U64]")
   if U64.equal(cctsh_list_append_u64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
+  let cctsh_list_empty_i64 = cgs_intrinsic_present(cctsh_mask, "sico.list.empty[I64]")
+  if U64.equal(cctsh_list_empty_i64, U64.literal(1)):
     set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
   end if
   let cctsh_list_empty_u64 = cgs_intrinsic_present(cctsh_mask, "sico.list.empty[U64]")
   if U64.equal(cctsh_list_empty_u64, U64.literal(1)):
     set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
   end if
+  let cctsh_list_get_i64 = cgs_intrinsic_present(cctsh_mask, "sico.list.get[I64]")
+  if U64.equal(cctsh_list_get_i64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
   let cctsh_list_get_u64 = cgs_intrinsic_present(cctsh_mask, "sico.list.get[U64]")
   if U64.equal(cctsh_list_get_u64, U64.literal(1)):
     set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
   end if
+  let cctsh_list_length_i64 = cgs_intrinsic_present(cctsh_mask, "sico.list.length[I64]")
+  if U64.equal(cctsh_list_length_i64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
   let cctsh_list_length_u64 = cgs_intrinsic_present(cctsh_mask, "sico.list.length[U64]")
   if U64.equal(cctsh_list_length_u64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
+  let cctsh_list_max_i64 = cgs_intrinsic_present(cctsh_mask, "sico.list.max[I64]")
+  if U64.equal(cctsh_list_max_i64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
+  let cctsh_list_max_u64 = cgs_intrinsic_present(cctsh_mask, "sico.list.max[U64]")
+  if U64.equal(cctsh_list_max_u64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
+  let cctsh_list_min_i64 = cgs_intrinsic_present(cctsh_mask, "sico.list.min[I64]")
+  if U64.equal(cctsh_list_min_i64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
+  let cctsh_list_min_u64 = cgs_intrinsic_present(cctsh_mask, "sico.list.min[U64]")
+  if U64.equal(cctsh_list_min_u64, U64.literal(1)):
+    set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
+  end if
+  let cctsh_list_sort_i64 = cgs_intrinsic_present(cctsh_mask, "sico.list.sort[I64]")
+  if U64.equal(cctsh_list_sort_i64, U64.literal(1)):
     set cctsh_total = cgs_add(cctsh_total, U64.literal(1))
   end if
   let cctsh_map_empty = cgs_intrinsic_present(cctsh_mask, "sico.map.empty[Text,U64]")
@@ -5609,19 +6190,49 @@ function cgs_core_types_hex(bytes: Bytes) returns Text:
   if U64.equal(cctsh_utf8, U64.literal(1)):
     set cctsh_out = sico.text.concat(cctsh_out, "60027f7f017f")
   end if
+  if U64.equal(cctsh_i64_to_text, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60017e027f7f")
+  end if
   if U64.equal(cctsh_list_append, U64.literal(1)):
     set cctsh_out = sico.text.concat(cctsh_out, "60047f7f7f7f027f7f")
+  end if
+  if U64.equal(cctsh_list_append_i64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e027f7f")
   end if
   if U64.equal(cctsh_list_append_u64, U64.literal(1)):
     set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e027f7f")
   end if
+  if U64.equal(cctsh_list_empty_i64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "6000027f7f")
+  end if
   if U64.equal(cctsh_list_empty_u64, U64.literal(1)):
     set cctsh_out = sico.text.concat(cctsh_out, "6000027f7f")
+  end if
+  if U64.equal(cctsh_list_get_i64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e027f7e")
   end if
   if U64.equal(cctsh_list_get_u64, U64.literal(1)):
     set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e027f7e")
   end if
+  if U64.equal(cctsh_list_length_i64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60027f7f027f7f")
+  end if
   if U64.equal(cctsh_list_length_u64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60027f7f027f7f")
+  end if
+  if U64.equal(cctsh_list_max_i64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e017e")
+  end if
+  if U64.equal(cctsh_list_max_u64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e017e")
+  end if
+  if U64.equal(cctsh_list_min_i64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e017e")
+  end if
+  if U64.equal(cctsh_list_min_u64, U64.literal(1)):
+    set cctsh_out = sico.text.concat(cctsh_out, "60037f7f7e017e")
+  end if
+  if U64.equal(cctsh_list_sort_i64, U64.literal(1)):
     set cctsh_out = sico.text.concat(cctsh_out, "60027f7f027f7f")
   end if
   if U64.equal(cctsh_map_empty, U64.literal(1)):
@@ -5682,6 +6293,10 @@ function cgs_core_funcs_hex(bytes: Bytes) returns Text:
   if U64.equal(ccfsh_utf8, U64.literal(1)):
     set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
   end if
+  let ccfsh_i64_to_text = cgs_intrinsic_present(ccfsh_mask, "sico.i64.to_text")
+  if U64.equal(ccfsh_i64_to_text, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
   if U64.equal(ccfsh_concat, U64.literal(1)):
     set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
   end if
@@ -5705,20 +6320,56 @@ function cgs_core_funcs_hex(bytes: Bytes) returns Text:
   if U64.equal(ccfsh_list_append, U64.literal(1)):
     set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
   end if
+  let ccfsh_list_append_i64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.append[I64]")
+  if U64.equal(ccfsh_list_append_i64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
   let ccfsh_list_append_u64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.append[U64]")
   if U64.equal(ccfsh_list_append_u64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
+  let ccfsh_list_empty_i64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.empty[I64]")
+  if U64.equal(ccfsh_list_empty_i64, U64.literal(1)):
     set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
   end if
   let ccfsh_list_empty_u64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.empty[U64]")
   if U64.equal(ccfsh_list_empty_u64, U64.literal(1)):
     set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
   end if
+  let ccfsh_list_get_i64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.get[I64]")
+  if U64.equal(ccfsh_list_get_i64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
   let ccfsh_list_get_u64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.get[U64]")
   if U64.equal(ccfsh_list_get_u64, U64.literal(1)):
     set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
   end if
+  let ccfsh_list_length_i64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.length[I64]")
+  if U64.equal(ccfsh_list_length_i64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
   let ccfsh_list_length_u64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.length[U64]")
   if U64.equal(ccfsh_list_length_u64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
+  let ccfsh_list_max_i64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.max[I64]")
+  if U64.equal(ccfsh_list_max_i64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
+  let ccfsh_list_max_u64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.max[U64]")
+  if U64.equal(ccfsh_list_max_u64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
+  let ccfsh_list_min_i64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.min[I64]")
+  if U64.equal(ccfsh_list_min_i64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
+  let ccfsh_list_min_u64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.min[U64]")
+  if U64.equal(ccfsh_list_min_u64, U64.literal(1)):
+    set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
+  end if
+  let ccfsh_list_sort_i64 = cgs_intrinsic_present(ccfsh_mask, "sico.list.sort[I64]")
+  if U64.equal(ccfsh_list_sort_i64, U64.literal(1)):
     set ccfsh_total = cgs_add(ccfsh_total, U64.literal(1))
   end if
   let ccfsh_map_empty = cgs_intrinsic_present(ccfsh_mask, "sico.map.empty[Text,U64]")
@@ -5874,9 +6525,8 @@ end function
 // tag and the error payload in the two arms of the `if`, so the guest writes
 // the same bytes in the same order.
 //
-// The backend covers the signed and the unsigned combinations. The guest
-// covers the two unsigned ones and refuses the signed ones with a typed
-// refusal instead of approximating them.
+// The backend covers the signed and the unsigned combinations; each result
+// type keeps its own overflow predicate and error-payload encoding.
 function cgs_checked_fixed_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, kind: Text, vindex: List[U64]) returns Text:
   let cfh_ty = cgj_member(bytes, instr, "ty")
   if U64.equal(cfh_ty, U64.literal(0)):
@@ -5938,6 +6588,38 @@ function cgs_checked_fixed_hex(bytes: Bytes, run: U64, instr: U64, data: U64, re
     else:
       set cfh_out = sico.text.concat(cfh_out, cgs_i64_const_hex(U64.literal(1)))
     end if
+    set cfh_out = sico.text.concat(cfh_out, cgs_local_set_hex(cfh_payload))
+    set cfh_out = sico.text.concat(cfh_out, "05")
+    set cfh_out = sico.text.concat(cfh_out, cgs_i32_const_hex(U64.literal(0)))
+    set cfh_out = sico.text.concat(cfh_out, cgs_local_set_hex(cfh_tag))
+    set cfh_out = sico.text.concat(cfh_out, "0b")
+    return cfh_out
+  end if
+  if cg_is_word(cfh_ok_kind, "i64"):
+    if cg_is_word(kind, "add"):
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_left_local))
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_payload))
+    else:
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_left_local))
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_right_local))
+    end if
+    set cfh_out = sico.text.concat(cfh_out, "85")
+    if cg_is_word(kind, "add"):
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_right_local))
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_payload))
+      set cfh_out = sico.text.concat(cfh_out, "85")
+    else:
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_left_local))
+      set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_payload))
+      set cfh_out = sico.text.concat(cfh_out, "85")
+    end if
+    set cfh_out = sico.text.concat(cfh_out, "83")
+    set cfh_out = sico.text.concat(cfh_out, "420053")
+    set cfh_out = sico.text.concat(cfh_out, "0440")
+    set cfh_out = sico.text.concat(cfh_out, cgs_i32_const_hex(U64.literal(1)))
+    set cfh_out = sico.text.concat(cfh_out, cgs_local_set_hex(cfh_tag))
+    set cfh_out = sico.text.concat(cfh_out, cgs_local_get_hex(cfh_left_local))
+    set cfh_out = sico.text.concat(cfh_out, "420053ad")
     set cfh_out = sico.text.concat(cfh_out, cgs_local_set_hex(cfh_payload))
     set cfh_out = sico.text.concat(cfh_out, "05")
     set cfh_out = sico.text.concat(cfh_out, cgs_i32_const_hex(U64.literal(0)))
@@ -6012,8 +6694,8 @@ end function
 // The backend's `emit_checked_mul` computes the wrapped product in the
 // payload slot, detects the overflow by dividing the product back, and then
 // writes the tag and the error payload in the two arms of the second `if`.
-// The guest covers the unsigned shape; the signed shape stays refused with a
-// typed refusal instead of approximating it.
+// The signed arm pre-empts the two trapping divisions: a zero left operand
+// cannot overflow, and a left operand of -1 overflows only for i64::MIN.
 function cgs_checked_mul_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, vindex: List[U64]) returns Text:
   let ccmh_ty = cgj_member(bytes, instr, "ty")
   if U64.equal(ccmh_ty, U64.literal(0)):
@@ -6035,6 +6717,63 @@ function cgs_checked_mul_hex(bytes: Bytes, run: U64, instr: U64, data: U64, resu
   end if
   if U64.equal(ccmh_layout_ok, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  if cg_is_word(ccmh_ok_kind, "i64"):
+    let ccms_left_text = cgj_value_text(bytes, cgj_member(bytes, data, "left"))
+    let ccms_right_text = cgj_value_text(bytes, cgj_member(bytes, data, "right"))
+    let ccms_left_slot = cgs_value_slot(vindex, ccms_left_text)
+    let ccms_right_slot = cgs_value_slot(vindex, ccms_right_text)
+    if U64.equal(ccms_left_slot, U64.literal(0)):
+      return "ERR:E-SH-CG-IR-PLAN"
+    end if
+    if U64.equal(ccms_right_slot, U64.literal(0)):
+      return "ERR:E-SH-CG-IR-PLAN"
+    end if
+    let ccms_left_local = cgs_sub(ccms_left_slot, U64.literal(1))
+    let ccms_right_local = cgs_sub(ccms_right_slot, U64.literal(1))
+    let ccms_tag = result0
+    let ccms_payload = cgs_add(result0, U64.literal(1))
+    let ccms_out = cgs_local_get_hex(ccms_left_local)
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_right_local))
+    set ccms_out = sico.text.concat(ccms_out, "7e")
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_set_hex(ccms_payload))
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_left_local))
+    set ccms_out = sico.text.concat(ccms_out, "50")
+    set ccms_out = sico.text.concat(ccms_out, "047f")
+    set ccms_out = sico.text.concat(ccms_out, cgs_i32_const_hex(U64.literal(0)))
+    set ccms_out = sico.text.concat(ccms_out, "05")
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_left_local))
+    set ccms_out = sico.text.concat(ccms_out, sico.text.concat("42", cgs_sleb_neg_hex(U64.literal(1))))
+    set ccms_out = sico.text.concat(ccms_out, "51")
+    set ccms_out = sico.text.concat(ccms_out, "047f")
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_right_local))
+    set ccms_out = sico.text.concat(ccms_out, sico.text.concat("42", cgs_sleb_neg_hex(U64.literal(9223372036854775808))))
+    set ccms_out = sico.text.concat(ccms_out, "51")
+    set ccms_out = sico.text.concat(ccms_out, "05")
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_payload))
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_left_local))
+    set ccms_out = sico.text.concat(ccms_out, "7f")
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_right_local))
+    set ccms_out = sico.text.concat(ccms_out, "52")
+    set ccms_out = sico.text.concat(ccms_out, "0b")
+    set ccms_out = sico.text.concat(ccms_out, "0b")
+    set ccms_out = sico.text.concat(ccms_out, "0440")
+    set ccms_out = sico.text.concat(ccms_out, cgs_i32_const_hex(U64.literal(1)))
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_set_hex(ccms_tag))
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_left_local))
+    set ccms_out = sico.text.concat(ccms_out, cgs_i64_const_hex(U64.literal(0)))
+    set ccms_out = sico.text.concat(ccms_out, "53")
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_get_hex(ccms_right_local))
+    set ccms_out = sico.text.concat(ccms_out, cgs_i64_const_hex(U64.literal(0)))
+    set ccms_out = sico.text.concat(ccms_out, "53")
+    set ccms_out = sico.text.concat(ccms_out, "73")
+    set ccms_out = sico.text.concat(ccms_out, "ad")
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_set_hex(ccms_payload))
+    set ccms_out = sico.text.concat(ccms_out, "05")
+    set ccms_out = sico.text.concat(ccms_out, cgs_i32_const_hex(U64.literal(0)))
+    set ccms_out = sico.text.concat(ccms_out, cgs_local_set_hex(ccms_tag))
+    set ccms_out = sico.text.concat(ccms_out, "0b")
+    return ccms_out
   end if
   if cg_is_word(ccmh_ok_kind, "u64"):
     let ccmh_left_text = cgj_value_text(bytes, cgj_member(bytes, data, "left"))
@@ -6076,6 +6815,95 @@ function cgs_checked_mul_hex(bytes: Bytes, run: U64, instr: U64, data: U64, resu
     set ccmh_out = sico.text.concat(ccmh_out, cgs_local_set_hex(ccmh_tag))
     set ccmh_out = sico.text.concat(ccmh_out, "0b")
     return ccmh_out
+  end if
+  return "ERR:E-SH-CG-IR-EMIT"
+end function
+
+// The bytes of checked fixed-width division. Division by zero is checked
+// before the trapping instruction; signed division also checks i64::MIN / -1.
+function cgs_checked_div_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, vindex: List[U64]) returns Text:
+  let ccdh_ty = cgj_member(bytes, instr, "ty")
+  if U64.equal(ccdh_ty, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  let ccdh_ty_data = cgj_member(bytes, ccdh_ty, "data")
+  if U64.equal(ccdh_ty_data, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  let ccdh_ok = cgj_member(bytes, ccdh_ty_data, "ok")
+  if U64.equal(ccdh_ok, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  let ccdh_ok_kind = cgj_ident_text(bytes, cgj_member(bytes, ccdh_ok, "kind"))
+  let ccdh_result_slots = cgs_type_slots(bytes, ccdh_ty)
+  if U64.equal(ccdh_result_slots, U64.literal(2)):
+    let ccdh_layout_ok = U64.literal(1)
+  else:
+    return "ERR:E-SH-CG-IR-EMIT"
+  end if
+  let ccdh_left_text = cgj_value_text(bytes, cgj_member(bytes, data, "left"))
+  let ccdh_right_text = cgj_value_text(bytes, cgj_member(bytes, data, "right"))
+  let ccdh_left_slot = cgs_value_slot(vindex, ccdh_left_text)
+  let ccdh_right_slot = cgs_value_slot(vindex, ccdh_right_text)
+  if U64.equal(ccdh_left_slot, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  if U64.equal(ccdh_right_slot, U64.literal(0)):
+    return "ERR:E-SH-CG-IR-PLAN"
+  end if
+  let ccdh_left_local = cgs_sub(ccdh_left_slot, U64.literal(1))
+  let ccdh_right_local = cgs_sub(ccdh_right_slot, U64.literal(1))
+  let ccdh_tag = result0
+  let ccdh_payload = cgs_add(result0, U64.literal(1))
+  if cg_is_word(ccdh_ok_kind, "i64"):
+    let ccds_out = cgs_local_get_hex(ccdh_right_local)
+    set ccds_out = sico.text.concat(ccds_out, "50")
+    set ccds_out = sico.text.concat(ccds_out, "0440")
+    set ccds_out = sico.text.concat(ccds_out, cgs_i32_const_hex(U64.literal(1)))
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_set_hex(ccdh_tag))
+    set ccds_out = sico.text.concat(ccds_out, cgs_i64_const_hex(U64.literal(2)))
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_set_hex(ccdh_payload))
+    set ccds_out = sico.text.concat(ccds_out, "05")
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_get_hex(ccdh_left_local))
+    set ccds_out = sico.text.concat(ccds_out, sico.text.concat("42", cgs_sleb_neg_hex(U64.literal(9223372036854775808))))
+    set ccds_out = sico.text.concat(ccds_out, "51")
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_get_hex(ccdh_right_local))
+    set ccds_out = sico.text.concat(ccds_out, sico.text.concat("42", cgs_sleb_neg_hex(U64.literal(1))))
+    set ccds_out = sico.text.concat(ccds_out, "51")
+    set ccds_out = sico.text.concat(ccds_out, "71")
+    set ccds_out = sico.text.concat(ccds_out, "0440")
+    set ccds_out = sico.text.concat(ccds_out, cgs_i32_const_hex(U64.literal(1)))
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_set_hex(ccdh_tag))
+    set ccds_out = sico.text.concat(ccds_out, cgs_i64_const_hex(U64.literal(0)))
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_set_hex(ccdh_payload))
+    set ccds_out = sico.text.concat(ccds_out, "05")
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_get_hex(ccdh_left_local))
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_get_hex(ccdh_right_local))
+    set ccds_out = sico.text.concat(ccds_out, "7f")
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_set_hex(ccdh_payload))
+    set ccds_out = sico.text.concat(ccds_out, cgs_i32_const_hex(U64.literal(0)))
+    set ccds_out = sico.text.concat(ccds_out, cgs_local_set_hex(ccdh_tag))
+    set ccds_out = sico.text.concat(ccds_out, "0b")
+    set ccds_out = sico.text.concat(ccds_out, "0b")
+    return ccds_out
+  end if
+  if cg_is_word(ccdh_ok_kind, "u64"):
+    let ccdu_out = cgs_local_get_hex(ccdh_right_local)
+    set ccdu_out = sico.text.concat(ccdu_out, "50")
+    set ccdu_out = sico.text.concat(ccdu_out, "0440")
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_i32_const_hex(U64.literal(1)))
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_local_set_hex(ccdh_tag))
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_i64_const_hex(U64.literal(2)))
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_local_set_hex(ccdh_payload))
+    set ccdu_out = sico.text.concat(ccdu_out, "05")
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_local_get_hex(ccdh_left_local))
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_local_get_hex(ccdh_right_local))
+    set ccdu_out = sico.text.concat(ccdu_out, "80")
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_local_set_hex(ccdh_payload))
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_i32_const_hex(U64.literal(0)))
+    set ccdu_out = sico.text.concat(ccdu_out, cgs_local_set_hex(ccdh_tag))
+    set ccdu_out = sico.text.concat(ccdu_out, "0b")
+    return ccdu_out
   end if
   return "ERR:E-SH-CG-IR-EMIT"
 end function
@@ -6547,13 +7375,10 @@ function cgs_starts_with_hex(bytes: Bytes, run: U64, instr: U64, data: U64, resu
   return cstwh_out
 end function
 
-// The bytes of the `sico.u64.to_text` intrinsic.
-//
-// The backend's `sico.u64.to_text` forwards the i64 value into the helper and
-// writes the helper's `(pointer, length)` pair into the two result slots --
-// the length first, then the pointer; the guest writes the same bytes in the
-// same order.
-function cgs_u64_to_text_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, vindex: List[U64], fn_count: U64, mask: U64) returns Text:
+// The bytes of the `sico.i64.to_text` and `sico.u64.to_text` intrinsics.
+// Both forward one scalar into their helper and store the returned
+// `(pointer, length)` pair into the two result slots.
+function cgs_to_text_hex(bytes: Bytes, run: U64, instr: U64, data: U64, result0: U64, vindex: List[U64], fn_count: U64, mask: U64, name: Text) returns Text:
   let cguth_arguments = cgj_member(bytes, data, "arguments")
   if U64.equal(cguth_arguments, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
@@ -6579,18 +7404,29 @@ function cgs_u64_to_text_hex(bytes: Bytes, run: U64, instr: U64, data: U64, resu
   if U64.equal(cguth_kind_off, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
   end if
-  if cg_is_word(cgj_ident_text(bytes, cguth_kind_off), "u64"):
-    let cguth_kind_ok = I64.literal(1)
+  let cguth_kind = cgj_ident_text(bytes, cguth_kind_off)
+  let cguth_kind_ok = I64.literal(0)
+  if cg_is_word(name, "sico.i64.to_text"):
+    if cg_is_word(cguth_kind, "i64"):
+      set cguth_kind_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
   else:
-    return "ERR:E-SH-CG-IR-EMIT"
+    if cg_is_word(cguth_kind, "u64"):
+      set cguth_kind_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-CG-IR-EMIT"
+    end if
   end if
   let cguth_result_slots = cgs_type_slots(bytes, cgj_member(bytes, instr, "ty"))
+  let cguth_result_ok = I64.literal(0)
   if U64.equal(cguth_result_slots, U64.literal(2)):
-    let cguth_result_ok = I64.literal(1)
+    set cguth_result_ok = I64.literal(1)
   else:
     return "ERR:E-SH-CG-IR-EMIT"
   end if
-  let cguth_helper = cgs_helper_index_masked(fn_count, mask, "sico.u64.to_text")
+  let cguth_helper = cgs_helper_index_masked(fn_count, mask, name)
   if U64.equal(cguth_helper, U64.literal(0)):
     return "ERR:E-SH-CG-IR-EMIT"
   end if
@@ -7027,6 +7863,10 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
   if U64.equal(cccsh_utf8, U64.literal(1)):
     set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
   end if
+  let cccsh_i64_to_text = cgs_intrinsic_present(cccsh_mask, "sico.i64.to_text")
+  if U64.equal(cccsh_i64_to_text, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
   if U64.equal(cccsh_concat, U64.literal(1)):
     set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
   end if
@@ -7050,20 +7890,56 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
   if U64.equal(cccsh_list_append, U64.literal(1)):
     set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
   end if
+  let cccsh_list_append_i64 = cgs_intrinsic_present(cccsh_mask, "sico.list.append[I64]")
+  if U64.equal(cccsh_list_append_i64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
   let cccsh_list_append_u64 = cgs_intrinsic_present(cccsh_mask, "sico.list.append[U64]")
   if U64.equal(cccsh_list_append_u64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
+  let cccsh_list_empty_i64 = cgs_intrinsic_present(cccsh_mask, "sico.list.empty[I64]")
+  if U64.equal(cccsh_list_empty_i64, U64.literal(1)):
     set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
   end if
   let cccsh_list_empty_u64 = cgs_intrinsic_present(cccsh_mask, "sico.list.empty[U64]")
   if U64.equal(cccsh_list_empty_u64, U64.literal(1)):
     set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
   end if
+  let cccsh_list_get_i64 = cgs_intrinsic_present(cccsh_mask, "sico.list.get[I64]")
+  if U64.equal(cccsh_list_get_i64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
   let cccsh_list_get_u64 = cgs_intrinsic_present(cccsh_mask, "sico.list.get[U64]")
   if U64.equal(cccsh_list_get_u64, U64.literal(1)):
     set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
   end if
+  let cccsh_list_length_i64 = cgs_intrinsic_present(cccsh_mask, "sico.list.length[I64]")
+  if U64.equal(cccsh_list_length_i64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
   let cccsh_list_length_u64 = cgs_intrinsic_present(cccsh_mask, "sico.list.length[U64]")
   if U64.equal(cccsh_list_length_u64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
+  let cccsh_list_max_i64 = cgs_intrinsic_present(cccsh_mask, "sico.list.max[I64]")
+  if U64.equal(cccsh_list_max_i64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
+  let cccsh_list_max_u64 = cgs_intrinsic_present(cccsh_mask, "sico.list.max[U64]")
+  if U64.equal(cccsh_list_max_u64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
+  let cccsh_list_min_i64 = cgs_intrinsic_present(cccsh_mask, "sico.list.min[I64]")
+  if U64.equal(cccsh_list_min_i64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
+  let cccsh_list_min_u64 = cgs_intrinsic_present(cccsh_mask, "sico.list.min[U64]")
+  if U64.equal(cccsh_list_min_u64, U64.literal(1)):
+    set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
+  end if
+  let cccsh_list_sort_i64 = cgs_intrinsic_present(cccsh_mask, "sico.list.sort[I64]")
+  if U64.equal(cccsh_list_sort_i64, U64.literal(1)):
     set cccsh_total = cgs_add(cccsh_total, U64.literal(1))
   end if
   let cccsh_map_empty = cgs_intrinsic_present(cccsh_mask, "sico.map.empty[Text,U64]")
@@ -7139,6 +8015,14 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_utf8_hex)
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_utf8_helper)
   end if
+  let cccsh_i64_to_text_helper = cg_i64_to_text_helper_body_hex(cccsh_count)
+  let cccsh_i64_to_text_len = sico.text.length(cccsh_i64_to_text_helper)
+  let cccsh_i64_to_text_size = U64.shr(cccsh_i64_to_text_len, U64.literal(1))
+  let cccsh_i64_to_text_hex = cg_leb_hex(cccsh_i64_to_text_size)
+  if U64.equal(cccsh_i64_to_text, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_i64_to_text_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_i64_to_text_helper)
+  end if
   let cccsh_list_append_helper = cg_list_append_helper_body_hex(cccsh_count)
   let cccsh_list_append_len = sico.text.length(cccsh_list_append_helper)
   let cccsh_list_append_size = U64.shr(cccsh_list_append_len, U64.literal(1))
@@ -7146,6 +8030,14 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
   if U64.equal(cccsh_list_append, U64.literal(1)):
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_append_hex)
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_append_helper)
+  end if
+  let cccsh_list_append_i64_helper = cg_list_append_scalar_helper_body_hex(cccsh_count)
+  let cccsh_list_append_i64_len = sico.text.length(cccsh_list_append_i64_helper)
+  let cccsh_list_append_i64_size = U64.shr(cccsh_list_append_i64_len, U64.literal(1))
+  let cccsh_list_append_i64_hex = cg_leb_hex(cccsh_list_append_i64_size)
+  if U64.equal(cccsh_list_append_i64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_append_i64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_append_i64_helper)
   end if
   let cccsh_list_append_u64_helper = cg_list_append_scalar_helper_body_hex(cccsh_count)
   let cccsh_list_append_u64_len = sico.text.length(cccsh_list_append_u64_helper)
@@ -7155,6 +8047,14 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_append_u64_hex)
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_append_u64_helper)
   end if
+  let cccsh_list_empty_i64_helper = cg_collection_empty_helper_body_hex()
+  let cccsh_list_empty_i64_len = sico.text.length(cccsh_list_empty_i64_helper)
+  let cccsh_list_empty_i64_size = U64.shr(cccsh_list_empty_i64_len, U64.literal(1))
+  let cccsh_list_empty_i64_hex = cg_leb_hex(cccsh_list_empty_i64_size)
+  if U64.equal(cccsh_list_empty_i64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_empty_i64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_empty_i64_helper)
+  end if
   let cccsh_list_empty_u64_helper = cg_collection_empty_helper_body_hex()
   let cccsh_list_empty_u64_len = sico.text.length(cccsh_list_empty_u64_helper)
   let cccsh_list_empty_u64_size = U64.shr(cccsh_list_empty_u64_len, U64.literal(1))
@@ -7162,6 +8062,14 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
   if U64.equal(cccsh_list_empty_u64, U64.literal(1)):
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_empty_u64_hex)
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_empty_u64_helper)
+  end if
+  let cccsh_list_get_i64_helper = cg_list_get_scalar_helper_body_hex()
+  let cccsh_list_get_i64_len = sico.text.length(cccsh_list_get_i64_helper)
+  let cccsh_list_get_i64_size = U64.shr(cccsh_list_get_i64_len, U64.literal(1))
+  let cccsh_list_get_i64_hex = cg_leb_hex(cccsh_list_get_i64_size)
+  if U64.equal(cccsh_list_get_i64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_get_i64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_get_i64_helper)
   end if
   let cccsh_list_get_u64_helper = cg_list_get_scalar_helper_body_hex()
   let cccsh_list_get_u64_len = sico.text.length(cccsh_list_get_u64_helper)
@@ -7171,6 +8079,14 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_get_u64_hex)
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_get_u64_helper)
   end if
+  let cccsh_list_length_i64_helper = cg_list_length_helper_body_hex()
+  let cccsh_list_length_i64_len = sico.text.length(cccsh_list_length_i64_helper)
+  let cccsh_list_length_i64_size = U64.shr(cccsh_list_length_i64_len, U64.literal(1))
+  let cccsh_list_length_i64_hex = cg_leb_hex(cccsh_list_length_i64_size)
+  if U64.equal(cccsh_list_length_i64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_length_i64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_length_i64_helper)
+  end if
   let cccsh_list_length_u64_helper = cg_list_length_helper_body_hex()
   let cccsh_list_length_u64_len = sico.text.length(cccsh_list_length_u64_helper)
   let cccsh_list_length_u64_size = U64.shr(cccsh_list_length_u64_len, U64.literal(1))
@@ -7178,6 +8094,46 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
   if U64.equal(cccsh_list_length_u64, U64.literal(1)):
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_length_u64_hex)
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_length_u64_helper)
+  end if
+  let cccsh_list_max_i64_helper = cg_list_max_i64_helper_body_hex()
+  let cccsh_list_max_i64_len = sico.text.length(cccsh_list_max_i64_helper)
+  let cccsh_list_max_i64_size = U64.shr(cccsh_list_max_i64_len, U64.literal(1))
+  let cccsh_list_max_i64_hex = cg_leb_hex(cccsh_list_max_i64_size)
+  if U64.equal(cccsh_list_max_i64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_max_i64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_max_i64_helper)
+  end if
+  let cccsh_list_max_u64_helper = cg_list_max_u64_helper_body_hex()
+  let cccsh_list_max_u64_len = sico.text.length(cccsh_list_max_u64_helper)
+  let cccsh_list_max_u64_size = U64.shr(cccsh_list_max_u64_len, U64.literal(1))
+  let cccsh_list_max_u64_hex = cg_leb_hex(cccsh_list_max_u64_size)
+  if U64.equal(cccsh_list_max_u64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_max_u64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_max_u64_helper)
+  end if
+  let cccsh_list_min_i64_helper = cg_list_min_i64_helper_body_hex()
+  let cccsh_list_min_i64_len = sico.text.length(cccsh_list_min_i64_helper)
+  let cccsh_list_min_i64_size = U64.shr(cccsh_list_min_i64_len, U64.literal(1))
+  let cccsh_list_min_i64_hex = cg_leb_hex(cccsh_list_min_i64_size)
+  if U64.equal(cccsh_list_min_i64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_min_i64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_min_i64_helper)
+  end if
+  let cccsh_list_min_u64_helper = cg_list_min_u64_helper_body_hex()
+  let cccsh_list_min_u64_len = sico.text.length(cccsh_list_min_u64_helper)
+  let cccsh_list_min_u64_size = U64.shr(cccsh_list_min_u64_len, U64.literal(1))
+  let cccsh_list_min_u64_hex = cg_leb_hex(cccsh_list_min_u64_size)
+  if U64.equal(cccsh_list_min_u64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_min_u64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_min_u64_helper)
+  end if
+  let cccsh_list_sort_i64_helper = cg_list_sort_i64_helper_body_hex(cccsh_count)
+  let cccsh_list_sort_i64_len = sico.text.length(cccsh_list_sort_i64_helper)
+  let cccsh_list_sort_i64_size = U64.shr(cccsh_list_sort_i64_len, U64.literal(1))
+  let cccsh_list_sort_i64_hex = cg_leb_hex(cccsh_list_sort_i64_size)
+  if U64.equal(cccsh_list_sort_i64, U64.literal(1)):
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_sort_i64_hex)
+    set cccsh_parts = sico.list.append(cccsh_parts, cccsh_list_sort_i64_helper)
   end if
   let cccsh_map_empty_helper = cg_collection_empty_helper_body_hex()
   let cccsh_map_empty_len = sico.text.length(cccsh_map_empty_helper)

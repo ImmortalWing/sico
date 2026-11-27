@@ -1,5 +1,9 @@
 # Sico audited roadmap
 
+> - updated: 2026-11-27 (STEP-0660：修复 E2029 对顺序同名 `for` 重绑定的误报，语义 16/16、真实 runner `for-loop-collections` 通过；235 条重放 verdict 235/235、accepted 42/42。新增不覆盖 v0 的 `script-build-corpus-v1.json`：42 个组件双构建一致并全部过 wasmparser 0.253.0；v0→v1 accepted SHA 42/42 不同，严格冻结口径仍 0/42，M22 still NO-GO。)
+> - updated: 2026-11-27 (STEP-0658：M22 straight-environment 返回/字面量/调用 pack 能力闭环；完整 parser 89.92 s 逐字节通过，串行回归 254/2/13（两红=重冻结前旧账本）。117 组全量实测后重冻结 473 站：99 component-equal / 349 FuelExhausted / 25 closure-too-large、pending=0，重建后结构测试通过。W3-b 42 条最新实测 11 guest↔Rust 全等但 frozen-drift / 30 guest-domain / 1 Rust E2029，严格仍 0/42；冻结 manifest 未改，M22 still NO-GO。)
+> - updated: 2026-11-25 (STEP-0655：M22 整份 parser canonical IR 在原限额下闭合；split-driver 与 Rust oracle 共 10,084,963 B 逐字节等同。完整 selfhost 回归 216 passed / 2 failed / 11 ignored，两项失败仅为账本行号与新站点待测；full-parser 两项均通过，格式化重建后定向回归全绿。仅 IR 轴，W3-b 严格仍 0/42，M22 still NO-GO。)
+> - updated: 2026-11-24 (STEP-0654：M22 W3-b `checked-mul-div` canonical IR 与 7,253 B Component 逐字节等同；42 条 accepted 中 4 条 guest↔Rust 全等且 validator 接受，但冻结摘要 42/42 drift，严格仍 0/42；37 条 guest-domain、1 条 Rust E2029；417 站 match 账本刷新后固件子集通过，完整回归余 4 红。门状态不变，M22 still NO-GO。)
 > - updated: 2026-11-19 (STEP-0627 M22 审计报告隐藏问题落地：C1–C4 + A1/A2/A4/A5 + B1 落地并验证；A3 owner 裁定不做；B2 测量完成（`scalar_ir` 闭包 canonical IR 9,102,533 B = 8.68 MiB > 8 MiB stdout 上限，唯一补救 = 紧凑 IR 传输待 owner 裁决，未上调限额）；match-site ledger 重冻结 405→406、emitter-vocabulary 刷新 sites=342。门状态一律未变，M22 still NO-GO.)
 > - updated: 2026-09-28 (STEP-0310 exact-SHA CI adjudication: STEP-0300 f2fd7fc and STEP-0301–0305 8bee75b success; STEP-0306–0309 still local only. Formatter canary 29/30, `main` / SCICOND. Seven-gate M22 exit review NO-GO; R3 stall count 0; parallel origin/dev history unmerged.)
 > - previous update: 2026-09-24 (STEP-0263: M26 registered per owner directive — PDF document processing: structural reading, merge, rotate as a versioned package, plus a GUI PDF tool authored over the Sico-language native UI library; no STEP numbers reserved)
@@ -332,6 +336,8 @@ M10–M12 之所以在此时推进内部基建，是因为 production domain/ide
 执行计划：[`M21 developer experience, standard-library batch 2 and ecosystem activation`](./plans/M21-developer-experience-and-stdlib.md)。
 
 ## M22: Compiler self-host track（in-progress; entry satisfied 2026-09-14）
+
+2026-11-27（STEP-0660）：修复 E2029 对顺序同名 `for` 重绑定的误报；语义 16/16、真实 runner `for-loop-collections` 通过，235 条语料 verdict 235/235 一致。新增版本化 `script-build-corpus-v1.json`（235 条 / 42 accepted / 193 refused），42 个 accepted 组件双构建一致且全部通过 wasmparser 0.253.0；v0 保留未改，v0→v1 accepted SHA 42/42 不同。v1 是本机版本化基线，不自动取代 W3-b 的冻结判据；严格口径仍 0/42，门状态不变，M22 still NO-GO。[STEP-0660](./steps/STEP-0660-m22-e2029-rebind-and-versioned-corpus-baseline.md)
 审查与重排（2026-10-26，STEP-0547）：全量复核 54 个 STEP 后的结论是**瓶颈在装配策略而非形状覆盖**——`selfhost/codegen.sico` 的 512 处 `sico.text.concat`（461 处自左折叠）（hex 文本）使输出 N 字节需 O(N²) 拷贝，而 STEP-0516 的「1 MiB 可行」只对「一次 concat 两个既有大操作数」成立（S1/S2 实测上限 128 KiB / 256 KiB）；0544–0546 三片都在修查表，396 站点 verdict 逐条未变（32/140/5/219）。执行顺序改为 P0 尺度预检 → P1 装配重写 → P2 批量复算（夹具上限 64 fn/256 KiB → 128 fn/1 MiB）→ P3–P6，含 D1/D2 决策门与 G1–G6 治理项（§10 入库、退役两棵 scratch 树、STEP 号并集登记、电池三坑、CI 20 ms 抖动、handoff 索引化）。见 [`m22-review-2026-10-26.md`](./reports/m22-review-2026-10-26.md)、[`STEP-0547`](./steps/STEP-0547-m22-review-and-execution-replan.md) 与 `AGENTS.md` §10.1.3。**门状态一律未变，M22 still NO-GO。**　**P0（2026-10-26，STEP-0548）已把该判读落成实测**：分片 `sico.list.append` + 一次 `sico.text.join` 产出 1 MiB 只用 **42,474,275 fuel（限额的 0.0053%）/ 38 ms**，growth **1.21×–1.31×**，而 S1 在 256 KiB、S2 在 384 KiB 仍撞 arena ⇒ **装配墙有 shipped 线性解法、P1 获准**；**B 侧（每指令 IR 重扫）未动**，故七门状态一律不变。　**P2（2026-10-28，STEP-0550）把夹具闭包上限 64 fn / 256 KiB 放开到 256 fn / 1 MiB**（预检实测最大闭包 164 fn / 1,027,015 B，旧上限跳过 25 组 / 219 站点），**396 站点首次全部开测**：95 组重测 6,259.78 s ⇒ 组级 29 全等 / 63 `FuelExhausted` / 2 refused / 1 个 `stdout exceeds 8 MiB` trap；逐站 32 全等 / 5 refused / 335 `FuelExhausted` / 24 个 8 MiB trap，原 219 跳过中 195 落进 fuel、24 落进 8 MiB 上限，**回绿 0 / 364 = 0%** ⇒ **D2 = 结构性**（B 路 IR 重扫是墙，下一步 B2 建索引）。
 值索引（2026-10-28，STEP-0551）：`selfhost/codegen.sico` 为每个函数建一次 stride-2 值索引（`2k` = 值 id `k` 的槽号、`2k+1` = 类型偏移，poison 语义逐条复刻旧重扫），`cgs_value_slot`/`cgs_value_ty` 由逐操作数重扫改为 O(1) 查表，两个发射根的块/指令遍历改游标，并新增 canonical id 前置门（稀疏/重排/前导零 ⇒ `ERR:E-SH-CG-IR-EMIT`）。95 组 6,040.99 s 复算：**回绿 4 / 364 = 1.10%**（`parser.sico:fixed_literal_const_segment`，全部来自既有 140 个 `FuelExhausted`；P2 新开测的 195 个 **0 回绿**），既有 32 个全等站点 `component_sha256` 全同、无站点退化，组件轴 **32 → 36 / 396**。残差可数：`cgj_array_item` 仍 88 处（45 处在循环内）、`cgs_module_has_intrinsic`/`cgs_function_position`/`cgs_run_index` 每调用走全模块 ⇒ 下一刀 **B3**。[STEP-0551](./steps/STEP-0551-m22-w2-b2-value-slot-index.md)
 装配改写（2026-10-26，STEP-0549）：四个随程序规模升维的自左折叠（`cgj_string_hex` 每字面量字节、`cgs_function_instr_hex` 每指令、`cgs_data_hex` 每字面量、`cgs_core_code_hex` 每函数体）改为分片列表 + 边界一次 `sico.text.join`，43 处自折叠消除、`sico.text.concat` 引用 512→468；64 KiB 字面量的组件由 `unreachable` trap 变为与 Rust 后端逐字节相等（16/64/256 KiB 阶梯，256 KiB = 263,196 B），段数固定的 `cg_component_hex`/`cg_core_module_hex` 保持原样。B 墙（逐指令 IR 重扫）未动 ⇒ 140 站点与 396 账本不变，由 P2 复算。[STEP-0549](./steps/STEP-0549-m22-w2-p1-assembly-rewrite.md)
@@ -520,37 +526,25 @@ M14 application-ready language
 M15 Web/UI        M16 Native Automation
                            |
                            v
-                 M17 Vision/Model packages
-       \                   /
-        v                 v
-M18 applications/pilots
-          |
-          v
-M19 production engineering
-          |
-          v
-M20 cross-platform, language v1, completion audit
-          |
-          v
-M21 DX/stdlib batch 2 ──→ M22 compiler self-host R-phase
-                            ├─ S7 GO ────────┐
-                            └─ R3 stop-loss ──┤→ M23 language v1 batch 3
-
-M16 GO + M17 gate 1 + M7 boundary ─────────────→ M24 vision/native GUI pilot
-                                                (independent of M22/M23)
-
-M23 batch 3 GO + M24 native converter GO + M19 release gates
-                         ↓
+                 M24 native UI library mechanism
+                           |
+M19 production engineering ──┤
+M20 platform/language audit ───┤
+M21 DX/stdlib batch 2 ─────────┤
+                              v
+M22 compiler self-host ──→ M23 language v1 batch 3
+(S7 GO or registered R3     (Route A / Route B)
+ stop-loss; not self-host GO)
+                              |
+                              v
                M25 v1.0 release verdict
                + separate project §13 verdict
-                         ↓
-               M26 PDF package and native GUI
-               (GUI also depends on versioned M24 native UI library)
+
+External projects (PRJ-xxxx; not M25 release gates):
+M17 vision packages / M18 applications / M24 GUI converter / M26 PDF tools
 ```
 
-STEP-0279 审查明确：M24 可先于 M23 收口，但 M25 的 v1.0 发布 GO 等待两者的
-内部产品 gate 均 GO；M22 R3 止损只是 M23 Route B 入口和 M22 NO-GO 登记。
-M26 排在 M25 后；发布后 UI 增补以新版本和兼容性语料承载。
+STEP-0279 审查明确：M24 可先于 M23 收口，但 M25 的 v1.0 发布 GO 等待 M23 语言批与 M24 原生 UI 库机制的内部 gate 均 GO；M22 R3 止损只是 M23 Route B 入口和 M22 NO-GO 登记，不是自举 GO。2026-11-19 owner 裁决将 M17 vision 包、M18/M24 GUI 转换器与 M26 PDF 工具移出里程碑发布链，改由独立 `PRJ-xxxx` 项目承载。
 
 ## Immediate dependency chain
 

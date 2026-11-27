@@ -71,7 +71,10 @@ fn a_provenance_budget_narrows_the_effective_memory_ceiling() {
         "/../sico-package/tests/fixtures/provenance/model-fixture.provenance.json"
     )))
     .expect("manifest is utf-8")
-    .replace("\"max_memory_bytes\": 2214592512", "\"max_memory_bytes\": 1048576");
+    .replace(
+        "\"max_memory_bytes\": 2214592512",
+        "\"max_memory_bytes\": 1048576",
+    );
     let source = SourceFile::from_text(
         SourceId::new(7),
         "main.sico",

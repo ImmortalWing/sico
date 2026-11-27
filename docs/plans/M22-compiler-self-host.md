@@ -263,7 +263,7 @@ Route B under [the replan](./M22-M26-route-replan-v1.md) §3.
 | S 内被调用的宿主内建 | **20 个族**（`text.concat` 2,882 次最多） | `selfhost/*.sico` 全文统计 |
 | guest 已闭合的内建 | **1 个**（`sico.bytes.length`，单实参 `Bytes`，**2 个位置**：return 位置 + **let 绑定位置**） | STEP-0512 §5.1 / STEP-0515 §5.1 |
 | guest 已发射过的最大组件 | **1,025 B** | STEP-0513 新钉 `sico_codegen_guest_emits_the_host_call_component_byte_exactly` |
-| 冻结语料 | **37 accepted / 178 refused**（共 215 条） | `selfhost/script-build-corpus-v0.json` |
+| 冻结语料 | **42 accepted / 193 refused**（共 235 条；37/178/215 为 STEP-0220 历史快照） | v0：`selfhost/script-build-corpus-v0.json`；STEP-0660 新增本地版本化基线 v1：`selfhost/script-build-corpus-v1.json`（不覆盖 v0、不自动改变 W3-b 判据） |
 | 178 条拒绝的诊断分布 | LEXICAL **116** / SCRIPT_ABI **28** / 散码 **34**（约 20 个不同 E 码） | 同上 |
 | 当前门状态 | 门 1/5/6 GO、门 2 PARTIAL、门 3 NO-GO、门 4 与门 7 不得沿用 GO | [`m22-exit-audit-2026-10-25`](../reports/m22-exit-audit-2026-10-25.md) |
 
@@ -281,7 +281,7 @@ Route B under [the replan](./M22-M26-route-replan-v1.md) §3.
 
 | 编号 | 决定 | 理由 / 约束 |
 |---|---|---|
-| **D4** | **组件级 canary 次序冻结为** `formatter.sico 组件级 → 37 条 accepted 语料组件级差分 → 完整 bundle 组件级 → ADR-0015 harness` = **先广度后尺度**；登记为 **[ADR-0016 A1](../adr/ADR-0016-selfhost-soa-compilation-unit-v0.md)**，STEP-0486 §2.4 已加对齐注记（原句保留） | `formatter.sico` 的 IR 面已字节全等 ⇒ 其组件级失配可单独归因于 codegen；bundle 同时含尺度与全表面，是最贵梯级故最后。**阻断纪律不变**（早梯级 refusal/trap 阻断后梯级完成声明） |
+| **D4** | **组件级 canary 次序冻结为** `formatter.sico 组件级 → accepted 语料组件级差分 → 完整 bundle 组件级 → ADR-0015 harness` = **先广度后尺度**；登记为 **[ADR-0016 A1](../adr/ADR-0016-selfhost-soa-compilation-unit-v0.md)**，STEP-0486 §2.4 已加对齐注记（原句保留）。**2026-11-24 口径同步**：ADR 冻结时的 37 条 accepted 是历史快照，当前冻结文件为 42 条；次序与逐条判据不变 | `formatter.sico` 的 IR 面已字节全等 ⇒ 其组件级失配可单独归因于 codegen；bundle 同时含尺度与全表面，是最贵梯级故最后。**阻断纪律不变**（早梯级 refusal/trap 阻断后梯级完成声明） |
 | **D5** | **W1 探针组件不进 `selfhost/`**，放 runner 测试侧的独立 fixture（建议 `runner/sico-runner/tests/fixtures/`），由 Rust 后端单独编译 | 放进 `selfhost/` 会改变冻结源集 S ⇒ 扰动 `A = R(S)` 的基线字节；探针测的是 runtime/限额行为，本就在问题域外。**探针组件不得进入 A/B/C 链** |
 | **D6** | **W1 判读阈值**（见 §3.3.4 表） | 无阈值则判读靠感觉；量化后"可行/临界/不可行"可复现 |
 | **D7** | **不可行分支的方案优先级**：②组件输出改**二进制通道**（不经 hex） > ①guest codegen 改**流式/分块发射** > ④提高限额 | 先降表示成本，再改算法，最后才加限额（限额是最后手段且需 host 内存支撑） |
@@ -301,7 +301,7 @@ Route B under [the replan](./M22-M26-route-replan-v1.md) §3.
 |---|---|---|---|---|
 | S5-W1 | 1 MB 级发射的规模可行性测量（纯测量） | — | 给出 1 MiB 输出的 (wall, fuel, 峰值内存) 与增长曲线；判读为可行/临界/不可行三档之一 | 不推进任何门 |
 | S5-W2 | 20 个宿主内建族的逐字节编解码 | W1 判读为可行或临界 | 每族：canonical IR 逐字节等同 **且** 整组件逐字节等同 **且** 过真实 `wasmparser::Validator` | 门 2 主体 |
-| S5-W3 | **组件级广度 rung**：`formatter.sico` 组件级 → 37 条 accepted 语料组件级差分 | W2 覆盖对应族 | `formatter.sico` 组件逐字节等同；每条语料 == Rust 生产输出 == 冻结 `component_sha256` | 门 2 |
+| S5-W3 | **组件级广度 rung**：`formatter.sico` 组件级 → 当前 42 条 accepted 语料组件级差分（37 条为历史快照） | W2 覆盖对应族 | `formatter.sico` 组件逐字节等同；每条语料 == Rust 生产输出 == 冻结 `component_sha256` | 门 2 |
 | S5-W4 | 178 条拒绝的一致性 | W2/W3 稳定 | (verdict, diagnostic id, span) 三元组逐条一致 | 门 2 |
 | S5-W5 | **组件级尺度 rung**：完整 self-host bundle（5 文件）+ 9 文件全集组件级全等 | W2/W3/W4 | bundle 组件 ≈ 1,024,613 B 逐字节等同 | 门 2 收尾 |
 | S5-W6 | ADR-0015 自举闭环（`A == B == C` + `.sapp` + 预算 + 证据清单） | W5 | 三阶段字节全等 + M7 包链 + hostile 语料 fail-closed + 预算实测 | 门 3 |
@@ -312,8 +312,8 @@ Route B under [the replan](./M22-M26-route-replan-v1.md) §3.
 | canary 梯级 | 本阶梯位置 | 当前状态 |
 |---|---|---|
 | 六个既有标量 IR 形状 | W2 之前已闭合（STEP-0222–0240 线） | 已闭合 |
-| `formatter.sico` 组件级 | **W3-a** | 未开始（IR 面 30/30 CLOSED，组件面未做） |
-| 37 条 accepted Script 语料组件级 | **W3-b** | 未开始 |
+| `formatter.sico` 组件级 | **W3-a** | 已闭合（STEP-0626：逐字节等同 + validator pass） |
+| 当前 42 条 accepted Script 语料组件级 | **W3-b** | 进行中；STEP-0658 最新工件实测 11/42 guest↔Rust 字节全等且 validator 接受，但 0/42 满足 v0 冻结摘要；30 条 guest 前端拒、1 条 Rust E2029 已由 STEP-0660 修复；STEP-0660 另建 v1 本地基线，v0→v1 accepted SHA 42/42 不同，不得静默替换冻结判据 |
 | 完整 self-host source bundle 组件级 | **W5** | 未开始（≈1.02 MB） |
 | ADR-0015 闭合 harness | **W6** | 未开始 |
 
@@ -419,7 +419,7 @@ Route B under [the replan](./M22-M26-route-replan-v1.md) §3.
 
 **支持面登记（D15）**：每族闭合时同步更新"族 × (名字 / 实参个数 / 实参类型 / 结果槽数 / 语料覆盖 / 未覆盖形状)"表；门 7 之前汇总为 `docs/reports/m22-support-surface-*.md`。
 
-#### 3.3.6 S5-W3：组件级广度 rung（`formatter.sico` 组件级 → 37 条 accepted 语料组件级差分）
+#### 3.3.6 S5-W3：组件级广度 rung（`formatter.sico` 组件级 → 当前 42 条 accepted 语料组件级差分）
 
 **W3-a：`formatter.sico` 组件级**（对应 canary 梯级 2）
 
@@ -430,16 +430,26 @@ Route B under [the replan](./M22-M26-route-replan-v1.md) §3.
 
 > **状态注记（2026-11-08 addendum；同日 STEP-0612 scoping 订正）**：W3-a 组件面已由 **STEP-0608**（仅测量片）实测被 `sico.bytes.is_utf8` 用作 `if` 条件挡住（`ERR:E-SH-CG-IR-EMIT`，~0.03% fuel，与燃料墙正交）；**STEP-0610** 已落地 `is_utf8` 发射器臂（`selfhost/codegen.sico` +71/−0，新函数 `cgs_is_utf8_hex` + `cgs_intrinsic_hex` 一行分派）。**STEP-0612（只读侦察片）订正了 STEP-0610 的初步再定性**：multi-block-`run` 缺口**不是「双侧共享」**——STEP-0608 日志早已记录 **oracle 对整份 `formatter.sico` 发射成功（`oracle_bytes=28459`）**；`stdlib helper layout` 拒绝是 STEP-0610 手写 fixture 缺 `is_utf8→utf8_decode` helper 依赖（`helper_dependencies` 无该条目）的伪信号。oracle 侧 multi-block `run` 语义已存在（`compile_function:1691-1748` dispatcher 循环、`compile_terminator:2263-2323` 含 `Branch`、`emit_script_return:3373-3463` 逐 return 点各发一份），契约文档 §4/§6 无「run 必须单块」条款 ⇒ **W3-a = guest-only 既有契约内实现缺口，不需要 RFC/ADR，不属 owner 级设计决策点（原表述作废）**。guest 侧 4 具名挡点（`cgs_result_return_hex:4798-4800` 多块硬拒 / `cgs_run_return_value:4388-4417` 只读块 0 / `cgs_block_terminator_hex:6630-6632` run 终止子一律拒 / `cgs_run_instr_hex:4121-4128` `terms=0` 无收口），切片规划 = O1（oracle 1 行 helper 卫生，可并入 G1）→ G1（guest 最小多块 `if+两臂 return`）→ G2（formatter 实形 2 分支+3 return）→ G3（W3-a 收口），预计 3–4 片；主风险 = 自举形状前沿。**杠杆补充（STEP-0612 coordinator 补测）**：W3-b 语料 `script-build-corpus-v0.json` 当前 235 条（accepted 42），其中 **37 条含控制流 ⇒ G1–G3 同时解锁 W3-a 与 W3-b 主体**；登记「37/178」为 STEP-0220 冻结时点数，W3-b/W4 开工前须按当前文件重计。**W3-a 仍 open，未翻任何门**。措辞取下界，不宣布完成。
 
-**W3-b：37 条 accepted 语料的组件级差分**（对应 canary 梯级 3）
+> **2026-11-24 状态订正**：上段「W3-a 仍 open」是 2026-11-08 的历史快照。**[`STEP-0626`](../steps/STEP-0626-m22-w3a-formatter-component-closure-and-hidden-issues-audit.md) 已关闭 W3-a**：整份 `formatter.sico` 组件 28,459 B，guest 与 Rust 生产输出逐字节等同并通过真实 `wasmparser::Validator`。本节当前状态以该 STEP 与 §3.3.3 canary 表为准；旧注记保留供追溯，不再作为开放项。
+
+**W3-b：当前 42 条 accepted 语料的组件级差分**（对应 canary 梯级 3；37 条为 STEP-0220 历史快照）
 
 冻结事实：`selfhost/script-build-corpus-v0.json` 已冻结每条的 `component_sha256` 与 `component_reproducible`。
 
 | 组 | 内容 | 条数 | 难点 |
 |---|---|---|---|
-| G1 | 端到端家族（bit-ops、block-solver、capability-state-machine、checked-mul-div、control-flow-counter、error-propagation、for-loop×3、infix-equality、list-i64-family、list-i64-sort、list-numeric、map-keys-traversal、map-set-frequency、prng-xorshift、recursion×2、stdlib-batch2、stream-transform、modules-report/main） | 20 | `block-solver.sico` 1,280 行 = 单条最大；覆盖 for/while/match/record/list/map/checked 算术 |
-| G2 | 脚本 ABI 家族（script-echo、script-args-echo、script-file-transform、script-fs-escape、script-http-request、script-http2-request、script-json-filter、script-reject、script-stream×4、script-task×3、script-word-count） | 17 | 拉进 stream / task / http / fs 宿主能力面 ⇒ **难度最高，排最后** |
+| G1 | 端到端家族（bit-ops、block-solver、capability-state-machine、checked-mul-div、control-flow-counter、error-propagation、for-loop×3、infix-equality、list-i64-family、list-i64-sort、list-numeric、map-keys-traversal、map-set-frequency、prng-xorshift、recursion×2、stdlib-batch2、stream-transform、modules-report/main、record-basic、record-copy-on-write、record-list-field、record-list-of-records、record-nested） | 26 | `block-solver.sico` 1,280 行 = 单条最大；覆盖 for/while/match/record/list/map/checked 算术 |
+| G2 | 脚本 ABI 家族（script-echo、script-args-echo、script-file-transform、script-fs-escape、script-http-request、script-http2-request、script-json-filter、script-reject、script-stream×4、script-task×3、script-word-count） | 16 | 拉进 stream / task / http / fs 宿主能力面 ⇒ **难度最高，排最后** |
 
 **出口判据（每条）**：guest 发射组件 == Rust **生产输出** == 冻结 `component_sha256`；过 `wasmparser::Validator`；字节差 = 0。可按组推进，但**组内必须逐条钉住**，不得以"组内抽样"代替全量。
+
+> **2026-11-24 执行快照（STEP-0654）**：42/42 已实测；4 条（`checked-mul-div` / `script-args-echo` / `script-echo` / `script-reject`）达到 guest↔Rust 字节全等、非空且 validator 接受，但冻结摘要均不同，故严格口径仍为 **0/42**。其余 37 条为 guest 前端 typed 拒，1 条为 Rust E2029（`for-loop-collections` 的循环变量离开作用域）；42 条 frozen digest 全部 drift。`checked-mul-div.sico` 的 canonical IR 与 7,253 B Component 均已逐字节等同，是本轮新增的字节级能力，不等于 W3-b 关闭。冻结摘要漂移须 owner 裁决，验证器**不得**改写冻结 manifest。
+
+> **2026-11-25 IR 轴快照（STEP-0655）**：整份 `parser.sico` 的 split-driver canonical IR 已在全部既有限额不变下与 Rust oracle 共 **10,084,963 B** 逐字节等同。完整 `selfhost_compiler` 回归 216 passed / 2 failed / 11 ignored；两项失败仅为账本机械行号和两个新增站点未测，两个 full-parser 测试均通过。该结果只闭合 IR 轴，不证明 parser Component、W3-b、W5 或自举固定点；当前 parser 快照下 50 个受影响/新增闭包组与 W3-b 全量复测仍待完成。
+
+> **2026-11-27 执行快照（STEP-0658）**：straight-environment 的 `ok`/`error` 返回分派、`<Type>.literal` let 臂、零参数调用声明索引 pack 与空 fixed-operand sentinel 已闭环；完整 parser 最近一次 **89.92 s** 逐字节通过，`U64.bit_or`/`U64.shr` 的 IR 与 **1039 B Component** 均逐字节等同且 validator 接受。完整串行回归 **254 passed / 2 failed / 13 ignored**，两红仅为重冻结前内嵌旧账本。8 worker 对 **117 个真实闭包组**全量实测后重冻结 **473 站 / pending=0**：**99 component-equal / 349 FuelExhausted / 25 closure-too-large**；重建后结构测试通过，串行账本固件尚未完整重跑。W3-b 42 条最新全量：**11 guest↔Rust 全等但 frozen-drift / 30 guest-domain / 1 Rust E2029 / 42 digest drift / 严格 0/42**。本轮能力修复未新增 W3-b 全等语料；冻结 manifest 未改，digest drift 与 Rust E2029 留 owner 裁决。
+
+> **2026-11-27 前置修复与版本化基线（STEP-0660）**：E2029 的 `for-loop-collections` 拒绝是顺序同名 `for` 重绑定误报，不是合法作用域拒绝；活跃 for 绑定栈修复后语义 **16/16**、真实 runner 输出 `ac\nxyz\n` 通过，235 条重放 **verdict 235/235、accepted 42/42**。新增 `selfhost/script-build-corpus-v1.json`：保留同一 235 个 path，**42 accepted / 193 refused**，42 个组件双构建一致、共 **186,277 B**、全部经 wasmparser 0.253.0 接受；记录编译器 SHA `2dc39211…`、Rust 1.100.0 MSVC、源语料 SHA 与 v0 SHA `dd010497…`。**v0 未修改；v0→v1 accepted Component SHA 42/42 不同**，因此 v1 只是可复现的本机版本化基线，不自动充当 W3-b 冻结 oracle，也不表示 42 条 guest parity 已重测。严格冻结口径仍 **0/42**；独立 CI 待唯一候选 SHA 与 commit/push 授权。
 
 #### 3.3.7 S5-W4：178 条拒绝的一致性
 

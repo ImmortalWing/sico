@@ -222,3 +222,19 @@ the missing check/build alignment evidence (reproduction + fix + zero-regression
 differential) for the owner to decide whether to restate the GO or commission
 a fresh M14 exit audit. No STEP number was allocated and no shared
 `STATUS.md`/`steps/README.md` was edited (concurrent agent owns those).
+
+### 9.5 Same-name rebinding correction (STEP-0660, 2026-11-27)
+
+The first implementation stored closed for-loop names in a set. That made a
+later, independent `for` loop reuse of the same name look like a read of the
+already-closed binding: `for-loop-collections.sico` was refused at the second
+loop body even though the new binding was active. The fix keeps a stack of
+active for bindings per name, storing the shadowed outer local type. Closing a
+loop restores that outer binding, or marks the name escaped only when no outer
+binding exists. A later `let` rebind also clears a stale escaped marker.
+
+Regression pins cover sequential same-name `for` loops, `let` rebinding after a
+loop, the original read-after-end E2029 rejection, and unchanged if/while `let`
+cell behavior. The semantics suite is 16/16 and the real runner still produces
+the frozen `for-loop-collections` output. This is an implementation correction;
+it does not change D1–D5 or the loop-scoped language contract.

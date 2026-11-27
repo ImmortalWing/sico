@@ -65,8 +65,24 @@ SCHEMA = "sico.m22.match-coverage.v1"
 # guards) adds four more, so the candidate set is 416.  The W3-b bare-parameter
 # construct-field route (`construct_field_value_ir`, the `read_local` end-offset
 # guard for a bare function parameter used as a record field value) adds one
-# more, so the candidate set is 417.
-EXPECTED_SITES = 417
+# more, so the candidate set is 417.  The W3-b fixed-operand nested-close and
+# fixed-compare close-offset guards add two more, so the candidate set is 419.
+# The W3-b Result parameter-match helpers add eleven more checked_add guards;
+# fixing the sibling-match boundary recovers two older sites merged into one.
+# The W3-b numeric-list lowering routes add ten more checked_add guards.
+# The STEP-0655 record-construct `is_cfg` threading adds the
+# `construct_intrinsic_parts` / `construct_field_call_count` /
+# `construct_field_call_ir` / `construct_lowering` checked_add guards (the
+# record-construct host-call count / wrap-end offsets) plus the W3-b
+# straight-environment nested-fixed / operand / call-arguments / expression /
+# fixed-operands pack guards; the general-while terminator-block refactor moves
+# one older site into `gw_terminator_blocks`, so the candidate set is 463.
+# The W3-b checked-arithmetic operand and match-range helpers move four older
+# guards into `gw_checked_add_match_ranges` and add two operand guards plus the
+# range helper's own three guards, so the candidate set is now 464.
+# The W3-b straight-environment/call-argument/construct lowering fixes add
+# nine real checked_add guards, so the current candidate set is 473.
+EXPECTED_SITES = 473
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -115,6 +131,8 @@ def enumerate_sites() -> list[dict[str, object]]:
                 body_line = lines[index]
                 body_indent = len(body_line) - len(body_line.lstrip())
                 if body_line.strip() == "end match" and body_indent == indent:
+                    break
+                if body_line.strip() and body_indent <= indent:
                     break
                 case = CASE.match(body_line)
                 if case and (case_indent is None or body_indent == case_indent):
@@ -187,8 +205,14 @@ def load_actuals() -> dict[tuple[str, str], dict[str, str]]:
     # name (SICO_M22_MATCH_ACTUAL) so it never clobbers the whole-ledger
     # actual.json the default recompute produces.  Merge semantics are per
     # group, so a partial report refreshes only the groups it measured.
+    # The parallel driver supplies an absolute path; bare names retain the
+    # firmware's default temporary report directory.
     name = os.environ.get("SICO_M22_MATCH_ACTUAL", "actual.json")
-    report = ACTUAL.with_name(name)
+    configured = pathlib.Path(name)
+    if configured.is_absolute() or configured.parent != pathlib.Path("."):
+        report = configured
+    else:
+        report = ACTUAL.with_name(configured.name)
     if not report.exists():
         return {}
     data = json.loads(report.read_text(encoding="utf-8"))
@@ -208,10 +232,27 @@ def main() -> int:
     previous = load_ledger()
     actuals = load_actuals()
 
+    # A site can move between functions when a refactor splits a helper out of
+    # its enclosing function (e.g. the general-while terminator-block match
+    # moving into `gw_terminator_blocks`).  Its identity (path + head) survives;
+    # transfer the recorded verdict/digests when the head uniquely identifies a
+    # site that no longer sits at its old key.
+    removed = {
+        rkey: record
+        for rkey, record in previous.items()
+        if rkey not in {site_key(site) for site in sites}
+    }
+    moved_by_head: dict[str, dict[str, object]] = {}
+    for record in removed.values():
+        moved_by_head.setdefault(record["head"], record)
+
     records = []
     for number, site in enumerate(sites, start=1):
         key = site_key(site)
         old = previous.get(key, {})
+        if not old:
+            # A new key may be a moved site: transfer by unique head.
+            old = moved_by_head.get(site["head"], {})
         actual = actuals.get((str(site["path"]), str(site["function"])))
         verdict = str(old.get("verdict", "pending"))
         source_digest = str(old.get("source_sha256", ""))
@@ -259,13 +300,22 @@ def main() -> int:
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 416 candidate sites of the frozen S (the 396 of "
+            "count -- the 473 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
             "the 2 added by the STEP-0623 variant-construct leading-let scan, "
             "the 1 added by the STEP-0627 no-while general-route gate, "
-            "6 added by the 2026-11-20 guest enum-emission routes, and the 4 "
+            "6 added by the 2026-11-20 guest enum-emission routes, the 4 "
             "added by the W3-b nested-return record-construct route "
-            "gw_record_construct_rhs_packed)"
+            "gw_record_construct_rhs_packed, the 1 added by the STEP-0644 "
+            "bare-parameter construct-field value arm, the 2 added by the "
+            "W3-b fixed-operand nested-close and fixed-compare close-offset guards, "
+            "the 11 added by the W3-b Result parameter-match helpers, 2 "
+            "older sibling sites recovered by correcting the census boundary, "
+            "and the 21 added by the STEP-0655 record-construct `is_cfg` "
+            "threading / straight-environment pack guards, with the "
+            "general-while terminator-block refactor moving one older site "
+            "into `gw_terminator_blocks`, and the W3-b checked-arithmetic "
+            "operand/range helper extraction adding a net one site)"
         ),
         "sites": records,
     }
