@@ -2146,16 +2146,35 @@ impl Runner {
     }
 
     fn compile_cached(&self, bytes: &[u8]) -> Result<Component, wasmtime::Error> {
+        const COMPONENT_CACHE_CAPACITY: usize = 16;
+
         let digest: [u8; 32] = Sha256::digest(bytes).into();
+        {
+            let mut components = self
+                .components
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(position) = components.iter().position(|(key, _)| *key == digest) {
+                let entry = components.remove(position);
+                let component = entry.1.clone();
+                components.push(entry);
+                return Ok(component);
+            }
+        }
+        // Compile outside the cache mutex so concurrent cache hits are never
+        // blocked by Cranelift compilation of another component.
+        let component = Component::new(&self.engine, bytes)?;
         let mut components = self
             .components
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((_, component)) = components.iter().find(|(key, _)| *key == digest) {
-            return Ok(component.clone());
+        if let Some(position) = components.iter().position(|(key, _)| *key == digest) {
+            let entry = components.remove(position);
+            let existing = entry.1.clone();
+            components.push(entry);
+            return Ok(existing);
         }
-        let component = Component::new(&self.engine, bytes)?;
-        if components.len() == 8 {
+        if components.len() == COMPONENT_CACHE_CAPACITY {
             components.remove(0);
         }
         components.push((digest, component.clone()));

@@ -272,3 +272,9 @@ The in-process `sico-runner` (`runner/sico-runner`, built with the MSVC toolchai
 - [`ADR-0009`](../adr/ADR-0009-script-adapter-runner.md)
 - [`RFC-0012`](./RFC-0012-component-wit-boundary-v0.md)
 - [`RFC-0019`](./RFC-0019-package-cli-cache-stdio-v0.md)
+
+## Amendment (2026-11-28, owner-authorized): Decoupled Initial/Maximum Guest Linear Memory
+
+- **Decision**: Decouple the guest linear memory declaration from a fixed `min == max == 33,792` pages (2.06 GiB) to `minimum = 64` pages (4 MiB, `SCRIPT_MEMORY_BYTES = 4_194_304`) and `maximum = 33,792` pages (2.06 GiB, `SCRIPT_MAX_MEMORY_BYTES = 2_214_592_512`).
+- **Allocator invariant**: Every perm-zone allocator (`emit_alloc`, `emit_realloc`, `fs_transport_module::realloc`, `package_realloc`) grows memory on demand via `memory.grow` when an allocation crosses `memory.size * 65536`, trapping (`unreachable`, fail-closed) if `memory.grow` returns `-1` (host ceiling reached). `sico.arena.enter_scratch` grows linear memory to cover `ARENA_LIMIT` (32,768 pages) before enabling top-down scratch allocation.
+- **Host impact**: Hosts (`sico-runtime`, `sico-runner`) only need to satisfy the 4 MiB initial floor at instantiation and can enforce tight per-app `max-memory-size` ceilings without rejecting small scripts at instantiation time.

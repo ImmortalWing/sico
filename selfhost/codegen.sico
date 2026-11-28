@@ -108,7 +108,7 @@ end function
 // module functions decides how many entries they carry.
 
 function cg_core_memory_hex() returns Text:
-  return "0101808802808802"
+  return "010140808802"
 end function
 
 // The core module's global section: the arena base, the arena limit and the
@@ -128,15 +128,16 @@ end function
 // IR by `cgs_core_exports_hex`; the frozen single-function export table no
 // longer describes a module with more than one function.
 
-// Arena helper bodies, frozen by the STEP-0484 two-zone design. Re-derive
-// from crates/sico-codegen-wasm::{emit_alloc, emit_realloc,
-// emit_post_return} when the allocator changes.
+// Arena helper bodies, frozen by the STEP-0484 two-zone design + RFC-0029
+// 2026-11-28 on-demand `memory.grow` amendment. Re-derive from
+// crates/sico-codegen-wasm::{emit_alloc, emit_realloc, emit_post_return} when
+// the allocator changes.
 function cg_alloc_body_hex() returns Text:
-  return "01027f23024100470440200023014b0440000b230120006b417871210120012300490440000b2001240105230041076a4178712101200120006a22022001490440000b200223014b0440000b200224000b20010b"
+  return "01037f23024100470440200023014b0440000b230120006b417871210120012300490440000b2001240105230041076a4178712101200120006a22022001490440000b200223014b0440000b200241ffff036a41107622033f004b044020033f006b4000417f460440000b0b200224000b20010b"
 end function
 
 function cg_realloc_body_hex() returns Text:
-  return "01027f230020026a417f6a410020026b712104200420036a22052004490440000b200523014b0440000b2005240020000440200420002001200320012003491bfc0a00000b20040b"
+  return "01037f230020026a417f6a410020026b712104200420036a22052004490440000b200523014b0440000b200541ffff036a41107622063f004b044020063f006b4000417f460440000b0b2005240020000440200420002001200320012003491bfc0a00000b20040b"
 end function
 
 // The `cabi_post_run` body: the arena base restored into the first global,
@@ -150,16 +151,20 @@ end function
 // The `sico.text.concat` helper body: `(out, total) = concat(a, b)`.
 //
 // The four parameter slots are the two Text operands' (pointer, length)
-// pairs; the two declared locals are the result pointer and the result
-// length. The body is the backend's own `emit_concat` shape: the total
-// length first, then the arena allocation, then the two linear copies.
+// pairs; the five declared locals match `crates/sico-codegen-wasm::stdlib::emit_concat`:
+// empty-operand fast paths, 16-byte private-header (`SICO`/`TEXT`) in-place
+// amortized append for the latest logical version, and geometric-growth COW
+// allocation for foreign/full/stale buffers.
 function cg_concat_helper_body_hex(alloc_index: U64) returns Text:
-  let cgchbh_out = "01027f"
+  let cgchbh_out = "01057f2003450440200020010f0b2001450440200220030f0b200120036a22072001490440000b"
   let cgchbh_alloc = cg_leb_hex(alloc_index)
-  set cgchbh_out = sico.text.concat(cgchbh_out, "200120036a2205")
-  set cgchbh_out = sico.text.concat(cgchbh_out, "10")
+  set cgchbh_out = sico.text.concat(cgchbh_out, "200041104f0440200041106b2108200828020041cf86a59a05460440200828020c41d4b095a205460440")
+  set cgchbh_out = sico.text.concat(cgchbh_out, "20082802042001460440200828020820074f0440200020016a20022003fc0a000020082007360204200020070f0b0b0b0b0b")
+  set cgchbh_out = sico.text.concat(cgchbh_out, "4120210602400340200620074f0d0120064180808080044f0440200721060c020b200641017421060c000b0b")
+  set cgchbh_out = sico.text.concat(cgchbh_out, "200641106a22042006490440000b200410")
   set cgchbh_out = sico.text.concat(cgchbh_out, cgchbh_alloc)
-  set cgchbh_out = sico.text.concat(cgchbh_out, "2104200420002001fc0a0000200420016a20022003fc0a0000200420050b")
+  set cgchbh_out = sico.text.concat(cgchbh_out, "2104200441cf86a59a053602002004200736020420042006360208200441d4b095a20536020c200441106a2105")
+  set cgchbh_out = sico.text.concat(cgchbh_out, "200520002001fc0a0000200520016a20022003fc0a0000200520070b")
   return cgchbh_out
 end function
 

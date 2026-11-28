@@ -1,6 +1,8 @@
 use std::{fmt::Write as _, fs, path::Path};
 
-use sico_codegen_wasm::{CodegenError, SCRIPT_MEMORY_BYTES, compile_script_program};
+use sico_codegen_wasm::{
+    CodegenError, SCRIPT_MAX_MEMORY_BYTES, SCRIPT_MEMORY_BYTES, compile_script_program,
+};
 use sico_ir::{
     Block, BlockId, ConstructField, Function, FunctionId, Instruction, Module, Operation,
     Parameter, SourceRange, Terminator, Type, ValueId,
@@ -22,33 +24,32 @@ fn script_error_program_is_deterministic_valid_and_snapshot() {
     snapshot("script-error-component", &bytes);
 }
 
-/// STEP-0497: the guest linear memory a Component declares is the floor every
-/// execution path's effective memory ceiling has to clear.
-///
-/// The declaration is fixed — the minimum equals the maximum, so the guest
-/// memory never grows — and it is the number the Host and the package limit
-/// are both measured against. This guard pins the emitted bytes, so a change
-/// to the declared page count fails here instead of silently moving the floor
-/// under every launch path.
+/// RFC-0029 Amendment (2026-11-28, owner-authorized): every Script and
+/// package component declares a compact 4 MiB initial minimum (64 Wasm pages)
+/// and grows on demand up to the 2.06 GiB maximum (33,792 Wasm pages), so
+/// hosts can enforce tight `max-memory-size` ceilings on small scripts while
+/// large workloads (such as self-host) still grow cleanly up to `ARENA_LIMIT`.
 #[test]
 fn script_and_package_components_declare_the_same_fixed_guest_memory() {
-    assert_eq!(SCRIPT_MEMORY_BYTES, 33_792 * 65_536);
-    assert_eq!(SCRIPT_MEMORY_BYTES, 2_214_592_512);
+    assert_eq!(SCRIPT_MEMORY_BYTES, 64 * 65_536);
+    assert_eq!(SCRIPT_MEMORY_BYTES, 4_194_304);
+    assert_eq!(SCRIPT_MAX_MEMORY_BYTES, 33_792 * 65_536);
+    assert_eq!(SCRIPT_MAX_MEMORY_BYTES, 2_214_592_512);
 
     let script = compile_script_program(&echo_module()).unwrap();
     let script_memories = declared_guest_memory(&script);
     assert_eq!(
         script_memories,
-        vec![(33_792, Some(33_792))],
-        "a Script program component declares exactly one fixed guest memory"
+        vec![(64, Some(33_792))],
+        "a Script program component declares a 4 MiB initial minimum and 2.06 GiB maximum"
     );
 
     let package = sico_codegen_wasm::package_builder::csv_package();
     let package_memories = declared_guest_memory(&package);
     assert_eq!(
         package_memories,
-        vec![(33_792, Some(33_792))],
-        "a package component declares exactly one fixed guest memory"
+        vec![(64, Some(33_792))],
+        "a package component declares the same 4 MiB initial minimum and 2.06 GiB maximum"
     );
 }
 

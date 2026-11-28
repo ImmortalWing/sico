@@ -145,7 +145,7 @@ impl HttpEngine {
     /// Releases one in-flight slot from an owned streaming participant
     /// (response body or upload pipe) at its terminal state.
     fn release_in_flight(counter: &std::sync::atomic::AtomicUsize) {
-        let _ = counter.fetch_update(
+        let _ = counter.try_update(
             std::sync::atomic::Ordering::SeqCst,
             std::sync::atomic::Ordering::SeqCst,
             |current| Some(current.saturating_sub(1)),
@@ -824,7 +824,7 @@ impl ResponseBody {
     }
 
     fn release_slot(in_flight: &std::sync::atomic::AtomicUsize) {
-        let _ = in_flight.fetch_update(
+        let _ = in_flight.try_update(
             std::sync::atomic::Ordering::SeqCst,
             std::sync::atomic::Ordering::SeqCst,
             |current| Some(current.saturating_sub(1)),

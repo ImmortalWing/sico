@@ -19,19 +19,15 @@
 //! which is what lets the corpus in `tests/layout_corpus.rs` hash them across
 //! processes (mirroring the frame and event corpora).
 //!
-//! # Divergence from the renderer's internal layout
+//! # Single layout source of truth (the D2 unification)
 //!
-//! The offscreen renderer (`render/win.rs::place`) uses **degenerate** cells
-//! for containers: `natural_size(Root | Column | Row)` is `(0.0, 0.0)`, so a
-//! container's own box is 0×0 and a sibling after it would be placed with no
-//! room (a latent overlap for two sibling containers that the frozen frame
-//! corpus does not exercise). The hit-test layout here instead gives every
-//! container its **true content extent** (the union of its children), because
-//! "the point is in the container but in no child" must resolve to the
-//! container. The root additionally covers the **whole client area** so a
-//! click in the window padding resolves to the root, and a click outside the
-//! client resolves to [`Hit::Miss`]. This is a deliberate, documented
-//! divergence: the renderer's drawing cells are not the hit-testing regions.
+//! Both the offscreen Direct2D renderer (`render/win.rs`) and the runner's
+//! point→handle hit-testing consume [`compute`] directly. Every container gets
+//! its **true content extent** (the union of its children), and the root covers
+//! the **whole client area** so a click in the window padding resolves to the
+//! root while a click outside the client resolves to [`Hit::Miss`]. Sharing
+//! this single pure pass guarantees that drawn rectangles and hit-tested
+//! rectangles are identical across machines.
 
 // The casts below are behaviour-neutral and bounded (client side ≤ 16 384,
 // tree ≤ 4096 nodes, image dimensions well under 2^32): the values are

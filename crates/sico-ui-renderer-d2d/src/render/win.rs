@@ -38,6 +38,9 @@
 // neutral and do not change the frozen frame corpus.
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 
+use std::cell::RefCell;
+use std::marker::PhantomData;
+
 use windows::Win32::Foundation::{HANDLE, RECT};
 use windows::Win32::Graphics::Direct2D::{
     Common::{
@@ -47,8 +50,8 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
     D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
-    D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Factory, ID2D1RenderTarget, ID2D1SolidColorBrush,
-    ID2D1StrokeStyle,
+    D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
+    ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
@@ -101,7 +104,9 @@ impl LayoutBox {
     }
 }
 
-/// The four DirectWrite text formats of the frozen type ramp.
+/// The four DirectWrite text formats of the frozen type ramp, prebuilt for
+/// both leading and centred alignment so drawing never mutates a shared COM
+/// `IDWriteTextFormat` instance.
 ///
 /// The formats are used only to **draw** text; no glyph measurement from them
 /// feeds the layout. Layout widths come from the deterministic token-proxy in
@@ -110,10 +115,14 @@ impl LayoutBox {
 /// host-dependent and would diverge the drawn rectangles from the hit-tested
 /// ones (the D2 defect this module now no longer has).
 struct TextFormats {
-    caption: IDWriteTextFormat,
-    body: IDWriteTextFormat,
-    subtitle: IDWriteTextFormat,
-    title: IDWriteTextFormat,
+    caption_leading: IDWriteTextFormat,
+    caption_center: IDWriteTextFormat,
+    body_leading: IDWriteTextFormat,
+    body_center: IDWriteTextFormat,
+    subtitle_leading: IDWriteTextFormat,
+    subtitle_center: IDWriteTextFormat,
+    title_leading: IDWriteTextFormat,
+    title_center: IDWriteTextFormat,
 }
 
 impl TextFormats {
@@ -124,10 +133,14 @@ impl TextFormats {
             let dwrite = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)
                 .map_err(|error| render_error("DWriteCreateFactory", &error))?;
             Ok(Self {
-                caption: Self::format(&dwrite, TextRole::Caption)?,
-                body: Self::format(&dwrite, TextRole::Body)?,
-                subtitle: Self::format(&dwrite, TextRole::Subtitle)?,
-                title: Self::format(&dwrite, TextRole::Title)?,
+                caption_leading: Self::format(&dwrite, TextRole::Caption, false)?,
+                caption_center: Self::format(&dwrite, TextRole::Caption, true)?,
+                body_leading: Self::format(&dwrite, TextRole::Body, false)?,
+                body_center: Self::format(&dwrite, TextRole::Body, true)?,
+                subtitle_leading: Self::format(&dwrite, TextRole::Subtitle, false)?,
+                subtitle_center: Self::format(&dwrite, TextRole::Subtitle, true)?,
+                title_leading: Self::format(&dwrite, TextRole::Title, false)?,
+                title_center: Self::format(&dwrite, TextRole::Title, true)?,
             })
         }
     }
@@ -135,6 +148,7 @@ impl TextFormats {
     unsafe fn format(
         dwrite: &IDWriteFactory,
         role: TextRole,
+        centered: bool,
     ) -> Result<IDWriteTextFormat, UiBackendError> {
         let family: Vec<u16> = tokens::typography::FONT_FAMILY
             .encode_utf16()
@@ -159,21 +173,62 @@ impl TextFormats {
                 )
                 .map_err(|error| render_error("CreateTextFormat", &error))?
         };
-        // SAFETY: the format is live.
+        // SAFETY: the format is live and never mutated after construction.
         unsafe {
-            let _ = format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            let _ = format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            format
+                .SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
+                .map_err(|error| render_error("SetWordWrapping", &error))?;
+            format
+                .SetTextAlignment(if centered {
+                    DWRITE_TEXT_ALIGNMENT_CENTER
+                } else {
+                    DWRITE_TEXT_ALIGNMENT_LEADING
+                })
+                .map_err(|error| render_error("SetTextAlignment", &error))?;
         }
         Ok(format)
     }
 
-    fn format_for(&self, role: TextRole) -> &IDWriteTextFormat {
-        match role {
-            TextRole::Caption => &self.caption,
-            TextRole::Body => &self.body,
-            TextRole::Subtitle => &self.subtitle,
-            TextRole::Title => &self.title,
+    fn format_for(&self, role: TextRole, centered: bool) -> &IDWriteTextFormat {
+        match (role, centered) {
+            (TextRole::Caption, false) => &self.caption_leading,
+            (TextRole::Caption, true) => &self.caption_center,
+            (TextRole::Body, false) => &self.body_leading,
+            (TextRole::Body, true) => &self.body_center,
+            (TextRole::Subtitle, false) => &self.subtitle_leading,
+            (TextRole::Subtitle, true) => &self.subtitle_center,
+            (TextRole::Title, false) => &self.title_leading,
+            (TextRole::Title, true) => &self.title_center,
         }
+    }
+}
+
+/// Prebuilt solid-colour brushes for the frozen token palette, owned by the
+/// persistent render target so drawing a tree performs zero brush COM
+/// allocations per node.
+struct PaletteBrushes {
+    text_primary: ID2D1SolidColorBrush,
+    text_secondary: ID2D1SolidColorBrush,
+    text_on_accent: ID2D1SolidColorBrush,
+    accent: ID2D1SolidColorBrush,
+    control_fill: ID2D1SolidColorBrush,
+    control_border: ID2D1SolidColorBrush,
+    image_placeholder: ID2D1SolidColorBrush,
+    progress_track: ID2D1SolidColorBrush,
+}
+
+impl PaletteBrushes {
+    fn new(render_target: &ID2D1RenderTarget) -> Result<Self, UiBackendError> {
+        Ok(Self {
+            text_primary: solid_brush(render_target, tokens::color::TEXT_PRIMARY)?,
+            text_secondary: solid_brush(render_target, tokens::color::TEXT_SECONDARY)?,
+            text_on_accent: solid_brush(render_target, tokens::color::TEXT_ON_ACCENT)?,
+            accent: solid_brush(render_target, tokens::color::ACCENT)?,
+            control_fill: solid_brush(render_target, tokens::color::CONTROL_FILL)?,
+            control_border: solid_brush(render_target, tokens::color::CONTROL_BORDER)?,
+            image_placeholder: solid_brush(render_target, tokens::color::IMAGE_PLACEHOLDER)?,
+            progress_track: solid_brush(render_target, tokens::color::PROGRESS_TRACK)?,
+        })
     }
 }
 
@@ -221,33 +276,321 @@ impl BitmapInfoV5 {
     }
 }
 
-/// RAII guard for the offscreen DIB's GDI handles.
+/// Owned offscreen GDI DIB surface reused across frames of the same client
+/// size.
 ///
 /// The memory DC, the DIB section bitmap and the previously selected object
 /// are owned here; `Drop` restores the previous object, then deletes the
 /// bitmap, then the DC. Restoring first means the bitmap is no longer selected
 /// when it is deleted (the ordering `shell/win.rs` `Dib::drop` documents), and
-/// the DC is deleted last, after the bitmap is gone. The guard is created as
-/// soon as all three handles exist, so every early `?` return path, the
-/// `draw_tree` error branch and the success tail all release the handles
-/// instead of leaking them (Windows caps the process GDI-handle count).
-struct OffscreenDibGuard {
+/// the DC is deleted last, after the bitmap is gone. Explicitly `!Send` and
+/// `!Sync` because GDI handles and the raw pixel pointer are thread-local to
+/// the single-threaded Direct2D context that owns them.
+struct OffscreenSurface {
+    width: u32,
+    height: u32,
     dc: HDC,
     bitmap: HGDIOBJ,
     previous: HGDIOBJ,
+    bits: *mut core::ffi::c_void,
+    byte_len: usize,
+    _not_send_sync: PhantomData<*mut ()>,
 }
 
-impl Drop for OffscreenDibGuard {
+impl OffscreenSurface {
+    fn new(width: u32, height: u32) -> Result<Self, UiBackendError> {
+        let byte_len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|area| area.checked_mul(4))
+            .ok_or(UiBackendError::RenderFailed {
+                detail: "frame size overflow".to_owned(),
+            })?;
+        // SAFETY: every GDI call below is a documented Windows entry point;
+        // every partial-failure path releases previously acquired handles.
+        unsafe {
+            let dc = CreateCompatibleDC(HDC(0));
+            if dc.0 == 0 {
+                return Err(UiBackendError::RenderFailed {
+                    detail: "CreateCompatibleDC returned a null DC".to_owned(),
+                });
+            }
+            let info = BitmapInfoV5::new(width.cast_signed(), height.cast_signed());
+            let bmi: *const BITMAPINFO = (&raw const info.header).cast::<BITMAPINFO>();
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let bitmap = match CreateDIBSection(dc, bmi, DIB_USAGE(0), &raw mut bits, HANDLE(0), 0)
+            {
+                Ok(bitmap) => bitmap,
+                Err(error) => {
+                    let _ = DeleteDC(dc);
+                    return Err(render_error("CreateDIBSection", &error));
+                }
+            };
+            if bits.is_null() {
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+                let _ = DeleteDC(dc);
+                return Err(UiBackendError::RenderFailed {
+                    detail: "CreateDIBSection returned a null pixel buffer".to_owned(),
+                });
+            }
+            let previous = SelectObject(dc, HGDIOBJ(bitmap.0));
+            if previous.0 == 0 {
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+                let _ = DeleteDC(dc);
+                return Err(UiBackendError::RenderFailed {
+                    detail: "SelectObject failed to bind offscreen DIB".to_owned(),
+                });
+            }
+            Ok(Self {
+                width,
+                height,
+                dc,
+                bitmap: HGDIOBJ(bitmap.0),
+                previous,
+                bits,
+                byte_len,
+                _not_send_sync: PhantomData,
+            })
+        }
+    }
+
+    fn pixels(&self) -> Vec<u8> {
+        // SAFETY: `self.bits` points to the live DIB section owned by `self`
+        // with exactly `self.byte_len` bytes (`width * height * 4`).
+        unsafe { std::slice::from_raw_parts(self.bits.cast::<u8>(), self.byte_len).to_vec() }
+    }
+}
+
+impl Drop for OffscreenSurface {
     fn drop(&mut self) {
         // SAFETY: the DC, the bitmap and the previously selected object are
         // owned here. The previous object is restored first so the bitmap is
         // no longer selected when it is deleted; the DC is deleted last.
         unsafe {
-            SelectObject(self.dc, self.previous);
+            // Restoring the original stock object during teardown has no
+            // recovery path if GDI already invalidated the DC.
+            let _ = SelectObject(self.dc, self.previous);
             let _ = DeleteObject(self.bitmap);
             let _ = DeleteDC(self.dc);
         }
     }
+}
+
+/// Bounded LRU cache of uploaded Direct2D bitmaps owned by one persistent
+/// render target so unchanged image previews do not re-upload up to 64 MiB of
+/// BGRA8 pixels every frame.
+const MAX_CACHED_BITMAPS: usize = 8;
+const MAX_CACHED_BITMAP_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct BitmapKey {
+    width: u32,
+    height: u32,
+    digest: [u8; 32],
+}
+
+struct CachedBitmap {
+    key: BitmapKey,
+    byte_len: usize,
+    bitmap: ID2D1Bitmap,
+}
+
+#[derive(Default)]
+struct BitmapCache {
+    entries: Vec<CachedBitmap>,
+    total_bytes: usize,
+}
+
+impl BitmapCache {
+    fn get_or_create(
+        &mut self,
+        render_target: &ID2D1RenderTarget,
+        image: &crate::tree::ImageData,
+    ) -> Result<ID2D1Bitmap, UiBackendError> {
+        let width = u32::try_from(image.width).unwrap_or(u32::MAX);
+        let height = u32::try_from(image.height).unwrap_or(u32::MAX);
+        let key = BitmapKey {
+            width,
+            height,
+            digest: image.digest(),
+        };
+        if let Some(position) = self.entries.iter().position(|entry| entry.key == key) {
+            let entry = self.entries.remove(position);
+            let bitmap = entry.bitmap.clone();
+            self.entries.push(entry);
+            return Ok(bitmap);
+        }
+        let properties = windows::Win32::Graphics::Direct2D::D2D1_BITMAP_PROPERTIES {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+        };
+        // SAFETY: the pixel buffer is a live BGRA8 allocation whose length was
+        // validated against the declared dimensions when it was attached.
+        let bitmap = unsafe {
+            render_target
+                .CreateBitmap(
+                    D2D_SIZE_U { width, height },
+                    Some(image.pixels.as_ptr().cast::<core::ffi::c_void>()),
+                    width * 4,
+                    &raw const properties,
+                )
+                .map_err(|error| render_error("CreateBitmap", &error))?
+        };
+        let byte_len = image.pixels.len();
+        while !self.entries.is_empty()
+            && (self.entries.len() >= MAX_CACHED_BITMAPS
+                || self.total_bytes.saturating_add(byte_len) > MAX_CACHED_BITMAP_BYTES)
+        {
+            let evicted = self.entries.remove(0);
+            self.total_bytes = self.total_bytes.saturating_sub(evicted.byte_len);
+        }
+        if byte_len <= MAX_CACHED_BITMAP_BYTES {
+            self.total_bytes = self.total_bytes.saturating_add(byte_len);
+            self.entries.push(CachedBitmap {
+                key,
+                byte_len,
+                bitmap: bitmap.clone(),
+            });
+        }
+        Ok(bitmap)
+    }
+}
+
+/// Thread-local persistent Direct2D / DirectWrite render context.
+///
+/// Reuses the single-threaded factory, prebuilt immutable text formats,
+/// DC render target, frozen-palette brushes, bounded bitmap cache and
+/// same-size offscreen DIB across frames while keeping every rendered frame a
+/// pure function of `(tree, width, height)` (each frame binds the DC, clears
+/// to `BACKGROUND`, redraws the full tree and reads back the DIB). Explicitly
+/// `!Send` and `!Sync` because single-threaded Direct2D factories and GDI
+/// surfaces are thread-affine.
+struct D2dRenderContext {
+    _factory: ID2D1Factory,
+    formats: TextFormats,
+    dc_target: ID2D1DCRenderTarget,
+    render_target: ID2D1RenderTarget,
+    brushes: PaletteBrushes,
+    bitmaps: BitmapCache,
+    surface: Option<OffscreenSurface>,
+    _not_send_sync: PhantomData<*mut ()>,
+}
+
+impl D2dRenderContext {
+    fn new() -> Result<Self, UiBackendError> {
+        let formats = TextFormats::new()?;
+        // SAFETY: single-threaded Direct2D factory and DC render target are
+        // created and kept on the current thread for the context's lifetime.
+        unsafe {
+            let factory =
+                D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)
+                    .map_err(|error| render_error("D2D1CreateFactory", &error))?;
+            let properties = D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+            };
+            let dc_target = factory
+                .CreateDCRenderTarget(&raw const properties)
+                .map_err(|error| render_error("CreateDCRenderTarget", &error))?;
+            let render_target: ID2D1RenderTarget = dc_target
+                .cast()
+                .map_err(|error| render_error("ID2D1RenderTarget cast", &error))?;
+            let brushes = PaletteBrushes::new(&render_target)?;
+            Ok(Self {
+                _factory: factory,
+                formats,
+                dc_target,
+                render_target,
+                brushes,
+                bitmaps: BitmapCache::default(),
+                surface: None,
+                _not_send_sync: PhantomData,
+            })
+        }
+    }
+
+    fn ensure_surface(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> Result<&OffscreenSurface, UiBackendError> {
+        let needs_new = self
+            .surface
+            .as_ref()
+            .is_none_or(|surface| surface.width != width || surface.height != height);
+        if needs_new {
+            // Drop the previous GDI DIB before allocating the new one so peak
+            // GDI handle and pixel memory stay bounded.
+            self.surface = None;
+            self.surface = Some(OffscreenSurface::new(width, height)?);
+        }
+        self.surface.as_ref().ok_or(UiBackendError::RenderFailed {
+            detail: "offscreen surface missing after allocation".to_owned(),
+        })
+    }
+
+    fn render(&mut self, tree: &UiTree, width: u32, height: u32) -> Result<Frame, UiBackendError> {
+        // Compute layout before entering BeginDraw so any refusal returns
+        // cleanly without touching the render target state.
+        let boxes = crate::layout::compute(tree, width, height)?;
+        let dc = self.ensure_surface(width, height)?.dc;
+        let bounds = RECT {
+            left: 0,
+            top: 0,
+            right: width.cast_signed(),
+            bottom: height.cast_signed(),
+        };
+        // SAFETY: `dc` is owned by `self.surface` for the full BindDC..EndDraw
+        // span, and every COM object belongs to this single-threaded context.
+        unsafe {
+            self.dc_target
+                .BindDC(dc, &raw const bounds)
+                .map_err(|error| render_error("BindDC", &error))?;
+            self.render_target
+                .SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            self.render_target.BeginDraw();
+            self.render_target
+                .Clear(Some(&color(tokens::color::BACKGROUND)));
+
+            if let Err(error) = draw_tree(
+                tree,
+                &self.render_target,
+                &boxes,
+                &self.formats,
+                &self.brushes,
+                &mut self.bitmaps,
+            ) {
+                let _ = self.render_target.EndDraw(None, None);
+                return Err(error);
+            }
+            self.render_target
+                .EndDraw(None, None)
+                .map_err(|error| render_error("EndDraw", &error))?;
+        }
+
+        let pixels = self
+            .surface
+            .as_ref()
+            .ok_or(UiBackendError::RenderFailed {
+                detail: "offscreen surface missing after EndDraw".to_owned(),
+            })?
+            .pixels();
+        Frame::new(width, height, pixels).map_err(|detail| UiBackendError::RenderFailed { detail })
+    }
+}
+
+thread_local! {
+    static RENDER_CONTEXT: RefCell<Option<D2dRenderContext>> = const { RefCell::new(None) };
 }
 
 /// Renders one frame of the tree.
@@ -256,92 +599,24 @@ pub(crate) fn render_frame(
     width: u32,
     height: u32,
 ) -> Result<Frame, UiBackendError> {
-    let formats = TextFormats::new()?;
-    // SAFETY: every call below is a documented Windows entry point; the DIB,
-    // the memory DC and the COM objects are released before returning.
-    unsafe {
-        let factory = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)
-            .map_err(|error| render_error("D2D1CreateFactory", &error))?;
-
-        let dc = CreateCompatibleDC(HDC(0));
-        if dc.0 == 0 {
-            return Err(UiBackendError::RenderFailed {
-                detail: "CreateCompatibleDC returned a null DC".to_owned(),
-            });
+    RENDER_CONTEXT.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(D2dRenderContext::new()?);
         }
-        let info = BitmapInfoV5::new(width.cast_signed(), height.cast_signed());
-        let bmi: *const BITMAPINFO = (&raw const info.header).cast::<BITMAPINFO>();
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let bitmap = match CreateDIBSection(dc, bmi, DIB_USAGE(0), &raw mut bits, HANDLE(0), 0) {
-            Ok(bitmap) => bitmap,
-            Err(error) => {
-                // SAFETY: the DC is owned here and is no longer needed once
-                // the DIB section failed to be created.
-                let _ = DeleteDC(dc);
-                return Err(render_error("CreateDIBSection", &error));
-            }
+        let result = match slot.as_mut() {
+            Some(ctx) => ctx.render(tree, width, height),
+            None => Err(UiBackendError::RenderFailed {
+                detail: "render context missing after initialization".to_owned(),
+            }),
         };
-        let previous = SelectObject(dc, HGDIOBJ(bitmap.0));
-        let _guard = OffscreenDibGuard {
-            dc,
-            bitmap: HGDIOBJ(bitmap.0),
-            previous,
-        };
-
-        let properties = D2D1_RENDER_TARGET_PROPERTIES {
-            r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-            },
-            dpiX: 96.0,
-            dpiY: 96.0,
-            usage: D2D1_RENDER_TARGET_USAGE_NONE,
-            minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
-        };
-        let target = factory
-            .CreateDCRenderTarget(&raw const properties)
-            .map_err(|error| render_error("CreateDCRenderTarget", &error))?;
-        let render_target: ID2D1RenderTarget = target
-            .cast()
-            .map_err(|error| render_error("ID2D1RenderTarget cast", &error))?;
-
-        let bounds = RECT {
-            left: 0,
-            top: 0,
-            right: width.cast_signed(),
-            bottom: height.cast_signed(),
-        };
-        target
-            .BindDC(dc, &raw const bounds)
-            .map_err(|error| render_error("BindDC", &error))?;
-        render_target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        render_target.BeginDraw();
-        render_target.Clear(Some(&color(tokens::color::BACKGROUND)));
-
-        // The rectangles drawn are exactly the rectangles the runner hit-tests:
-        // both come from `crate::layout::compute`, the single layout source of
-        // truth (the D2 unification). The client size is a validated 1..=16384
-        // and a window root exists, so `compute` cannot refuse here.
-        let boxes = crate::layout::compute(tree, width, height)?;
-        if let Err(error) = draw_tree(tree, &render_target, &boxes, &formats) {
-            let _ = render_target.EndDraw(None, None);
-            return Err(error);
+        if result.is_err() {
+            // Discard the cached context on any COM/GDI/device-lost error so
+            // the next frame starts from a fresh factory, target and surface.
+            *slot = None;
         }
-        render_target
-            .EndDraw(None, None)
-            .map_err(|error| render_error("EndDraw", &error))?;
-
-        let byte_len = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|area| area.checked_mul(4))
-            .ok_or(UiBackendError::RenderFailed {
-                detail: "frame size overflow".to_owned(),
-            })?;
-        let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), byte_len).to_vec();
-
-        Frame::new(width, height, pixels).map_err(|detail| UiBackendError::RenderFailed { detail })
-    }
+        result
+    })
 }
 
 /// Draws every node of the tree.
@@ -351,6 +626,8 @@ fn draw_tree(
     render_target: &ID2D1RenderTarget,
     boxes: &Layout,
     formats: &TextFormats,
+    brushes: &PaletteBrushes,
+    bitmaps: &mut BitmapCache,
 ) -> Result<(), UiBackendError> {
     for (handle, node) in tree.iter() {
         let Some(rect) = boxes.rect(handle) else {
@@ -360,55 +637,49 @@ fn draw_tree(
         match node.kind {
             NodeKind::Root | NodeKind::Column | NodeKind::Row => {}
             NodeKind::Text => {
-                let brush = solid_brush(render_target, tokens::color::TEXT_PRIMARY)?;
                 draw_text(
                     render_target,
                     formats,
                     &node.text,
                     TextRole::Body,
                     box_,
-                    &brush,
+                    &brushes.text_primary,
                     false,
                 );
             }
             NodeKind::Button => {
-                let fill = solid_brush(render_target, tokens::color::ACCENT)?;
-                // SAFETY: the rounded rectangle and the brush are live for
+                // SAFETY: the rounded rectangle and prebuilt brush are live for
                 // the duration of the call.
                 unsafe {
                     render_target.FillRoundedRectangle(
                         &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        &fill,
+                        &brushes.accent,
                     );
                 }
-                let ink = solid_brush(render_target, tokens::color::TEXT_ON_ACCENT)?;
                 draw_text(
                     render_target,
                     formats,
                     &node.text,
                     TextRole::Body,
                     box_,
-                    &ink,
+                    &brushes.text_on_accent,
                     true,
                 );
             }
             NodeKind::Dropdown => {
-                let fill = solid_brush(render_target, tokens::color::CONTROL_FILL)?;
-                let border = solid_brush(render_target, tokens::color::CONTROL_BORDER)?;
                 // SAFETY: as above.
                 unsafe {
                     render_target.FillRoundedRectangle(
                         &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        &fill,
+                        &brushes.control_fill,
                     );
                     render_target.DrawRoundedRectangle(
                         &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        &border,
+                        &brushes.control_border,
                         tokens::geometry::BORDER_WIDTH,
                         None::<&ID2D1StrokeStyle>,
                     );
                 }
-                let ink = solid_brush(render_target, tokens::color::TEXT_PRIMARY)?;
                 let text_box = LayoutBox {
                     x: box_.x + tokens::geometry::CONTROL_PADDING_H,
                     y: box_.y,
@@ -421,21 +692,18 @@ fn draw_tree(
                     &node.text,
                     TextRole::Body,
                     text_box,
-                    &ink,
+                    &brushes.text_primary,
                     false,
                 );
-                let chevron = solid_brush(render_target, tokens::color::TEXT_SECONDARY)?;
-                draw_chevron(render_target, box_, &chevron);
+                draw_chevron(render_target, box_, &brushes.text_secondary);
             }
             NodeKind::ImagePreview => {
-                let fill = solid_brush(render_target, tokens::color::IMAGE_PLACEHOLDER)?;
-                let border = solid_brush(render_target, tokens::color::CONTROL_BORDER)?;
                 // SAFETY: as above.
                 unsafe {
-                    render_target.FillRectangle(&box_.to_rect(), &fill);
+                    render_target.FillRectangle(&box_.to_rect(), &brushes.image_placeholder);
                     render_target.DrawRectangle(
                         &box_.to_rect(),
-                        &border,
+                        &brushes.control_border,
                         tokens::geometry::BORDER_WIDTH,
                         None::<&ID2D1StrokeStyle>,
                     );
@@ -443,12 +711,10 @@ fn draw_tree(
                 if let Some(image) = &node.image
                     && !image.pixels.is_empty()
                 {
-                    draw_image(render_target, box_, image)?;
+                    draw_image(render_target, bitmaps, box_, image)?;
                 }
             }
             NodeKind::Progress => {
-                let track = solid_brush(render_target, tokens::color::PROGRESS_TRACK)?;
-                let fill = solid_brush(render_target, tokens::color::ACCENT)?;
                 let (done, of) = node.progress.unwrap_or((0, 1));
                 let ratio = if of == 0 {
                     0.0
@@ -459,7 +725,7 @@ fn draw_tree(
                 unsafe {
                     render_target.FillRoundedRectangle(
                         &rounded(box_, tokens::geometry::PROGRESS_RADIUS),
-                        &track,
+                        &brushes.progress_track,
                     );
                     if ratio > 0.0 {
                         let filled = LayoutBox {
@@ -468,7 +734,7 @@ fn draw_tree(
                         };
                         render_target.FillRoundedRectangle(
                             &rounded(filled, tokens::geometry::PROGRESS_RADIUS),
-                            &fill,
+                            &brushes.accent,
                         );
                     }
                 }
@@ -511,19 +777,14 @@ fn draw_text(
     if text.is_empty() {
         return;
     }
-    let format = formats.format_for(role);
-    let aligned = format.clone();
-    // SAFETY: the cloned format is a live DirectWrite text format.
+    let format = formats.format_for(role, centered);
+    // SAFETY: the prebuilt format is immutable and live for the context's
+    // lifetime.
     unsafe {
-        let _ = aligned.SetTextAlignment(if centered {
-            DWRITE_TEXT_ALIGNMENT_CENTER
-        } else {
-            DWRITE_TEXT_ALIGNMENT_LEADING
-        });
         let utf16: Vec<u16> = text.encode_utf16().collect();
         render_target.DrawText(
             &utf16,
-            &aligned,
+            format,
             &box_.to_rect(),
             brush,
             D2D1_DRAW_TEXT_OPTIONS_NONE,
@@ -571,30 +832,13 @@ fn draw_chevron(render_target: &ID2D1RenderTarget, box_: LayoutBox, brush: &ID2D
 
 fn draw_image(
     render_target: &ID2D1RenderTarget,
+    bitmaps: &mut BitmapCache,
     box_: LayoutBox,
     image: &crate::tree::ImageData,
 ) -> Result<(), UiBackendError> {
-    let width = u32::try_from(image.width).unwrap_or(u32::MAX);
-    let height = u32::try_from(image.height).unwrap_or(u32::MAX);
-    let properties = windows::Win32::Graphics::Direct2D::D2D1_BITMAP_PROPERTIES {
-        pixelFormat: D2D1_PIXEL_FORMAT {
-            format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-        },
-        dpiX: 96.0,
-        dpiY: 96.0,
-    };
-    // SAFETY: the pixel buffer is a live BGRA8 allocation whose length was
-    // validated against the declared dimensions when it was attached.
+    let bitmap = bitmaps.get_or_create(render_target, image)?;
+    // SAFETY: `bitmap` is owned by the live render target for this frame.
     unsafe {
-        let bitmap = render_target
-            .CreateBitmap(
-                D2D_SIZE_U { width, height },
-                Some(image.pixels.as_ptr().cast::<core::ffi::c_void>()),
-                width * 4,
-                &raw const properties,
-            )
-            .map_err(|error| render_error("CreateBitmap", &error))?;
         render_target.DrawBitmap(
             &bitmap,
             Some(&box_.to_rect()),
@@ -604,4 +848,124 @@ fn draw_image(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn context_and_surface_are_explicitly_not_send_or_sync() {
+        struct SendProbe<T: ?Sized>(PhantomData<T>);
+        trait FallbackNotSend {
+            const NOT_SEND: bool = true;
+        }
+        impl<T: ?Sized> FallbackNotSend for SendProbe<T> {}
+        #[allow(dead_code)]
+        impl<T: Send + ?Sized> SendProbe<T> {
+            const NOT_SEND: bool = false;
+        }
+
+        struct SyncProbe<T: ?Sized>(PhantomData<T>);
+        trait FallbackNotSync {
+            const NOT_SYNC: bool = true;
+        }
+        impl<T: ?Sized> FallbackNotSync for SyncProbe<T> {}
+        #[allow(dead_code)]
+        impl<T: Sync + ?Sized> SyncProbe<T> {
+            const NOT_SYNC: bool = false;
+        }
+
+        const {
+            assert!(SendProbe::<D2dRenderContext>::NOT_SEND);
+            assert!(SyncProbe::<D2dRenderContext>::NOT_SYNC);
+            assert!(SendProbe::<OffscreenSurface>::NOT_SEND);
+            assert!(SyncProbe::<OffscreenSurface>::NOT_SYNC);
+        }
+    }
+
+    #[test]
+    fn persistent_context_reuses_surface_and_preserves_byte_determinism()
+    -> Result<(), UiBackendError> {
+        let mut tree_a = UiTree::default();
+        let root_a = tree_a.insert(NodeKind::Root, None)?;
+        let col_a = tree_a.insert(NodeKind::Column, Some(root_a))?;
+        let text_a = tree_a.insert(NodeKind::Text, Some(col_a))?;
+        tree_a.set_text(text_a, "Leading label")?;
+        let btn_a = tree_a.insert(NodeKind::Button, Some(col_a))?;
+        tree_a.set_text(btn_a, "Centered")?;
+        let prog_a = tree_a.insert(NodeKind::Progress, Some(col_a))?;
+        tree_a.set_progress(prog_a, 3, 4)?;
+
+        let mut tree_b = UiTree::default();
+        let root_b = tree_b.insert(NodeKind::Root, None)?;
+        let text_b = tree_b.insert(NodeKind::Text, Some(root_b))?;
+        tree_b.set_text(text_b, "Different scene")?;
+
+        // First render initializes the thread-local context and surface.
+        let frame_a1 = render_frame(&tree_a, 320, 180)?;
+        // Same size, same scene: reuses both context and DIB surface.
+        let frame_a2 = render_frame(&tree_a, 320, 180)?;
+        assert_eq!(frame_a1.pixels(), frame_a2.pixels());
+
+        // Different size forces surface reallocation; switching back must still
+        // produce byte-identical output with no stale pixels or alignment drift.
+        let frame_b = render_frame(&tree_b, 240, 120)?;
+        assert_eq!(frame_b.width(), 240);
+        assert_eq!(frame_b.height(), 120);
+
+        let frame_a3 = render_frame(&tree_a, 320, 180)?;
+        assert_eq!(frame_a1.pixels(), frame_a3.pixels());
+
+        // Fresh context built from scratch must match the reused context byte-for-byte.
+        let mut fresh = D2dRenderContext::new()?;
+        let frame_fresh = fresh.render(&tree_a, 320, 180)?;
+        assert_eq!(frame_a1.pixels(), frame_fresh.pixels());
+        Ok(())
+    }
+
+    #[test]
+    fn bitmap_cache_reuses_entries_updates_on_change_and_enforces_bound()
+    -> Result<(), UiBackendError> {
+        let mut ctx = D2dRenderContext::new()?;
+        let mut tree = UiTree::default();
+        let root = tree.insert(NodeKind::Root, None)?;
+        let img = tree.insert(NodeKind::ImagePreview, Some(root))?;
+
+        // Cloning the tree must share the underlying Arc<[u8]> pixel buffer
+        // without copying.
+        tree.set_image(img, 2, 2, vec![0xFF; 16])?;
+        let cloned = tree.clone();
+        let orig_ptr = tree
+            .node(img)
+            .and_then(|n| n.image.as_ref())
+            .map(|i| i.pixels.as_ptr());
+        let cloned_ptr = cloned
+            .node(img)
+            .and_then(|n| n.image.as_ref())
+            .map(|i| i.pixels.as_ptr());
+        assert_eq!(orig_ptr, cloned_ptr);
+
+        // Two renders of the same image produce identical pixels and only one
+        // cached bitmap entry.
+        let frame1 = ctx.render(&tree, 120, 120)?;
+        let frame2 = ctx.render(&tree, 120, 120)?;
+        assert_eq!(frame1.pixels(), frame2.pixels());
+        assert_eq!(ctx.bitmaps.entries.len(), 1);
+
+        // Updating pixels inserts a new entry and changes the rendered output.
+        tree.set_image(img, 2, 2, [0x20, 0x40, 0x80, 0xFF].repeat(4))?;
+        let frame3 = ctx.render(&tree, 120, 120)?;
+        assert_ne!(frame1.pixels(), frame3.pixels());
+        assert_eq!(ctx.bitmaps.entries.len(), 2);
+
+        // Rendering more distinct images than MAX_CACHED_BITMAPS stays bounded.
+        for byte in 0u8..12 {
+            tree.set_image(img, 2, 2, [byte, byte, byte, 0xFF].repeat(4))?;
+            let _ = ctx.render(&tree, 120, 120)?;
+        }
+        assert!(ctx.bitmaps.entries.len() <= MAX_CACHED_BITMAPS);
+        assert!(ctx.bitmaps.total_bytes <= MAX_CACHED_BITMAP_BYTES);
+        Ok(())
+    }
 }

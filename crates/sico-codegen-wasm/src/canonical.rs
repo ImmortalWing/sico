@@ -7,10 +7,10 @@
 use std::collections::BTreeMap;
 
 use wasm_encoder::{
-    BlockType, CanonicalOption, CodeSection, ComponentBuilder, ComponentExportKind,
-    ComponentTypeRef, ComponentValType, ConstExpr, ExportKind, Function, FunctionSection,
-    GlobalSection, GlobalType, InstanceType, Instruction, MemorySection, MemoryType, Module,
-    PrimitiveValType, TypeBounds, TypeSection, ValType,
+    CanonicalOption, CodeSection, ComponentBuilder, ComponentExportKind, ComponentTypeRef,
+    ComponentValType, ConstExpr, ExportKind, Function, FunctionSection, GlobalSection, GlobalType,
+    InstanceType, Instruction, MemorySection, MemoryType, Module, PrimitiveValType, TypeBounds,
+    TypeSection, ValType,
 };
 use wit_parser::{PackageId, Resolve, SizeAlign, Type, TypeDefKind, TypeId, WorldItem};
 
@@ -21,22 +21,52 @@ pub(crate) const TYPES_INSTANCE: &str = "sico:script/types@0.1.0";
 /// 2 GiB (32,768 Wasm pages) so the self-host whole-module walk clears the
 /// arena.
 pub(crate) const ARENA_LIMIT: u32 = 2048 * 1024 * 1024;
-/// RFC-0029 guest **linear memory** declaration: the arena ceiling plus
-/// 1,024 Wasm pages (64 MiB) of linear memory the arena does not own. It is
-/// declared as both the minimum and the maximum of every script component's
-/// memory, so the guest memory never grows.
+/// RFC-0029 Amendment (2026-11-28, owner-authorized): initial guest linear
+/// memory floor declared as `minimum` on every script and package component
+/// (64 Wasm pages = 4 MiB). Guest allocators grow on demand via `memory.grow`
+/// up to [`MEMORY_PAGES`], failing closed (`unreachable`) when the host's
+/// `max-memory-size` ceiling refuses growth.
+pub(crate) const INITIAL_MEMORY_PAGES: u32 = 64;
+/// RFC-0029 guest **linear memory** maximum declaration: the arena ceiling
+/// plus 1,024 Wasm pages (64 MiB) of linear memory the arena does not own.
+/// Declared as `maximum` on every script and package component.
 pub(crate) const MEMORY_PAGES: u32 = 33792;
-/// The guest linear memory every script component declares, in bytes
-/// (`MEMORY_PAGES` Wasm pages of 64 KiB).
+/// The initial guest linear memory every script component declares, in bytes
+/// (`INITIAL_MEMORY_PAGES` Wasm pages of 64 KiB = 4 MiB).
 ///
-/// STEP-0497: a host that enforces a guest memory ceiling (the
-/// `sico-runtime` app path applies `-W max-memory-size`) must cover this
-/// value. A ceiling *below* the declared minimum makes wasmtime unable to
-/// satisfy the minimum at instantiation, which surfaces as a trap
-/// ("forcing trap when growing memory to … bytes") rather than as a
-/// lowering failure. The constant is public so the host crates can assert
-/// the invariant instead of restating the number.
-pub const SCRIPT_MEMORY_BYTES: u64 = MEMORY_PAGES as u64 * 65536;
+/// A host that enforces a guest memory ceiling (the `sico-runtime` app path
+/// applies `-W max-memory-size`) must cover this initial minimum so Wasmtime
+/// can instantiate the component; any runtime growth beyond the host's
+/// ceiling fails closed via `memory.grow == -1`.
+pub const SCRIPT_MEMORY_BYTES: u64 = INITIAL_MEMORY_PAGES as u64 * 65536;
+/// The declared maximum guest linear memory a script component may grow to,
+/// in bytes (`MEMORY_PAGES` Wasm pages of 64 KiB).
+pub const SCRIPT_MAX_MEMORY_BYTES: u64 = MEMORY_PAGES as u64 * 65536;
+
+/// Emits instructions ensuring linear memory 0 covers `end_local` bytes
+/// (`end_local <= ARENA_LIMIT = 0x8000_0000`, so `end + 65535` never wraps).
+/// Traps (`unreachable`) if `memory.grow` returns `-1`.
+pub(crate) fn emit_ensure_memory_end(body: &mut Function, end_local: u32, scratch_local: u32) {
+    body.instruction(&Instruction::LocalGet(end_local));
+    body.instruction(&Instruction::I32Const(65_535));
+    body.instruction(&Instruction::I32Add);
+    body.instruction(&Instruction::I32Const(16));
+    body.instruction(&Instruction::I32ShrU);
+    body.instruction(&Instruction::LocalTee(scratch_local));
+    body.instruction(&Instruction::MemorySize(0));
+    body.instruction(&Instruction::I32GtU);
+    body.instruction(&Instruction::If(wasm_encoder::BlockType::Empty));
+    body.instruction(&Instruction::LocalGet(scratch_local));
+    body.instruction(&Instruction::MemorySize(0));
+    body.instruction(&Instruction::I32Sub);
+    body.instruction(&Instruction::MemoryGrow(0));
+    body.instruction(&Instruction::I32Const(-1));
+    body.instruction(&Instruction::I32Eq);
+    body.instruction(&Instruction::If(wasm_encoder::BlockType::Empty));
+    body.instruction(&Instruction::Unreachable);
+    body.instruction(&Instruction::End);
+    body.instruction(&Instruction::End);
+}
 
 /// Component import name of the scoped read-side file channel.
 pub(crate) const FS_READ_INTERFACE: &str = "sico:script/fs-read@0.1.0";
@@ -1215,7 +1245,7 @@ fn fs_transport_module(heap_base: u32) -> Vec<u8> {
     functions.function(0);
     let mut memories = MemorySection::new();
     memories.memory(MemoryType {
-        minimum: u64::from(MEMORY_PAGES),
+        minimum: u64::from(INITIAL_MEMORY_PAGES),
         maximum: Some(u64::from(MEMORY_PAGES)),
         memory64: false,
         shared: false,
@@ -1233,8 +1263,9 @@ fn fs_transport_module(heap_base: u32) -> Vec<u8> {
     let mut exports = wasm_encoder::ExportSection::new();
     exports.export("memory", ExportKind::Memory, 0);
     exports.export("realloc", ExportKind::Func, 0);
-    // aligned = (bump + align - 1) & -align; trap on wrap or ceiling cross.
-    let mut realloc = Function::new(vec![(2, ValType::I32)]);
+    // aligned = (bump + align - 1) & -align; trap on wrap, ceiling cross, or
+    // refused on-demand `memory.grow`.
+    let mut realloc = Function::new(vec![(3, ValType::I32)]);
     for instruction in [
         Instruction::GlobalGet(0),
         Instruction::LocalGet(2),
@@ -1251,15 +1282,20 @@ fn fs_transport_module(heap_base: u32) -> Vec<u8> {
         Instruction::LocalTee(5),
         Instruction::LocalGet(4),
         Instruction::I32LtU,
-        Instruction::If(BlockType::Empty),
+        Instruction::If(wasm_encoder::BlockType::Empty),
         Instruction::Unreachable,
         Instruction::End,
         Instruction::LocalGet(5),
         Instruction::I32Const(i32::try_from(ARENA_LIMIT).unwrap_or(i32::MAX)),
         Instruction::I32GtU,
-        Instruction::If(BlockType::Empty),
+        Instruction::If(wasm_encoder::BlockType::Empty),
         Instruction::Unreachable,
         Instruction::End,
+    ] {
+        realloc.instruction(&instruction);
+    }
+    emit_ensure_memory_end(&mut realloc, 5, 6);
+    for instruction in [
         Instruction::LocalGet(5),
         Instruction::GlobalSet(0),
         Instruction::LocalGet(4),

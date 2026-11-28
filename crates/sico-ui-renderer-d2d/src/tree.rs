@@ -5,6 +5,10 @@
 //! against the declared budgets before it allocates, so a limit overrun is a
 //! typed refusal rather than a truncated or half-built tree.
 
+use std::sync::Arc;
+
+use sha2::{Digest, Sha256};
+
 use crate::error::UiBackendError;
 
 /// Maximum number of live nodes in one tree.
@@ -54,14 +58,30 @@ impl NodeKind {
 }
 
 /// A decoded image payload (BGRA8, row-major, no padding).
+///
+/// Pixel bytes are reference-counted ([`Arc`]) so cloning a [`UiTree`] for
+/// offscreen rendering or click hit-testing is O(1) instead of deep-copying up
+/// to [`MAX_IMAGE_BYTES`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageData {
     /// Width in pixels.
     pub width: u64,
     /// Height in pixels.
     pub height: u64,
-    /// BGRA8 pixel bytes.
-    pub pixels: Vec<u8>,
+    /// Shared immutable BGRA8 pixel bytes.
+    pub pixels: Arc<[u8]>,
+    /// Precomputed SHA-256 of `pixels` (all zeroes when empty) for O(1)
+    /// renderer bitmap-cache lookup.
+    digest: [u8; 32],
+}
+
+impl ImageData {
+    /// Precomputed SHA-256 digest of the pixel buffer.
+    #[cfg(windows)]
+    #[must_use]
+    pub(crate) fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
 }
 
 /// One node of the UI tree.
@@ -307,10 +327,16 @@ impl UiTree {
         if node.kind != NodeKind::ImagePreview {
             return Err(UiBackendError::WrongParentKind);
         }
+        let digest = if pixels.is_empty() {
+            [0u8; 32]
+        } else {
+            Sha256::digest(&pixels).into()
+        };
         node.image = Some(ImageData {
             width,
             height,
-            pixels,
+            pixels: Arc::from(pixels),
+            digest,
         });
         Ok(())
     }
