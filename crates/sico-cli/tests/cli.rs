@@ -22,7 +22,7 @@ fn check_runs_semantics_for_file_stdin_text_and_json() {
     assert_eq!(output.status.code(), Some(0));
     assert!(stdout(&output).contains("check ok:"));
     assert!(stdout(&output).contains("syntax + semantics"));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
 
     let output = run(["check", "--json", path(&valid)], None);
     assert_eq!(output.status.code(), Some(0));
@@ -34,12 +34,12 @@ fn check_runs_semantics_for_file_stdin_text_and_json() {
 
     let output = run(["check", path(&semantic_reject)], None);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, Vec::<u8>::new());
     assert!(stderr(&output).contains("E2010"));
 
     let output = run(["check", "--json", path(&semantic_reject)], None);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let json: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["diagnostics"][0]["code"], "E2010");
     assert_eq!(json["diagnostics"][0]["key"], "MISSING_FIELD");
@@ -54,12 +54,12 @@ fn check_runs_semantics_for_file_stdin_text_and_json() {
 
     let output = run(["check", path(&mutation)], None);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, Vec::<u8>::new());
     assert!(stderr(&output).contains("E1001"));
 
     let output = run(["check", "--json", path(&mutation)], None);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let json: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["schema"], "sico.diagnostics.v0");
     assert_eq!(json["diagnostics"][0]["code"], "E1001");
@@ -76,7 +76,7 @@ fn top_level_execution_candidates_fail_closed_with_e1013() {
     ] {
         let output = run(["check", "--json", "-"], Some(candidate.as_bytes()));
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stderr.is_empty());
+        assert_eq!(output.stderr, Vec::<u8>::new());
         let json: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(json["diagnostics"].as_array().unwrap().len(), 1);
         assert_eq!(json["diagnostics"][0]["code"], "E1013");
@@ -85,7 +85,7 @@ fn top_level_execution_candidates_fail_closed_with_e1013() {
 
         let output = run(["format", "-"], Some(candidate.as_bytes()));
         assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, Vec::<u8>::new());
         assert!(stderr(&output).contains("E1013"));
     }
 }
@@ -127,7 +127,7 @@ fn check_matches_all_58_semantic_oracles() {
             // IND-004/IND-005 (column-0 body lines) report the oracle diagnostic first,
             // followed by follow-on diagnostics.
             if metadata(&text, "case").starts_with("IND-") {
-                assert!(!json["diagnostics"].as_array().unwrap().is_empty());
+                assert_ne!(json["diagnostics"].as_array().unwrap().len(), 0);
             } else {
                 assert_eq!(json["diagnostics"].as_array().unwrap().len(), 1);
             }
@@ -167,7 +167,7 @@ fn format_freezes_stdout_check_write_and_error_refusal() {
     let output = run(["format", "-"], Some(noncanonical));
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(stdout(&output), canonical);
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
 
     let temporary = temp_file("format.sico");
     fs::write(&temporary, noncanonical).unwrap();
@@ -176,8 +176,8 @@ fn format_freezes_stdout_check_write_and_error_refusal() {
     assert!(stderr(&output).contains("not canonically formatted"));
     let output = run(["format", "--write", path(&temporary)], None);
     assert_eq!(output.status.code(), Some(0));
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, Vec::<u8>::new());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(fs::read_to_string(&temporary).unwrap(), canonical);
     let output = run(["format", "--check", path(&temporary)], None);
     assert_eq!(output.status.code(), Some(0));
@@ -186,7 +186,7 @@ fn format_freezes_stdout_check_write_and_error_refusal() {
     let mutation = root().join("syntax-mutations/b/MUT-006-missing-call-close.sico");
     let output = run(["format", path(&mutation)], None);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, Vec::<u8>::new());
     assert!(stderr(&output).contains("E1006"));
 
     let output = run(["format", "--write", "-"], Some(canonical.as_bytes()));
@@ -230,7 +230,7 @@ fn build_emits_a_deterministic_component() {
     let output = run(["build", "--output", path(&first), path(&source)], None);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(stdout(&output).starts_with("built "));
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, Vec::<u8>::new());
     let first_bytes = fs::read(&first).unwrap();
     wasmparser::Validator::new()
         .validate_all(&first_bytes)
@@ -258,7 +258,7 @@ fn build_emits_a_deterministic_component() {
     let rejected = temp_file("rejected.component.wasm");
     let output = run(["build", "--output", path(&rejected), path(&invalid)], None);
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, Vec::<u8>::new());
     assert!(stderr(&output).contains("E2001"));
     assert!(!rejected.exists());
 

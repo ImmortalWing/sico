@@ -232,19 +232,17 @@ fn fuel_function_names() -> &'static std::collections::BTreeMap<u64, String> {
             for payload in wasmparser::Parser::new(0).parse_all(module_bytes) {
                 match payload {
                     Ok(wasmparser::Payload::ImportSection(reader)) => {
-                        for imports in reader {
-                            if let Ok(imports) = imports {
-                                for import in imports {
-                                    if let Ok((
-                                        _,
-                                        wasmparser::Import {
-                                            ty: wasmparser::TypeRef::Func(_),
-                                            ..
-                                        },
-                                    )) = import
-                                    {
-                                        import_count += 1;
-                                    }
+                        for imports in reader.into_iter().flatten() {
+                            for import in imports {
+                                if let Ok((
+                                    _,
+                                    wasmparser::Import {
+                                        ty: wasmparser::TypeRef::Func(_),
+                                        ..
+                                    },
+                                )) = import
+                                {
+                                    import_count += 1;
                                 }
                             }
                         }
@@ -8551,43 +8549,43 @@ fn sico_compiler_probes_parser_function_statement_frontier() {
 fn sico_compiler_probes_parser_function_frontend_verdicts() {
     let selected = std::env::var("SICO_M22_PARSER_FUNCTION").ok();
     let names = parser_function_names();
-    if selected.is_none() {
-        if let Ok(limit) = std::env::var("SICO_M22_PARSER_FUNCTION_LIMIT") {
-            let limit = limit
-                .parse::<usize>()
-                .expect("the parser function limit is numeric");
-            let source = format!(
-                "module parser\n{}\n",
-                names
-                    .iter()
-                    .enumerate()
-                    .map(|(index, name)| {
-                        if index < limit {
-                            parser_function_text(name)
-                        } else {
-                            parser_stub(name)
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
-            let outcome = run_guest(&source);
-            let verdict = match outcome {
-                RunOutcome::Output(output) => {
-                    format!(
-                        "output(exit={}, bytes={})",
-                        output.exit_code,
-                        output.stdout.len()
-                    )
-                }
-                outcome => format!("{outcome:?}"),
-            };
-            println!(
-                "PARSER_FUNCTION_PREFIX limit={limit} actual={} verdict={verdict}",
-                names.len().min(limit),
-            );
-            return;
-        }
+    if selected.is_none()
+        && let Ok(limit) = std::env::var("SICO_M22_PARSER_FUNCTION_LIMIT")
+    {
+        let limit = limit
+            .parse::<usize>()
+            .expect("the parser function limit is numeric");
+        let source = format!(
+            "module parser\n{}\n",
+            names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    if index < limit {
+                        parser_function_text(name)
+                    } else {
+                        parser_stub(name)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let outcome = run_guest(&source);
+        let verdict = match outcome {
+            RunOutcome::Output(output) => {
+                format!(
+                    "output(exit={}, bytes={})",
+                    output.exit_code,
+                    output.stdout.len()
+                )
+            }
+            outcome => format!("{outcome:?}"),
+        };
+        println!(
+            "PARSER_FUNCTION_PREFIX limit={limit} actual={} verdict={verdict}",
+            names.len().min(limit),
+        );
+        return;
     }
     for name in names {
         if selected.as_deref().is_some_and(|wanted| wanted != name) {
@@ -14700,11 +14698,21 @@ fn w3b_record_comparison_projection_full_file_byte_equal() {
     let corpus = include_str!("../../../tests/end-to-end/record-copy-on-write.sico");
     let both_sides = "record Point:\n  x: I64\n  y: I64\nend record\n\nfunction main() returns I64:\n  let p = Point(x: I64.literal(1), y: I64.literal(2))\n  if I64.equal(p.x, I64.literal(1)):\n    if I64.equal(I64.literal(2), p.y):\n      return I64.literal(0)\n    else:\n      return I64.literal(1)\n    end if\n  else:\n    return I64.literal(2)\n  end if\nend function\n";
     let declarations = corpus.split("function main").next().unwrap();
-    let ok_only = format!("{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return ok(ScriptOutput(stdout: sico.text.encode(\"ok\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function\n");
-    let error_only = format!("{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return error(ScriptError(code: ScriptErrorCode.DomainError, message: \"failed\"))\nend function\n");
-    let locals_only = format!("{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let original = Point(x: I64.literal(1), y: I64.literal(2))\n  let alias = original\n  let replaced = Point(x: original.x, y: I64.literal(99))\n  return ok(ScriptOutput(stdout: sico.text.encode(\"ok\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function\n");
-    let outer_only = format!("{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let original = Point(x: I64.literal(1), y: I64.literal(2))\n  let alias = original\n  let replaced = Point(x: original.x, y: I64.literal(99))\n  if I64.equal(alias.x, I64.literal(1)):\n    return ok(ScriptOutput(stdout: sico.text.encode(\"ok\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n  else:\n    return error(ScriptError(code: ScriptErrorCode.DomainError, message: \"alias mutated\"))\n  end if\nend function\n");
-    let outer_scalar_alias = format!("{declarations}function main() returns I64:\n  let original = Point(x: I64.literal(1), y: I64.literal(2))\n  let alias = original\n  let replaced = Point(x: original.x, y: I64.literal(99))\n  if I64.equal(alias.x, I64.literal(1)):\n    return I64.literal(0)\n  else:\n    return I64.literal(1)\n  end if\nend function\n");
+    let ok_only = format!(
+        "{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return ok(ScriptOutput(stdout: sico.text.encode(\"ok\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function\n"
+    );
+    let error_only = format!(
+        "{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return error(ScriptError(code: ScriptErrorCode.DomainError, message: \"failed\"))\nend function\n"
+    );
+    let locals_only = format!(
+        "{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let original = Point(x: I64.literal(1), y: I64.literal(2))\n  let alias = original\n  let replaced = Point(x: original.x, y: I64.literal(99))\n  return ok(ScriptOutput(stdout: sico.text.encode(\"ok\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function\n"
+    );
+    let outer_only = format!(
+        "{declarations}function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let original = Point(x: I64.literal(1), y: I64.literal(2))\n  let alias = original\n  let replaced = Point(x: original.x, y: I64.literal(99))\n  if I64.equal(alias.x, I64.literal(1)):\n    return ok(ScriptOutput(stdout: sico.text.encode(\"ok\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n  else:\n    return error(ScriptError(code: ScriptErrorCode.DomainError, message: \"alias mutated\"))\n  end if\nend function\n"
+    );
+    let outer_scalar_alias = format!(
+        "{declarations}function main() returns I64:\n  let original = Point(x: I64.literal(1), y: I64.literal(2))\n  let alias = original\n  let replaced = Point(x: original.x, y: I64.literal(99))\n  if I64.equal(alias.x, I64.literal(1)):\n    return I64.literal(0)\n  else:\n    return I64.literal(1)\n  end if\nend function\n"
+    );
     let outer_scalar_direct = outer_scalar_alias.replace("alias.x", "original.x");
     for (label, source) in [
         ("ok-only", ok_only.as_str()),
@@ -14719,7 +14727,9 @@ fn w3b_record_comparison_projection_full_file_byte_equal() {
         let expected_ir = rust_ir(source);
         let outcome = run_guest(source);
         let RunOutcome::Output(output) = outcome else {
-            panic!("{label}: record comparison projections must lower through the guest frontend: {outcome:?}")
+            panic!(
+                "{label}: record comparison projections must lower through the guest frontend: {outcome:?}"
+            )
         };
         assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
         assert_bytes_equal(&output.stdout, expected_ir.as_bytes());

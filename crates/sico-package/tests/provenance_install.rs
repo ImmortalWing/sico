@@ -104,7 +104,7 @@ fn a_provenance_budget_over_ceiling_is_a_distinct_typed_refusal() {
 
     for (needle, replacement, field) in [
         (
-            "\"max_memory_bytes\": 2214592512",
+            "\"max_memory_bytes\": 4194304",
             format!("\"max_memory_bytes\": {}", package.memory_bytes + 1),
             "max_memory_bytes",
         ),
@@ -183,7 +183,7 @@ fn a_script_package_with_budget_below_the_memory_floor_is_refused() {
     let low = std::str::from_utf8(MODEL_MANIFEST)
         .expect("manifest is utf-8")
         .replace(
-            "\"max_memory_bytes\": 2214592512",
+            "\"max_memory_bytes\": 4194304",
             "\"max_memory_bytes\": 1048576",
         );
     let package = build_script_v1(BuildScriptInput {

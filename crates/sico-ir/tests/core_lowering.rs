@@ -52,7 +52,7 @@ fn twelve_core_cases_lower_deterministically_and_remaining_valid_cases_refuse() 
         match result {
             Ok(module) => {
                 lowered += 1;
-                assert!(verify(&module).is_empty());
+                assert_eq!(verify(&module), Vec::new());
                 assert_eq!(module, lower_core(&source).unwrap());
                 assert_eq!(
                     canonical_json(&module).unwrap(),
@@ -120,7 +120,7 @@ fn fixed_width_source_lowers_to_verified_typed_ir() {
     let text = "function signed_add(left: I64, right: I64) returns Result[I64, NumericError]:\n  return I64.checked_add(left, right)\nend function\n\nfunction unsigned_sub(left: U64, right: U64) returns Result[U64, NumericError]:\n  return U64.checked_sub(left, right)\nend function\n\nfunction signed_less(left: I64, right: I64) returns Bool:\n  return I64.less_than(left, right)\nend function\n\nfunction unsigned_equal(left: U64, right: U64) returns Bool:\n  return U64.equal(left, right)\nend function\n\nfunction signed_literal() returns I64:\n  return I64.literal(-9223372036854775808)\nend function\n\nfunction unsigned_literal() returns U64:\n  return U64.literal(18446744073709551615)\nend function\n";
     let source = SourceFile::from_text(SourceId::new(0), "fixed.sico", text).unwrap();
     let module = lower_core(&source).unwrap();
-    assert!(verify(&module).is_empty());
+    assert_eq!(verify(&module), Vec::new());
     assert_eq!(module, lower_core(&source).unwrap());
     assert_eq!(module.functions[0].parameters[0].ty, Type::I64);
     assert!(matches!(
@@ -161,7 +161,7 @@ fn computed_checked_result_match_payloads_lower_to_verified_ir() {
     let text = "function add_or_zero(left: I64, right: I64) returns I64:\n  match I64.checked_add(left, right):\n    case ok(value):\n      return value\n    case error(reason):\n      return I64.literal(0)\n  end match\nend function\n";
     let source = SourceFile::from_text(SourceId::new(0), "checked-match.sico", text).unwrap();
     let module = lower_core(&source).unwrap();
-    assert!(verify(&module).is_empty());
+    assert_eq!(verify(&module), Vec::new());
     let function = &module.functions[0];
     assert_eq!(function.blocks.len(), 3);
     assert_eq!(function.locals.len(), 1);
@@ -199,7 +199,7 @@ fn straight_line_fixed_let_bindings_lower_to_ssa_values() {
     let text = "function constants() returns U64:\n  let signed = I64.literal(7)\n  let result = U64.literal(9)\n  return result\nend function\n";
     let source = SourceFile::from_text(SourceId::new(0), "fixed-lets.sico", text).unwrap();
     let module = lower_core(&source).unwrap();
-    assert!(verify(&module).is_empty());
+    assert_eq!(verify(&module), Vec::new());
     let block = &module.functions[0].blocks[0];
     assert!(matches!(
         block.instructions.as_slice(),
@@ -225,7 +225,7 @@ fn straight_line_let_bindings_feed_fixed_and_checked_operations() {
     let text = "function mask() returns I64:\n  let left = I64.literal(7)\n  let right = I64.literal(3)\n  return I64.bit_and(left, right)\nend function\n\nfunction checked() returns Result[U64, NumericError]:\n  let left = U64.literal(8)\n  return U64.checked_div(left, U64.literal(2))\nend function\n";
     let source = SourceFile::from_text(SourceId::new(0), "let-operands.sico", text).unwrap();
     let module = lower_core(&source).unwrap();
-    assert!(verify(&module).is_empty());
+    assert_eq!(verify(&module), Vec::new());
     assert!(matches!(
         module.functions[0].blocks[0].instructions.as_slice(),
         [
@@ -267,7 +267,7 @@ fn straight_line_let_bindings_feed_user_calls() {
     let text = "function pick(left: I64, right: I64) returns I64:\n  return left\nend function\n\nfunction main() returns I64:\n  let left = I64.literal(5)\n  let right = I64.literal(6)\n  return pick(right, left)\nend function\n";
     let source = SourceFile::from_text(SourceId::new(0), "let-call.sico", text).unwrap();
     let module = lower_core(&source).unwrap();
-    assert!(verify(&module).is_empty());
+    assert_eq!(verify(&module), Vec::new());
     let instructions = &module.functions[1].blocks[0].instructions;
     assert!(matches!(
         instructions.as_slice(),
@@ -293,8 +293,8 @@ fn straight_line_alias_lets_reuse_existing_ssa_values() {
     let text = "function alias(value: I64) returns I64:\n  let copy = value\n  return copy\nend function\n\nfunction chain() returns I64:\n  let base = I64.literal(6)\n  let copy = base\n  return I64.bit_or(copy, I64.literal(1))\nend function\n";
     let source = SourceFile::from_text(SourceId::new(0), "alias-lets.sico", text).unwrap();
     let module = lower_core(&source).unwrap();
-    assert!(verify(&module).is_empty());
-    assert!(module.functions[0].blocks[0].instructions.is_empty());
+    assert_eq!(verify(&module), Vec::new());
+    assert_eq!(module.functions[0].blocks[0].instructions, Vec::new());
     assert_eq!(
         module.functions[0].blocks[0].terminator,
         Terminator::Return(Some(sico_ir::ValueId(0)))
@@ -323,7 +323,7 @@ fn straight_line_let_bindings_lower_operations_to_ssa_values() {
     let op_text = "function mask(a: I64, b: I64) returns I64:\n  let masked = I64.bit_and(a, b)\n  return masked\nend function\n";
     let op_source = SourceFile::from_text(SourceId::new(0), "let-op.sico", op_text).unwrap();
     let op_module = lower_core(&op_source).unwrap();
-    assert!(verify(&op_module).is_empty());
+    assert_eq!(verify(&op_module), Vec::new());
     assert!(matches!(
         op_module.functions[0].blocks[0].instructions.as_slice(),
         [sico_ir::Instruction {
@@ -340,7 +340,7 @@ fn straight_line_let_bindings_lower_operations_to_ssa_values() {
     let checked_source =
         SourceFile::from_text(SourceId::new(0), "let-checked.sico", checked_text).unwrap();
     let checked_module = lower_core(&checked_source).unwrap();
-    assert!(verify(&checked_module).is_empty());
+    assert_eq!(verify(&checked_module), Vec::new());
     assert!(matches!(
         checked_module.functions[0].blocks[0]
             .instructions
@@ -363,7 +363,7 @@ fn straight_line_let_bindings_lower_calls_to_ssa_values() {
     let call_source =
         SourceFile::from_text(SourceId::new(0), "let-call-rhs.sico", call_text).unwrap();
     let call_module = lower_core(&call_source).unwrap();
-    assert!(verify(&call_module).is_empty());
+    assert_eq!(verify(&call_module), Vec::new());
     assert!(matches!(
         call_module.functions[1].blocks[0].instructions.as_slice(),
         [
@@ -390,7 +390,7 @@ fn straight_line_let_bindings_lower_calls_to_ssa_values() {
     let let_args_source =
         SourceFile::from_text(SourceId::new(0), "let-call-args.sico", let_args_text).unwrap();
     let let_args_module = lower_core(&let_args_source).unwrap();
-    assert!(verify(&let_args_module).is_empty());
+    assert_eq!(verify(&let_args_module), Vec::new());
     assert!(matches!(
         let_args_module.functions[1].blocks[0].instructions.as_slice(),
         [
@@ -409,7 +409,7 @@ fn straight_line_let_bindings_lower_calls_to_ssa_values() {
     let result_call_source =
         SourceFile::from_text(SourceId::new(0), "let-result-call.sico", result_call_text).unwrap();
     let result_call_module = lower_core(&result_call_source).unwrap();
-    assert!(verify(&result_call_module).is_empty());
+    assert_eq!(verify(&result_call_module), Vec::new());
     assert!(matches!(
         result_call_module.functions[1].blocks[0]
             .instructions
@@ -426,7 +426,7 @@ fn straight_line_set_reassignment_lowers_to_local_cells() {
     let op_text = "function bump(a: I64, b: I64) returns I64:\n  let total = I64.literal(0)\n  set total = I64.bit_or(a, b)\n  return total\nend function\n";
     let op_source = SourceFile::from_text(SourceId::new(0), "set-op.sico", op_text).unwrap();
     let op_module = lower_core(&op_source).unwrap();
-    assert!(verify(&op_module).is_empty());
+    assert_eq!(verify(&op_module), Vec::new());
     let block = &op_module.functions[0].blocks[0];
     assert_eq!(op_module.functions[0].blocks.len(), 1);
     assert_eq!(op_module.functions[0].locals.len(), 1);
@@ -466,7 +466,7 @@ fn straight_line_set_reassignment_lowers_to_local_cells() {
     let cells_source =
         SourceFile::from_text(SourceId::new(0), "set-cells.sico", cells_text).unwrap();
     let cells_module = lower_core(&cells_source).unwrap();
-    assert!(verify(&cells_module).is_empty());
+    assert_eq!(verify(&cells_module), Vec::new());
     assert_eq!(cells_module.functions[0].locals.len(), 2);
     assert_eq!(cells_module.functions[0].locals[0].name, "copy");
     assert_eq!(cells_module.functions[0].locals[1].name, "flag");
@@ -508,7 +508,7 @@ fn straight_line_set_reassignment_lowers_to_local_cells() {
     let result_source =
         SourceFile::from_text(SourceId::new(0), "set-result.sico", result_text).unwrap();
     let result_module = lower_core(&result_source).unwrap();
-    assert!(verify(&result_module).is_empty());
+    assert_eq!(verify(&result_module), Vec::new());
     assert_eq!(
         result_module.functions[0].locals[0].ty,
         sico_ir::Type::Result {
@@ -533,7 +533,7 @@ fn general_cfg_if_regions_lower_to_branch_terminators() {
     let open_text = "function pick(a: I64, b: I64) returns I64:\n  if I64.equal(a, b):\n    return a\n  end if\n  return b\nend function\n";
     let open_source = SourceFile::from_text(SourceId::new(0), "if-open.sico", open_text).unwrap();
     let open_module = lower_core(&open_source).unwrap();
-    assert!(verify(&open_module).is_empty());
+    assert_eq!(verify(&open_module), Vec::new());
     assert_eq!(open_module.functions[0].blocks.len(), 4);
     assert!(matches!(
         open_module.functions[0].blocks[0].terminator,
@@ -559,7 +559,7 @@ fn general_cfg_if_regions_lower_to_branch_terminators() {
     let else_text = "function choose(a: I64, b: I64, flag: Bool) returns I64:\n  if flag:\n    return a\n  else:\n    return b\n  end if\nend function\n";
     let else_source = SourceFile::from_text(SourceId::new(0), "if-else.sico", else_text).unwrap();
     let else_module = lower_core(&else_source).unwrap();
-    assert!(verify(&else_module).is_empty());
+    assert_eq!(verify(&else_module), Vec::new());
     assert_eq!(else_module.functions[0].blocks.len(), 4);
     assert_eq!(
         else_module.functions[0].blocks[1].terminator,
@@ -578,7 +578,7 @@ fn general_cfg_if_regions_lower_to_branch_terminators() {
     let nested_source =
         SourceFile::from_text(SourceId::new(0), "if-nested.sico", nested_text).unwrap();
     let nested_module = lower_core(&nested_source).unwrap();
-    assert!(verify(&nested_module).is_empty());
+    assert_eq!(verify(&nested_module), Vec::new());
     assert_eq!(nested_module.functions[0].blocks.len(), 7);
     let outer_else = match &nested_module.functions[0].blocks[0].terminator {
         Terminator::Branch { else_block, .. } => else_block.0,
@@ -601,7 +601,7 @@ fn general_cfg_while_loops_lower_to_header_branches_and_back_edges() {
     let climb_source =
         SourceFile::from_text(SourceId::new(0), "while-climb.sico", climb_text).unwrap();
     let climb_module = lower_core(&climb_source).unwrap();
-    assert!(verify(&climb_module).is_empty());
+    assert_eq!(verify(&climb_module), Vec::new());
     assert_eq!(climb_module.functions[0].blocks.len(), 4);
     let climb_branch = match &climb_module.functions[0].blocks[1].terminator {
         Terminator::Branch {
@@ -632,7 +632,7 @@ fn general_cfg_while_loops_lower_to_header_branches_and_back_edges() {
     let break_source =
         SourceFile::from_text(SourceId::new(0), "while-break.sico", break_text).unwrap();
     let break_module = lower_core(&break_source).unwrap();
-    assert!(verify(&break_module).is_empty());
+    assert_eq!(verify(&break_module), Vec::new());
     // break jumps to the after block and suppresses the body back edge.
     assert_eq!(
         break_module.functions[0].blocks[2].terminator,
@@ -643,7 +643,7 @@ fn general_cfg_while_loops_lower_to_header_branches_and_back_edges() {
     let nested_source =
         SourceFile::from_text(SourceId::new(0), "while-nested.sico", nested_text).unwrap();
     let nested_module = lower_core(&nested_source).unwrap();
-    assert!(verify(&nested_module).is_empty());
+    assert_eq!(verify(&nested_module), Vec::new());
     assert_eq!(nested_module.functions[0].blocks.len(), 7);
     assert!(matches!(
         nested_module.functions[0].blocks[0].terminator,
@@ -1054,7 +1054,7 @@ fn payload_enum_declarations_enter_the_module_contract() {
     let text = "enum Notice:\n  case Message(text: Text)\n  case Stop\nend enum\n\nfunction main() returns Bool:\n  return true\nend function\n";
     let source = SourceFile::from_text(SourceId::new(0), "enum.sico", text).unwrap();
     let module = lower_core(&source).unwrap();
-    assert!(verify(&module).is_empty());
+    assert_eq!(verify(&module), Vec::new());
     assert_eq!(
         module.enums["Notice"],
         vec![

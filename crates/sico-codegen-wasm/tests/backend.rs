@@ -77,7 +77,7 @@ fn debug_component_map_and_identity_are_deterministic_and_fail_closed() {
     let (map, identity) =
         verify_debug_artifacts(&first.component, &first.debug_map, &first.identity).unwrap();
     assert_eq!(map.functions.len(), 1);
-    assert!(!map.mappings.is_empty());
+    assert_ne!(map.mappings, Vec::new());
     assert!(map.mappings.iter().all(|mapping| {
         mapping.core_module == "sico-core"
             && mapping.instruction_start < mapping.instruction_end

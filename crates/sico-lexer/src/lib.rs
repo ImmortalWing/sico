@@ -532,7 +532,7 @@ mod tests {
     fn unicode_identifiers_require_xid_and_nfc() {
         let accepted = source("计算 café _结果2");
         let lexed = lex(&accepted);
-        assert!(lexed.errors().is_empty());
+        assert_eq!(lexed.errors(), &[]);
         assert_eq!(
             lexed
                 .tokens()
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn identifier_and_token_limits_report_without_losing_bytes() {
         let at_identifier_limit = "a".repeat(MAX_IDENTIFIER_BYTES);
-        assert!(lex(&source(&at_identifier_limit)).errors().is_empty());
+        assert_eq!(lex(&source(&at_identifier_limit)).errors(), &[]);
         let identifier = "a".repeat(MAX_IDENTIFIER_BYTES + 1);
         let file = source(&identifier);
         let lexed = lex(&file);
@@ -587,7 +587,7 @@ mod tests {
         let comment = format!("//{}", "a".repeat(MAX_TOKEN_BYTES - 2));
         let file = source(&comment);
         let lexed = lex(&file);
-        assert!(lexed.errors().is_empty());
+        assert_eq!(lexed.errors(), &[]);
         assert_eq!(usize::from(lexed.tokens()[0].range.len()), MAX_TOKEN_BYTES);
 
         let too_long = format!("{comment}a");
@@ -604,7 +604,7 @@ mod tests {
         let at_limit = "a\n".repeat(MAX_TOKENS / 2);
         let lexed = lex(&source(&at_limit));
         assert_eq!(lexed.tokens().len(), MAX_TOKENS + 1);
-        assert!(lexed.errors().is_empty());
+        assert_eq!(lexed.errors(), &[]);
         assert_eq!(
             lexed.reconstruct(&at_limit).as_deref(),
             Some(at_limit.as_str())

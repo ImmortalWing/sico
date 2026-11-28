@@ -851,7 +851,7 @@ mod tests {
         assert_eq!(index.snapshot.quality.state, "complete");
         assert!(index.snapshot.id.starts_with("sha256:"));
         assert_eq!(index.snapshot.id.len(), 71);
-        assert!(!index.symbols.is_empty());
+        assert_ne!(index.symbols, Vec::new());
         assert!(index.symbols.windows(2).all(|pair| pair[0].id < pair[1].id));
         for symbol in &index.symbols {
             assert!(!symbol.id.contains("byte="));

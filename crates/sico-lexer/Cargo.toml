@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 sico-source = { path = "../sico-source" }
-sico-syntax = { path = "../sico-syntax" }
 unicode-ident.workspace = true
 unicode-normalization.workspace = true
 

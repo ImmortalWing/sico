@@ -37,7 +37,7 @@ fn main() {
             let parsed = parse(&source);
             if parsed.is_success() {
                 let formatted = format(&source).unwrap();
-                assert!(!formatted.is_empty());
+                assert_ne!(formatted, String::new());
                 success += 1;
             } else {
                 assert_eq!(parsed.errors().len(), 1);

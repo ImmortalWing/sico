@@ -286,7 +286,7 @@ fn audit_stream_is_append_only_and_redacted() {
         .iter()
         .map(sico_automation_host::audit::AuditEvent::jsonl)
         .collect::<Vec<_>>();
-    assert!(!lines.is_empty());
+    assert_ne!(lines, Vec::<String>::new());
     for line in &lines {
         assert!(
             !line.contains("pixels") && !line.contains("keystroke"),
