@@ -145,3 +145,86 @@ fn unregistered_collection_instantiation_fails_closed() {
         String::from_utf8_lossy(&stderr)
     );
 }
+
+const COW_GROWTH_SOURCE: &str = r#"record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function read_or(values: Map[Text, I64], key: Text) returns I64:
+  match sico.map.get[Text,I64](values, key):
+    case ok(v):
+      return v
+    case error(_):
+      return I64.literal(-1)
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let m0 = sico.map.empty[Text,I64]()
+  let m1 = sico.map.put[Text,I64](m0, "a", I64.literal(1))
+  let m2 = sico.map.put[Text,I64](m1, "b", I64.literal(2))
+  let m_branch = sico.map.put[Text,I64](m1, "c", I64.literal(3))
+  let m_overwrite = sico.map.put[Text,I64](m2, "a", I64.literal(99))
+
+  let s0 = sico.set.empty[Text]()
+  let s1 = sico.set.add[Text](s0, "x")
+  let s2 = sico.set.add[Text](s1, "y")
+  let s2_dup = sico.set.add[Text](s2, "x")
+  let s_branch = sico.set.add[Text](s1, "z")
+
+  let big_map = sico.map.empty[Text,I64]()
+  let big_set = sico.set.empty[Text]()
+  let i = U64.literal(0)
+  while U64.less_than(i, U64.literal(64)):
+    let k = sico.text.concat("k", sico.u64.to_text(i))
+    set big_map = sico.map.put[Text,I64](big_map, k, I64.literal(7))
+    set big_set = sico.set.add[Text](big_set, k)
+    match U64.checked_add(i, U64.literal(1)):
+      case ok(next):
+        set i = next
+      case error(_):
+        break
+    end match
+  end while
+
+  let m_out = sico.text.concat(sico.i64.to_text(read_or(m2, "a")), sico.text.concat(",", sico.text.concat(sico.i64.to_text(read_or(m2, "c")), sico.text.concat(",", sico.text.concat(sico.i64.to_text(read_or(m_branch, "b")), sico.text.concat(",", sico.text.concat(sico.i64.to_text(read_or(m_branch, "c")), sico.text.concat(",", sico.i64.to_text(read_or(m_overwrite, "a"))))))))))
+  let s_out = sico.text.concat(sico.text.join(sico.set.to_list[Text](s2_dup), ","), sico.text.concat("|", sico.text.join(sico.set.to_list[Text](s_branch), ",")))
+  let big_out = sico.text.concat(sico.u64.to_text(sico.map.length[Text,I64](big_map)), sico.text.concat("/", sico.u64.to_text(sico.set.length[Text](big_set))))
+  let all = sico.text.concat(m_out, sico.text.concat("|", sico.text.concat(s_out, sico.text.concat("|", big_out))))
+  return ok(ScriptOutput(stdout: sico.text.encode(all), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+"#;
+
+#[test]
+fn map_and_set_amortized_growth_preserves_persistent_aliases() {
+    let component = compile_source(COW_GROWTH_SOURCE, 4);
+    match run_component(&component, b"") {
+        RunOutcome::Output(output) => {
+            assert_eq!(output.exit_code, 0);
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                "1,-1,-1,3,99|x,y|x,z|64/64"
+            );
+        }
+        other => panic!("expected guest output, got {other:?}"),
+    }
+}

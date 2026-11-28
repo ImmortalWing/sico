@@ -116,7 +116,7 @@ pub fn build_package_core(
 
     let mut memories = MemorySection::new();
     memories.memory(MemoryType {
-        minimum: u64::from(MEMORY_PAGES),
+        minimum: u64::from(canonical::INITIAL_MEMORY_PAGES),
         maximum: Some(u64::from(MEMORY_PAGES)),
         memory64: false,
         shared: false,
@@ -555,7 +555,7 @@ fn package_core_result(result: &Type) -> Vec<ValType> {
 /// Bump allocator mirroring the frozen fs transport `realloc`: aligned bump,
 /// wrap and ceiling traps, no per-call reclaim.
 fn package_realloc() -> Function {
-    let mut realloc = Function::new(vec![(2, ValType::I32)]);
+    let mut realloc = Function::new(vec![(3, ValType::I32)]);
     for instruction in [
         Instruction::GlobalGet(0),
         Instruction::LocalGet(2),
@@ -581,6 +581,11 @@ fn package_realloc() -> Function {
         Instruction::If(BlockType::Empty),
         Instruction::Unreachable,
         Instruction::End,
+    ] {
+        realloc.instruction(&instruction);
+    }
+    canonical::emit_ensure_memory_end(&mut realloc, 5, 6);
+    for instruction in [
         Instruction::LocalGet(5),
         Instruction::GlobalSet(0),
         Instruction::LocalGet(4),

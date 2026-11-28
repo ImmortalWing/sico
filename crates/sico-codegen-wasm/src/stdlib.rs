@@ -143,18 +143,101 @@ pub(crate) fn emit_helper(
     }
 }
 
-/// `(out, total) = concat(a, b)`.
+/// `(out, total) = concat(a_ptr, a_len, b_ptr, b_len)`.
+///
+/// Text and Bytes values expose only `(ptr, len)`. A buffer allocated here
+/// carries a private 16-byte header immediately before the visible pointer:
+/// `magic1 ("SICO")`, `used_len`, `capacity`, `magic2 ("TEXT")`. Appending
+/// onto the latest logical version (`a_len == used_len`) with spare capacity
+/// writes `b` in place and advances `used_len`. Appending onto a static
+/// literal, a foreign buffer, a full buffer, or a stale alias
+/// (`a_len != used_len`) takes the geometric-growth copy path, preserving
+/// persistent immutable semantics while making linear builders amortized O(n).
+#[allow(clippy::too_many_lines)]
 fn emit_concat(alloc: u32) -> Function {
-    let mut body = Function::new(vec![(2, ValType::I32)]);
+    let mut body = Function::new(vec![(5, ValType::I32)]);
+    // params: a_ptr(0), a_len(1), b_ptr(2), b_len(3)
+    // locals: base(4), out(5), capacity(6), total(7), old_base(8)
     ops!(body;
+        // Empty-operand fast paths preserve immutable value semantics with zero
+        // allocation or copy.
+        Instruction::LocalGet(3), Instruction::I32Eqz,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(0), Instruction::LocalGet(1), Instruction::Return,
+        Instruction::End,
+        Instruction::LocalGet(1), Instruction::I32Eqz,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(2), Instruction::LocalGet(3), Instruction::Return,
+        Instruction::End,
+        // Checked total = a_len + b_len (fail closed on u32 wrap).
         Instruction::LocalGet(1), Instruction::LocalGet(3), Instruction::I32Add,
-        Instruction::LocalTee(5), Instruction::Call(alloc), Instruction::LocalSet(4),
-        Instruction::LocalGet(4), Instruction::LocalGet(0), Instruction::LocalGet(1),
-        Instruction::MemoryCopy { dst_mem: 0, src_mem: 0 },
-        Instruction::LocalGet(4), Instruction::LocalGet(1), Instruction::I32Add,
+        Instruction::LocalTee(7), Instruction::LocalGet(1), Instruction::I32LtU,
+        Instruction::If(BlockType::Empty),
+        Instruction::Unreachable,
+        Instruction::End,
+        // Reuse only a buffer carrying both private header magics, whose caller
+        // holds its latest logical version, and whose capacity covers `total`.
+        Instruction::LocalGet(0), Instruction::I32Const(16), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(0), Instruction::I32Const(16), Instruction::I32Sub,
+        Instruction::LocalSet(8),
+        Instruction::LocalGet(8), Instruction::I32Load(mem(0, 2)),
+        Instruction::I32Const(0x5349_434f), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(8), Instruction::I32Load(mem(12, 2)),
+        Instruction::I32Const(0x5445_5854), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(8), Instruction::I32Load(mem(4, 2)),
+        Instruction::LocalGet(1), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(8), Instruction::I32Load(mem(8, 2)),
+        Instruction::LocalGet(7), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(0), Instruction::LocalGet(1), Instruction::I32Add,
         Instruction::LocalGet(2), Instruction::LocalGet(3),
         Instruction::MemoryCopy { dst_mem: 0, src_mem: 0 },
-        Instruction::LocalGet(4), Instruction::LocalGet(5), Instruction::End,
+        Instruction::LocalGet(8), Instruction::LocalGet(7),
+        Instruction::I32Store(mem(4, 2)),
+        Instruction::LocalGet(0), Instruction::LocalGet(7), Instruction::Return,
+        Instruction::End, Instruction::End, Instruction::End,
+        Instruction::End, Instruction::End,
+        // Allocate a geometrically sized private buffer (starting at 32 bytes)
+        // for a foreign buffer, a full buffer, or an append from a stale alias.
+        Instruction::I32Const(32), Instruction::LocalSet(6),
+        Instruction::Block(BlockType::Empty), Instruction::Loop(BlockType::Empty),
+        Instruction::LocalGet(6), Instruction::LocalGet(7), Instruction::I32GeU,
+        Instruction::BrIf(1),
+        Instruction::LocalGet(6), Instruction::I32Const(0x4000_0000), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(7), Instruction::LocalSet(6), Instruction::Br(2),
+        Instruction::End,
+        Instruction::LocalGet(6), Instruction::I32Const(1), Instruction::I32Shl,
+        Instruction::LocalSet(6), Instruction::Br(0),
+        Instruction::End, Instruction::End,
+        // Checked alloc_size = capacity + 16.
+        Instruction::LocalGet(6), Instruction::I32Const(16), Instruction::I32Add,
+        Instruction::LocalTee(4), Instruction::LocalGet(6), Instruction::I32LtU,
+        Instruction::If(BlockType::Empty),
+        Instruction::Unreachable,
+        Instruction::End,
+        Instruction::LocalGet(4), Instruction::Call(alloc), Instruction::LocalSet(4),
+        Instruction::LocalGet(4), Instruction::I32Const(0x5349_434f),
+        Instruction::I32Store(mem(0, 2)),
+        Instruction::LocalGet(4), Instruction::LocalGet(7),
+        Instruction::I32Store(mem(4, 2)),
+        Instruction::LocalGet(4), Instruction::LocalGet(6),
+        Instruction::I32Store(mem(8, 2)),
+        Instruction::LocalGet(4), Instruction::I32Const(0x5445_5854),
+        Instruction::I32Store(mem(12, 2)),
+        Instruction::LocalGet(4), Instruction::I32Const(16), Instruction::I32Add,
+        Instruction::LocalSet(5),
+        Instruction::LocalGet(5), Instruction::LocalGet(0), Instruction::LocalGet(1),
+        Instruction::MemoryCopy { dst_mem: 0, src_mem: 0 },
+        Instruction::LocalGet(5), Instruction::LocalGet(1), Instruction::I32Add,
+        Instruction::LocalGet(2), Instruction::LocalGet(3),
+        Instruction::MemoryCopy { dst_mem: 0, src_mem: 0 },
+        Instruction::LocalGet(5), Instruction::LocalGet(7),
+        Instruction::End,
     );
     body
 }
@@ -164,10 +247,18 @@ fn emit_concat(alloc: u32) -> Function {
 // 1 = scratch floor (init ARENA_LIMIT), 2 = mode (init 0 = perm). These
 // helpers are refused in transport modules by `build_script_core`.
 
-/// `enter_scratch()`: mode := 1 (idempotent). Returns 0.
+/// `enter_scratch()`: grows linear memory to cover `ARENA_LIMIT` if needed,
+/// then sets mode := 1 (idempotent). Returns 0.
 fn emit_arena_enter_scratch() -> Function {
     let mut body = Function::new(vec![]);
+    let scratch_pages = i32::try_from(crate::canonical::ARENA_LIMIT / 65_536).unwrap_or(i32::MAX);
     ops!(body;
+        Instruction::I32Const(scratch_pages), Instruction::MemorySize(0), Instruction::I32GtU,
+        Instruction::If(BlockType::Empty),
+        Instruction::I32Const(scratch_pages), Instruction::MemorySize(0), Instruction::I32Sub,
+        Instruction::MemoryGrow(0), Instruction::I32Const(-1), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty), Instruction::Unreachable, Instruction::End,
+        Instruction::End,
         Instruction::I32Const(1), Instruction::GlobalSet(2),
         Instruction::I64Const(0), Instruction::End,
     );
@@ -1174,47 +1265,51 @@ fn emit_find_entry(body: &mut Function, intrinsic: CollectionIntrinsic, index: u
     );
 }
 
-/// `(out_table, out_count) = put(table, count, key..., value...)`:
-/// copy-on-put. Existing key: copy all entries, overwrite the value slot in
-/// the copy at the original index (first-insertion order preserved). New
-/// key: copy `count` entries then append one entry. Locals after params:
-/// new, found, scan.
-fn emit_map_put(intrinsic: CollectionIntrinsic, alloc: u32) -> Function {
-    let entry_width = collection_entry_width(intrinsic);
-    let key = intrinsic.key;
-    let value = intrinsic.value.expect("map.put carries a value element");
-    let params = 2 + element_param_count(key) + element_param_count(value);
-    let new = params;
-    let found = params + 1;
-    let index = params + 2;
-    let scratch = params + 3;
-    let value_base = 2 + element_param_count(key);
-    let locals_needed = scratch + 10;
-    let mut body = Function::new(vec![(locals_needed, ValType::I32)]);
-    // Always allocate room for one MORE entry than the source: a fresh map
-    // (count 0) must not hand out a zero-size block whose contents a later
-    // arena allocation would overwrite.
+/// Emits the key/value write at byte offset `table + slot * entry_width`.
+fn emit_store_key(
+    body: &mut Function,
+    key: CollectionElement,
+    table_local: u32,
+    slot_local: u32,
+    entry_width: i32,
+) {
     ops!(body;
-        Instruction::LocalGet(1), Instruction::I32Const(1), Instruction::I32Add,
-        Instruction::I32Const(entry_width), Instruction::I32Mul,
-        Instruction::Call(alloc), Instruction::LocalSet(new),
-        Instruction::LocalGet(new), Instruction::LocalGet(0), Instruction::LocalGet(1),
-        Instruction::I32Const(entry_width), Instruction::I32Mul,
-        Instruction::MemoryCopy { dst_mem: 0, src_mem: 0 },
+        Instruction::LocalGet(table_local), Instruction::LocalGet(slot_local),
+        Instruction::I32Const(entry_width), Instruction::I32Mul, Instruction::I32Add,
     );
-    emit_find_entry(&mut body, intrinsic, index);
+    if collection_is_pair(key) {
+        ops!(body;
+            Instruction::LocalGet(2), Instruction::I32Store(mem(0, 2)),
+            Instruction::LocalGet(table_local), Instruction::LocalGet(slot_local),
+            Instruction::I32Const(entry_width), Instruction::I32Mul,
+            Instruction::I32Add, Instruction::I32Const(4), Instruction::I32Add,
+            Instruction::LocalGet(3), Instruction::I32Store(mem(0, 2)),
+        );
+    } else {
+        ops!(body;
+            Instruction::LocalGet(2), Instruction::I64Store(mem(0, 3)),
+        );
+    }
+}
+
+fn emit_store_value(
+    body: &mut Function,
+    value: CollectionElement,
+    value_base: u32,
+    table_local: u32,
+    slot_local: u32,
+    entry_width: i32,
+) {
     ops!(body;
-        Instruction::LocalSet(found),
-        // found < count: overwrite the value slot inside the fresh copy
-        Instruction::LocalGet(found), Instruction::LocalGet(1), Instruction::I32LtU,
-        Instruction::If(BlockType::Empty),
-        Instruction::LocalGet(new), Instruction::LocalGet(found), Instruction::I32Const(entry_width), Instruction::I32Mul,
+        Instruction::LocalGet(table_local), Instruction::LocalGet(slot_local),
+        Instruction::I32Const(entry_width), Instruction::I32Mul,
         Instruction::I32Add, Instruction::I32Const(8), Instruction::I32Add,
     );
     if collection_is_pair(value) {
         ops!(body;
             Instruction::LocalGet(value_base), Instruction::I32Store(mem(0, 2)),
-            Instruction::LocalGet(new), Instruction::LocalGet(found), Instruction::I32Const(entry_width), Instruction::I32Mul,
+            Instruction::LocalGet(table_local), Instruction::LocalGet(slot_local),
+            Instruction::I32Const(entry_width), Instruction::I32Mul,
             Instruction::I32Add, Instruction::I32Const(12), Instruction::I32Add,
             Instruction::LocalGet(value_base + 1), Instruction::I32Store(mem(0, 2)),
         );
@@ -1223,113 +1318,224 @@ fn emit_map_put(intrinsic: CollectionIntrinsic, alloc: u32) -> Function {
             Instruction::LocalGet(value_base), Instruction::I64Store(mem(0, 3)),
         );
     }
+}
+
+/// Allocates a geometrically sized collection table with a 16-byte private
+/// header (`SICO`, `used`, `capacity`, `magic2`) and copies `count` existing
+/// entries from param 0 into `new_local`.
+#[allow(clippy::too_many_arguments)]
+fn emit_alloc_collection_table(
+    body: &mut Function,
+    alloc: u32,
+    entry_width: i32,
+    magic2: i32,
+    used_local: u32,
+    cap_local: u32,
+    raw_base_local: u32,
+    new_local: u32,
+) {
+    // Compute geometric capacity >= max(4, used_local).
     ops!(body;
-        Instruction::Else,
-        // new key: write the appended entry past the copied prefix
-        Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::I32Const(entry_width), Instruction::I32Mul,
-        Instruction::I32Add,
-    );
-    if collection_is_pair(key) {
-        ops!(body;
-            Instruction::LocalGet(2), Instruction::I32Store(mem(0, 2)),
-            Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::I32Const(entry_width), Instruction::I32Mul,
-            Instruction::I32Add, Instruction::I32Const(4), Instruction::I32Add,
-            Instruction::LocalGet(3), Instruction::I32Store(mem(0, 2)),
-        );
-    } else {
-        ops!(body;
-            Instruction::LocalGet(2), Instruction::I64Store(mem(0, 3)),
-        );
-    }
-    if collection_is_pair(value) {
-        ops!(body;
-            Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::I32Const(entry_width), Instruction::I32Mul,
-            Instruction::I32Add, Instruction::I32Const(8), Instruction::I32Add,
-            Instruction::LocalGet(value_base), Instruction::I32Store(mem(0, 2)),
-            Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::I32Const(entry_width), Instruction::I32Mul,
-            Instruction::I32Add, Instruction::I32Const(12), Instruction::I32Add,
-            Instruction::LocalGet(value_base + 1), Instruction::I32Store(mem(0, 2)),
-        );
-    } else {
-        ops!(body;
-            Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::I32Const(entry_width), Instruction::I32Mul,
-            Instruction::I32Add, Instruction::I32Const(8), Instruction::I32Add,
-            Instruction::LocalGet(value_base), Instruction::I64Store(mem(0, 3)),
-        );
-    }
-    ops!(body;
+        Instruction::I32Const(4), Instruction::LocalSet(cap_local),
+        Instruction::Block(BlockType::Empty), Instruction::Loop(BlockType::Empty),
+        Instruction::LocalGet(cap_local), Instruction::LocalGet(used_local), Instruction::I32GeU,
+        Instruction::BrIf(1),
+        Instruction::LocalGet(cap_local), Instruction::I32Const(0x0400_0000), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(used_local), Instruction::LocalSet(cap_local), Instruction::Br(2),
         Instruction::End,
-        // count stays on an overwrite and grows by one on an append; the
-        // selection goes through a scratch local because both If arms must
-        // be stack-neutral.
+        Instruction::LocalGet(cap_local), Instruction::I32Const(1), Instruction::I32Shl,
+        Instruction::LocalSet(cap_local), Instruction::Br(0),
+        Instruction::End, Instruction::End,
+        // alloc_bytes = capacity * entry_width + 16 (checked against wrap).
+        Instruction::LocalGet(cap_local), Instruction::I32Const(entry_width), Instruction::I32Mul,
+        Instruction::LocalTee(raw_base_local),
+        Instruction::I32Const(16), Instruction::I32Add,
+        Instruction::LocalTee(new_local), Instruction::LocalGet(raw_base_local), Instruction::I32LtU,
+        Instruction::If(BlockType::Empty), Instruction::Unreachable, Instruction::End,
+        Instruction::LocalGet(new_local), Instruction::Call(alloc), Instruction::LocalSet(raw_base_local),
+        Instruction::LocalGet(raw_base_local), Instruction::I32Const(0x5349_434f), Instruction::I32Store(mem(0, 2)),
+        Instruction::LocalGet(raw_base_local), Instruction::LocalGet(used_local), Instruction::I32Store(mem(4, 2)),
+        Instruction::LocalGet(raw_base_local), Instruction::LocalGet(cap_local), Instruction::I32Store(mem(8, 2)),
+        Instruction::LocalGet(raw_base_local), Instruction::I32Const(magic2), Instruction::I32Store(mem(12, 2)),
+        Instruction::LocalGet(raw_base_local), Instruction::I32Const(16), Instruction::I32Add,
+        Instruction::LocalSet(new_local),
+        Instruction::LocalGet(new_local), Instruction::LocalGet(0), Instruction::LocalGet(1),
+        Instruction::I32Const(entry_width), Instruction::I32Mul,
+        Instruction::MemoryCopy { dst_mem: 0, src_mem: 0 },
+    );
+}
+
+/// `(out_table, out_count) = put(table, count, key..., value...)`:
+/// persistent copy-on-put. A new key on the latest logical version with spare
+/// capacity in its private 16-byte header (`SICO`/`MAPS`) appends in place
+/// (amortized O(1) allocation); updating an existing key or appending to a
+/// stale alias takes the geometric-growth copy path so older versions stay
+/// immutable and first-insertion order is preserved.
+#[allow(clippy::too_many_lines)]
+fn emit_map_put(intrinsic: CollectionIntrinsic, alloc: u32) -> Function {
+    const MAP_MAGIC2: i32 = 0x4d41_5053; // "MAPS"
+    let entry_width = collection_entry_width(intrinsic);
+    let key = intrinsic.key;
+    let value = intrinsic.value.expect("map.put carries a value element");
+    let params = 2 + element_param_count(key) + element_param_count(value);
+    let value_base = 2 + element_param_count(key);
+    // Locals 8 and 9 are reserved for `emit_find_entry`; place all helper
+    // locals at >= 10 so they never alias the scan scratch slots.
+    let base = params.max(10);
+    let new = base;
+    let found = base + 1;
+    let index = base + 2;
+    let next_count = base + 3;
+    let capacity = base + 4;
+    let old_base = base + 5;
+    let raw_base = base + 6;
+    let locals_needed = (base + 7) - params;
+    let mut body = Function::new(vec![(locals_needed, ValType::I32)]);
+
+    emit_find_entry(&mut body, intrinsic, index);
+    ops!(body;
+        Instruction::LocalSet(found),
+        // Existing key (found < count): copy-on-write overwrite at `found`.
         Instruction::LocalGet(found), Instruction::LocalGet(1), Instruction::I32LtU,
         Instruction::If(BlockType::Empty),
-        Instruction::LocalGet(1), Instruction::LocalSet(scratch),
-        Instruction::Else,
-        Instruction::LocalGet(1), Instruction::I32Const(1), Instruction::I32Add,
-        Instruction::LocalSet(scratch),
+    );
+    emit_alloc_collection_table(
+        &mut body,
+        alloc,
+        entry_width,
+        MAP_MAGIC2,
+        1,
+        capacity,
+        raw_base,
+        new,
+    );
+    emit_store_value(&mut body, value, value_base, new, found, entry_width);
+    ops!(body;
+        Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::Return,
         Instruction::End,
-        Instruction::LocalGet(new), Instruction::LocalGet(scratch),
+        // New key: next_count = count + 1 (checked).
+        Instruction::LocalGet(1), Instruction::I32Const(1), Instruction::I32Add,
+        Instruction::LocalTee(next_count), Instruction::LocalGet(1), Instruction::I32LtU,
+        Instruction::If(BlockType::Empty), Instruction::Unreachable, Instruction::End,
+        // Fast path: append in place when `table` carries our private header,
+        // is the latest logical version, and has spare capacity.
+        Instruction::LocalGet(0), Instruction::I32Const(16), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(0), Instruction::I32Const(16), Instruction::I32Sub,
+        Instruction::LocalSet(old_base),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(0, 2)),
+        Instruction::I32Const(0x5349_434f), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(12, 2)),
+        Instruction::I32Const(MAP_MAGIC2), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(4, 2)),
+        Instruction::LocalGet(1), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(8, 2)),
+        Instruction::LocalGet(next_count), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+    );
+    emit_store_key(&mut body, key, 0, 1, entry_width);
+    emit_store_value(&mut body, value, value_base, 0, 1, entry_width);
+    ops!(body;
+        Instruction::LocalGet(old_base), Instruction::LocalGet(next_count), Instruction::I32Store(mem(4, 2)),
+        Instruction::LocalGet(0), Instruction::LocalGet(next_count), Instruction::Return,
+        Instruction::End, Instruction::End, Instruction::End,
+        Instruction::End, Instruction::End,
+    );
+    // Slow path: allocate geometrically sized table, copy prefix, append entry.
+    emit_alloc_collection_table(
+        &mut body,
+        alloc,
+        entry_width,
+        MAP_MAGIC2,
+        next_count,
+        capacity,
+        raw_base,
+        new,
+    );
+    emit_store_key(&mut body, key, new, 1, entry_width);
+    emit_store_value(&mut body, value, value_base, new, 1, entry_width);
+    ops!(body;
+        Instruction::LocalGet(new), Instruction::LocalGet(next_count),
         Instruction::End,
     );
     body
 }
 
-/// `(out_table, out_count) = add(set, count, key...)`: copy-on-add; an
-/// existing key returns the fresh copy with the unchanged count. Locals
-/// after params: new, found, scan.
+/// `(out_table, out_count) = add(set, count, key...)`: persistent copy-on-add.
+/// An existing key returns `(set, count)` directly with zero allocation; a new
+/// key appends in place when the latest logical version has spare capacity in
+/// its private 16-byte header (`SICO`/`SETS`), otherwise grows geometrically.
+#[allow(clippy::too_many_lines)]
 fn emit_set_add(intrinsic: CollectionIntrinsic, alloc: u32) -> Function {
+    const SET_MAGIC2: i32 = 0x5345_5453; // "SETS"
     let entry_width = collection_entry_width(intrinsic);
     let key = intrinsic.key;
     let params = 2 + element_param_count(key);
-    let new = params;
-    let found = params + 1;
-    let index = params + 2;
-    let scratch = params + 3;
-    let locals_needed = scratch + 10;
+    let base = params.max(10);
+    let new = base;
+    let found = base + 1;
+    let index = base + 2;
+    let next_count = base + 3;
+    let capacity = base + 4;
+    let old_base = base + 5;
+    let raw_base = base + 6;
+    let locals_needed = (base + 7) - params;
     let mut body = Function::new(vec![(locals_needed, ValType::I32)]);
-    // As with put: always allocate room for one extra entry so an empty set
-    // never starts from a zero-size block.
-    ops!(body;
-        Instruction::LocalGet(1), Instruction::I32Const(1), Instruction::I32Add,
-        Instruction::I32Const(entry_width), Instruction::I32Mul,
-        Instruction::Call(alloc), Instruction::LocalSet(new),
-        Instruction::LocalGet(new), Instruction::LocalGet(0), Instruction::LocalGet(1),
-        Instruction::I32Const(entry_width), Instruction::I32Mul,
-        Instruction::MemoryCopy { dst_mem: 0, src_mem: 0 },
-    );
+
     emit_find_entry(&mut body, intrinsic, index);
     ops!(body;
         Instruction::LocalSet(found),
-        Instruction::LocalGet(found), Instruction::LocalGet(1), Instruction::I32Eq,
+        // Existing key: return unchanged with zero allocation.
+        Instruction::LocalGet(found), Instruction::LocalGet(1), Instruction::I32LtU,
         Instruction::If(BlockType::Empty),
-        Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::I32Const(entry_width), Instruction::I32Mul,
-        Instruction::I32Add,
-    );
-    if collection_is_pair(key) {
-        ops!(body;
-            Instruction::LocalGet(2), Instruction::I32Store(mem(0, 2)),
-            Instruction::LocalGet(new), Instruction::LocalGet(1), Instruction::I32Const(entry_width), Instruction::I32Mul,
-            Instruction::I32Add, Instruction::I32Const(4), Instruction::I32Add,
-            Instruction::LocalGet(3), Instruction::I32Store(mem(0, 2)),
-        );
-    } else {
-        ops!(body;
-            Instruction::LocalGet(2), Instruction::I64Store(mem(0, 3)),
-        );
-    }
-    ops!(body;
+        Instruction::LocalGet(0), Instruction::LocalGet(1), Instruction::Return,
         Instruction::End,
-        // append grows the count; an existing key keeps it (stack-neutral
-        // arms via the scratch local).
-        Instruction::LocalGet(found), Instruction::LocalGet(1), Instruction::I32Eq,
-        Instruction::If(BlockType::Empty),
+        // New key: next_count = count + 1 (checked).
         Instruction::LocalGet(1), Instruction::I32Const(1), Instruction::I32Add,
-        Instruction::LocalSet(scratch),
-        Instruction::Else,
-        Instruction::LocalGet(1), Instruction::LocalSet(scratch),
-        Instruction::End,
-        Instruction::LocalGet(new), Instruction::LocalGet(scratch),
+        Instruction::LocalTee(next_count), Instruction::LocalGet(1), Instruction::I32LtU,
+        Instruction::If(BlockType::Empty), Instruction::Unreachable, Instruction::End,
+        // Fast path: append in place on latest version with spare capacity.
+        Instruction::LocalGet(0), Instruction::I32Const(16), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(0), Instruction::I32Const(16), Instruction::I32Sub,
+        Instruction::LocalSet(old_base),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(0, 2)),
+        Instruction::I32Const(0x5349_434f), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(12, 2)),
+        Instruction::I32Const(SET_MAGIC2), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(4, 2)),
+        Instruction::LocalGet(1), Instruction::I32Eq,
+        Instruction::If(BlockType::Empty),
+        Instruction::LocalGet(old_base), Instruction::I32Load(mem(8, 2)),
+        Instruction::LocalGet(next_count), Instruction::I32GeU,
+        Instruction::If(BlockType::Empty),
+    );
+    emit_store_key(&mut body, key, 0, 1, entry_width);
+    ops!(body;
+        Instruction::LocalGet(old_base), Instruction::LocalGet(next_count), Instruction::I32Store(mem(4, 2)),
+        Instruction::LocalGet(0), Instruction::LocalGet(next_count), Instruction::Return,
+        Instruction::End, Instruction::End, Instruction::End,
+        Instruction::End, Instruction::End,
+    );
+    emit_alloc_collection_table(
+        &mut body,
+        alloc,
+        entry_width,
+        SET_MAGIC2,
+        next_count,
+        capacity,
+        raw_base,
+        new,
+    );
+    emit_store_key(&mut body, key, new, 1, entry_width);
+    ops!(body;
+        Instruction::LocalGet(new), Instruction::LocalGet(next_count),
         Instruction::End,
     );
     body

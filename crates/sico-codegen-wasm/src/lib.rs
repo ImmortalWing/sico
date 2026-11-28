@@ -30,7 +30,8 @@ mod stdlib;
 
 use canonical::{Flat, ScriptAbi};
 pub use canonical::{
-    FsUse, SCRIPT_MEMORY_BYTES, SCRIPT_WIT, StreamUse, script_types_instance, wrap_script_component,
+    FsUse, SCRIPT_MAX_MEMORY_BYTES, SCRIPT_MEMORY_BYTES, SCRIPT_WIT, StreamUse,
+    script_types_instance, wrap_script_component,
 };
 pub use sico_ir;
 
@@ -1423,7 +1424,7 @@ fn finish_script_core(
     let mut memories = MemorySection::new();
     if !transport {
         memories.memory(MemoryType {
-            minimum: u64::from(canonical::MEMORY_PAGES),
+            minimum: u64::from(canonical::INITIAL_MEMORY_PAGES),
             maximum: Some(u64::from(canonical::MEMORY_PAGES)),
             memory64: false,
             shared: false,
@@ -1505,7 +1506,7 @@ fn script_transport_imports(emit: &ScriptEmit) -> ImportSection {
         canonical::FS_TRANSPORT_MODULE,
         "memory",
         EntityType::Memory(MemoryType {
-            minimum: u64::from(canonical::MEMORY_PAGES),
+            minimum: u64::from(canonical::INITIAL_MEMORY_PAGES),
             maximum: Some(u64::from(canonical::MEMORY_PAGES)),
             memory64: false,
             shared: false,
@@ -1634,7 +1635,7 @@ fn emit_post_return_noop() -> Function {
 /// unused; mode 1 allocates downward from the scratch floor so per-function
 /// garbage can be reclaimed by resetting the floor (STEP-0484).
 fn emit_alloc() -> Function {
-    let mut body = Function::new(vec![(2, ValType::I32)]);
+    let mut body = Function::new(vec![(3, ValType::I32)]);
     body.instruction(&Instruction::GlobalGet(2));
     body.instruction(&Instruction::I32Const(0));
     body.instruction(&Instruction::I32Ne);
@@ -1685,6 +1686,7 @@ fn emit_alloc() -> Function {
     body.instruction(&Instruction::If(BlockType::Empty));
     body.instruction(&Instruction::Unreachable);
     body.instruction(&Instruction::End);
+    canonical::emit_ensure_memory_end(&mut body, 2, 3);
     body.instruction(&Instruction::LocalGet(2));
     body.instruction(&Instruction::GlobalSet(0));
     body.instruction(&Instruction::End);
@@ -1695,7 +1697,7 @@ fn emit_alloc() -> Function {
 
 /// Canonical `cabi_realloc` over the same bounded arena.
 fn emit_realloc() -> Function {
-    let mut body = Function::new(vec![(2, ValType::I32)]);
+    let mut body = Function::new(vec![(3, ValType::I32)]);
     // new_ptr = (heap + align - 1) & -align
     body.instruction(&Instruction::GlobalGet(0));
     body.instruction(&Instruction::LocalGet(2));
@@ -1725,6 +1727,7 @@ fn emit_realloc() -> Function {
     body.instruction(&Instruction::If(BlockType::Empty));
     body.instruction(&Instruction::Unreachable);
     body.instruction(&Instruction::End);
+    canonical::emit_ensure_memory_end(&mut body, 5, 6);
     body.instruction(&Instruction::LocalGet(5));
     body.instruction(&Instruction::GlobalSet(0));
     // if old_ptr != 0: memory.copy(new_ptr, old_ptr, min(old_size, new_size))
@@ -2013,23 +2016,19 @@ impl LocalLayout {
             let (types, fields) = match aggregate {
                 Some((emit, flat)) => {
                     let fields = match &parameter.ty {
-                        Type::Named(name) => emit
-                            .abi
-                            .record(name)
-                            .map(|record| {
-                                record
-                                    .fields
-                                    .iter()
-                                    .map(|field| {
-                                        (
-                                            ir_field_name(&field.name),
-                                            (field.slot_start..field.slot_start + field.slot_len)
-                                                .collect::<Vec<usize>>(),
-                                        )
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
+                        Type::Named(name) => emit.abi.record(name).map_or_default(|record| {
+                            record
+                                .fields
+                                .iter()
+                                .map(|field| {
+                                    (
+                                        ir_field_name(&field.name),
+                                        (field.slot_start..field.slot_start + field.slot_len)
+                                            .collect::<Vec<usize>>(),
+                                    )
+                                })
+                                .collect()
+                        }),
                         // Synthetic payload fields for `case ok(x)` matching
                         // on Result parameters.
                         Type::Result { ok, error } => {

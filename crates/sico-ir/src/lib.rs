@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 use sico_semantics::{Analysis, AnalyzeError, SemanticDiagnostic, analyze};
 use sico_source::{SourceFile, TextRange};
 
+pub mod binary;
 mod lower;
 
+pub use binary::{BINARY_IR_MAGIC, BINARY_IR_VERSION, BinaryIrError, decode_binary, encode_binary};
 pub use lower::{CoreLowerError, ModuleImport, PackageImport, lower_core, lower_core_modules};
 
 pub const SCHEMA: &str = "sico.ir.v0";
