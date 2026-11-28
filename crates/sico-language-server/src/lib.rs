@@ -512,8 +512,7 @@ impl LanguageServer {
             let arguments = params
                 .get("arguments")
                 .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or_default();
+                .map_or_default(Vec::as_slice);
             let [input] = arguments else {
                 return Err(ProtocolError::invalid(
                     "debug command requires one launch descriptor",
@@ -544,8 +543,7 @@ impl LanguageServer {
         let arguments = params
             .get("arguments")
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
+            .map_or_default(Vec::as_slice);
         let program = if mode == ExecutionMode::Repl {
             if !arguments.is_empty() {
                 return Err(ProtocolError::invalid("repl command takes no program path"));
@@ -872,6 +870,7 @@ const KEYWORDS: &[&str] = &[
 /// Language keywords that completion is required to offer. This is the
 /// authoritative subset: if a reserved word is added to the lexer it must be
 /// added here (and to `KEYWORDS`) or the invariant test fails.
+#[cfg(test)]
 const REQUIRED_COMPLETION_KEYWORDS: &[&str] = &[
     "for", "in", "while", "set", "break", "continue", "try", "if", "match", "let", "return",
     "task", "using", "end",
@@ -1073,7 +1072,10 @@ mod tests {
             server.process(request(4, "shutdown", json!({})))[0]["result"],
             Value::Null
         );
-        assert!(server.process(notification("exit", json!({}))).is_empty());
+        assert_eq!(
+            server.process(notification("exit", json!({}))),
+            Vec::<Value>::new()
+        );
         assert!(server.has_exited());
     }
 

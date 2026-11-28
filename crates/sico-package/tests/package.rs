@@ -442,19 +442,20 @@ fn script_v1_package_rejects_a_memory_limit_below_the_declared_guest_memory() {
         Err(PackageError::Manifest(_))
     ));
     let mut too_small = script_input();
-    too_small.limits.memory_bytes = 64 * 1024 * 1024;
+    too_small.limits.memory_bytes = 1024 * 1024;
     assert!(matches!(
         build_script_v1(too_small),
         Err(PackageError::Manifest(_))
     ));
 }
 
-/// STEP-0497: the Script profile's package limits grant exactly the declared
-/// guest memory, so the effective host ceiling cannot fall below it by
-/// accident.
+/// STEP-0497 + RFC-0029 Amendment: the Script profile's package limits cover
+/// the declared initial guest memory floor (`SCRIPT_MEMORY_BYTES`) while
+/// preserving the 64 MiB default ceiling for on-demand growth and adapter I/O.
 #[test]
 fn script_profile_limits_cover_the_declared_guest_memory() {
     let limits = sico_package::script_profile_limits();
-    assert_eq!(limits.memory_bytes, sico_package::SCRIPT_MEMORY_BYTES);
+    assert!(limits.memory_bytes >= sico_package::SCRIPT_MEMORY_BYTES);
+    assert_eq!(limits.memory_bytes, 64 * 1024 * 1024);
     assert_eq!(limits.body_bytes, 8 * 1024 * 1024);
 }

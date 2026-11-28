@@ -104,7 +104,7 @@ fn cumulative_capability_is_twenty_lowered_and_five_typed_refused() {
         match lower_core(&source) {
             Ok(module) => {
                 lowered += 1;
-                assert!(verify(&module).is_empty());
+                assert_eq!(verify(&module), Vec::new());
             }
             Err(sico_ir::CoreLowerError::Unsupported { .. }) => unsupported += 1,
             Err(error) => panic!("{}: {error:?}", path.display()),

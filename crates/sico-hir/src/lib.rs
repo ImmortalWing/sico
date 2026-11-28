@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ast;
+
 use std::collections::BTreeMap;
 
 use sico_lexer::{Token, TokenKind, lex};
@@ -436,7 +438,7 @@ mod tests {
                 );
             }
             for declaration in &module.declarations {
-                assert!(!declaration.lines.is_empty());
+                assert_ne!(declaration.lines, Vec::new());
                 for line in &declaration.lines {
                     for token in &line.tokens {
                         let start = usize::from(token.range.start());

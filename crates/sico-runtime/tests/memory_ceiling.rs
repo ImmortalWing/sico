@@ -72,7 +72,7 @@ fn a_provenance_budget_narrows_the_effective_memory_ceiling() {
     )))
     .expect("manifest is utf-8")
     .replace(
-        "\"max_memory_bytes\": 2214592512",
+        "\"max_memory_bytes\": 4194304",
         "\"max_memory_bytes\": 1048576",
     );
     let source = SourceFile::from_text(
@@ -116,8 +116,9 @@ fn a_provenance_budget_narrows_the_effective_memory_ceiling() {
 #[test]
 fn a_ceiling_below_the_declared_component_memory_is_refused_with_a_typed_error() {
     let package = authorized_script_package();
+    let too_small = SCRIPT_MEMORY_BYTES - 1;
     let host = HostLimits {
-        memory_bytes: 64 * 1024 * 1024,
+        memory_bytes: too_small,
         ..HostLimits::default()
     };
     match effective_memory_limits(&package, &host) {
@@ -125,7 +126,7 @@ fn a_ceiling_below_the_declared_component_memory_is_refused_with_a_typed_error()
             effective_bytes,
             declared_bytes,
         }) => {
-            assert_eq!(effective_bytes, 64 * 1024 * 1024);
+            assert_eq!(effective_bytes, too_small);
             assert_eq!(declared_bytes, SCRIPT_MEMORY_BYTES);
         }
         other => panic!("expected a typed memory ceiling refusal, got {other:?}"),

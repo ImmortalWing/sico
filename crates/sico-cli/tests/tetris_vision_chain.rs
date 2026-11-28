@@ -112,7 +112,7 @@ fn tetris_chain_fails_closed_on_empty_capture() {
         b"",
     );
     assert_eq!(exit, 1);
-    assert!(stdout.is_empty());
+    assert_eq!(stdout, Vec::<u8>::new());
     let text = String::from_utf8_lossy(&stderr);
     assert!(text.contains("empty board capture"), "{text}");
 }

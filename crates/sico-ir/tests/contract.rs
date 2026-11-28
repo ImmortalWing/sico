@@ -47,7 +47,7 @@ fn integer_identity() -> Module {
 #[test]
 fn valid_contract_is_deterministic_and_roundtrips() {
     let module = integer_identity();
-    assert!(verify(&module).is_empty());
+    assert_eq!(verify(&module), Vec::new());
     let first = canonical_json(&module).unwrap();
     assert_eq!(first, canonical_json(&module).unwrap());
     assert_eq!(serde_json::from_str::<Module>(&first).unwrap(), module);

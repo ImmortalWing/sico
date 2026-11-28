@@ -166,8 +166,7 @@ pub fn run_run(
     let input = matches.get_one::<String>("input").unwrap();
     let arguments: Vec<String> = matches
         .get_many::<String>("args")
-        .map(|values| values.cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|values| values.cloned().collect());
     let (name, source) = match read_input_bytes(input, stdin) {
         Ok(source) => source,
         Err(message) => return tool_failure(stderr, json, "cli", &message),

@@ -11,7 +11,10 @@
 
 pub mod bootstrap;
 mod dap;
+mod fs_host;
+mod grants;
 pub mod http2;
+mod limits;
 pub mod picker;
 pub mod picker_d2d;
 pub mod scheduler;
@@ -19,6 +22,13 @@ pub mod stream_provider;
 pub mod ui;
 
 pub use dap::{RuntimeDapBackend, RuntimeDapConfig};
+use fs_host::link_fs;
+pub use grants::{FsGrants, HttpPolicy, NetGrants, SecureEndpoint};
+pub use limits::{
+    InputViolation, MAX_ARGUMENT_BYTES, MAX_ARGUMENTS, MAX_CHANNEL_BYTES, MAX_ERROR_MESSAGE_BYTES,
+    MAX_FS_FILE_BYTES, MAX_FS_PATH_BYTES, MAX_GUEST_EXIT, MAX_HTTP_BODY_BYTES,
+    MAX_HTTP_HEADER_BYTES, MAX_HTTP_URL_BYTES, MAX_TOTAL_ARGUMENT_BYTES, RunnerLimits,
+};
 use scheduler::{ReadinessClass, RunIdentity, SchedulerCore, TerminalKind};
 pub use stream_provider::{StreamTransport, StreamTransportFactory};
 
@@ -28,7 +38,6 @@ use std::fmt;
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, TcpStream, ToSocketAddrs};
 use std::num::NonZeroUsize;
-use std::path::{Component as PathComponent, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -45,14 +54,6 @@ use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker, Resource, ResourceTable, ResourceType, Val};
 use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
 
-/// RFC-0029 Script v0 bounds enforced by the runner before execution.
-pub const MAX_ARGUMENTS: usize = 1_024;
-pub const MAX_ARGUMENT_BYTES: usize = 64 * 1024;
-pub const MAX_TOTAL_ARGUMENT_BYTES: usize = 1024 * 1024;
-pub const MAX_CHANNEL_BYTES: usize = 8 * 1024 * 1024;
-pub const MAX_ERROR_MESSAGE_BYTES: usize = 64 * 1024;
-pub const MAX_GUEST_EXIT: i64 = 119;
-
 /// Script v0 input value.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScriptInput {
@@ -60,165 +61,6 @@ pub struct ScriptInput {
     pub stdin: Vec<u8>,
 }
 
-/// Host-granted scoped filesystem roots (STEP-0083, RFC-0029 storage.read /
-/// storage.write). Roots are canonicalized by the caller before the run;
-/// guest paths are relative and resolved strictly inside a granted root.
-/// Empty means the capability is not granted and every call fails closed.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct FsGrants {
-    pub read_roots: Vec<PathBuf>,
-    pub write_roots: Vec<PathBuf>,
-}
-
-/// Exact per-invocation HTTP endpoint grants (STEP-0089 / RFC-0031).
-/// Empty means no network. v0 accepts ASCII DNS names and canonical IPv4
-/// literals only; every endpoint includes a non-zero port.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct NetGrants {
-    pub endpoints: Vec<(String, u16)>,
-    /// Scheme-aware grants backing `sico:script/http@0.2.0` (RFC-0037):
-    /// `https://`, `http://` and `https+private://` spellings, canonicalized
-    /// once through the provider's strict authority parser.
-    pub secure_endpoints: Vec<SecureEndpoint>,
-}
-
-/// One scheme-aware endpoint grant identity (RFC-0037 §2).
-#[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
-pub struct SecureEndpoint {
-    pub scheme: String,
-    pub host: String,
-    pub port: u16,
-}
-
-impl NetGrants {
-    /// Adds one exact `host:port` grant after strict v0 validation.
-    ///
-    /// # Errors
-    ///
-    /// Returns a bounded diagnostic without resolving or opening a socket.
-    pub fn grant(&mut self, endpoint: &str) -> Result<(), String> {
-        let parsed = parse_endpoint(endpoint)?;
-        if !self.endpoints.contains(&parsed) {
-            self.endpoints.push(parsed);
-            self.endpoints.sort();
-        }
-        Ok(())
-    }
-
-    /// Adds one scheme-aware `scheme://host[:port]` grant (RFC-0037).
-    /// Canonicalization happens exactly once; ambiguous or non-canonical
-    /// authorities are refused before any grant exists.
-    ///
-    /// # Errors
-    ///
-    /// Returns a bounded diagnostic without resolving or opening a socket.
-    pub fn grant_secure(&mut self, endpoint: &str) -> Result<(), String> {
-        use sico_http_provider::authority::{Endpoint as ProviderEndpoint, Scheme};
-        let canonical: ProviderEndpoint = sico_http_provider::authority::canonicalize_url(endpoint)
-            .map_err(|error| format!("authority: {error}"))?;
-        let scheme_text = match canonical.scheme {
-            Scheme::Http => "http",
-            Scheme::HttpPrivate => "http+private",
-            Scheme::Https => "https",
-            Scheme::HttpsPrivate => "https+private",
-        };
-        let secure = SecureEndpoint {
-            scheme: scheme_text.to_owned(),
-            host: canonical.host,
-            port: canonical.port,
-        };
-        if !self.secure_endpoints.contains(&secure) {
-            self.secure_endpoints.push(secure.clone());
-            self.secure_endpoints.sort();
-        }
-        Ok(())
-    }
-
-    fn allows(&self, host: &str, port: u16) -> bool {
-        self.endpoints
-            .iter()
-            .any(|(allowed_host, allowed_port)| allowed_host == host && *allowed_port == port)
-    }
-
-    /// Builds the exact provider endpoint set this Store may contact for
-    /// `http@0.2.0`: the 0.1.0 `host:port` grants map to plain `http`
-    /// endpoints (0.1.0 grants remain valid), plus every scheme-aware
-    /// grant. Empty means default-deny.
-    pub(crate) fn http2_endpoint_set(&self) -> Vec<sico_http_provider::authority::Endpoint> {
-        use sico_http_provider::authority::{Endpoint as ProviderEndpoint, Scheme};
-        let mut set: Vec<ProviderEndpoint> = self
-            .endpoints
-            .iter()
-            .map(|(host, port)| ProviderEndpoint {
-                scheme: Scheme::Http,
-                host: host.clone(),
-                port: *port,
-            })
-            .collect();
-        for secure in &self.secure_endpoints {
-            let Some(scheme) = Scheme::parse(&secure.scheme) else {
-                continue;
-            };
-            set.push(ProviderEndpoint {
-                scheme,
-                host: secure.host.clone(),
-                port: secure.port,
-            });
-        }
-        set
-    }
-}
-
-/// Host-side HTTP policy frozen into one prepared runner generation
-/// (RFC-0037 §3/§6): the explicit trust-root set and the Host-owned secret
-/// registry. Secret values never enter guest-visible memory.
-#[derive(Clone, Default)]
-pub struct HttpPolicy {
-    /// PEM trust roots for the pinned-roots trust mode. Empty means every
-    /// TLS handshake fails closed (no insecure fallback exists).
-    pub trust_roots_pem: Vec<u8>,
-    /// Host-owned opaque secrets; `None` means an empty registry.
-    pub secrets: Option<std::sync::Arc<sico_http_provider::secrets::SecretStore>>,
-}
-
-impl HttpPolicy {
-    /// Builds a policy trusting exactly `trust_roots_pem`.
-    #[must_use]
-    pub fn with_trust_roots(trust_roots_pem: Vec<u8>) -> Self {
-        Self {
-            trust_roots_pem,
-            secrets: None,
-        }
-    }
-
-    /// Attaches a Host-owned secret registry.
-    #[must_use]
-    pub fn with_secrets(
-        mut self,
-        secrets: std::sync::Arc<sico_http_provider::secrets::SecretStore>,
-    ) -> Self {
-        self.secrets = Some(secrets);
-        self
-    }
-}
-
-impl std::fmt::Debug for HttpPolicy {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("HttpPolicy")
-            .field("trust_roots_bytes", &self.trust_roots_pem.len())
-            .field("secrets_registered", &self.secrets.as_ref().is_some())
-            .finish()
-    }
-}
-
-/// Per-call fs bounds: path text and file payload stay inside the Script v0
-/// channel budget so fs cannot smuggle past the 8 MiB boundary.
-pub const MAX_FS_PATH_BYTES: usize = 4 * 1024;
-pub const MAX_FS_FILE_BYTES: usize = MAX_CHANNEL_BYTES;
-pub const MAX_HTTP_URL_BYTES: usize = 8 * 1024;
-pub const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
-pub const MAX_HTTP_BODY_BYTES: usize = MAX_CHANNEL_BYTES;
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const HTTP_TOTAL_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -228,77 +70,6 @@ pub struct ScriptOutput {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub exit_code: i64,
-}
-
-/// Runtime limits applied per call.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RunnerLimits {
-    /// Deterministic non-termination bound (Wasm fuel units).
-    pub fuel: u64,
-    /// Wall-clock bound enforced through the epoch deadline.
-    pub timeout: Duration,
-    /// Guest linear-memory ceiling in bytes.
-    pub memory_bytes: usize,
-    /// Per-hostcall fuel cost in Wasm fuel units charged on each host call
-    /// (RFC-0051 Amendment A2 C1-a: a per-call *rate*, not a call count).
-    /// Wasmtime charges this rate through [`wasmtime::Store::set_hostcall_fuel`].
-    pub hostcall_fuel: usize,
-}
-
-impl Default for RunnerLimits {
-    fn default() -> Self {
-        Self {
-            fuel: 10_000_000,
-            timeout: Duration::from_secs(10),
-            memory_bytes: 2560 * 1024 * 1024,
-            hostcall_fuel: 128 << 20,
-        }
-    }
-}
-
-impl RunnerLimits {
-    /// RFC-0051 property 3 (runtime half, STEP-0578): narrows these limits by a
-    /// provenance asset budget, mapped one-to-one onto the existing limit kinds
-    /// (never a second ceiling path):
-    ///
-    /// ```text
-    /// max_memory_bytes → memory_bytes
-    /// max_wall_ms      → timeout (as a Duration)
-    /// max_hostcalls    → hostcall_fuel (per-hostcall fuel cost, A2 C1-a)
-    /// ```
-    ///
-    /// Each mapped field takes the minimum, so the result can only **narrow**,
-    /// never widen (AGENTS.md §helpers narrow, never widen). The deterministic
-    /// wasm `fuel` bound is deliberately untouched: the budget carries no
-    /// fuel field — `max_hostcalls` is the per-hostcall fuel *rate*, and the
-    /// non-termination bound stays at the caller's own ceiling.
-    ///
-    /// The caller must have already enforced the A1.3 install-time subset
-    /// (`ProvenanceManifest::check_budgets_within` against the package ceiling)
-    /// before applying this; it is a pure narrowing, not a second validation.
-    #[must_use]
-    pub fn narrowed_by(&self, budgets: &Budgets) -> RunnerLimits {
-        let memory_bytes = usize::try_from(budgets.max_memory_bytes)
-            .map_or(usize::MAX, |value| self.memory_bytes.min(value));
-        let timeout = self.timeout.min(Duration::from_millis(budgets.max_wall_ms));
-        let hostcall_fuel = usize::try_from(budgets.max_hostcalls)
-            .map_or(usize::MAX, |value| self.hostcall_fuel.min(value));
-        RunnerLimits {
-            fuel: self.fuel,
-            timeout,
-            memory_bytes,
-            hostcall_fuel,
-        }
-    }
-}
-
-/// Input bound violation detected before any guest execution.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum InputViolation {
-    ArgumentCount(usize),
-    ArgumentBytes(usize),
-    TotalArgumentBytes(usize),
-    ChannelBytes(usize),
 }
 
 /// Typed Runtime outcome; no class is recovered from engine error text.
@@ -3178,54 +2949,6 @@ fn runtime_fault(
 
 const TICK: Duration = Duration::from_millis(5);
 
-/// Wires the scoped `sico:script/fs-read/fs-write@0.1.0` host functions.
-/// Both instances always exist so a component built with fs imports links;
-/// every call re-checks the grants and fails closed with a typed message.
-/// The outer `wasmtime::Result` is the host trap channel; the inner
-/// `Result<_, String>` is the WIT `result<_, string>` the guest matches on.
-type FsReadOutcome = Result<(Result<Vec<u8>, String>,), wasmtime::Error>;
-type FsExistsOutcome = Result<(Result<bool, String>,), wasmtime::Error>;
-type FsWriteOutcome = Result<(Result<(), String>,), wasmtime::Error>;
-
-fn link_fs(linker: &mut Linker<RunState>, fs: &FsGrants) -> Result<(), wasmtime::Error> {
-    let read_roots = fs.read_roots.clone();
-    let write_roots = fs.write_roots.clone();
-    let mut fs_read = linker.instance("sico:script/fs-read@0.1.0")?;
-    let roots = read_roots.clone();
-    fs_read.func_wrap("read", move |_store, (path,): (String,)| -> FsReadOutcome {
-        let outcome = (|| {
-            let resolved = resolve_read(&roots, &path)?;
-            let metadata = std::fs::metadata(&resolved).map_err(|error| format!("io: {error}"))?;
-            if metadata.len() > MAX_FS_FILE_BYTES as u64 {
-                return Err("resource-limit: file exceeds 8 MiB".to_owned());
-            }
-            std::fs::read(&resolved).map_err(|error| format!("io: {error}"))
-        })();
-        Ok((outcome,))
-    })?;
-    fs_read.func_wrap(
-        "exists",
-        move |_store, (path,): (String,)| -> FsExistsOutcome {
-            Ok((resolve_read(&read_roots, &path).map(|resolved| resolved.is_file()),))
-        },
-    )?;
-    let mut fs_write = linker.instance("sico:script/fs-write@0.1.0")?;
-    fs_write.func_wrap(
-        "write",
-        move |_store, (path, content): (String, Vec<u8>)| -> FsWriteOutcome {
-            let outcome = (|| {
-                if content.len() > MAX_FS_FILE_BYTES {
-                    return Err("resource-limit: content exceeds 8 MiB".to_owned());
-                }
-                let resolved = resolve_write(&write_roots, &path)?;
-                std::fs::write(&resolved, &content).map_err(|error| format!("io: {error}"))
-            })();
-            Ok((outcome,))
-        },
-    )?;
-    Ok(())
-}
-
 #[derive(Debug, wasmtime::component::ComponentType, wasmtime::component::Lower)]
 #[component(record)]
 struct HostHttpResponse {
@@ -3391,7 +3114,7 @@ fn parse_http_url(url: &str) -> Result<ParsedHttpUrl, String> {
     })
 }
 
-fn parse_endpoint(endpoint: &str) -> Result<(String, u16), String> {
+pub(crate) fn parse_endpoint(endpoint: &str) -> Result<(String, u16), String> {
     if endpoint.len() > 320 || endpoint.matches(':').count() != 1 {
         return Err("endpoint must be an ASCII host:port pair".to_owned());
     }
@@ -3918,72 +3641,6 @@ fn provider_result<T>(
         Err(HostStreamError::Io) => Err(ProviderFault(provider_id).into()),
         other => Ok(other),
     }
-}
-/// drive/verbatim prefixes, no backslash or colon inside components.
-fn scope_path(capability: &str, path: &str) -> Result<PathBuf, String> {
-    if path.is_empty() || path.len() > MAX_FS_PATH_BYTES {
-        return Err(format!("{capability}: path is empty or exceeds 4 KiB"));
-    }
-    let mut clean = PathBuf::new();
-    for component in Path::new(path).components() {
-        match component {
-            PathComponent::Normal(part) => {
-                let part = part
-                    .to_str()
-                    .ok_or_else(|| format!("{capability}: path is not UTF-8"))?;
-                if part.contains([':', '\\']) {
-                    return Err(format!("{capability}: path escapes the granted scope"));
-                }
-                clean.push(part);
-            }
-            PathComponent::CurDir => {}
-            _ => return Err(format!("{capability}: path escapes the granted scope")),
-        }
-    }
-    if clean.as_os_str().is_empty() {
-        return Err(format!("{capability}: empty path"));
-    }
-    Ok(clean)
-}
-
-/// Resolves a read-side path: the first granted root containing the file;
-/// symlink escapes are denied through canonical containment checks.
-fn resolve_read(roots: &[PathBuf], path: &str) -> Result<PathBuf, String> {
-    if roots.is_empty() {
-        return Err("storage.read not granted".to_owned());
-    }
-    let clean = scope_path("storage.read", path)?;
-    for root in roots {
-        let candidate = root.join(&clean);
-        if let Ok(canonical) = candidate.canonicalize() {
-            return if canonical.starts_with(root) {
-                Ok(canonical)
-            } else {
-                Err("storage.read: path escapes the granted scope".to_owned())
-            };
-        }
-    }
-    Err("io: not found below any granted read root".to_owned())
-}
-
-/// Resolves a write-side path below the first granted write root; the parent
-/// directory must already exist inside the root (no symlink escape).
-fn resolve_write(roots: &[PathBuf], path: &str) -> Result<PathBuf, String> {
-    let Some(root) = roots.first() else {
-        return Err("storage.write not granted".to_owned());
-    };
-    let clean = scope_path("storage.write", path)?;
-    let candidate = root.join(&clean);
-    let parent = candidate
-        .parent()
-        .ok_or_else(|| "storage.write: path escapes the granted scope".to_owned())?;
-    let canonical = parent
-        .canonicalize()
-        .map_err(|error| format!("io: {error}"))?;
-    if !canonical.starts_with(root) {
-        return Err("storage.write: path escapes the granted scope".to_owned());
-    }
-    Ok(candidate)
 }
 
 fn ticks_for(timeout: Duration) -> u64 {
@@ -4573,7 +4230,14 @@ mod tests {
         }
     }
 
-    fn debug_probe_component() -> Vec<u8> {
+    /// A valid Wasm component whose first function is exported under `probe`
+    /// and whose second function is exported under `busy`. The probe export
+    /// name is serialized verbatim into the component bytes (export names are
+    /// part of the component encoding), so distinct `probe_export` values
+    /// produce pairwise-distinct yet structurally identical components — the
+    /// mechanism the LRU/cache tests use to obtain many distinct valid inputs
+    /// without synthesizing fake data.
+    fn probe_component_with_export_name(probe_export: &str) -> Vec<u8> {
         use wasm_encoder::{
             CodeSection, ComponentBuilder, ComponentExportKind, ExportKind, ExportSection,
             Function, FunctionSection, Instruction, Module, ModuleArg, TypeSection,
@@ -4624,12 +4288,157 @@ mod tests {
         encoder.params(std::iter::empty::<(&str, wasm_encoder::ComponentValType)>());
         encoder.result(None);
         let lifted = component.lift_func(Some("probe"), function, function_type, []);
-        component.export("probe", ComponentExportKind::Func, lifted, None);
+        component.export(probe_export, ComponentExportKind::Func, lifted, None);
         let (busy_type, mut encoder) = component.type_function(Some("busy"));
         encoder.params(std::iter::empty::<(&str, wasm_encoder::ComponentValType)>());
         encoder.result(None);
         let lifted = component.lift_func(Some("busy"), busy, busy_type, []);
         component.export("busy", ComponentExportKind::Func, lifted, None);
         component.finish()
+    }
+
+    fn debug_probe_component() -> Vec<u8> {
+        probe_component_with_export_name("probe")
+    }
+
+    fn digest_of(bytes: &[u8]) -> [u8; 32] {
+        Sha256::digest(bytes).into()
+    }
+
+    /// The component cache is an LRU of capacity [`COMPONENT_CACHE_CAPACITY`]
+    /// (16): inserting a 17th distinct component must evict the least-recently
+    /// used (first-inserted) entry, keep the cache at capacity, place the
+    /// newest entry at the tail, and a hit must move the touched entry to the
+    /// tail so a hot component survives further evictions.
+    #[test]
+    fn compile_cached_lru_evicts_oldest_and_keeps_recent() {
+        let runner = Runner::new().unwrap();
+
+        // 17 pairwise-distinct valid components (capacity is 16, so the first
+        // one must be evicted once all 17 are inserted).
+        let components: Vec<Vec<u8>> = (0..17)
+            .map(|i| probe_component_with_export_name(&format!("probe-{i}")))
+            .collect();
+        for a in 0..components.len() {
+            for b in (a + 1)..components.len() {
+                assert_ne!(
+                    components[a], components[b],
+                    "component {a} and {b} must differ"
+                );
+            }
+        }
+
+        for bytes in &components {
+            runner.compile_cached(bytes).unwrap();
+        }
+
+        {
+            let cache = runner.components.lock().unwrap();
+            assert!(
+                cache.len() <= 16,
+                "cache exceeded capacity: {}",
+                cache.len()
+            );
+            assert_eq!(
+                cache.len(),
+                16,
+                "cache must be full after 17 distinct inserts"
+            );
+            // Insertion order is preserved for untouched entries: the evicted
+            // head is components[0], so the remaining order is [1..=16].
+            for (position, index) in (1..=16).enumerate() {
+                assert_eq!(
+                    cache[position].0,
+                    digest_of(&components[index]),
+                    "cache position {position} must hold component {index}"
+                );
+            }
+            assert_eq!(
+                cache.last().unwrap().0,
+                digest_of(&components[16]),
+                "newest entry must be at the tail"
+            );
+            assert!(
+                !cache
+                    .iter()
+                    .any(|(key, _)| *key == digest_of(&components[0])),
+                "first-inserted component must have been evicted"
+            );
+        }
+
+        // A hit must move the touched entry to the tail: touching the current
+        // head (components[1]) promotes it to the most-recent position while
+        // every other entry shifts down by one.
+        runner.compile_cached(&components[1]).unwrap();
+        {
+            let cache = runner.components.lock().unwrap();
+            assert_eq!(cache.len(), 16);
+            assert_eq!(
+                cache.last().unwrap().0,
+                digest_of(&components[1]),
+                "touched entry must be promoted to the tail"
+            );
+            assert_eq!(
+                cache.first().unwrap().0,
+                digest_of(&components[2]),
+                "entry after the touched one must become the new head"
+            );
+        }
+    }
+
+    /// Concurrent `compile_cached` calls with distinct inputs must all
+    /// succeed, never panic, keep the cache within capacity (the double-check
+    /// inside the mutex must prevent duplicate digests and unbounded growth
+    /// under races), and leave the cache mutex unpoisoned.
+    #[test]
+    fn compile_cached_concurrent_access_is_safe_and_bounded() {
+        let runner = Arc::new(Runner::new().unwrap());
+
+        // More distinct components than the cache capacity so eviction races
+        // actually occur while threads compile different inputs.
+        let components: Vec<Vec<u8>> = (0..40)
+            .map(|i| probe_component_with_export_name(&format!("probe-c{i}")))
+            .collect();
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let handles: Vec<_> = (0..8)
+            .map(|thread_index| {
+                let runner = Arc::clone(&runner);
+                let components = components.clone();
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    // Release all threads at once to maximize contention.
+                    barrier.wait();
+                    for round in 0..4 {
+                        for (i, bytes) in components.iter().enumerate() {
+                            // Interleave distinct inputs so hits and evictions mix.
+                            if (i + round + thread_index) % 2 == 0 {
+                                runner.compile_cached(bytes).unwrap();
+                            }
+                        }
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("compile_cached worker must not panic");
+        }
+
+        let cache = runner.components.lock();
+        assert!(cache.is_ok(), "component cache mutex must not be poisoned");
+        let cache = cache.unwrap();
+        assert!(
+            cache.len() <= 16,
+            "cache exceeded capacity under concurrency: {}",
+            cache.len()
+        );
+        // A lost race must never insert the same digest twice.
+        let mut digests: Vec<[u8; 32]> = cache.iter().map(|(key, _)| *key).collect();
+        digests.sort();
+        digests.dedup();
+        assert_eq!(
+            digests.len(),
+            cache.len(),
+            "cache must never hold duplicate digests"
+        );
     }
 }

@@ -32,8 +32,9 @@ const STDIN_LIMIT: i32 = 8 * 1024 * 1024;
 const READ_CHUNK: i64 = 65_536;
 const SCRATCH: i32 = 1024;
 const HEAP_BASE: i32 = 2048;
-const MEMORY_MIN_PAGES: u64 = 512;
+const MEMORY_MIN_PAGES: u64 = 64;
 const MEMORY_MAX_PAGES: u64 = 1024;
+const MEMORY_MAX_BYTES: i32 = 64 * 1024 * 1024;
 
 /// Builds the deterministic versioned Script Adapter Component.
 #[must_use]
@@ -476,7 +477,7 @@ fn memory_module() -> Vec<u8> {
     let mut exports = wasm_encoder::ExportSection::new();
     exports.export("memory", ExportKind::Memory, 0);
     exports.export("realloc", ExportKind::Func, 0);
-    let mut realloc = Function::new(vec![(1, ValType::I32)]);
+    let mut realloc = Function::new(vec![(3, ValType::I32)]);
     realloc.instruction(&Instruction::GlobalGet(0));
     realloc.instruction(&Instruction::LocalGet(2));
     realloc.instruction(&Instruction::I32Add);
@@ -489,6 +490,38 @@ fn memory_module() -> Vec<u8> {
     realloc.instruction(&Instruction::LocalTee(4));
     realloc.instruction(&Instruction::LocalGet(3));
     realloc.instruction(&Instruction::I32Add);
+    realloc.instruction(&Instruction::LocalTee(5));
+    // Fail closed on wraparound or exceeding the adapter's 64 MiB ceiling.
+    realloc.instruction(&Instruction::LocalGet(4));
+    realloc.instruction(&Instruction::I32LtU);
+    realloc.instruction(&Instruction::LocalGet(5));
+    realloc.instruction(&Instruction::I32Const(MEMORY_MAX_BYTES));
+    realloc.instruction(&Instruction::I32GtU);
+    realloc.instruction(&Instruction::I32Or);
+    realloc.instruction(&Instruction::If(BlockType::Empty));
+    realloc.instruction(&Instruction::Unreachable);
+    realloc.instruction(&Instruction::End);
+    // Grow on demand when the allocation extends past current linear memory.
+    realloc.instruction(&Instruction::LocalGet(5));
+    realloc.instruction(&Instruction::I32Const(65_535));
+    realloc.instruction(&Instruction::I32Add);
+    realloc.instruction(&Instruction::I32Const(16));
+    realloc.instruction(&Instruction::I32ShrU);
+    realloc.instruction(&Instruction::LocalTee(6));
+    realloc.instruction(&Instruction::MemorySize(0));
+    realloc.instruction(&Instruction::I32GtU);
+    realloc.instruction(&Instruction::If(BlockType::Empty));
+    realloc.instruction(&Instruction::LocalGet(6));
+    realloc.instruction(&Instruction::MemorySize(0));
+    realloc.instruction(&Instruction::I32Sub);
+    realloc.instruction(&Instruction::MemoryGrow(0));
+    realloc.instruction(&Instruction::I32Const(-1));
+    realloc.instruction(&Instruction::I32Eq);
+    realloc.instruction(&Instruction::If(BlockType::Empty));
+    realloc.instruction(&Instruction::Unreachable);
+    realloc.instruction(&Instruction::End);
+    realloc.instruction(&Instruction::End);
+    realloc.instruction(&Instruction::LocalGet(5));
     realloc.instruction(&Instruction::GlobalSet(0));
     realloc.instruction(&Instruction::LocalGet(4));
     realloc.instruction(&Instruction::End);

@@ -1400,8 +1400,11 @@ pub fn decode_binary(bytes: &[u8]) -> Result<Module, BinaryIrError> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
+    #[allow(clippy::too_many_lines)] // one fixture covering every record, enum, scope and term shape
     fn sample_module() -> Module {
         let mut module = Module::new("sample.sico", 4096);
         module.records.insert(
@@ -1571,6 +1574,754 @@ mod tests {
         assert_eq!(
             decode_binary(&over_limit),
             Err(BinaryIrError::LimitExceeded("string-table"))
+        );
+    }
+
+    // ---- Exhaustive variant coverage ----
+
+    /// One of every `Operation` variant; the roundtrip test asserts the length.
+    #[allow(clippy::too_many_lines)]
+    fn exhaustive_ops() -> Vec<Operation> {
+        vec![
+            Operation::ConstInt("7".to_owned()),
+            Operation::ConstI64(i64::MIN),
+            Operation::ConstU64(u64::MAX),
+            Operation::ConstBool(true),
+            Operation::ConstString("sico".to_owned()),
+            Operation::ConstBytes(vec![0x00, 0x7f, 0xff]),
+            Operation::Copy(ValueId(4)),
+            Operation::AddInt {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::CheckedAdd {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::CheckedSub {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::CheckedMul {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::CheckedDiv {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::EqualFixed {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::LessFixed {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::BitAnd {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::BitOr {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::BitXor {
+                left: ValueId(1),
+                right: ValueId(2),
+            },
+            Operation::Shl {
+                value: ValueId(1),
+                amount: ValueId(2),
+            },
+            Operation::Shr {
+                value: ValueId(1),
+                amount: ValueId(2),
+            },
+            Operation::Call {
+                function: FunctionId(3),
+                arguments: vec![ValueId(9), ValueId(10)],
+            },
+            Operation::Intrinsic {
+                name: "sico.int.checked_add".to_owned(),
+                arguments: vec![ValueId(9)],
+            },
+            Operation::Construct {
+                name: "Point".to_owned(),
+                fields: vec![
+                    ConstructField {
+                        name: "x".to_owned(),
+                        value: ValueId(11),
+                    },
+                    ConstructField {
+                        name: "y".to_owned(),
+                        value: ValueId(12),
+                    },
+                ],
+            },
+            Operation::Project {
+                base: ValueId(13),
+                field: "y".to_owned(),
+            },
+            Operation::Variant {
+                name: "Outcome::Err".to_owned(),
+                payload: vec![ValueId(14)],
+            },
+            Operation::EffectCall {
+                effect: "io".to_owned(),
+                arguments: vec![ValueId(15)],
+            },
+            Operation::ResourceCall {
+                resource: ValueId(16),
+                method: "read".to_owned(),
+                arguments: vec![ValueId(17)],
+            },
+            Operation::ResourceMove(ValueId(18)),
+            Operation::ResourceBorrow(ValueId(19)),
+            Operation::ResourceDrop(ValueId(20)),
+            Operation::RevisionCheck {
+                value: ValueId(21),
+                expected: ValueId(22),
+            },
+            Operation::Try(ValueId(23)),
+            Operation::Await(ValueId(24)),
+            Operation::StreamNext(ValueId(25)),
+            Operation::ReadLocal { local: 0 },
+            Operation::WriteLocal {
+                local: 1,
+                value: ValueId(26),
+            },
+            Operation::TaskScopeOpen { scope: 0 },
+            Operation::TaskScopeClose { scope: 0 },
+            Operation::Spawn {
+                scope: 0,
+                callee: FunctionId(4),
+                arguments: vec![ValueId(27)],
+            },
+            Operation::TaskCollect {
+                scope: 0,
+                tasks: ValueId(28),
+            },
+        ]
+    }
+
+    /// One match arm per arm index, cycling through every [`Pattern`] shape so
+    /// a single terminator roundtrips all five variants (including nested
+    /// `Variant` payloads on both encode and decode).
+    fn all_pattern_arms() -> Vec<MatchArm> {
+        vec![
+            MatchArm {
+                patterns: vec![Pattern::Wildcard],
+                target: BlockId(1),
+                range: SourceRange { start: 40, end: 41 },
+            },
+            MatchArm {
+                patterns: vec![Pattern::Binding("value".to_owned())],
+                target: BlockId(1),
+                range: SourceRange { start: 41, end: 42 },
+            },
+            MatchArm {
+                patterns: vec![
+                    Pattern::Bool(false),
+                    Pattern::Bool(true),
+                    Pattern::Variant {
+                        name: "Shape::Pair".to_owned(),
+                        payload: vec![
+                            Pattern::Variant {
+                                name: "Shape::Either".to_owned(),
+                                payload: vec![
+                                    Pattern::Binding("inner".to_owned()),
+                                    Pattern::Wildcard,
+                                ],
+                            },
+                            Pattern::Bool(true),
+                        ],
+                    },
+                ],
+                target: BlockId(1),
+                range: SourceRange { start: 42, end: 43 },
+            },
+        ]
+    }
+
+    /// A module that instantiates every `Type` variant and every operation,
+    /// terminator and pattern variant at least once.
+    #[allow(clippy::too_many_lines)]
+    fn exhaustive_module() -> Module {
+        let mut module = Module::new("exhaustive.sico", 4096);
+        module.import_signatures.insert(
+            "sico:user/demo@1.0.0.add".to_owned(),
+            (
+                vec![Type::I64, Type::Stream(Box::new(Type::U64))],
+                Type::BorrowedResource("demo.Token".to_owned()),
+            ),
+        );
+        module.records.insert(
+            "TypeTable".to_owned(),
+            vec![
+                RecordField {
+                    name: "t_unit".to_owned(),
+                    ty: Type::Unit,
+                },
+                RecordField {
+                    name: "t_bool".to_owned(),
+                    ty: Type::Bool,
+                },
+                RecordField {
+                    name: "t_int".to_owned(),
+                    ty: Type::Int,
+                },
+                RecordField {
+                    name: "t_i64".to_owned(),
+                    ty: Type::I64,
+                },
+                RecordField {
+                    name: "t_u64".to_owned(),
+                    ty: Type::U64,
+                },
+                RecordField {
+                    name: "t_float64".to_owned(),
+                    ty: Type::Float64,
+                },
+                RecordField {
+                    name: "t_string".to_owned(),
+                    ty: Type::String,
+                },
+                RecordField {
+                    name: "t_bytes".to_owned(),
+                    ty: Type::Bytes,
+                },
+                RecordField {
+                    name: "t_list".to_owned(),
+                    ty: Type::List(Box::new(Type::Bool)),
+                },
+                RecordField {
+                    name: "t_set".to_owned(),
+                    ty: Type::Set(Box::new(Type::String)),
+                },
+                RecordField {
+                    name: "t_option".to_owned(),
+                    ty: Type::Option(Box::new(Type::Bytes)),
+                },
+                RecordField {
+                    name: "t_capability".to_owned(),
+                    ty: Type::Capability("net.connect".to_owned()),
+                },
+                RecordField {
+                    name: "t_owned".to_owned(),
+                    ty: Type::OwnedResource("fs.Handle".to_owned()),
+                },
+                RecordField {
+                    name: "t_borrowed".to_owned(),
+                    ty: Type::BorrowedResource("fs.Reader".to_owned()),
+                },
+                RecordField {
+                    name: "t_task".to_owned(),
+                    ty: Type::Task(Box::new(Type::Float64)),
+                },
+                RecordField {
+                    name: "t_future".to_owned(),
+                    ty: Type::Future(Box::new(Type::I64)),
+                },
+                RecordField {
+                    name: "t_stream".to_owned(),
+                    ty: Type::Stream(Box::new(Type::U64)),
+                },
+                RecordField {
+                    name: "t_map".to_owned(),
+                    ty: Type::Map {
+                        key: Box::new(Type::String),
+                        value: Box::new(Type::List(Box::new(Type::I64))),
+                    },
+                },
+                RecordField {
+                    name: "t_result".to_owned(),
+                    ty: Type::Result {
+                        ok: Box::new(Type::I64),
+                        error: Box::new(Type::Named("NumericError".to_owned())),
+                    },
+                },
+            ],
+        );
+        module.enums.insert(
+            "Shape".to_owned(),
+            vec![
+                EnumVariant {
+                    name: "Nothing".to_owned(),
+                    payload: vec![],
+                },
+                EnumVariant {
+                    name: "Pair".to_owned(),
+                    payload: vec![Type::Named("Shape".to_owned()), Type::Int],
+                },
+            ],
+        );
+
+        let ops = exhaustive_ops();
+        let mut blocks = Vec::new();
+        for (i, op) in (0u32..).zip(ops) {
+            blocks.push(Block {
+                id: BlockId(i),
+                instructions: vec![Instruction {
+                    result: ValueId(100 + i),
+                    ty: Type::I64,
+                    operation: op,
+                    range: SourceRange { start: 1, end: 2 },
+                }],
+                terminator: if i == 0 {
+                    Terminator::Match {
+                        values: vec![ValueId(1)],
+                        arms: all_pattern_arms(),
+                    }
+                } else if i == 1 {
+                    Terminator::Return(None)
+                } else if i == 2 {
+                    Terminator::Return(Some(ValueId(7)))
+                } else if i == 3 {
+                    Terminator::Jump(BlockId(4))
+                } else if i == 4 {
+                    Terminator::Branch {
+                        condition: ValueId(8),
+                        then_block: BlockId(5),
+                        else_block: BlockId(6),
+                    }
+                } else {
+                    Terminator::Unreachable
+                },
+                range: SourceRange { start: 1, end: 2 },
+            });
+        }
+        module.functions.push(Function {
+            id: FunctionId(0),
+            name: "exhaustive".to_owned(),
+            parameters: vec![],
+            return_type: Type::Result {
+                ok: Box::new(Type::I64),
+                error: Box::new(Type::Named("NumericError".to_owned())),
+            },
+            effects: vec!["io".to_owned()],
+            locals: vec![Local {
+                name: "acc".to_owned(),
+                ty: Type::Set(Box::new(Type::String)),
+                range: SourceRange { start: 1, end: 2 },
+            }],
+            entry: BlockId(0),
+            blocks,
+            range: SourceRange { start: 1, end: 2 },
+        });
+        module
+    }
+
+    /// Collects the names of every [`Type`] variant appearing in `ty`, so a
+    /// fixture can prove it exercises the whole enum rather than part of it.
+    fn every_type_variant(ty: &Type, kinds: &mut BTreeSet<&'static str>) -> bool {
+        match ty {
+            Type::Unit => kinds.insert("Unit"),
+            Type::Bool => kinds.insert("Bool"),
+            Type::Int => kinds.insert("Int"),
+            Type::I64 => kinds.insert("I64"),
+            Type::U64 => kinds.insert("U64"),
+            Type::Float64 => kinds.insert("Float64"),
+            Type::String => kinds.insert("String"),
+            Type::Bytes => kinds.insert("Bytes"),
+            Type::List(inner) => {
+                kinds.insert("List");
+                every_type_variant(inner, kinds)
+            }
+            Type::Map { key, value } => {
+                kinds.insert("Map");
+                every_type_variant(key, kinds);
+                every_type_variant(value, kinds)
+            }
+            Type::Set(inner) => {
+                kinds.insert("Set");
+                every_type_variant(inner, kinds)
+            }
+            Type::Named(_) => kinds.insert("Named"),
+            Type::Option(inner) => {
+                kinds.insert("Option");
+                every_type_variant(inner, kinds)
+            }
+            Type::Result { ok, error } => {
+                kinds.insert("Result");
+                every_type_variant(ok, kinds);
+                every_type_variant(error, kinds)
+            }
+            Type::Capability(_) => kinds.insert("Capability"),
+            Type::OwnedResource(_) => kinds.insert("OwnedResource"),
+            Type::BorrowedResource(_) => kinds.insert("BorrowedResource"),
+            Type::Task(inner) => {
+                kinds.insert("Task");
+                every_type_variant(inner, kinds)
+            }
+            Type::Future(inner) => {
+                kinds.insert("Future");
+                every_type_variant(inner, kinds)
+            }
+            Type::Stream(inner) => {
+                kinds.insert("Stream");
+                every_type_variant(inner, kinds)
+            }
+        }
+    }
+
+    /// Discriminant tag of a terminator, for coverage accounting.
+    fn terminator_kind(t: &Terminator) -> &'static str {
+        match t {
+            Terminator::Return(_) => "Return",
+            Terminator::Jump(_) => "Jump",
+            Terminator::Branch { .. } => "Branch",
+            Terminator::Match { .. } => "Match",
+            Terminator::Unreachable => "Unreachable",
+        }
+    }
+
+    /// Discriminant tag of a pattern, recursing into nested variants.
+    fn every_pattern_kind(pat: &Pattern, kinds: &mut BTreeSet<&'static str>) {
+        match pat {
+            Pattern::Wildcard => {
+                kinds.insert("Wildcard");
+            }
+            Pattern::Binding(_) => {
+                kinds.insert("Binding");
+            }
+            Pattern::Bool(_) => {
+                kinds.insert("Bool");
+            }
+            Pattern::Variant { payload, .. } => {
+                kinds.insert("Variant");
+                for inner in payload {
+                    every_pattern_kind(inner, kinds);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn binary_ir_roundtrips_every_type_operation_terminator_and_pattern_variant() {
+        let module = exhaustive_module();
+
+        // The fixture itself must exercise the full variant surface, so a
+        // newly added variant fails here instead of silently escaping coverage.
+        assert_eq!(
+            exhaustive_ops().len(),
+            39,
+            "Operation fixture must cover every operation variant"
+        );
+        let mut kinds = BTreeSet::new();
+        for record_fields in module.records.values() {
+            for field in record_fields {
+                every_type_variant(&field.ty, &mut kinds);
+            }
+        }
+        for variants in module.enums.values() {
+            for variant in variants {
+                for ty in &variant.payload {
+                    every_type_variant(ty, &mut kinds);
+                }
+            }
+        }
+        for (params, ret) in module.import_signatures.values() {
+            for ty in params {
+                every_type_variant(ty, &mut kinds);
+            }
+            every_type_variant(ret, &mut kinds);
+        }
+        assert_eq!(
+            kinds.len(),
+            20,
+            "Type fixture must cover every type variant"
+        );
+        let mut terminator_kinds = BTreeSet::new();
+        let mut pattern_kinds = BTreeSet::new();
+        for func in &module.functions {
+            for block in &func.blocks {
+                terminator_kinds.insert(terminator_kind(&block.terminator));
+                if let Terminator::Match { arms, .. } = &block.terminator {
+                    for arm in arms {
+                        for pat in &arm.patterns {
+                            every_pattern_kind(pat, &mut pattern_kinds);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            terminator_kinds.len(),
+            5,
+            "Terminator fixture must cover every terminator variant"
+        );
+        assert_eq!(
+            pattern_kinds.len(),
+            4,
+            "Pattern fixture must cover every pattern variant"
+        );
+
+        let encoded = encode_binary(&module).expect("exhaustive fixture must encode");
+        let decoded = decode_binary(&encoded).expect("binary roundtrip must decode");
+        assert_eq!(
+            decoded, module,
+            "every type/operation/terminator/pattern variant must roundtrip losslessly"
+        );
+    }
+
+    // ---- Negative cases for the remaining error variants ----
+
+    /// Header (magic + version) plus a one-string / one-type interned table,
+    /// reporting where each table tag byte sits.
+    fn header_with_tables() -> (Vec<u8>, usize) {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(BINARY_IR_MAGIC);
+        bytes.extend_from_slice(&BINARY_IR_VERSION.to_le_bytes());
+        write_uleb_u64(&mut bytes, 1); // string-table count
+        write_uleb_u64(&mut bytes, 4); // string byte length
+        bytes.extend_from_slice(b"base");
+        write_uleb_u64(&mut bytes, 1); // type-table count
+        let type_tag_at = bytes.len();
+        bytes.push(type_tag::I64);
+        (bytes, type_tag_at)
+    }
+
+    /// One function, one block, one `ConstInt` instruction, stopping exactly
+    /// where the terminator tag will go. Reports the offsets of the op tag, the
+    /// terminator tag, and the return-type index (the first type-table
+    /// reference in the body).
+    fn minimal_body_prefix() -> (Vec<u8>, usize, usize, usize) {
+        let mut body = Vec::new();
+        write_uleb_u64(&mut body, 0); // schema -> string 0
+        write_uleb_u64(&mut body, 0); // source name -> string 0
+        write_uleb_u64(&mut body, 8); // source len
+        write_uleb_u64(&mut body, 1); // function count
+        write_uleb_u64(&mut body, 0); // function id
+        write_uleb_u64(&mut body, 0); // function name -> string 0
+        write_uleb_u64(&mut body, 0); // parameter count
+        let return_type_at = body.len();
+        write_uleb_u64(&mut body, 0); // return type -> type 0
+        write_uleb_u64(&mut body, 0); // effect count
+        write_uleb_u64(&mut body, 0); // local count
+        write_uleb_u64(&mut body, 0); // entry block
+        write_uleb_u64(&mut body, 1); // block count
+        write_uleb_u64(&mut body, 0); // block id
+        write_uleb_u64(&mut body, 1); // instruction count
+        write_uleb_u64(&mut body, 0); // instruction result
+        write_uleb_u64(&mut body, 0); // instruction type
+        let op_tag_at = body.len();
+        body.push(op_tag::CONST_INT);
+        write_uleb_u64(&mut body, 0); // operand -> string 0
+        write_uleb_u64(&mut body, 0); // instruction range start
+        write_uleb_u64(&mut body, 1); // instruction range end
+        let terminator_at = body.len();
+        (body, op_tag_at, terminator_at, return_type_at)
+    }
+
+    fn finish_body(mut body: Vec<u8>) -> Vec<u8> {
+        write_uleb_u64(&mut body, 0); // block range start
+        write_uleb_u64(&mut body, 1); // block range end
+        write_uleb_u64(&mut body, 0); // function range start
+        write_uleb_u64(&mut body, 1); // function range end
+        body
+    }
+
+    /// Wraps `body` in the interned tables above and reports `body`'s offset.
+    fn minimal_module(body: &[u8]) -> (Vec<u8>, usize) {
+        let (mut bytes, _) = header_with_tables();
+        let body_at = bytes.len();
+        bytes.extend_from_slice(body);
+        // Module trailer: no task scopes, no imports, no records, no enums.
+        bytes.push(0x00); // task-scopes flag
+        bytes.push(0x00); // import-signature count
+        bytes.push(0x00); // record count
+        bytes.push(0x00); // enum count
+        (bytes, body_at)
+    }
+
+    /// The single-instruction block, closed out with a plain terminator tag.
+    /// `terminator_at` is that tag's offset within the returned body.
+    fn minimal_body(terminator_tag: u8) -> (Vec<u8>, usize, usize, usize) {
+        let (mut body, op_tag_at, _, return_type_at) = minimal_body_prefix();
+        body.push(terminator_tag);
+        let terminator_at = body.len() - 1;
+        (finish_body(body), op_tag_at, terminator_at, return_type_at)
+    }
+
+    /// One match arm holding one pattern is enough to reach the pattern tag.
+    /// Reports that tag's offset.
+    fn minimal_match_body() -> (Vec<u8>, usize) {
+        let (mut body, _, _, _) = minimal_body_prefix();
+        body.push(term_tag::MATCH);
+        write_uleb_u64(&mut body, 1); // matched values
+        write_uleb_u64(&mut body, 0); // value -> id 0
+        write_uleb_u64(&mut body, 1); // arm count
+        write_uleb_u64(&mut body, 1); // patterns per arm
+        let pattern_tag_at = body.len();
+        body.push(pat_tag::WILDCARD);
+        write_uleb_u64(&mut body, 0); // arm target block
+        write_uleb_u64(&mut body, 0); // arm range start
+        write_uleb_u64(&mut body, 1); // arm range end
+        (finish_body(body), pattern_tag_at)
+    }
+
+    fn patched(mut bytes: Vec<u8>, at: usize, value: u8) -> Vec<u8> {
+        bytes[at] = value;
+        bytes
+    }
+
+    #[test]
+    fn binary_ir_rejects_invalid_utf8_in_the_string_table() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(BINARY_IR_MAGIC);
+        bytes.extend_from_slice(&BINARY_IR_VERSION.to_le_bytes());
+        write_uleb_u64(&mut bytes, 1); // string-table count
+        write_uleb_u64(&mut bytes, 1); // string byte length
+        bytes.push(0xff); // invalid UTF-8 lead byte
+        assert_eq!(decode_binary(&bytes), Err(BinaryIrError::InvalidUtf8));
+    }
+
+    /// `VarintOverflow` fires two ways: payload in the ninth group at shift 63,
+    /// and a varint too long to be a `u32` count. Both are reachable from a
+    /// count field — a ninth group needs the byte's continuation bit set, and a
+    /// tenth group needs one too — so a short varint is rejected by the limit
+    /// before the shift guards matter.
+    #[test]
+    fn binary_ir_rejects_unbounded_varints() {
+        /// Magic + version + `groups` continuation groups + `tail`.
+        fn varint_prefix(groups: usize, tail: &[u8]) -> Vec<u8> {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(BINARY_IR_MAGIC);
+            bytes.extend_from_slice(&BINARY_IR_VERSION.to_le_bytes());
+            bytes.extend(std::iter::repeat_n(0x80u8, groups));
+            bytes.extend_from_slice(tail);
+            bytes
+        }
+
+        // Ninth group holds payload at shift 63: the shift guard trips.
+        for ninth in 2u8..=0x7fu8 {
+            let bytes = varint_prefix(9, &[ninth | 0x80]);
+            assert_eq!(
+                decode_binary(&bytes),
+                Err(BinaryIrError::VarintOverflow),
+                "a ninth group of {ninth:#04x} must overflow"
+            );
+        }
+
+        // A tenth group means the count is too long to be a `u32` either.
+        assert_eq!(
+            decode_binary(&varint_prefix(10, &[0x01])),
+            Err(BinaryIrError::VarintOverflow)
+        );
+
+        // Never terminated: the reader still stops at the input end.
+        assert_eq!(
+            decode_binary(&varint_prefix(10, &[0x80])),
+            Err(BinaryIrError::VarintOverflow)
+        );
+
+        // A single-group count still decodes, so the guard is not over-broad.
+        let (body, _, _, _) = minimal_body(term_tag::RETURN_NONE);
+        let (bytes, _) = minimal_module(&body);
+        assert_eq!(decode_binary(&bytes).unwrap().source_name, "base");
+    }
+
+    #[test]
+    fn binary_ir_rejects_unknown_tags_in_types_operations_terminators_and_patterns() {
+        let (bytes, type_tag_at) = header_with_tables();
+        let unknown_type_tag = type_tag::STREAM + 1;
+        assert_eq!(
+            decode_binary(&patched(bytes, type_tag_at, unknown_type_tag)),
+            Err(BinaryIrError::UnknownTag("type", unknown_type_tag))
+        );
+
+        let (body, op_tag_at, _, _) = minimal_body(term_tag::RETURN_NONE);
+        let (bytes, body_at) = minimal_module(&body);
+        let unknown_op_tag = op_tag::TASK_COLLECT + 1;
+        assert_eq!(
+            decode_binary(&patched(bytes, body_at + op_tag_at, unknown_op_tag)),
+            Err(BinaryIrError::UnknownTag("operation", unknown_op_tag))
+        );
+
+        let (body, _, terminator_at, _) = minimal_body(term_tag::RETURN_NONE);
+        let (bytes, body_at) = minimal_module(&body);
+        assert_eq!(
+            decode_binary(&patched(bytes, body_at + terminator_at, 0xff)),
+            Err(BinaryIrError::UnknownTag("terminator", 0xff))
+        );
+
+        let (body, pattern_tag_at) = minimal_match_body();
+        let (bytes, body_at) = minimal_module(&body);
+        let unknown_pattern_tag = pat_tag::VARIANT + 1;
+        assert_eq!(
+            decode_binary(&patched(
+                bytes,
+                body_at + pattern_tag_at,
+                unknown_pattern_tag
+            )),
+            Err(BinaryIrError::UnknownTag("pattern", unknown_pattern_tag))
+        );
+        let (body, pattern_tag_at) = minimal_match_body();
+        let (bytes, body_at) = minimal_module(&body);
+        let decoded = decode_binary(&patched(bytes, body_at + pattern_tag_at, pat_tag::WILDCARD))
+            .unwrap_or_else(|e| panic!("wildcard pattern must decode: {e:?}"));
+        assert_eq!(decoded.functions.len(), 1);
+    }
+
+    #[test]
+    fn binary_ir_rejects_out_of_range_table_indices() {
+        let (body, _, _, return_type_at) = minimal_body(term_tag::RETURN_NONE);
+        let (bytes, body_at) = minimal_module(&body);
+        assert_eq!(
+            decode_binary(&patched(bytes, body_at + return_type_at, 1)),
+            Err(BinaryIrError::InvalidIndex("type", 1))
+        );
+
+        // The function name is the first string-table reference in the body.
+        let (body, _, _, _) = minimal_body(term_tag::RETURN_NONE);
+        let (bytes, body_at) = minimal_module(&body);
+        assert_eq!(
+            decode_binary(&patched(bytes, body_at, 1)),
+            Err(BinaryIrError::InvalidIndex("string", 1))
+        );
+    }
+
+    #[test]
+    fn binary_ir_rejects_limits_plus_one_and_oversized_strings() {
+        // Encode side: a single string over `MAX_STRING_BYTES`.
+        let mut module = Module::new("limit.sico", 8);
+        module.functions.push(Function {
+            id: FunctionId(0),
+            name: "huge".repeat(MAX_STRING_BYTES / 4 + 1),
+            parameters: vec![],
+            return_type: Type::Unit,
+            effects: vec![],
+            locals: vec![],
+            entry: BlockId(0),
+            blocks: vec![],
+            range: SourceRange { start: 0, end: 1 },
+        });
+        assert_eq!(
+            encode_binary(&module),
+            Err(BinaryIrError::LimitExceeded("string-bytes"))
+        );
+
+        // Decode side: the same limit as a `limit + 1` byte count.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(BINARY_IR_MAGIC);
+        bytes.extend_from_slice(&BINARY_IR_VERSION.to_le_bytes());
+        write_uleb_u64(&mut bytes, 1);
+        write_uleb_u64(&mut bytes, MAX_STRING_BYTES as u64 + 1);
+        assert_eq!(
+            decode_binary(&bytes),
+            Err(BinaryIrError::LimitExceeded("string-bytes"))
+        );
+
+        // Decode side: the type-table limit.
+        let mut types = Vec::new();
+        types.extend_from_slice(BINARY_IR_MAGIC);
+        types.extend_from_slice(&BINARY_IR_VERSION.to_le_bytes());
+        write_uleb_u64(&mut types, 0);
+        write_uleb_u64(&mut types, MAX_TYPE_TABLE as u64 + 1);
+        assert_eq!(
+            decode_binary(&types),
+            Err(BinaryIrError::LimitExceeded("type-table"))
         );
     }
 }

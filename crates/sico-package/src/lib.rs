@@ -140,19 +140,18 @@ impl Default for RuntimeLimits {
 
 /// The Script v0 profile's package-level runtime limits (RFC-0029).
 ///
-/// STEP-0497: `memory_bytes` is the guest linear memory every Script
-/// component declares (`SCRIPT_MEMORY_BYTES`), not the generic 64 MiB
-/// default. The Script core modules declare their memory with the minimum
-/// equal to the maximum, so a smaller package limit puts the host's
-/// effective memory ceiling below the declared minimum: wasmtime cannot
-/// satisfy the minimum at instantiation and the launch dies with an opaque
-/// "forcing trap when growing memory to … bytes" instead of a typed refusal.
+/// STEP-0497 + RFC-0029 Amendment (2026-11-28): `memory_bytes` is at least the
+/// initial guest linear memory floor (`SCRIPT_MEMORY_BYTES` = 4 MiB) and keeps
+/// the 64 MiB default ceiling (`RuntimeLimits::default().memory_bytes`) so the
+/// composed Script adapter (8 MiB stdin buffer) and on-demand `memory.grow`
+/// work out of the box without reserving 2 GiB up front.
 #[must_use]
 pub fn script_profile_limits() -> RuntimeLimits {
+    let defaults = RuntimeLimits::default();
     RuntimeLimits {
         body_bytes: 8 * 1024 * 1024,
-        memory_bytes: SCRIPT_MEMORY_BYTES,
-        ..RuntimeLimits::default()
+        memory_bytes: defaults.memory_bytes.max(SCRIPT_MEMORY_BYTES),
+        ..defaults
     }
 }
 

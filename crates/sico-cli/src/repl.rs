@@ -323,7 +323,7 @@ mod tests {
     fn failed_cells_and_exact_limits_do_not_mutate_history() {
         let mut session = ReplSession::default();
         assert!(session.submit("unknown").is_err());
-        assert!(session.cells.is_empty());
+        assert_eq!(session.cells, Vec::new());
         assert!(
             session
                 .submit(&"1".repeat(MAX_REPL_CELL_BYTES + 1))

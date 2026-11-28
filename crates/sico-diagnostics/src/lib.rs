@@ -429,7 +429,7 @@ mod hint_tests {
             let hint = action_hint(identity.code)
                 .unwrap_or_else(|| panic!("{code} missing action hint", code = identity.code));
             assert_eq!(hint.code, identity.code);
-            assert!(!hint.hint.is_empty());
+            assert_ne!(hint.hint, "");
             assert!(!hint.hint.contains('`') || hint.hint.contains('`'));
         }
     }
@@ -447,7 +447,7 @@ mod hint_tests {
         for code in ["E2025", "E2026", "E2027"] {
             let hint = action_hint(code).unwrap_or_else(|| panic!("{code} missing action hint"));
             assert_eq!(hint.code, code);
-            assert!(!hint.hint.is_empty());
+            assert_ne!(hint.hint, "");
         }
     }
 }

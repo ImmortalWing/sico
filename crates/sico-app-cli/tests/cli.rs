@@ -446,8 +446,8 @@ fn pack_sign_key_and_inspect_trusted_key_close_the_explicit_trust_chain() {
 
 /// M3/M4 audit: the `Runtime lookup` gate was marked proven, but every CLI
 /// test passed an explicit `--runtime`; the default resolution chain
-/// (explicit > SICO_WASMTIME > bundled > PATH) was never exercised. Pin the
-/// SICO_WASMTIME leg here by launching with no `--runtime` at all.
+/// (explicit > `SICO_WASMTIME` > bundled > PATH) was never exercised. Pin the
+/// `SICO_WASMTIME` leg here by launching with no `--runtime` at all.
 #[test]
 fn run_resolves_runtime_from_env_without_explicit_flag() {
     let Some(runtime) = std::env::var_os("SICO_TEST_WASMTIME") else {
