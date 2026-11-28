@@ -24,6 +24,19 @@
   },
   "mappings": [
     {
+      "rust_code": "E1001",
+      "guest_code": "ERR:E-SH-IR-FUNCTION-END",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E1001",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "syntax-candidates/b/indentation/invalid/zero-indent-recovery-declaration.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0663-final.json (STEP-0663 fixed snapshot)"
+      }
+    },
+    {
       "rust_code": "E2001",
       "guest_code": "ERR:E-SH-IR-CALL-TARGET",
       "grain": "refined",
@@ -114,6 +127,32 @@
           "syntax-candidates/b/nominal-invariants/invalid/invariant-violation.sico"
         ],
         "source": "selfhost/corpus-parity-v0.json (STEP-0561 frozen run)"
+      }
+    },
+    {
+      "rust_code": "E2021",
+      "guest_code": "ERR:E-SH-IR-CONSTRUCT-DUPLICATE-FIELD",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E2021",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "tests/end-to-end/record-refusal-duplicate-field.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0663-final.json (STEP-0663 fixed snapshot)"
+      }
+    },
+    {
+      "rust_code": "E2022",
+      "guest_code": "ERR:E-SH-IR-RECORD-EMPTY",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E2022",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "tests/end-to-end/record-refusal-empty.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0663-final.json (STEP-0663 fixed snapshot)"
       }
     },
     {
@@ -326,6 +365,19 @@
       }
     },
     {
+      "rust_code": "E5105",
+      "guest_code": "ERR:E-SH-IR-EXPRESSION",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E5105",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "syntax-candidates/b/future-task/invalid/scope-nesting-limit.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0665-final.json (STEP-0665 fixed snapshot)"
+      }
+    },
+    {
       "rust_code": "E5201",
       "guest_code": "ERR:E-SH-IR-EXPRESSION",
       "grain": "refined",
@@ -404,6 +456,19 @@
       }
     },
     {
+      "rust_code": "E7002",
+      "guest_code": "ERR:E-SH-IR-EXPRESSION",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E7002",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "syntax-candidates/b/revision/invalid/cross-payload-guard-stale-result.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0665-final.json (STEP-0665 fixed snapshot)"
+      }
+    },
+    {
       "rust_code": "E8010",
       "guest_code": "ERR:E-SH-IR-MATCH-SHAPE",
       "grain": "refined",
@@ -414,6 +479,84 @@
           "tests/end-to-end/modules-report/math_util.sico"
         ],
         "source": "selfhost/corpus-parity-v0.json (STEP-0561 frozen run)"
+      }
+    },
+    {
+      "rust_code": "E8010",
+      "guest_code": "ERR:E-SH-IR-MODULE",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E8010",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "tests/end-to-end/modules-report/math_util.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0663-final.json (STEP-0663 fixed snapshot)"
+      }
+    },
+    {
+      "rust_code": "E2011",
+      "guest_code": "ERR:E-SH-IR-CONSTRUCT-FIELD",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E2011",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "syntax-candidates/b/nominal-invariants/invalid/unknown-field.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0665-final.json (STEP-0665 fixed snapshot)"
+      }
+    },
+    {
+      "rust_code": "E2011",
+      "guest_code": "ERR:E-SH-IR-TYPE-MISMATCH",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E2011",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "tests/end-to-end/record-refusal-unknown-access.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0665-final.json (STEP-0665 fixed snapshot)"
+      }
+    },
+    {
+      "rust_code": "E2001",
+      "guest_code": "ERR:E-SH-IR-CALL-TYPE",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E2001",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "tests/end-to-end/record-refusal-nominal.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0665-final.json (STEP-0665 fixed snapshot)"
+      }
+    },
+    {
+      "rust_code": "E2024",
+      "guest_code": "ERR:E-SH-IR-CALL-TYPE",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E2024",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "tests/end-to-end/record-refusal-equality.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0665-final.json (STEP-0665 fixed snapshot)"
+      }
+    },
+    {
+      "rust_code": "E2023",
+      "guest_code": "ERR:E-SH-IR-FIELD-IMMUTABLE",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:E2023",
+      "evidence": {
+        "corpus_count": 1,
+        "sample_paths": [
+          "tests/end-to-end/record-refusal-field-set.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0665-final.json (STEP-0665 fixed snapshot)"
       }
     },
     {
@@ -448,6 +591,21 @@
     },
     {
       "rust_code": "LEXICAL",
+      "guest_code": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+      "grain": "refined",
+      "equivalence_class": "frontend-check-rejected:LEXICAL",
+      "evidence": {
+        "corpus_count": 10,
+        "sample_paths": [
+          "semantic-cases/nominal-invariants/invalid/invariant-violation.sico",
+          "semantic-cases/nominal-invariants/invalid/structural-record-confusion.sico",
+          "semantic-cases/nominal-invariants/valid/satisfied-invariant.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0663-final.json (STEP-0663 fixed snapshot)"
+      }
+    },
+    {
+      "rust_code": "LEXICAL",
       "guest_code": "ERR:E-SH-IR-RECORD-TYPE",
       "grain": "refined",
       "equivalence_class": "frontend-check-rejected:LEXICAL",
@@ -459,6 +617,21 @@
           "semantic-cases/nominal-invariants/invalid/unknown-field.sico"
         ],
         "source": "selfhost/corpus-parity-v0.json (STEP-0561 frozen run)"
+      }
+    },
+    {
+      "rust_code": "LEXICAL",
+      "guest_code": "ERR:E-SH-IR-ENUM-END",
+      "grain": "coarse",
+      "equivalence_class": "frontend-lexical-check-rejected:unsupported-enum-syntax",
+      "evidence": {
+        "corpus_count": 56,
+        "sample_paths": [
+          "semantic-cases/affine-resources/invalid/use-after-close.sico",
+          "semantic-cases/affine-resources/valid/scoped-cleanup.sico",
+          "semantic-cases/component-call/invalid/trap-as-domain-error.sico"
+        ],
+        "source": "docs/evidence/m22/w4-check-refusal-reconcile-step0664-final.json (STEP-0664 fixed-snapshot reclassification)"
       }
     }
   ]

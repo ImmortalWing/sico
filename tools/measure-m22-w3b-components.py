@@ -9,6 +9,7 @@ such, not silently rebaselined.
 
 Usage:
     python tools/measure-m22-w3b-components.py            # run probe + report
+    python tools/measure-m22-w3b-components.py --allow-source-drift
     python tools/measure-m22-w3b-components.py --report-only PATH
     python tools/measure-m22-w3b-components.py --report-only PATH --write-artifact
 """
@@ -54,12 +55,17 @@ RECORD_FIELDS = {
     "frozen_digest",
     "validator_status",
 }
+DRIFT_FIELDS = {"frozen_source_sha256", "source_drift"}
 
 
-def run_probe() -> int:
+def run_probe(*, allow_source_drift: bool) -> int:
     env = os.environ.copy()
     env["SICO_M22_W3B_REPORT"] = str(REPORT)
     env.pop("SICO_M22_W3B_FILTER", None)
+    if allow_source_drift:
+        env["SICO_M22_W3B_ALLOW_SOURCE_DRIFT"] = "1"
+    else:
+        env.pop("SICO_M22_W3B_ALLOW_SOURCE_DRIFT", None)
     REPORT.unlink(missing_ok=True)
     command = [
         "cargo", "test", "--locked", "--offline", "--test", "selfhost_compiler",
@@ -131,7 +137,9 @@ def is_sha256(value: object) -> bool:
     )
 
 
-def validate_records(records: list[dict], *, require_complete: bool) -> str | None:
+def validate_records(
+    records: list[dict], *, require_complete: bool, allow_source_drift: bool = False
+) -> str | None:
     corpus_path = REPO / "selfhost" / "script-build-corpus-v0.json"
     corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
     accepted = {
@@ -151,12 +159,30 @@ def validate_records(records: list[dict], *, require_complete: bool) -> str | No
         missing = sorted(set(accepted) - set(paths))
         return f"missing accepted corpus paths: {missing}"
     for record in records:
-        if set(record) != RECORD_FIELDS:
+        fields = set(record)
+        if fields != RECORD_FIELDS and fields != RECORD_FIELDS | DRIFT_FIELDS:
             return f"{record.get('path', '<missing-path>')}: record schema mismatch"
         path = record["path"]
         entry = accepted[path]
-        if record.get("source_sha256") != entry["source_sha256"]:
-            return f"{path}: source digest mismatch"
+        if fields == RECORD_FIELDS:
+            if record.get("source_sha256") != entry["source_sha256"]:
+                return f"{path}: source digest mismatch"
+        else:
+            frozen_source_sha = record.get("frozen_source_sha256")
+            source_drift = record.get("source_drift")
+            if frozen_source_sha != entry["source_sha256"]:
+                return f"{path}: frozen source digest mismatch"
+            if not is_sha256(record.get("source_sha256")):
+                return f"{path}: invalid current source digest"
+            current_source_sha = hashlib.sha256((REPO / path).read_bytes()).hexdigest()
+            if record["source_sha256"] != current_source_sha:
+                return f"{path}: current source digest disagrees with worktree"
+            if type(source_drift) is not bool or source_drift != (
+                current_source_sha != frozen_source_sha
+            ):
+                return f"{path}: source drift verdict disagrees with digests"
+            if source_drift and not allow_source_drift:
+                return f"{path}: frozen source digest moved; use --allow-source-drift to measure"
         if record.get("frozen_component_sha256") != entry["component_sha256"]:
             return f"{path}: frozen component digest mismatch"
         verdict = record.get("axis_verdict")
@@ -219,6 +245,8 @@ def summarise(records: list[dict], path: pathlib.Path) -> int:
         counts[verdict.split(":", 1)[0]] += 1
         frozen[str(record.get("frozen_digest", "unknown"))] += 1
     print(f"W3B_REPORT path={path} entries={len(records)}")
+    source_drift = sum(record.get("source_drift") is True for record in records)
+    print(f"  source drift: {source_drift}")
     for family, count in sorted(counts.items()):
         print(f"  axis {family}: {count}")
     for family, count in sorted(frozen.items()):
@@ -232,9 +260,13 @@ def summarise(records: list[dict], path: pathlib.Path) -> int:
 
 
 def write_artifact(records: list[dict]) -> int:
-    invalid = validate_records(records, require_complete=True)
+    invalid = validate_records(records, require_complete=True, allow_source_drift=True)
     if invalid is not None:
         print(f"W3B_ARTIFACT_INVALID {invalid}")
+        return 1
+    drifted = [record["path"] for record in records if record.get("source_drift") is True]
+    if drifted:
+        print(f"W3B_ARTIFACT_SOURCE_DRIFT paths={drifted}")
         return 1
     corpus_path = REPO / "selfhost" / "script-build-corpus-v0.json"
     corpus_bytes = corpus_path.read_bytes()
@@ -266,6 +298,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report-only", metavar="PATH", help="summarise an existing report")
     parser.add_argument(
+        "--allow-source-drift",
+        action="store_true",
+        help="measure current worktree sources while preserving frozen and current digests",
+    )
+    parser.add_argument(
         "--write-artifact",
         action="store_true",
         help="regenerate the frozen parity artifact from a complete report",
@@ -273,14 +310,18 @@ def main() -> int:
     arguments = parser.parse_args()
     path = pathlib.Path(arguments.report_only) if arguments.report_only else REPORT
     if not arguments.report_only:
-        code = run_probe()
+        code = run_probe(allow_source_drift=arguments.allow_source_drift)
         print(f"W3B_PROBE_EXIT {code}")
         if code != 0:
             return code
     records = load_records(path)
     if records is None:
         return 1
-    invalid = validate_records(records, require_complete=arguments.write_artifact)
+    invalid = validate_records(
+        records,
+        require_complete=arguments.write_artifact,
+        allow_source_drift=arguments.allow_source_drift,
+    )
     if invalid is not None:
         print(f"W3B_REPORT_INVALID {invalid}")
         return 1

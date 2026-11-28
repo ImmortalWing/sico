@@ -56,7 +56,7 @@ $ powershell.exe -NoProfile -File tools/probe-m22-corpus-parity.ps1
 EXIT=124        # 124 = timeout(1) 的超时退出码，非探针自身结论
 ```
 
-- **结果**：全量 150 项在 560 s 内**未跑完** ⇒ 本片**未能独立复验** W4 的 147/150 parity。报告中该数字**只作为「已执行证据」引用**（[STATUS 2026-11-05 STEP-0561 条](../../STATUS.md)、[STEP-0561](./STEP-0561-m22-w2-w4-verdict-parity.md)、[STEP-0558](./STEP-0558-m22-w2-w4-missing-field-soundness-fix.md)），**不作为本片的复验成果**。
+- **结果**：全量 150 项在 560 s 内**未跑完** ⇒ 本片**未能独立复验** W4 的 147/150 parity。报告中该数字**只作为「已执行证据」引用**（[STATUS 2026-11-05 STEP-0561 条](../STATUS.md)、[STEP-0561](./STEP-0561-m22-w2-w4-verdict-parity.md)、[STEP-0558](./STEP-0558-m22-w2-w4-missing-field-soundness-fix.md)），**不作为本片的复验成果**。
 - **附带观察（不作归因）**：该探针 150 项需 >560 s，而其中 3 项本身是 `scope-nesting-limit.sico` ×3 的燃料墙（FuelExhausted exit 125）⇒ **全量 parity 探针本身受燃料墙拖累**，与报告门 2 缺口 3 一致。**未核实**：未单测每一项耗时，不知 560 s 主要花在 3 个燃料墙上还是在 150 项总和。
 - **未跑廉价子集**：探针支持 `-Limit N`（构建期子集，STEP-0561 记 12 项 + 2 项全 match）；本片为省时未再跑 `-Limit` 子集 ⇒ 子集侧**未独立复验**。
 
@@ -64,7 +64,7 @@ EXIT=124        # 124 = timeout(1) 的超时退出码，非探针自身结论
 
 | 验证器 | 为何未跑 | 影响 |
 |---|---|---|
-| 396 站点 ledger（`selfhost_compiler ... frozen_match_site_ledger`） | 历史全量 ≈6114 s（[STATUS 2026-11-05 STEP-0558 条](../../STATUS.md)），超本片预算 | 门 2 组件轴 36/396 + 331/24/5 残差**未独立复测**，只引用已执行记录 |
+| 396 站点 ledger（`selfhost_compiler ... frozen_match_site_ledger`） | 历史全量 ≈6114 s（[STATUS 2026-11-05 STEP-0558 条](../STATUS.md)），超本片预算 | 门 2 组件轴 36/396 + 331/24/5 残差**未独立复测**，只引用已执行记录 |
 | `tools/report-m22-canary.ps1`（门 1 formatter canary） | 门 1 沿用 10-25 审计，本片不推翻 | 门 1 GO **未独立复验**，只做指针引用 |
 | `tools/validate-step-0245.ps1`（门 1 checker 电池） | 同上 | 同上 |
 | `tools/run-ci.ps1` + 独立 CI | 门 6 需干净已提交 SHA + push（owner 授权），本片不 commit/push | 门 6 无新证据；「GO 已失效」是基于 STEP-0566 实测的**推断性收紧**，非 owner 已裁决翻门 |

@@ -1,6 +1,6 @@
 # ADR-0015: Compiler bootstrap closure and trust boundary v0
 
-> - status: accepted (owner directive “完成自举”, 2026-09-17)
+> - status: accepted (owner directive “完成自举”, 2026-09-17; amended 2026-11-28 per owner M22 path pruning)
 > - date: 2026-09-17
 > - owners: autonomous-agent
 > - supersedes: -
@@ -108,6 +108,15 @@ being silently normalized.
 - the self-host compiler needs authority beyond bounded input/output;
 - promotion to the default compiler or retirement of the Rust oracle is
   proposed.
+
+## Amendment (2026-11-28, owner-approved M22 path pruning)
+
+The original v0 decision above (`A == B == C`) is preserved verbatim as the historical baseline. By owner approval on 2026-11-28, the active M22 bootstrap closure contract is amended as follows:
+
+1. **Cross-implementation equivalence (`A` vs `B`)**: Byte-for-byte Wasm identity between the Rust compiler (`A`) and the Sico guest compiler (`B`) is no longer required on the frozen v0 manifest. Instead, `A` and `B` must both pass `wasmparser` validation and produce identical typed runner outputs (semantic equivalence) on the active `v1` corpus (`script-build-corpus-v1.json`) and the self-host compiler source subset.
+2. **Self-host fixed point (`B == C`)**: Byte-for-byte identity between `B = run(A, S)` and `C = run(B, S)` remains mandatory to prove guest determinism and self-hosting closure.
+3. **Refusal axis (W4)**: Closes on soundness (`zero = 0`, no silent acceptance of invalid source), verdict-level parity, and reconciliation of the remaining `structural` entries, with the corpus baseline aligned from the stale 178 count to the current 193 count. Rust-grade span triple parity is not required for M22 bootstrap closure.
+4. **Unchanged invariants**: The Rust compiler and independent IR verifier remain the permanent oracle; RFC-0015/0016 and ADR-0006 `.sapp` packaging and default-deny authority remain mandatory; gate 4 real `B(S)` budget measurement remains mandatory.
 
 ## Links
 

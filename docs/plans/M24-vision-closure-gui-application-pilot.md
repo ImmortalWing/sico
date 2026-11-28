@@ -291,16 +291,16 @@ class and no capability contract changes; no STEP number is reserved.
 > Direct2D+DirectWrite Fluent-token subset, isolated adapter crate, frame
 > determinism, default-deny UI authority). **Four implementation slices have
 > landed**:
-> ① [`STEP-0338`](../../steps/STEP-0338-m24-native-ui-fluent-d2d-renderer.md) —
+> ① [`STEP-0338`](../steps/STEP-0338-m24-native-ui-fluent-d2d-renderer.md) —
 > `crates/sico-ui-renderer-d2d`: frozen Fluent token table
 > (`fluent-subset-v0`) + deterministic offscreen frame corpus (4 scenes,
 > SHA-256 pinned, identical across two processes, 5/5 green);
-> ② [`STEP-0577`](../../steps/STEP-0577-m24-window-shell-event-pump.md) — OS
+> ② [`STEP-0577`](../steps/STEP-0577-m24-window-shell-event-pump.md) — OS
 > window shell + event pump (`shell/win.rs` platform unsafe isolated per
 > ADR-0018 §1) + platform-neutral frozen **event** corpus, with a real-window
 > smoke test opt-in via `#[ignore]` for headless sessions (17 passed / 0
 > failed / 1 ignored; STEP-0338's four frozen frame digests unchanged);
-> ③ [`STEP-0581`](../../steps/STEP-0581-m24-runner-ui-d2d-backend-wiring.md) —
+> ③ [`STEP-0581`](../steps/STEP-0581-m24-runner-ui-d2d-backend-wiring.md) —
 > runner-side `ui@1` wired to a **real** window backend
 > (`WindowedUiBackend`: window shell kept on a dedicated worker thread
 > because a Win32 window is thread-affine and `WindowShell` is `!Send`,
@@ -332,7 +332,7 @@ class and no capability contract changes; no STEP number is reserved.
 > window-shell, runner-wiring and guest-level UI**; **no §3 gate moved**.
 > **Guest-visible UI is NOT yet achieved**: per the acceptance criteria
 > fixed in
-> [`STEP-0590`](../../steps/STEP-0590-m24-ui-contract-amendments-draft.md)
+> [`STEP-0590`](../steps/STEP-0590-m24-ui-contract-amendments-draft.md)
 > (G1∧G2∧G3∧G4∧G5∧G6), **G1** (a guest `window()` call creates a real
 > OS window and observes its handle) and **G2**/**G3** are met **in a
 > narrowed sense** — G2 as *guest triggers + host read-back verifies*
@@ -383,7 +383,7 @@ class and no capability contract changes; no STEP number is reserved.
 > usable binding is the full `windows` crate pinned at 0.52 so the prebuilt
 > merged import library is used and no `dlltool`/`as` toolchain is needed).
 > **M24 overall remains NO-GO on this host** (exit audit
-> [`m24-exit-audit-2026-11-07`](../../reports/m24-exit-audit-2026-11-07.md),
+> [`m24-exit-audit-2026-11-07`](../reports/m24-exit-audit-2026-11-07.md),
 > STEP-0589: gates 1/4/5/7 NO-GO, gate 2 and gate 3's registry half
 > "in-flight, to be refreshed", gate 6 GO as a discipline).
 

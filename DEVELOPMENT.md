@@ -1,7 +1,7 @@
 # Sico 开发与架构文档
 
 > 状态：开发草案
-> 更新日期：2026-09-04
+> 更新日期：2026-11-28（M25 发布门取代声明同步；正文主体为 2026-09-04 版本）
 > 上位文档：[DIRECTION.md](./DIRECTION.md)
 
 本文档说明 Sico 应如何从语言设计进入可验证的工程实现。它描述编译器、WebAssembly Component 后端、应用包、运行时、Host、安全模型、测试方法和阶段目标。
@@ -1301,7 +1301,7 @@ M14–M26 的详细门槛见 [`docs/plans/`](docs/plans/README.md)。规划阶�
 
 ### M19–M25：生产工程、平台广度、DX、自举与产品退出
 
-M19 生产工程与发布就绪、M20 跨平台 Runtime/语言 v1/完成审计、M21 开发者体验/标准库第二批/生态激活、M22 编译器自举轨道按各自 owner session directive 执行，状态以 [`docs/ROADMAP.md`](docs/ROADMAP.md) 为准。2026-09-17 登记 M23 表达式人机工学、M24 视觉收口与应用试点、M25 v1.0 发布；后续 STEP-0258 把 M24 试点改为 Sico 原生 GUI 的 JPEG↔PNG 格式转换器，STEP-0264 把 M23 实现门改为 M22 S7 GO 或 R3 止损双路径。M24 的原生 UI/试点工作可与 M22/M23 并行；M25 分别裁决 v1.0 发布与 §13 项目完成，前者要求 M23 第三批和 M24 原生 GUI 转换器均 GO。M26 在 M25 后以版本化包交付 PDF 结构阅读、合并、旋转和原生 GUI 工具。M23–M26 规划不预占 STEP 编号；每项实现工作仍以接受的 RFC/ADR 和盘点 STEP 开工。
+M19 生产工程与发布就绪、M20 跨平台 Runtime/语言 v1/完成审计、M21 开发者体验/标准库第二批/生态激活、M22 编译器自举轨道按各自 owner session directive 执行，状态以 [`docs/ROADMAP.md`](docs/ROADMAP.md) 为准。2026-09-17 登记 M23 表达式人机工学、M24 视觉收口与应用试点、M25 v1.0 发布；后续 STEP-0258 把 M24 试点改为 Sico 原生 GUI 的 JPEG↔PNG 格式转换器，STEP-0264 把 M23 实现门改为 M22 S7 GO 或 R3 止损双路径。M24 的原生 UI/试点工作可与 M22/M23 并行；M25 分别裁决 v1.0 发布与 §13 项目完成，前者要求 M23 第三批和 M24 原生 GUI 转换器均 GO（**此门已被 2026-11-19 owner 裁决取代**：M25 v1.0 发布只依赖语言核心——M22 自举、M23 语言批、M24 原生 UI 库机制；GUI 格式转换器与 M26 PDF 工具为仓库外 `PRJ-xxxx` 外部项目，不构成发布门，见 [`DIRECTION.md`](DIRECTION.md) 与 [`docs/ROADMAP.md`](docs/ROADMAP.md)）。M26 在 M25 后以版本化包交付 PDF 结构阅读、合并、旋转和原生 GUI 工具。M23–M26 规划不预占 STEP 编号；每项实现工作仍以接受的 RFC/ADR 和盘点 STEP 开工。
 
 ## 20. 性能与质量指标
 

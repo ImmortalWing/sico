@@ -2935,9 +2935,9 @@ fn sico_compiler_lowers_parser_rearranged_function_subsets_byte_exactly() {
         "fixed_op_name",
         "return_expression_end",
         "type_json",
+        "result_type_json",
         "declared_return_kind",
         "record_named_type",
-        "result_type_json",
         "type_word_json",
         "record_type_json",
         "record_declared",
@@ -2983,6 +2983,8 @@ fn sico_compiler_lowers_parser_rearranged_function_subsets_byte_exactly() {
     }
     let mut source = census44;
     source.push_str(&parser_function_text("fixed_operation_operand_width"));
+    source.push('\n');
+    source.push_str(&parser_function_text("projection_operand_end"));
     source.push('\n');
     let expected = rust_ir(&source);
     let output = match run_guest(&source) {
@@ -3144,11 +3146,12 @@ fn sico_compiler_lowers_gw_text_list_binary_nested_args_byte_exactly() {
     // lex_words flips byte-exactly (List[Text] appends with nested
     // utf8_decode-of-slice calls inside match ok arms and nested if/else).
     let base = format!(
-        "{}\n{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n{}\n",
         parser_function_text("next_index"),
         parser_function_text("valid_escape_byte"),
         parser_function_text("is_ident_byte"),
         parser_function_text("is_punct_byte"),
+        parser_function_text("has_nearby_equals"),
     );
     // List[Text] append with a string literal, in a while body.
     let l1 = format!(
@@ -3243,7 +3246,7 @@ fn sico_guest_arena_accommodates_full_parser_selfhost_input() {
     // exit 0 byte-exact result against the Rust oracle — never a trap, never a
     // typed refusal.
     let mut composition = String::new();
-    for name in [
+    let names = [
         "type_json",
         "read_local_instruction_json",
         "is_word",
@@ -3272,9 +3275,9 @@ fn sico_guest_arena_accommodates_full_parser_selfhost_input() {
         "script_result_return_json",
         "fixed_op_name",
         "return_expression_end",
+        "result_type_json",
         "declared_return_kind",
         "record_named_type",
-        "result_type_json",
         "type_word_json",
         "record_type_json",
         "record_declared",
@@ -3294,14 +3297,17 @@ fn sico_guest_arena_accommodates_full_parser_selfhost_input() {
         "fixed_literal_argument",
         "comma_count",
         "fixed_operation_operand_width",
+        "projection_operand_end",
         "has_return_at",
         "parameter_name_start",
         "find_text_from",
         "return_expression_start",
         "local_binding_index",
         "json_string_token",
+        "has_nearby_equals",
         "lex_words",
-    ] {
+    ];
+    for name in names {
         composition.push_str(&parser_function_text(name));
         composition.push('\n');
     }
@@ -3311,8 +3317,9 @@ fn sico_guest_arena_accommodates_full_parser_selfhost_input() {
         parser_function_text("call_instruction_json")
     );
     let expected = rust_ir(&fixture);
-    let RunOutcome::Output(output) = run_guest(&fixture) else {
-        panic!("the 53-function composition must lower without exhausting the arena")
+    let outcome = run_guest(&fixture);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("the 55-function composition must lower without exhausting the arena: {outcome:?}")
     };
     assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
     assert_bytes_equal(&output.stdout, expected.as_bytes());
@@ -5875,6 +5882,169 @@ fn sico_compiler_lowers_stream_result_record_arms_byte_exactly() {
     }
 }
 
+#[test]
+fn sico_compiler_lowers_nested_stream_read_call_byte_exactly() {
+    let source = include_str!("../../../tests/end-to-end/script-stream-read-once.sico");
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("a nested stream read call must lower: {outcome:?}\n{source}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_nested_stream_pump_and_close_calls_byte_exactly() {
+    for source in [
+        include_str!("../../../tests/end-to-end/script-stream-pump.sico"),
+        include_str!("../../../tests/end-to-end/script-stream-use-after-close.sico"),
+        include_str!("../../../tests/end-to-end/script-stream-passthrough.sico"),
+    ] {
+        let expected = rust_ir(source);
+        let outcome = run_guest(source);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("nested stream pump and close calls must lower: {outcome:?}\n{source}")
+        };
+        assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn sico_compiler_lowers_stream_close_boolean_matches_byte_exactly() {
+    for source in [
+        "function close_input(input: InputStream) returns Bool:\n  match sico.stream.close_input(input):\n    case true:\n      return true\n    case false:\n      return false\n  end match\nend function\n",
+        "function close_output(output: OutputStream) returns Bool:\n  match sico.stream.close_output(output):\n    case false:\n      return false\n    case true:\n      return true\n  end match\nend function\n",
+    ] {
+        let expected = rust_ir(source);
+        let outcome = run_guest(source);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("a stream-close Bool match must lower: {outcome:?}\n{source}")
+        };
+        assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+        if output.stdout != expected.as_bytes() {
+            panic!(
+                "stream-close IR mismatch\nactual={}\nexpected={expected}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+    }
+}
+
+#[test]
+fn sico_compiler_refuses_malformed_stream_close_match_subjects() {
+    for (source, expected) in [
+        (
+            "function close_input(output: OutputStream) returns Bool:\n  match sico.stream.close_input(output):\n    case true:\n      return true\n    case false:\n      return false\n  end match\nend function\n",
+            "ERR:E-SH-IR-CALL-TYPE",
+        ),
+        (
+            "function close_output(input: InputStream) returns Bool:\n  match sico.stream.close_output(input):\n    case true:\n      return true\n    case false:\n      return false\n  end match\nend function\n",
+            "ERR:E-SH-IR-CALL-TYPE",
+        ),
+        (
+            "function close_input(input: InputStream) returns Bool:\n  match sico.stream.close_input():\n    case true:\n      return true\n    case false:\n      return false\n  end match\nend function\n",
+            "ERR:E-SH-IR-CALL-ARITY",
+        ),
+        (
+            "function close_input(input: InputStream) returns Bool:\n  match sico.stream.close_input(input, input):\n    case true:\n      return true\n    case false:\n      return false\n  end match\nend function\n",
+            "ERR:E-SH-IR-CALL-ARITY",
+        ),
+    ] {
+        assert_eq!(
+            run_guest(source),
+            RunOutcome::Domain {
+                code: "invalid-input".into(),
+                message: expected.into(),
+            },
+            "malformed stream-close match must fail closed: {source}"
+        );
+    }
+}
+
+#[test]
+fn sico_compiler_lowers_nested_stream_calls_component_byte_exactly() {
+    for source in [
+        include_str!("../../../tests/end-to-end/script-stream-read-once.sico"),
+        include_str!("../../../tests/end-to-end/script-stream-pump.sico"),
+        include_str!("../../../tests/end-to-end/script-stream-use-after-close.sico"),
+        include_str!("../../../tests/end-to-end/script-stream-passthrough.sico"),
+    ] {
+        let module = w3b_script_module(source);
+        let expected = codegen_oracle::compile_script_program(&module)
+            .expect("the Rust oracle emits the stream component");
+        wasmparser::Validator::new()
+            .validate_all(&expected)
+            .expect("the oracle stream component validates");
+        let outcome = run_guest_with_args(source, vec!["--emit-component-hex".into()]);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("the guest compiler must emit the stream component: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+        let actual = decode_hex(&output.stdout);
+        wasmparser::Validator::new()
+            .validate_all(&actual)
+            .expect("the guest stream component validates");
+        assert_bytes_equal(&actual, &expected);
+    }
+}
+
+#[test]
+fn sico_compiler_lowers_passthrough_stream_ir_component_byte_exactly() {
+    let source = include_str!("../../../tests/end-to-end/script-stream-passthrough.sico");
+    let module = w3b_script_module(source);
+    let expected = codegen_oracle::compile_script_program(&module)
+        .expect("the Rust oracle emits the passthrough stream component");
+    let GuestEmission::Component(actual_hex) = guest_emission(&canonical_json(&module).unwrap())
+    else {
+        panic!("the guest emitter must lower the passthrough stream IR")
+    };
+    let actual = decode_hex(actual_hex.as_bytes());
+    wasmparser::Validator::new()
+        .validate_all(&actual)
+        .expect("the guest passthrough stream component validates");
+    wasmparser::Validator::new()
+        .validate_all(&expected)
+        .expect("the oracle passthrough stream component validates");
+    assert_bytes_equal(&actual, &expected);
+}
+
+#[test]
+fn sico_compiler_refuses_call_result_record_abi_drift() {
+    let source = include_str!("../../../tests/end-to-end/script-stream-read-once.sico");
+    let base: serde_json::Value = serde_json::from_str(&rust_ir(source)).unwrap();
+    for mutation in 0..6 {
+        let mut ir = base.clone();
+        match mutation {
+            0 => ir["records"]["ScriptOutput"]
+                .as_array_mut()
+                .unwrap()
+                .swap(0, 1),
+            1 => ir["records"]["ScriptError"][1]["ty"]["kind"] = serde_json::json!("bytes"),
+            2 => ir["records"]["ScriptOutput"][2]["ty"]["kind"] = serde_json::json!("u64"),
+            3 => {
+                ir["records"]["ScriptOutput"].as_array_mut().unwrap().pop();
+            }
+            4 => {
+                ir["records"]["ScriptError"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({
+                        "name": "extra",
+                        "ty": {"kind": "string"}
+                    }));
+            }
+            _ => ir["records"]["ScriptError"][1]["name"] = serde_json::json!("detail"),
+        }
+        let outcome = guest_emission(&serde_json::to_string(&ir).unwrap());
+        assert!(
+            matches!(outcome, GuestEmission::Refusal(_)),
+            "record ABI mutation {mutation} must fail closed"
+        );
+    }
+}
+
 /// The Script v0 prelude (record/enum declarations) taken from the real
 /// end-to-end corpus, so the fixtures exercise the exact spelling the guest
 /// is frozen against.
@@ -6541,6 +6711,7 @@ end function
         "fixed_op_name",
         "fixed_operation_operand_atom_idx",
         "fixed_operation_operand_width",
+        "projection_operand_end",
         "is_canonical_magnitude",
         "is_word",
         "local_binding_index",
@@ -14090,7 +14261,9 @@ fn a1_intrinsic_heavy_emission_fuel_is_bracketed() {
 /// Every other outcome is a named verdict, never a silent skip. The report is
 /// flushed after each entry so an interrupted probe keeps measured records.
 /// Set `SICO_M22_W3B_FILTER` to a comma-separated path substring list to run a
-/// subset, and `SICO_M22_W3B_REPORT` to override the output path.
+/// subset, `SICO_M22_W3B_REPORT` to override the output path, and
+/// `SICO_M22_W3B_ALLOW_SOURCE_DRIFT=1` to measure moved sources while retaining
+/// both their frozen and current digests instead of rebaselining the corpus.
 #[test]
 #[ignore = "M22 W3-b measurement: --ignored --exact w3b_measure_accepted_corpus_component_parity"]
 fn w3b_measure_accepted_corpus_component_parity() {
@@ -14150,11 +14323,21 @@ fn w3b_measure_accepted_corpus_component_parity() {
         let source = std::fs::read_to_string(&source_path)
             .unwrap_or_else(|error| panic!("{}: read source: {error}", path));
         let source_sha = sha256_hex(source.as_bytes());
-        assert_eq!(
-            source_sha,
-            entry["source_sha256"].as_str().unwrap_or_default(),
-            "{path}: the frozen source digest moved"
-        );
+        let frozen_source_sha = entry["source_sha256"]
+            .as_str()
+            .expect("accepted entries carry a source digest");
+        let source_drift = source_sha != frozen_source_sha;
+        let allow_source_drift =
+            std::env::var("SICO_M22_W3B_ALLOW_SOURCE_DRIFT").as_deref() == Ok("1");
+        if source_drift {
+            assert!(
+                allow_source_drift,
+                "{path}: the frozen source digest moved; set SICO_M22_W3B_ALLOW_SOURCE_DRIFT=1 to measure without rebaselining"
+            );
+            println!(
+                "W3B_SOURCE_DRIFT path={path} frozen={frozen_source_sha} current={source_sha}"
+            );
+        }
         let frozen_component_sha = entry["component_sha256"]
             .as_str()
             .expect("accepted entries carry a component digest");
@@ -14259,6 +14442,8 @@ fn w3b_measure_accepted_corpus_component_parity() {
         records.push(serde_json::json!({
             "path": path,
             "source_sha256": source_sha,
+            "frozen_source_sha256": frozen_source_sha,
+            "source_drift": source_drift,
             "frozen_component_sha256": frozen_component_sha,
             "rust_component_sha256": rust_sha,
             "guest_component_sha256": guest_sha,
@@ -14285,6 +14470,409 @@ fn w3b_measure_accepted_corpus_component_parity() {
     let _ = std::fs::remove_dir_all(&scratch);
     println!(
         "W3B_DONE accepted={accepted} measured={} report={}",
+        records.len(),
+        report_path.display()
+    );
+}
+
+#[test]
+#[ignore = "M22 W3-b semantic parity measurement: --ignored --exact w3b_measure_accepted_corpus_semantic_parity"]
+fn w3b_measure_accepted_corpus_semantic_parity() {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        format!("{:x}", Sha256::digest(bytes))
+    }
+
+    fn hex_encode(bytes: &[u8]) -> String {
+        let mut text = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            write!(&mut text, "{byte:02x}").expect("writing to String cannot fail");
+        }
+        text
+    }
+
+    fn outcome_value(outcome: RunOutcome) -> serde_json::Value {
+        match outcome {
+            RunOutcome::Output(output) => serde_json::json!({
+                "kind": "output",
+                "stdout_hex": hex_encode(&output.stdout),
+                "stderr_hex": hex_encode(&output.stderr),
+                "exit_code": output.exit_code,
+            }),
+            RunOutcome::Domain { code, message } => {
+                serde_json::json!({"kind": "domain", "code": code, "message": message})
+            }
+            RunOutcome::Cancelled => serde_json::json!({"kind": "cancelled"}),
+            RunOutcome::Timeout => serde_json::json!({"kind": "timeout"}),
+            RunOutcome::FuelExhausted => serde_json::json!({"kind": "fuel-exhausted"}),
+            RunOutcome::StackLimit => serde_json::json!({"kind": "stack-limit"}),
+            RunOutcome::MemoryLimit => serde_json::json!({"kind": "memory-limit"}),
+            RunOutcome::HostProviderFailure { provider_id } => {
+                serde_json::json!({"kind": "host-provider-failure", "provider_id": provider_id})
+            }
+            RunOutcome::Trap(reason) => serde_json::json!({"kind": "trap", "reason": reason}),
+            RunOutcome::Launch(reason) => serde_json::json!({"kind": "launch", "reason": reason}),
+            RunOutcome::Incompatible(reason) => {
+                serde_json::json!({"kind": "incompatible", "reason": reason})
+            }
+        }
+    }
+
+    fn validator_status(component: &[u8], available: bool) -> &'static str {
+        if !available {
+            "not-run"
+        } else if wasmparser::Validator::new().validate_all(component).is_ok() {
+            "accepted"
+        } else {
+            "refused"
+        }
+    }
+
+    fn increment<'a>(counts: &mut BTreeMap<&'a str, usize>, value: &'a str) {
+        *counts.entry(value).or_insert(0) += 1;
+    }
+
+    fn summary(counts: &BTreeMap<&str, usize>) -> serde_json::Value {
+        serde_json::to_value(counts).expect("counts serialize")
+    }
+
+    let corpus_bytes = include_bytes!("../../../selfhost/script-build-corpus-v0.json");
+    let corpus_sha = sha256_hex(corpus_bytes);
+    let corpus: serde_json::Value =
+        serde_json::from_slice(corpus_bytes).expect("the frozen script-build corpus is valid JSON");
+    assert_eq!(
+        corpus["schema"].as_str(),
+        Some("sico.m22.script-build-corpus.v0")
+    );
+    let entries = corpus["entries"].as_array().expect("corpus entries");
+    let accepted_count = entries
+        .iter()
+        .filter(|entry| entry["rust_script_build"].as_str() == Some("accepted"))
+        .count();
+    assert_eq!(accepted_count, 42);
+    let filter: Option<Vec<String>> = std::env::var("SICO_M22_W3B_FILTER").ok().map(|raw| {
+        raw.split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect()
+    });
+    let report_path = std::env::var("SICO_M22_W3B_REPORT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| {
+            if filter.is_some() {
+                std::env::temp_dir()
+                    .join("sico-m22-w3b")
+                    .join("semantic-parity-partial.json")
+            } else {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../selfhost/w3b-semantic-parity-v1.json")
+            }
+        });
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let scratch = std::env::temp_dir().join(format!("sico-w3b-semantic-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).unwrap();
+    let runner = Runner::new().expect("runner builds");
+    let limits = RunnerLimits::default();
+    let cancel = CancelToken::new();
+    let fs = FsGrants::default();
+    let net = NetGrants::default();
+    let inputs = [
+        ("empty", ScriptInput::default()),
+        (
+            "text",
+            ScriptInput {
+                arguments: vec!["alpha".to_string(), "beta gamma".to_string()],
+                stdin: b"alpha beta\nbeta gamma\n".to_vec(),
+            },
+        ),
+        (
+            "binary",
+            ScriptInput {
+                arguments: Vec::new(),
+                stdin: vec![0, 1, 127, 128, 255, b'\n'],
+            },
+        ),
+    ]
+    .map(|(name, input)| {
+        let input_sha = sha256_hex(
+            &serde_json::to_vec(&(input.arguments.clone(), hex_encode(&input.stdin)))
+                .expect("input identity serializes"),
+        );
+        serde_json::json!({
+            "name": name,
+            "arguments": input.arguments,
+            "stdin_hex": hex_encode(&input.stdin),
+            "input_sha256": input_sha,
+        })
+    });
+    let compiler_sources: Vec<_> = compiler_sources()
+        .into_iter()
+        .map(|(name, source)| {
+            serde_json::json!({"path": format!("selfhost/{name}"), "source_sha256": sha256_hex(source.as_bytes())})
+        })
+        .collect();
+
+    let mut records: Vec<serde_json::Value> = Vec::new();
+    let mut component_counts = BTreeMap::new();
+    let mut frozen_counts = BTreeMap::new();
+    let mut rust_validator_counts = BTreeMap::new();
+    let mut guest_validator_counts = BTreeMap::new();
+    let mut semantic_counts = BTreeMap::new();
+    let mut case_counts = BTreeMap::new();
+    for entry in entries {
+        if entry["rust_script_build"].as_str() != Some("accepted") {
+            continue;
+        }
+        let path = entry["path"].as_str().expect("accepted entry path");
+        if let Some(names) = &filter
+            && !names.iter().any(|needle| path.contains(needle))
+        {
+            continue;
+        }
+        let source_path = repo.join(path);
+        let source = std::fs::read_to_string(&source_path)
+            .unwrap_or_else(|error| panic!("{path}: read source: {error}"));
+        let source_worktree_sha = sha256_hex(source.as_bytes());
+        let canonical_source = source.replace("\r\n", "\n");
+        let source_sha = sha256_hex(canonical_source.as_bytes());
+        assert_eq!(
+            source_sha,
+            entry["source_sha256"].as_str().unwrap_or_default(),
+            "{path}: frozen source digest moved"
+        );
+        assert_eq!(
+            entry["component_reproducible"].as_bool(),
+            Some(true),
+            "{path}: frozen component must be reproducible"
+        );
+        let frozen_component_sha = entry["component_sha256"]
+            .as_str()
+            .expect("accepted entry has a frozen component digest");
+
+        let component_file = scratch.join("fixture.component.wasm");
+        if component_file.exists() {
+            std::fs::remove_file(&component_file).unwrap();
+        }
+        let rust_error = {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let exit = sico_cli::run(
+                [
+                    std::ffi::OsString::from("sico"),
+                    std::ffi::OsString::from("build"),
+                    std::ffi::OsString::from("--profile"),
+                    std::ffi::OsString::from("script-v0"),
+                    std::ffi::OsString::from("--output"),
+                    component_file.as_os_str().to_owned(),
+                    source_path.as_os_str().to_owned(),
+                ],
+                &mut std::io::empty(),
+                &mut stdout,
+                &mut stderr,
+            );
+            if exit == 0 {
+                String::new()
+            } else {
+                let _ = stdout;
+                String::from_utf8_lossy(&stderr).into_owned()
+            }
+        };
+        let rust_component = if rust_error.is_empty() && component_file.exists() {
+            std::fs::read(&component_file).unwrap()
+        } else {
+            Vec::new()
+        };
+        let rust_available = !rust_component.is_empty();
+
+        let guest = run_guest_with_args(&source, vec!["--emit-component-hex".to_string()]);
+        let (guest_component, guest_error): (Vec<u8>, String) = match guest {
+            RunOutcome::Output(output) if output.exit_code == 0 => {
+                (decode_hex(&output.stdout), String::new())
+            }
+            RunOutcome::Output(output) => (
+                Vec::new(),
+                format!(
+                    "guest-exit-{}:{}",
+                    output.exit_code,
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+            ),
+            RunOutcome::Domain { code, message } => {
+                (Vec::new(), format!("guest-domain:{code}:{message}"))
+            }
+            other => (Vec::new(), format!("guest-outcome:{other:?}")),
+        };
+        let guest_available = !guest_component.is_empty();
+        let rust_sha = rust_available.then(|| sha256_hex(&rust_component));
+        let guest_sha = guest_available.then(|| sha256_hex(&guest_component));
+        let component_parity = match (&rust_sha, &guest_sha) {
+            (Some(rust_sha), Some(guest_sha)) if rust_sha == guest_sha => "equal",
+            (Some(_), Some(_)) => "mismatch",
+            (None, None) => "rust-unavailable",
+            (Some(_), None) => "guest-unavailable",
+            (None, Some(_)) => "rust-unavailable",
+        };
+        let frozen_digest = match &rust_sha {
+            None => "rust-unavailable",
+            Some(rust_sha) if rust_sha == frozen_component_sha => "equal",
+            Some(_) => "drift",
+        };
+        let rust_validator = validator_status(&rust_component, rust_available);
+        let guest_validator = validator_status(&guest_component, guest_available);
+
+        let rust_prepared = if rust_available {
+            Some(
+                runner
+                    .prepare_program_with_net(&rust_component, &fs, &net)
+                    .map_err(outcome_value),
+            )
+        } else {
+            None
+        };
+        let guest_prepared = if guest_available {
+            Some(
+                runner
+                    .prepare_program_with_net(&guest_component, &fs, &net)
+                    .map_err(outcome_value),
+            )
+        } else {
+            None
+        };
+        let mut semantic_cases = Vec::new();
+        let mut semantic_equal = true;
+        let mut semantic_run = true;
+        for (name, input) in [
+            ("empty", ScriptInput::default()),
+            (
+                "text",
+                ScriptInput {
+                    arguments: vec!["alpha".to_string(), "beta gamma".to_string()],
+                    stdin: b"alpha beta\nbeta gamma\n".to_vec(),
+                },
+            ),
+            (
+                "binary",
+                ScriptInput {
+                    arguments: Vec::new(),
+                    stdin: vec![0, 1, 127, 128, 255, b'\n'],
+                },
+            ),
+        ] {
+            let run = |prepared: &Option<
+                Result<sico_runner::PreparedProgram, serde_json::Value>,
+            >| {
+                prepared.as_ref().map_or_else(
+                    || serde_json::json!({"kind": "not-run"}),
+                    |prepared| match prepared {
+                        Ok(prepared) => prepared
+                            .run(&input, &limits, &cancel)
+                            .map(outcome_value)
+                            .unwrap_or_else(|error| {
+                                serde_json::json!({"kind": "input-violation", "error": format!("{error:?}")})
+                            }),
+                        Err(outcome) => outcome.clone(),
+                    },
+                )
+            };
+            let rust_outcome = run(&rust_prepared);
+            let guest_outcome = run(&guest_prepared);
+            let both_ran = !matches!(rust_outcome["kind"].as_str(), Some("not-run"))
+                && !matches!(guest_outcome["kind"].as_str(), Some("not-run"));
+            let verdict = if !both_ran {
+                "not-run"
+            } else if rust_outcome == guest_outcome {
+                "equal"
+            } else {
+                "mismatch"
+            };
+            semantic_run &= both_ran;
+            semantic_equal &= rust_outcome == guest_outcome;
+            increment(&mut case_counts, verdict);
+            semantic_cases.push(serde_json::json!({
+                "name": name,
+                "rust": rust_outcome,
+                "guest": guest_outcome,
+                "verdict": verdict,
+            }));
+        }
+        let semantic_status = match (semantic_run, semantic_equal) {
+            (true, true) => "equal",
+            (true, false) => "mismatch",
+            (false, _) => "not-run",
+        };
+        increment(&mut component_counts, component_parity);
+        increment(&mut frozen_counts, frozen_digest);
+        increment(&mut rust_validator_counts, rust_validator);
+        increment(&mut guest_validator_counts, guest_validator);
+        increment(&mut semantic_counts, semantic_status);
+        records.push(serde_json::json!({
+            "path": path,
+            "source_sha256": source_sha,
+            "source_worktree_sha256": source_worktree_sha,
+            "frozen_component_sha256": frozen_component_sha,
+            "rust_component_sha256": rust_sha,
+            "guest_component_sha256": guest_sha,
+            "rust_component_bytes": rust_component.len(),
+            "guest_component_bytes": guest_component.len(),
+            "component_parity": component_parity,
+            "rust_validator_status": rust_validator,
+            "guest_validator_status": guest_validator,
+            "frozen_digest": frozen_digest,
+            "semantic_status": semantic_status,
+            "semantic_cases": semantic_cases,
+            "rust_error": rust_error,
+            "guest_error": guest_error,
+        }));
+        if let Some(parent) = report_path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let report = serde_json::json!({
+            "schema": "sico.m22.w3b-semantic-parity.v1",
+            "source_manifest_sha256": corpus_sha,
+            "source_manifest": "selfhost/script-build-corpus-v0.json",
+            "accepted_entries": accepted_count,
+            "measured_entries": records.len(),
+            "complete": filter.is_none() && records.len() == accepted_count,
+            "guest_compiler_component_sha256": sha256_hex(compile_guest()),
+            "guest_compiler_sources": compiler_sources,
+            "runner_limits": {
+                "fuel": limits.fuel,
+                "timeout_ms": limits.timeout.as_millis(),
+                "memory_bytes": limits.memory_bytes,
+                "hostcall_fuel": limits.hostcall_fuel,
+            },
+            "authority": "default-deny filesystem and network grants",
+            "semantic_case_names": serde_json::json!(["empty", "text", "binary"]),
+            "semantic_cases": inputs,
+            "summary": {
+                "component_parity": summary(&component_counts),
+                "rust_validator_status": summary(&rust_validator_counts),
+                "guest_validator_status": summary(&guest_validator_counts),
+                "frozen_digest": summary(&frozen_counts),
+                "semantic_status": summary(&semantic_counts),
+                "semantic_case_verdicts": summary(&case_counts),
+            },
+            "entries": records,
+        });
+        let temporary = report_path.with_extension("json.tmp");
+        std::fs::write(
+            &temporary,
+            serde_json::to_string_pretty(&report).unwrap() + "\n",
+        )
+        .unwrap();
+        std::fs::rename(&temporary, &report_path).unwrap();
+        println!(
+            "W3B_SEMANTIC path={path} component={component_parity} rust-validator={rust_validator} guest-validator={guest_validator} frozen={frozen_digest} semantic={semantic_status}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    println!(
+        "W3B_SEMANTIC_DONE accepted={accepted_count} measured={} report={}",
         records.len(),
         report_path.display()
     );
@@ -14429,6 +15017,104 @@ fn w3b_nested_fixed_operands_typed_refusals() {
             "{label}"
         );
     }
+}
+
+#[test]
+fn w3b_checked_arithmetic_nested_user_operands_byte_equal() {
+    for (label, left, right) in [
+        ("left-recursive", "fib(a)", "I64.literal(1)"),
+        ("right-recursive", "I64.literal(1)", "fib(b)"),
+        ("both-recursive", "fib(a)", "fib(b)"),
+        ("left-nonrecursive", "identity(a)", "I64.literal(1)"),
+    ] {
+        let body = format!(
+            "function identity(n: I64) returns I64:\n  return n\nend function\n\nfunction fib(n: I64) returns I64:\n  if I64.less_than(n, I64.literal(2)):\n    return n\n  end if\n  match I64.checked_sub(n, I64.literal(1)):\n    case ok(a):\n      match I64.checked_sub(n, I64.literal(2)):\n        case ok(b):\n          match I64.checked_add({left}, {right}):\n            case ok(sum):\n              return sum\n            case error(_):\n              return I64.literal(-1)\n          end match\n        case error(_):\n          return I64.literal(-1)\n      end match\n    case error(_):\n      return I64.literal(-1)\n  end match\nend function"
+        );
+        let source = match_fixture(&body);
+        let expected_ir = rust_ir(&source);
+        let outcome = run_guest(&source);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("{label}: nested user-call operand must lower: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected_ir.as_bytes());
+
+        let module = w3b_script_module(&source);
+        let expected_component = codegen_oracle::compile_script_program(&module)
+            .unwrap_or_else(|error| panic!("{label}: the oracle must emit, got {error:?}"));
+        wasmparser::Validator::new()
+            .validate_all(&expected_component)
+            .unwrap_or_else(|error| panic!("{label}: invalid oracle Component: {error}"));
+        let outcome = run_guest_with_args(&source, vec!["--emit-component-hex".into()]);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("{label}: the guest compiler must emit nested user-call operands: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
+        let actual = decode_hex(&output.stdout);
+        wasmparser::Validator::new()
+            .validate_all(&actual)
+            .unwrap_or_else(|error| panic!("{label}: invalid guest Component: {error}"));
+        assert_bytes_equal(&actual, &expected_component);
+    }
+}
+
+#[test]
+fn w3b_nested_if_both_arms_return_byte_equal() {
+    let cases = [
+        (
+            "scalar",
+            "function probe(flag: Bool) returns I64:\n  if flag:\n    if I64.equal(I64.literal(1), I64.literal(1)):\n      return I64.literal(1)\n    else:\n      return I64.literal(2)\n    end if\n  else:\n    if I64.equal(I64.literal(2), I64.literal(2)):\n      return I64.literal(3)\n    else:\n      return I64.literal(4)\n    end if\n  end if\nend function",
+        ),
+        (
+            "result-variant",
+            "function probe(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  if I64.equal(I64.literal(1), I64.literal(1)):\n    if I64.equal(I64.literal(1), I64.literal(1)):\n      return ok(ScriptOutput(stdout: sico.text.encode(\"a\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n    else:\n      return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: \"b\"))\n    end if\n  else:\n    if I64.equal(I64.literal(2), I64.literal(2)):\n      return ok(ScriptOutput(stdout: sico.text.encode(\"c\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(3)))\n    else:\n      return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: \"d\"))\n    end if\n  end if\nend function",
+        ),
+        (
+            "nested-call-condition",
+            "function identity(n: I64) returns I64:\n  return n\nend function\n\nfunction probe(n: I64) returns I64:\n  if I64.equal(identity(n), I64.literal(1)):\n    if I64.equal(identity(n), I64.literal(2)):\n      return I64.literal(1)\n    else:\n      return I64.literal(2)\n    end if\n  else:\n    if I64.equal(identity(n), I64.literal(3)):\n      return I64.literal(3)\n    else:\n      return I64.literal(4)\n    end if\n  end if\nend function",
+        ),
+    ];
+    let mut refusals = Vec::new();
+    for (label, body) in cases {
+        let source = match_fixture(body);
+        let expected = rust_ir(&source);
+        match run_guest(&source) {
+            RunOutcome::Output(output) if output.exit_code == 0 => {
+                assert_bytes_equal(&output.stdout, expected.as_bytes());
+            }
+            outcome => refusals.push(format!("{label}: {outcome:?}")),
+        }
+    }
+    assert!(refusals.is_empty(), "{}", refusals.join("\n"));
+}
+
+#[test]
+fn w3b_recursion_depth_full_file_byte_equal() {
+    let source = include_str!("../../../tests/end-to-end/recursion-depth.sico");
+    let expected_ir = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("recursion-depth must lower through the guest frontend: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected_ir.as_bytes());
+
+    let module = w3b_script_module(source);
+    let expected_component = codegen_oracle::compile_script_program(&module)
+        .expect("the Rust oracle emits the recursion-depth corpus");
+    wasmparser::Validator::new()
+        .validate_all(&expected_component)
+        .expect("the oracle Component is valid");
+    let outcome = run_guest_with_args(source, vec!["--emit-component-hex".into()]);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("the guest compiler must emit recursion-depth: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let actual = decode_hex(&output.stdout);
+    wasmparser::Validator::new()
+        .validate_all(&actual)
+        .expect("the guest Component is valid");
+    assert_bytes_equal(&actual, &expected_component);
 }
 
 #[test]
@@ -14691,6 +15377,374 @@ fn w3b_record_component_shapes_byte_equal() {
             }
         }
     }
+}
+
+#[test]
+fn w4_structural_and_record_refusals_are_not_lowered() {
+    for (label, source, expected) in [
+        (
+            "missing-function-end",
+            include_str!(
+                "../../../syntax-candidates/b/indentation/invalid/zero-indent-recovery-declaration.sico"
+            ),
+            "ERR:E-SH-IR-FUNCTION-END",
+        ),
+        (
+            "module-declaration",
+            include_str!("../../../tests/end-to-end/modules-report/math_util.sico"),
+            "ERR:E-SH-IR-MODULE",
+        ),
+        (
+            "duplicate-record-field",
+            include_str!("../../../tests/end-to-end/record-refusal-duplicate-field.sico"),
+            "ERR:E-SH-IR-CONSTRUCT-DUPLICATE-FIELD",
+        ),
+        (
+            "empty-record",
+            include_str!("../../../tests/end-to-end/record-refusal-empty.sico"),
+            "ERR:E-SH-IR-RECORD-EMPTY",
+        ),
+        (
+            "duplicate-record",
+            "record Point:\n  x: I64\nend record\n\nrecord Point:\n  y: I64\nend record\n\nfunction main() returns Int:\n  return 0\nend function\n",
+            "ERR:E-SH-IR-RECORD-DUPLICATE",
+        ),
+        (
+            "immutable-record-field",
+            include_str!("../../../tests/end-to-end/record-refusal-field-set.sico"),
+            "ERR:E-SH-IR-FIELD-IMMUTABLE",
+        ),
+        (
+            "immutable-record-field-same-type-rhs",
+            "record Point:\n  x: I64\n  y: I64\nend record\n\nfunction main() returns Int:\n  let p = Point(x: I64.literal(1), y: I64.literal(2))\n  set p.x = p\n  return 0\nend function\n",
+            "ERR:E-SH-IR-FIELD-IMMUTABLE",
+        ),
+        (
+            "immutable-record-field-nested",
+            "record Point:\n  x: I64\nend record\n\nfunction main() returns Int:\n  let p = Point(x: I64.literal(1))\n  if I64.equal(I64.literal(1), I64.literal(1)):\n    set p.x = I64.literal(2)\n  else:\n    return 0\n  end if\n  return 0\nend function\n",
+            "ERR:E-SH-IR-FIELD-IMMUTABLE",
+        ),
+    ] {
+        assert_eq!(
+            run_guest(source),
+            RunOutcome::Domain {
+                code: "invalid-input".into(),
+                message: expected.into(),
+            },
+            "{label}"
+        );
+    }
+    let whole_cell_set = "function main() returns I64:\n  let value = I64.literal(1)\n  set value = I64.literal(2)\n  return value\nend function\n";
+    let outcome = run_guest(whole_cell_set);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("whole-cell scalar assignment must still lower: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, rust_ir(whole_cell_set).as_bytes());
+}
+
+#[test]
+fn w3b_parser_projection_and_equals_helpers_byte_equal() {
+    let projection = format!(
+        "{}\n{}\n{}\n{}\n",
+        parser_function_text("next_index"),
+        parser_function_text("is_word"),
+        parser_function_text("word_at"),
+        parser_function_text("projection_operand_end"),
+    );
+    let equals = format!(
+        "{}\n{}\n",
+        parser_function_text("next_index"),
+        parser_function_text("has_nearby_equals"),
+    );
+    for (label, source) in [("projection", projection), ("equals", equals)] {
+        let expected = rust_ir(&source);
+        let outcome = run_guest(&source);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("{label} helper must lower through the guest frontend: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn w3b_for_list_i64_minimal_byte_equal() {
+    let source = "function main() returns I64:\n  let empty = sico.list.empty[I64]()\n  let values = sico.list.append[I64](empty, I64.literal(7))\n  let total = I64.literal(0)\n  for value in values:\n    set total = value\n  end for\n  return total\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("bounded list for-loop must lower through the guest frontend: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn w3b_for_list_text_minimal_byte_equal() {
+    let source = "function main() returns Text:\n  let words = sico.text.split_words(\"alpha\")\n  let out = \"\"\n  for word in words:\n    set out = sico.text.concat(out, word)\n  end for\n  return out\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("bounded text list for-loop must lower through the guest frontend: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn w3b_for_loop_i64_fixture_byte_equal() {
+    let source = include_str!("../../../tests/end-to-end/for-loop-i64.sico");
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("for-loop-i64 fixture must lower through the guest frontend: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn w3b_for_loop_words_fixture_byte_equal() {
+    let source = include_str!("../../../tests/end-to-end/for-loop-words.sico");
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("for-loop-words fixture must lower through the guest frontend: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn w3b_for_loop_words_fixture_component_byte_equal() {
+    let source = include_str!("../../../tests/end-to-end/for-loop-words.sico");
+    let module = w3b_script_module(source);
+    let expected = codegen_oracle::compile_script_program(&module)
+        .expect("the Rust oracle emits the text for-loop component");
+    wasmparser::Validator::new()
+        .validate_all(&expected)
+        .expect("the oracle component validates");
+    let RunOutcome::Output(output) =
+        run_guest_with_args(source, vec!["--emit-component-hex".into()])
+    else {
+        panic!("the guest compiler must emit the text for-loop component")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let actual = decode_hex(&output.stdout);
+    wasmparser::Validator::new()
+        .validate_all(&actual)
+        .expect("the guest component validates");
+    assert_bytes_equal(&actual, &expected);
+}
+
+#[test]
+fn w3b_for_unsupported_shapes_stay_typed_refused() {
+    let list = "function main() returns I64:\n  let values = sico.list.empty[I64]()\n  let total = I64.literal(0)\n  for value in values:\n    set total = value\n  end for\n  return total\nend function\n";
+    for (label, source, expected) in vec![
+        (
+            "map",
+            String::from(
+                "function main() returns Text:\n  let values = sico.map.empty[Text,I64]()\n  for key in values:\n    return key\n  end for\n  return \"\"\nend function\n",
+            ),
+            "ERR:E-SH-IR-CALL-TYPE",
+        ),
+        (
+            "set",
+            String::from(
+                "function main() returns Text:\n  let values = sico.set.empty[Text]()\n  for key in values:\n    return key\n  end for\n  return \"\"\nend function\n",
+            ),
+            "ERR:E-SH-IR-CALL-TYPE",
+        ),
+        (
+            "bool-list",
+            String::from(
+                "function main(values: List[Bool]) returns I64:\n  for value in values:\n    return I64.literal(1)\n  end for\n  return I64.literal(0)\nend function\n",
+            ),
+            "ERR:E-SH-IR-CALL-TYPE",
+        ),
+        (
+            "text",
+            String::from(
+                "function main(values: Text) returns I64:\n  for value in values:\n    return I64.literal(1)\n  end for\n  return I64.literal(0)\nend function\n",
+            ),
+            "ERR:E-SH-IR-CALL-TYPE",
+        ),
+        (
+            "nested",
+            list.replace(
+                "    set total = value\n",
+                "    for inner in values:\n      set total = inner\n    end for\n",
+            ),
+            "ERR:E-SH-IR-STATEMENT",
+        ),
+        (
+            "multiple",
+            list.replace(
+                "  return total\n",
+                "  for second in values:\n    set total = second\n  end for\n  return total\n",
+            ),
+            "ERR:E-SH-IR-STATEMENT",
+        ),
+        (
+            "break",
+            list.replace("    set total = value\n", "    break\n"),
+            "ERR:E-SH-IR-STATEMENT",
+        ),
+        (
+            "continue",
+            list.replace("    set total = value\n", "    continue\n"),
+            "ERR:E-SH-IR-STATEMENT",
+        ),
+        (
+            "binding-after-loop",
+            list.replace("  return total\n", "  return value\n"),
+            "ERR:E-SH-IR-STATEMENT",
+        ),
+    ] {
+        assert_eq!(
+            run_guest(&source),
+            RunOutcome::Domain {
+                code: "invalid-input".into(),
+                message: expected.into(),
+            },
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn w3b_for_malformed_headers_are_refused() {
+    for source in [
+        "function main() returns I64:\n  let values = sico.list.empty[I64]()\n  for value values:\n    return I64.literal(0)\n  end for\nend function\n",
+        "function main() returns I64:\n  let values = sico.list.empty[I64]()\n  for value in values\n    return I64.literal(0)\n  end for\nend function\n",
+        "function main() returns I64:\n  let values = sico.list.empty[I64]()\n  for value in values extra:\n    return I64.literal(0)\n  end for\nend function\n",
+        "function main() returns I64:\n  let values = sico.list.empty[I64]()\n  for _ in values:\n    return I64.literal(0)\n  end for\nend function\n",
+    ] {
+        match run_guest(source) {
+            RunOutcome::Domain { code, .. } => assert_eq!(code, "invalid-input"),
+            RunOutcome::Output(output) => {
+                assert_ne!(output.exit_code, 0, "malformed for header emitted IR");
+                assert!(output.stdout.is_empty(), "malformed for header emitted IR");
+            }
+            outcome => panic!("malformed for header was not refused: {outcome:?}"),
+        }
+    }
+}
+
+#[test]
+fn w3b_infix_equality_full_file_byte_equal() {
+    let source = include_str!("../../../tests/end-to-end/infix-equality.sico");
+    let expected_ir = rust_ir(source);
+    assert_eq!(expected_ir.matches("\"op\":\"equal_fixed\"").count(), 3);
+    for range in [
+        "\"start\":809,\"end\":838",
+        "\"start\":871,\"end\":916",
+        "\"start\":1048,\"end\":1074",
+    ] {
+        assert!(
+            expected_ir.contains(range),
+            "missing equality range {range}"
+        );
+    }
+    let parenthesized = source.replacen(
+        "if answer == I64.literal(42):",
+        "if (answer == I64.literal(42)):",
+        1,
+    );
+    for (label, probe) in [
+        ("fixture", source),
+        ("parenthesized", parenthesized.as_str()),
+    ] {
+        let outcome = run_guest(probe);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("{label}: infix equality must lower through the guest frontend: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, rust_ir(probe).as_bytes());
+    }
+
+    let module = w3b_script_module(source);
+    let expected = codegen_oracle::compile_script_program(&module)
+        .expect("the Rust oracle emits the infix equality component");
+    wasmparser::Validator::new()
+        .validate_all(&expected)
+        .expect("the oracle component validates");
+    let RunOutcome::Output(output) =
+        run_guest_with_args(source, vec!["--emit-component-hex".into()])
+    else {
+        panic!("the guest compiler must emit the infix equality component")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let actual = decode_hex(&output.stdout);
+    wasmparser::Validator::new()
+        .validate_all(&actual)
+        .expect("the guest component validates");
+    assert_bytes_equal(&actual, &expected);
+}
+
+#[test]
+fn w3b_infix_equality_malformations_are_refused() {
+    let source = include_str!("../../../tests/end-to-end/infix-equality.sico");
+    for (label, condition, expected) in [
+        (
+            "mixed-width",
+            "if answer == U64.literal(42):",
+            "ERR:E-SH-IR-CALL-TYPE",
+        ),
+        ("text", "if label == \"eq\":", "ERR:E-SH-IR-CALL-TYPE"),
+        ("bare-int", "if answer == 42:", "ERR:E-SH-IR-CALL-TYPE"),
+        (
+            "chained",
+            "if answer == I64.literal(42) == I64.literal(42):",
+            "ERR:E-SH-IR-EXPRESSION",
+        ),
+        (
+            "triple-equals",
+            "if answer === I64.literal(42):",
+            "ERR:E-SH-IR-EXPRESSION",
+        ),
+        (
+            "spaced-equals",
+            "if answer == = I64.literal(42):",
+            "ERR:E-SH-IR-EXPRESSION",
+        ),
+        (
+            "leading-equals",
+            "if answer = == I64.literal(42):",
+            "ERR:E-SH-IR-EXPRESSION",
+        ),
+        (
+            "empty-left",
+            "if == I64.literal(42):",
+            "ERR:E-SH-IR-EXPRESSION",
+        ),
+        ("empty-right", "if answer == :", "ERR:E-SH-IR-EXPRESSION"),
+        (
+            "unbalanced",
+            "if (answer == I64.literal(42):",
+            "ERR:E-SH-IR-EXPRESSION",
+        ),
+    ] {
+        let malformed = source.replacen("if answer == I64.literal(42):", condition, 1);
+        assert_eq!(
+            run_guest(&malformed),
+            RunOutcome::Domain {
+                code: "invalid-input".into(),
+                message: expected.into(),
+            },
+            "{label}"
+        );
+    }
+    let value_position = source.replace(
+        "let answer = I64.literal(42)",
+        "let answer = I64.literal(1) == I64.literal(1)",
+    );
+    assert!(matches!(
+        run_guest(&value_position),
+        RunOutcome::Domain { code, message }
+            if code == "invalid-input" && message.starts_with("ERR:E-SH-IR-")
+    ));
 }
 
 #[test]
@@ -15075,6 +16129,187 @@ fn w3b_artifact_component_equal_requires_frozen_digest() {
         Some(actual_families.len()),
         "verdict_families contains families absent from entries"
     );
+}
+
+#[test]
+fn w3b_semantic_report_keeps_component_validator_drift_and_execution_axes_independent() {
+    use sha2::{Digest, Sha256};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let corpus_bytes = include_bytes!("../../../selfhost/script-build-corpus-v0.json");
+    let corpus_sha = format!("{:x}", Sha256::digest(corpus_bytes));
+    let corpus: serde_json::Value =
+        serde_json::from_slice(corpus_bytes).expect("the frozen script-build corpus is valid JSON");
+    let accepted: BTreeMap<_, _> = corpus["entries"]
+        .as_array()
+        .expect("the frozen corpus has entries")
+        .iter()
+        .filter(|entry| entry["rust_script_build"].as_str() == Some("accepted"))
+        .map(|entry| (entry["path"].as_str().expect("accepted path"), entry))
+        .collect();
+    assert_eq!(
+        accepted.len(),
+        42,
+        "the accepted corpus is frozen at 42 entries"
+    );
+
+    let report_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../selfhost/w3b-semantic-parity-v1.json");
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&report_path)
+            .unwrap_or_else(|error| panic!("{}: {error}", report_path.display())),
+    )
+    .expect("W3-b semantic report is valid JSON");
+    assert_eq!(
+        report["schema"].as_str(),
+        Some("sico.m22.w3b-semantic-parity.v1")
+    );
+    assert_eq!(
+        report["source_manifest_sha256"].as_str(),
+        Some(corpus_sha.as_str()),
+        "the report must name the exact frozen corpus file"
+    );
+    let case_names: Vec<_> = report["semantic_case_names"]
+        .as_array()
+        .expect("semantic case names")
+        .iter()
+        .map(|name| name.as_str().expect("semantic case name"))
+        .collect();
+    assert_eq!(case_names, ["empty", "text", "binary"]);
+
+    let entries = report["entries"]
+        .as_array()
+        .expect("semantic report entries");
+    assert_eq!(entries.len(), 42, "all accepted entries must be measured");
+    let mut measured_paths = BTreeSet::new();
+    let mut component_counts = BTreeMap::new();
+    let mut frozen_counts = BTreeMap::new();
+    let mut semantic_counts = BTreeMap::new();
+    for entry in entries {
+        let path = entry["path"].as_str().expect("entry path");
+        assert!(
+            measured_paths.insert(path),
+            "{path}: duplicate report entry"
+        );
+        let frozen_entry = accepted
+            .get(path)
+            .unwrap_or_else(|| panic!("{path}: report entry is not accepted in the frozen corpus"));
+        assert_eq!(
+            entry["source_sha256"].as_str(),
+            frozen_entry["source_sha256"].as_str(),
+            "{path}: source digest differs from the frozen corpus"
+        );
+        let worktree_sha = entry["source_worktree_sha256"]
+            .as_str()
+            .expect("worktree source digest");
+        assert_eq!(worktree_sha.len(), 64, "{path}: invalid worktree digest");
+        assert!(
+            worktree_sha
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
+            "{path}: worktree digest must be lowercase SHA-256 hex"
+        );
+        assert_eq!(
+            entry["frozen_component_sha256"].as_str(),
+            frozen_entry["component_sha256"].as_str(),
+            "{path}: frozen component digest differs from the corpus"
+        );
+
+        let component = entry["component_parity"].as_str().expect("component axis");
+        *component_counts.entry(component).or_insert(0usize) += 1;
+        let frozen = entry["frozen_digest"].as_str().expect("frozen digest axis");
+        *frozen_counts.entry(frozen).or_insert(0usize) += 1;
+        for axis in ["rust_validator_status", "guest_validator_status"] {
+            assert!(
+                matches!(
+                    entry[axis].as_str(),
+                    Some("accepted" | "refused" | "not-run")
+                ),
+                "{path}: invalid {axis}"
+            );
+        }
+
+        let rust_sha = entry["rust_component_sha256"].as_str();
+        let guest_sha = entry["guest_component_sha256"].as_str();
+        let expected_component = match (rust_sha, guest_sha) {
+            (Some(rust_sha), Some(guest_sha)) if rust_sha == guest_sha => "equal",
+            (Some(_), Some(_)) => "mismatch",
+            (None, None) => "rust-unavailable",
+            (Some(_), None) => "guest-unavailable",
+            (None, Some(_)) => "rust-unavailable",
+        };
+        assert_eq!(
+            component, expected_component,
+            "{path}: stale component axis"
+        );
+        let expected_frozen = match rust_sha {
+            None => "rust-unavailable",
+            Some(rust_sha) if rust_sha == entry["frozen_component_sha256"].as_str().unwrap() => {
+                "equal"
+            }
+            Some(_) => "drift",
+        };
+        assert_eq!(frozen, expected_frozen, "{path}: stale frozen digest axis");
+
+        let cases = entry["semantic_cases"]
+            .as_array()
+            .expect("semantic execution cases");
+        assert_eq!(
+            cases.len(),
+            case_names.len(),
+            "{path}: missing semantic cases"
+        );
+        let mut observed_equal = true;
+        let mut observed_run = true;
+        for (index, case) in cases.iter().enumerate() {
+            assert_eq!(
+                case["name"].as_str(),
+                case_names.get(index).copied(),
+                "{path}: semantic case order differs"
+            );
+            let rust = &case["rust"];
+            let guest = &case["guest"];
+            assert!(
+                rust.is_object() && guest.is_object(),
+                "{path}: both sides must be measured for every semantic case"
+            );
+            observed_equal &= rust == guest;
+            observed_run &= !matches!(rust["kind"].as_str(), Some("not-run"))
+                && !matches!(guest["kind"].as_str(), Some("not-run"));
+        }
+        let semantic = match (observed_run, observed_equal) {
+            (true, true) => "equal",
+            (true, false) => "mismatch",
+            (false, _) => "not-run",
+        };
+        *semantic_counts.entry(semantic).or_insert(0usize) += 1;
+        assert_eq!(
+            entry["semantic_status"].as_str(),
+            Some(semantic),
+            "{path}: stale semantic axis"
+        );
+    }
+    assert_eq!(
+        measured_paths,
+        accepted.keys().copied().collect::<BTreeSet<_>>()
+    );
+    for (axis, counts) in [
+        ("component_parity", component_counts),
+        ("frozen_digest", frozen_counts),
+        ("semantic_status", semantic_counts),
+    ] {
+        let summary = report["summary"][axis]
+            .as_object()
+            .unwrap_or_else(|| panic!("missing {axis} summary"));
+        assert_eq!(summary.len(), counts.len(), "stale {axis} summary");
+        for (verdict, count) in counts {
+            assert_eq!(
+                summary.get(verdict).and_then(serde_json::Value::as_u64),
+                Some(count as u64),
+                "stale {axis} summary verdict: {verdict}"
+            );
+        }
+    }
 }
 
 #[test]

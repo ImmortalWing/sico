@@ -1,227 +1,46 @@
 # Sico project status
 
 > - governance (owner 2026-11-19): 里程碑只记录语言核心；应用/外部项目（GUI 格式转换器、M26 PDF、Three.js 类似、vision 包）用独立编号 `sico案例程序/<name>/` + `PRJ-xxxx`（仓库外），不占 M/STEP。取代 DIRECTION.md §2 2026-09-22/24 应用层部分；M25 发布门只依赖语言核心。
-> - **历史台账**：原内联历史记录已迁入 [`docs/ledger/`](./ledger/)，含 [`status-log.md`](./ledger/status-log.md)（291 条更新日志 + 9 条现行步骤快照 + 1 条阶段状态）与 [`status-decisions.md`](./ledger/status-decisions.md)（已作废步骤 + 决策历史），**逐字保留**；项目当前状态见下方 current-step 块与 [`docs/ROADMAP.md`](./ROADMAP.md)。
-> - phase: M12 complete (full GO per STEP-0127); M13 closed — authoritative live-model run measured and budgets met under ADR-0012 (STEP-0128); M7 public deployment and M6/mobile remain deferred
+> - **历史台账**：原内联历史记录已迁入 [`docs/ledger/`](./ledger/)，含 [`status-log.md`](./ledger/status-log.md)（291 条更新日志 + 9 条现行步骤快照 + 1 条阶段状态，2026-11-21 迁入；2026-11-28 追加原 STATUS.md 顶部 M22 步骤块与 §0–§8 历史内容）与 [`status-decisions.md`](./ledger/status-decisions.md)（已作废步骤 + 决策历史），**逐字保留**；项目当前状态见下方 current-step 块与 [`docs/ROADMAP.md`](./ROADMAP.md)。
+> - phase: M22 compiler self-host in progress / NO-GO；M0–M21 完成（M12 full GO、M13 收口、M14–M16 GO、M17 NO-GO、M18 GO 4/5、M19 部分、M20 NO-GO、M21 GO）；M25 release 门 = M23 语言批 + M24 原生 UI 库机制；GUI 格式转换器与 M26 PDF 为外部 `PRJ-xxxx`（非发布门）。
 
-> - current step: **STEP-0660**（M22 W3-b 前置修复与版本化基线：**E2029 顺序同名 `for` 重绑定误报修复 + v1 Script build corpus**）= `active_for_bindings` 改为按名字维护遮蔽栈，关闭循环恢复外层 local；顺序同名 `for` 与循环后 `let` 同名重绑均恢复接受，循环后读取仍报 E2029。语义套件 **16/16**，真实 runner `for-loop-collections` 输出 `ac\nxyz\n` 通过。全量 235 条重放 **verdict 235/235 一致、accepted 42/42**；诊断 ID 变化 58 条均为既有 `LEXICAL → E1013`，诊断 SHA 变化 77 条。新增版本化 `script-build-corpus-v1.json`：**235 条 / 42 accepted / 193 refused**，42 个组件双构建字节一致、共 **186,277 B**，全部经 wasmparser 0.253.0 接受；绑定编译器 SHA `2dc39211…`、Rust 1.100.0 MSVC 与 v0 SHA `dd010497…`，**v0 未修改**。v0→v1 的 42 个 accepted Component SHA 均不同，不得把 v1 静默当作 W3-b 通过；严格冻结口径仍 **0/42**。本机 `internal-fixture`，独立 CI 因未获 commit/push 授权未运行。**未翻任何门，M22 overall 仍 NO-GO（门 2 PARTIAL、门 3/6/7 NO-GO）**。2026-11-27；未 commit/push。
-> - prior step: **STEP-0659**（核心合同优化 Phase 1：**M25 发布门、根目标权威顺序与路线图验证器收敛**）= 按 owner 2026-11-19 裁决，将 M25 发布门统一为 M23 语言批 + M24 原生 UI 库机制，GUI 格式转换器与 M26 PDF 工具明确为外部 `PRJ-xxxx`、非发布门；同步 ROADMAP 依赖图、计划索引与 AGENT_GOAL，清理重复 M19–M22/§9 章节和自动 commit/push 授权。修复 `validate-step-0124.ps1` 的旧 converter 强制、失效 `case` 负例与过时层级名，新增 native UI/external project 负向用例；新增 `validate-step-0659.ps1` 检查治理、索引、STEP 唯一性与授权边界。仅文档/静态验证器变更，不改语言、Runtime、WIT、selfhost 热文件、冻结语料或 CI；**未翻任何门，M22 overall 仍 NO-GO（门 2 PARTIAL、门 3/6/7 NO-GO）**。2026-11-27；未 commit/push。
-> - prior step: **STEP-0658**（M22 W3-b：**straight-environment 返回/字面量/调用分派与 pack 空字段闭环 + 473 站账本重冻结**）= 实现 `ok`/`error` 返回构造子分派、`I64/U64.literal` let 臂、声明索引复用与零参数调用 pack；空 fixed-operand 列表用 `-` sentinel 并在两个调用方归一化，修复 `split_lines` 丢尾空行导致 `word_at=?`。新增第二/第十函数调用、named-record `let`/`set` 正例；`U64.bit_or`/`U64.shr` canonical IR 与 **1039 B Component** 均逐字节等同且 validator 接受。完整 parser 最近一次 **89.92 s** 逐字节通过；完整串行回归 **254 passed / 2 failed / 13 ignored**，两项失败仅为重冻结前内嵌旧账本。8 worker 实测 **117 个真实闭包组**后重冻结：`LEDGER_CURRENT sites=473 pending=0`，判定 **99 component-equal / 349 FuelExhausted / 25 closure-too-large**；重建后结构测试通过，串行账本固件尚未完整重跑。W3-b 42 条全量复测：**11 guest↔Rust 全等但 frozen-drift / 30 guest-domain / 1 Rust E2029 / 42 digest drift / 严格 0/42**；本轮未新增 W3-b 全等语料。未改冻结 manifest 或限额；MSVC 本机证据，GNU 为 CI 权威；未 commit/push。**门状态不变：M22 overall NO-GO；门 2 PARTIAL；门 3/6/7 NO-GO。**
-> - prior step: **STEP-0657**（M22 W3-b：`ERR:E-SH-IR-CALL-TARGET` 家族定位与 D1'/D2' 修复）= 实证否决旧 `is_declaration_start` 假设；真因为 straight-environment return 臂把 `ok`/`error` 当用户调用、let 臂缺 `<Type>.literal`。实现后差分验证由 STEP-0658 完成；记录时构建曾受磁盘阻塞，oracle `sico check` 为 EXIT=1 + benign `E8010`，不是 exit-0 全通过。未 commit/push。
-> - prior step: **STEP-0656**（M22 W3-b：**CFG 嵌套用户调用单元实参值 ID 修复 + 463 站账本重冻结**）= 修复 `environment_call_arguments` 用单元下标充当调用实参值 ID 的 bug（应为 `read_local` 结果值 ID/运行计数器，与 `argument_values_at` 一致）；`gw text.length(word_at(words,i))` 形状 guest↔Rust oracle 逐字节相同（守卫断言由 STEP-0532 的 `ERR:E-SH-IR-CALL-ARGUMENT` 拒绝身份更新为接受+逐字节相同，非静默放宽）。完整 `selfhost_compiler` 回归 **232 passed / 1 failed / 11 ignored**（唯一失败 = 账本源摘要待重冻结）；完整账本实测 **110 组**后 `census --update` 重冻结：`LEDGER_CURRENT sites=463 pending=0`；净判定 **334 FuelExhausted / 104 equal / 25 closure-too-large**，**MS-069/070/082 由 FuelExhausted 转 component-equal**（修复更正确）。重冻结后账本测试全量 **1/1（5570.65 s）**通过、结构测试 **1/1**、text.length 守卫 **1/1**。未 commit/push。**门状态不变：M22 overall NO-GO；门 2 PARTIAL；门 3/6/7 NO-GO。**
-> - prior step: **STEP-0655**（M22：**整份 parser canonical IR 燃料墙闭合**）= 在全部既有限额不变下，`gw_record_construct_rhs_packed` 先按返回/载荷类型预筛再执行全模块 `record_declared` 扫描；`scalar_ir` 改用注释/字符串感知的 `gw_find_code_text` 定位声明。完整 split-driver 差分与 Rust oracle 共 **10,084,963 B** 逐字节相同；完整 `selfhost_compiler` 回归 **216 passed / 2 failed / 11 ignored**，两项失败仅为账本机械行号与 MS-024/MS-040 新站点待测，两个 full-parser 测试均通过；格式化重建后 split **1/1（101.04 s）**、注释 **2/2**、record-construct **2/2** 再次通过。仅 IR 轴闭合，不声称 parser Component/W3-b/W5 关闭；W3-b 严格仍 **0/42**。50 个受影响/新增闭包组正在当前源快照重测，未 commit/push。**门状态不变：M22 overall NO-GO；门 2 PARTIAL；门 3/6/7 NO-GO。**
+> - current step (M25 轨): **STEP-0668**（M25 kickoff 盘点片：§13 降 bullet 级 + v1.0 bundle 清单 + X6 可执行性实测）= 按 [`M25 计划 §7`](./plans/M25-release-v1-completion.md) kickoff 要求完成三件：① §13 从 STEP-0170 的 **8 行领域级表**降到 **29 条 bullet 级**逐项映射 = **GO 12 / 部分 13 / NO-GO 0 / 外部门控 4**；② 冻结 **v1.0 bundle 组成清单**（自 `tools/install-windows.ps1` 硬校验实测，非声明：`bin/sico.exe`、`bin/sico-app.exe`、`bin/sico-dev.ps1`、`runtime/wasmtime.exe`、`LICENSE`，`sico-desktop-host.exe` 可选）；③ **修正一处启动前误判**：`tests/language-matrix/application-profile-v0.json` 实测 34 executable + 32 refused 行且**已含 `enum-payload-match-option-v0`** ⇒ batch 4（RFC-0056）矩阵行早已落地，**X2 语言 v1 冻结缺口收窄为三件**（`SEMANTICS.md` 草案→冻结、batch 1–4 迁移说明无制品、RFC-0003 仍 `proposed`）。**关键判读**：`NO-GO = 0` 不等于可发布——13 条「部分」中语言与规范 4 条 + 审计 4 条共 8 条的收口门同为 **M25 §3.2 语言 v1 冻结**，这是 v1.0 release GO 的真实关键路径。**另实测两项 X6 环境阻塞**（全新主机按 AGENTS.md §8 标准命令集跑不起来）：① 仓库钉的 `1.100.0-x86_64-pc-windows-gnu` 工具链 `bin/` **缺 `rustc.exe`**；② 仓库任何位置均未记录 `RUSTFLAGS='--cfg sha2_backend="soft"'` 硬依赖（实测该 cfg 使 `sico-ecosystem` 33.38 s 构建成功 EXIT=0）。**纯测量 + 文档片，零生产代码改动，未翻任何门；M25 仍 `planned`，M22 overall 仍 NO-GO。** 2026-11-29。
+> - prior step (M22 轨): **STEP-0667**（M22 W4 拒绝对账收口 + 语料基线对齐 193）= 按 2026-11-28 owner 裁决 ③ 收口 W4 对账轴：`corpus-parity-map-v1.json` **33→46 条（+13，纯插入）**，清零全部 `structural`；`tools/reconcile-m22-w4-refusals.py` 冻结基线 **178→193**（`FROZEN_SCRIPT_ABI` 28→31、`FROZEN_MISC` 34→46、`FROZEN_LEXICAL` 116 不变）。重跑双语料：check **162/162 exact / 0 structural / 0 zero**，build **193 条 = 162 exact / 31 not-guest-reachable / 0 structural / 0 zero** 且 `composition_matches_frozen=True`；两份报告均通过工具自带 `--validate-report`（exit 0）。**收口来自映射合同而非编译器改动**：`compiler.sico` 与 compiler Component SHA 与 STEP-0665 逐位相同。**未翻任何门，M22 overall 仍 NO-GO（门 2 PARTIAL、门 3/6/7 NO-GO）**；W4 对账轴收口不等于门 2 翻 GO。2026-11-28。
+> - prior step: **STEP-0666**（M22 W3-b guest 有界 `List` for-loop 降低）= guest 顶层单次 `List[I64]` / `List[Text]` for-loop 降低；7 个正反回归通过，两个真实 fixture canonical IR 全等、words Component 全等且 validator 接受；越界形状继续 typed 拒绝。**未翻任何门，M22 overall 仍 NO-GO**。2026-11-28。
+> - prior record: **STEP-0665**（M22 W3-b 组件面当前源快照复测 + W4 拒绝映射注册）= 42 条 accepted = **17 component-equal-frozen-drift**（guest↔Rust 字节一致 + 双侧 validator accepted）+ 25 guest-domain typed 拒，冻结报告 13/29 未改写；W4 新固定五源码快照 **160 exact / 2 structural / 0 zero**，STEP-0664 剩余 7 条 structural 全部归因为双侧拒绝对并注册映射。**未翻任何门，M22 overall 仍 NO-GO**。2026-11-28。
+> - prior step: **STEP-0662**（M22 W3-b 解析器收敛与 W4 固定快照对账）= 修复 checked 算术左侧嵌套调用、嵌套 `if` 尾部闭合与窄路由 decline；三项定向差分通过。W3-b 全量重测：Rust validator **42/42**，guest **15/42** 可发射且两侧 validator accepted，已执行 **45/45** 个相同有界输入语义 case 一致；**27 条 guest typed 拒**、42 条 frozen drift，严格仍 **0/42**。W4 check-refused **162/162** 固定快照对账：**95 exact / 63 structural / 4 zero-lowered**；独立报告校验通过。**未翻任何门，M22 overall 仍 NO-GO（门 2 PARTIAL、门 3/6/7 NO-GO）**。2026-11-28。
+> - prior step: **STEP-0661**（M22 W3-b 独立验收轴：**组件字节 / 两侧 validator / v0 frozen drift / 真实 typed outcome 分离测量**）= 新增 ignored 全量探针、`sico.m22.w3b-semantic-parity.v1` 报告与版本化验证器；42 条 accepted 的 Rust 组件 **42/42 validator accepted**，guest **13/42** 可发射且两侧 validator accepted，已执行 **39/39** 个相同有界输入语义 case 一致；**29 条 guest typed 拒**、42 条 frozen drift 均显式保留。v0/v1 manifest、旧冻结报告与严格判据未改，严格仍 **0/42**。**未翻任何门，M22 overall 仍 NO-GO（门 2 PARTIAL、门 3/6/7 NO-GO）**。2026-11-28。
+> - prior record: **STEP-0660**（M22 W3-b 前置修复与版本化基线：**E2029 顺序同名 `for` 重绑定误报修复 + v1 Script build corpus**）= `active_for_bindings` 按名字维护遮蔽栈；语义套件 **16/16**；全量 235 条重放 **verdict 235/235 一致、accepted 42/42**；新增版本化 `script-build-corpus-v1.json`（**235 条 / 42 accepted / 193 refused**），42 组件双构建字节一致、共 **186,277 B**、wasmparser 0.253.0 接受；**v0 未修改**；严格冻结口径仍 **0/42**。**未翻任何门，M22 overall 仍 NO-GO（门 2 PARTIAL、门 3/6/7 NO-GO）**。2026-11-27。
 
-## 0. M6 exit state
+## 0. Milestone verdicts（2026-11-28 判读）
 
-STEP-0054–0061 host-side work, 8,192 security properties, Desktop result `42`, Mobile Host metadata parity and full workspace regression are complete. M6 remains NO-GO because this environment has no Android build toolchain, buildable Host or runner; no Android Runtime, native touch/IME/TalkBack or startup evidence is claimed. Android and Harmony tracks are deferred. M7 STEP-0062–0069 is complete locally, including a two-release Wasmtime pilot; production, third-party, live-model, mobile/Linux-native and final product exit claims remain gated.
+| 里程碑 | 裁决 | 门状态 / 关键依据 | 最新切片 | 下一步 / 核心阻塞 |
+|---|---|---|---|---|
+| M0–M13 | 完成 | M12 完整 GO（STEP-0127，10/10）；M13 收口（STEP-0128 live-model 0.9095） | STEP-0128 | — |
+| M14 | GO | STEP-0141 出口审计；gate 7 blocked-external-evidence | STEP-0141 | — |
+| M15 | GO | 7/7（STEP-0158/0162） | STEP-0158 | — |
+| M16 | GO | 7/7（STEP-0159）；Windows 真实路径 GDI PrintWindow + SendInput 闭环 | STEP-0159 | — |
+| M17 | NO-GO | 门 1 GO（STEP-0166）；门 2/4 待 M24 | STEP-0166 | 待 M24 |
+| M18 | GO 4/5 | 组合项 4 = GUI 格式转换器（外部 `PRJ-0001`，`案例项目/gui-converter/`），待 M24 | STEP-0165 | 待 M24 |
+| M19 | GO（部分） | 部分门 | — | — |
+| M20 | NO-GO（部分） | 部分门 | — | — |
+| M21 | GO | — | — | — |
+| M22 | NO-GO | 门 1/5 GO、门 2 PARTIAL、门 3/6/7 NO-GO；门 4 不沿用 GO | STEP-0667 | 紧凑二进制 IR 传输 / W5 最小自编译子集 / ADR-0015 自举固定点 |
+| M23 | 项 3 deferred-external | 项 1/2 落地（RFC-0048/0049）；项 4 closed | STEP-0328/0329 | 项 3 owner 凭据语料复测未关闭 |
+| M24 | NO-GO | 渲染器核心 only（STEP-0338 Fluent-subset Direct2D）；#3 JPEG 与门 1 加速器为外部门 | STEP-0338 | OS 窗口壳/事件泵/runner 接线未做 ⇒ 无 guest 可见 UI；GUI 转换器 = 外部 `PRJ-0001` |
+| M25 | 计划 | release v1.0 完成审计；门 = M23 语言批 + M24 原生 UI 库机制 | — | 待 M23/M24 |
+| M26 | 计划 | PDF 文档处理，排在 M25 后 | — | 仅计划与 owner 指令，无实现 STEP |
 
-## 1. Current objective
+## 1. M22 current detail
 
-M8 Script Profile 与 M9 streaming/async/interactive 已分别通过出口审计。M10 Runtime observability/debugging 已由 STEP-0102 发出 GO（Windows x64 GNU 实证）：identity-bound debug triplet、typed Runtime source faults、typed signal/client cancellation、task-aware bounded events、机器清单驱动的 minimal DAP 与 data-only editor/AI boundary 全部完成。当前主动目标是 M11 bounded structured-concurrency Runtime：STEP-0103 的 [`ADR-0010`](./adr/ADR-0010-single-store-structured-concurrency.md) 已接受 single-Store cooperative 设计，STEP-0104 完成 [`RFC-0036`](./rfc/RFC-0036-structured-concurrency-semantic-ir-v0.md) semantic/IR contract，STEP-0105 已在 runner 内落地有界 scheduler core，STEP-0106 完成 downward cancellation tree 与 scheduler 级 race/select，STEP-0107 完成 bounded channels/backpressure；下一项为 STEP-0108 persistent runner/watch/REPL/DAP task 集成。M11 完成后 M12 再实现 Secure HTTP Provider/Automation SDK。公网部署仍等待真实域名/hosting、生产身份与密钥托管输入；Android、Harmony 与非 Windows runner 继续保留为外部/后置平台轨，内部里程碑不替代这些 gate。
+**M22 overall 仍 NO-GO。** 门 1/5 GO、门 2 PARTIAL、门 3/6/7 NO-GO；门 4 在 `B(S)` 实测前不沿用 GO。已闭合：R0（STEP-0535 整改收口 + `tools/validate-m22-s5.ps1` 版本化电池）、W3-a（STEP-0626，`formatter.sico` 整组件逐字节等同）、B4、P0–P2（装配重写）、B2（值索引）；STEP-0663/0664 已清零 W4 guest 声音洞，STEP-0666 补齐有界 `List[I64]`/`List[Text]` `for` 循环，**STEP-0667 已按裁决 ③ 收口 W4 对账轴（162 条：**162 exact / 0 structural / 0 zero**；build 语料 193 条 = 162 exact / 31 not-guest-reachable，`matches_frozen=True`；收口全来自映射合同 33→46 条，`compiler.sico` SHA 与 STEP-0665 逐位相同）**。**2026-11-28 owner 路径修剪**：① R1 519 站点账本退回纯定位工具、`RFC-0058` 记为 `deferred`；② 解绑跨实现 Wasm 逐字节门，改以 `script-build-corpus-v1.json` + 语义等价 + `wasmparser` 通过 + 自举不动点 **`B == C`** 收口（见 [`ADR-0015`](./adr/ADR-0015-compiler-bootstrap-closure-v0.md) 修正案）；③ W4 收口口径定为 `zero = 0` + 清零剩余 7 条 `structural` + 基线对齐 193，不追 span 三元组；④ 停止追补外部脚本全集剩余 26 条窄路由，主线收缩为 **紧凑二进制 IR 传输（`sico-ir::binary`）→ `selfhost/` 最小自编译子集（W5）→ `B == C` 不动点 / `.sapp` 信任链 / 门 4 预算实测**。**核心阻塞**：门 3（`B == C` 不动点未达成 + `.sapp` 信任链未演示）；紧凑二进制 IR 未接入 guest 传输；**`runner/sico-runner/tests/selfhost_compiler.rs` 51 条失败未收口**（36 条 HEAD 既有 = 提交 `cd5ad33` 内存模型改为可增长后未刷新的 Component 尺寸 pin；15 条工作树新增 = 4 文件 WIP 引入，其中 3 条为真字节不一致、1 条 `refuses_the_component_emission_outside_the_subset` 期望 typed refusal 却 exit 0 发出 Component，须单独归因而非改断言；两组均未静默刷新，详见 [STEP-0667 §5.1](./steps/STEP-0667-m22-w4-reconciliation-closure-and-corpus-baseline-193.md)）。计划正文见 [`docs/plans/M22-compiler-self-host.md`](./plans/M22-compiler-self-host.md)，历史流水账见 [`docs/ledger/m22-plan-log.md`](./ledger/m22-plan-log.md)。
 
-## 2. Current step
+## 2. Archived ledger
 
-[`STEP-0069`](./steps/STEP-0069-third-party-pilot-m7-exit.md) 已用独立于 `examples/` 的两版洁净室应用完成 LSP/AI、Component、签名包、本地 registry、Host upgrade 和 Wasmtime `42`，并拒绝四类攻击。[`M7 exit audit`](./reports/m7-exit-audit.md) 结论为 `blocked-external-evidence`。[`STEP-0070`](./steps/STEP-0070-mobile-platform-development-handbooks.md) 与 [`STEP-0071`](./steps/STEP-0071-linux-development-handbook.md) 只保存平台手册，没有改变平台证据状态。
+STATUS 历史（M0–M14 旧记录、M22 步骤块、§0–§8 历史内容）已迁入 [`docs/ledger/status-log.md`](./ledger/status-log.md)（2026-11-21 首迁 + 2026-11-28 追加），**逐字保留**；本文件只保留当前裁决、门状态、最新切片、核心阻塞与下一步。
 
-[`STEP-0072`](./steps/STEP-0072-user-manual-information-architecture.md) 已把根 README 改为用户入口，将原开发状态内容迁入独立开发手册，并建立安装、入门、语言、CLI、Runtime、trust、LSP、AI、排障与限制的细分用户手册；文档变化不提高任何平台或 production 证据等级。
+**治理锚点（当前步骤链之外仍需可定位的记录）**：`STEP-0659`（核心合同优化 Phase 1 —— M25 发布门改为 M23 语言批 + M24 原生 UI 库机制、清理自动 commit/push 授权、新增 `tools/validate-step-0659.ps1` 索引/治理验证器）已完成并登记于 [`docs/steps/`](./steps/README.md)；`tools/validate-step-0659.ps1` 断言本文件必须保留 `STEP-0659` 登记，故此处显式留名，其 full 记录见 ledger 与 steps 索引。
 
-[`STEP-0073`](./steps/STEP-0073-openjdk-style-modular-monorepo.md) 已在两个远端归档完整 `v0.0.1` 开发流程，并按 OpenJDK 模式保持单仓库、拆分 `sico` 与 `sico-app` 命令、建立 22 个 package 的机器依赖边界。该步骤不提高任何平台或 production 证据等级。
+## 3. Next step
 
-[`STEP-0074`](./steps/STEP-0074-production-deployment-origin-and-ux.md) 新增第 23 个 workspace package `sico-registry-server`，通过 loopback HTTP origin、operator ZIP、release composition 和真实 Wasmtime `42` 完成本地生产部署基线。它没有创建公网域名、TLS、生产发布者或真实密钥，证据等级为 `complete-local`。
-
-[`STEP-0093`](./steps/STEP-0093-editor-ai-execution-integration.md) 新增第 24 个 workspace package `sico-tooling-protocol`，由 LSP 与 AI tools 共同依赖；module-boundary validator 精确覆盖 24 packages 与 4 条窄依赖例外。
-
-[`STEP-0142`](./steps/STEP-0142-m15-kickoff-inventory-modules-wit-rfc.md) 已完成 M15 计划 §7 要求的开工盘点（镜像 STEP-0129 模式）：实测探针证明编译单元恰为单文件、`module`/`use` 触发 E1013、`interface` 声明被语义静默丢弃（check ok + outline 可见 + 代码生成忽略——未声明行为缺口）、调用目标在 codegen 期才解析（未定义调用过 check、build 拒绝）；[`RFC-0039`](./rfc/RFC-0039-source-modules-package-resolution-user-wit-v0.md) 草案冻结前置轨合同（显式 `module` 声明 + `use` 导入、经 M7 lock 的 versioned 包解析、user WIT 导入 v0 值域、13 类 typed 拒绝 + limit+1），状态 draft 待 owner 接受；同文件冻结洁净室消费者 `pilots/log-analyzer` 有界特性清单（M15 入口条件 3 的关闭载体，owner 2026-09-07 决策保留条件按证据关闭）。
-
-[`STEP-0129`](./steps/STEP-0129-m14-inventory-profile-rfc.md) 已完成 M14 计划 §7 要求的开工前盘点：实测探针证明递归过 check 但被"match 分支必须 return"与 fixed intrinsic 面封死，loop/if 语法尚不存在；[`RFC-0038`](./rfc/RFC-0038-application-profile-v0.md) 冻结应用 profile（循环/分支/集合/位运算/源级 PRNG/http@0.2.0 emission）与出口语料（方块求解器增强语料 + 流式 + capability 状态机），状态 draft 待 owner 接受。
-
-[`STEP-0130`](./steps/STEP-0130-general-control-flow.md) 已落地 RFC-0038 profile 的控制流切片：`while`/`if`-`else`/`break`/`continue`/`set` 重新赋值经 IR mutable cells 与通用结构化 CFG 降级全链路可执行（冻结的 all-return match、revision-if、直线形状字节不变）；端到端语料 `tests/end-to-end/control-flow-counter.sico` 经真实 runner 验证确定性结果；顺带修复 watch cancel bridge 抢跑消费请求文件的实缺陷。
-
-[`STEP-0131`](./steps/STEP-0131-dynamic-collections-map-set.md) 已落地 RFC-0038 profile 的集合切片：`Type::Map`/`Type::Set`（插入序、copy-on-write、首插键序）与 11 个带元素后缀的 canonical intrinsics（`sico.map.empty/put/get/has/length/keys`、`sico.set.empty/add/has/length/to_list`）经语义推断、IR verifier 与 Wasm 代码生成全链路可执行；键按字节内容比较（Text/Bytes），修复 split_words 关闭条件反转的预存在缺陷（元素长度此前从未 e2e 可执行）；machine-readable 支持矩阵 `tests/language-matrix/application-profile-v0.json` 与校验器 `tools/validate-step-0131.ps1` 落地；端到端语料 `tests/end-to-end/map-set-frequency.sico`（词频 Map/Set 计数）经真实 runner 验证。
-
-[`STEP-0132`](./steps/STEP-0132-bit-operations.md) 已落地 RFC-0038 profile 的位运算切片：`I64`/`U64` 的 `bit_and/bit_or/bit_xor/shl/shr`（移位量同类型，wasm 掩码至 [0,63]；`I64` 算术右移、`U64` 逻辑右移）经语义、IR verifier 与代码生成全链路可执行；端到端语料 `tests/end-to-end/bit-ops-bitboard.sico`（popcount 循环 + 位恒等断言 + 移位语义区分）经真实 runner 验证。
-
-[`STEP-0133`](./steps/STEP-0133-map-keys-stride-and-arena-audit.md) 已承接 STEP-0131 缺陷取证报告的 §2.6 移交项：逐一审计 `sico-codegen-wasm` 全部 `$alloc` 站点（零尺寸块仅在证明无存储/不逃逸时判定安全），发现并修复一个真实缺陷——`map.keys` 此前把 16 字节步距的 map entries 表原样当作 8 字节步距的 `List[Text]` 表返回，索引 ≥1 的元素读到的是前一条目的 value 槽（基线实证 `"alpha|beta"` 被 join 成 `"alpha|"`）；修复为压缩拷贝，`set.to_list` 保持零拷贝（步距本就精确）；新增端到端语料 `tests/end-to-end/map-keys-traversal.sico`（遍历助手元素内容、内容回查、交错分配、空/单例 map）经真实 runner 验证。
-
-[`STEP-0134`](./steps/STEP-0134-checked-mul-div.md) 已补齐 RFC-0038 profile 第 5 项的乘除切片：`I64`/`U64.checked_mul/checked_div` 经语义、IR verifier 与代码生成全链路可执行；mul 溢出用回除法检测（含 `a==0`/`a==-1` 预排空，文档化 soundness 论证），div 上报新增的 `NumericError.division-by-zero` 第三 case（仅生成组件类型导出，非 WIT 合同变更）；`NumericError` 枚举扩展使 `fixed-width-component` 快照 +17 字节（追加式快照约定，core 快照字节不变）；端到端语料 `checked-mul-div.sico`（19 项 guest 断言）经真实 runner 验证。
-
-[`STEP-0135`](./steps/STEP-0135-source-level-prng.md) 已落地 RFC-0038 profile 第 7 项：源级确定性 PRNG 无需任何编译器新表面——xorshift64（13/7/17）以纯 Sico 源码（`U64` 位运算 + while 循环）实现，种子 88172645463325252 的前 8 个输出钉住 Python 参考序列；无任何 ambient 随机性进入任何表面；端到端语料 `prng-xorshift.sico` 经真实 runner 验证。
-
-[`STEP-0141`](./steps/STEP-0141-m14-exit-audit.md) 已出具 M14 出口审计：**GO**。逐项证据：无未声明 check/build/run 缺口（矩阵+校验器；一处行为缺口——字符串 `
-` 转义静默保留——已修复并声明）；三个验收应用经真实 Component Runtime 全部可执行；求解器与冻结 Python oracle 4/4 字节级一致且节点记账等价（limit fixture 204,077/204,077）；limit+1 全部 typed 且宿主可复用（StackLimit 复用测试）；M7/M12 安全语料原样承载；Windows（除已文档化的 console-control 环境敏感 flake，隔离复跑通过）与 Linux x64（WSL2 原生，14/14 套件全绿，证据 `target/evidence/step-0141/linux/`）双平台复核完成；gate 7（M14 profile 的 AI 回归重测）按 M13 先例记为 blocked-external-evidence（owner 凭据门控）。范围诚实声明：M14 计划 §3.3 的 modules/WIT 项不在 RFC-0038 冻结 profile 内、无 STEP、不作宣称。
-
-[`STEP-0140`](./steps/STEP-0140-sico-test.md) 已落地 M14 §3.4 的 `sico test`：`NAME.sico` + `NAME.test.json` 成对发现（递归、排序、忽略无清单源），清单字段 `stdin/args/expect_exit/expect_stdout`（拒绝未知字段），经与 `sico run` 相同的缓存身份构建并通过真实 `sico-runner` 默认限额执行，stdout 字节级比较；流式组件在 v0 外（typed 拒绝）；`tests/sico-tests/` 附带两个已提交用例；CLI 集成测试 2/2（排序发现/失败优先/exit 0-1/args 与 expect_exit 生效）。
-
-[`STEP-0139`](./steps/STEP-0139-stream-and-state-machine.md) 已落地 RFC-0038 §3.2 两个伴随验收应用：流式行号变换（4 KiB 有界分块读取，1 MiB 输入经默认预算全量回环；非 UTF-8 输入产生 typed 部分失败 exit 122；流读写走宿主可取消通道）与 fs 持久化能力状态机（sealed/open/burned 三态、单元串修订守卫、typed 非法迁移与陈旧拒绝、缺失/损坏文档确定性恢复）；顺带修复两个预存在 stdlib 缺陷——`text.split_lines` 的非 LF 分支 `br 0` 错指 if 标签导致逐字节落行并越界写表（元素内容此前从未 e2e 覆盖），及该助手内三处 `len == 0` 守卫反转（末尾 LF 计数与 CR 剥离失效）——并补齐 `unquote` 的字符串转义解码（此前 `
-` 静默保留为两个字符）。
-
-[`STEP-0138`](./steps/STEP-0138-block-solver-port.md) 已落地 M14 主验收应用：8x8 位算术方块求解器以纯 Sico 源码实现（位运算/一般递归/checked 算术/确定性搜索/typed node-limit），与固定 Python oracle 的冻结语料 4/4 fixture 字节级一致（trivial/medium/hard 完整搜索 + limit 部分证据）；`medium`/`limit` 触发 200,000 节点预算并携带最佳部分方案（出口 gate 4）；双方在 limit fixture 的节点记账完全一致（204,077）；移植期间修复五个移植缺陷（bridge 饱和/SWAR 回绕乘不安全/原点 off-by-one/陈旧字符 cell/第 4 棋子 flush 缺失）；冻结 capability 计数更新为 20 lowered/5 refused（STEP-0137 spill 释放 explicit-result-handle）。
-
-[`STEP-0137`](./steps/STEP-0137-bounded-recursion.md) 已关闭 RFC-0038 profile 第 2 项：递归全链路可执行——修复冻结 all-return match 对计算主题 payload binding 的误拒（spill 到编译器生成 cell，冻结形状字节不变）；runner 将 wasmtime `Trap::StackOverflow` 分类为新 typed `RunOutcome::StackLimit`（`resource-limit.stack`/exit 125），guest 实例化+调用移到 64 MiB 栈专用 worker 线程，深递归先触发确定性 4 MiB wasm 栈预算而非原生栈崩溃（修复前探针直接打崩进程）；耗尽后 Host 可复用（出口 gate 4）；端到端语料 `recursion-depth.sico`（万层 countdown + fib(12)）与 `recursion-unbounded.sico` 经真实 runner 验证。
-
-[`STEP-0136`](./steps/STEP-0136-http2-source-emission.md) 已落地 RFC-0038 profile 第 8 项：源码级 `sico.http2.request`（buffered one-shot，Host 默认 options：空 headers、不跟随重定向、不重试、Host 默认超时）发射 `sico:script/http@0.2.0` 导入，与冻结的 0.1.0 兼容面并存；typed `http-error` 经 data 段静态表映射为 case 名 Text（Host 文本不过界，遵守 RFC-0037 无泄漏规则）；修复 bring-up 期间发现的判别式边界检查在 ok 侧误读 status 低半字的 trap；streaming/upload 与资源保持 Component 级（矩阵已声明）；端到端经真实 TLS fixture server 验证（授权回环 `200:source-http2`；未授权 `error:permission` 且零连接）。
-
-[`STEP-0128`](./steps/STEP-0128-live-model-evaluation.md)（dev 分支）已按 M13 §5 插入规则完成权威 live-model 评测：DeepSeek `deepseek-chat`，96×30=2880 次真实调用，成本 $0.78（封顶 $10），实测 **0.9095**（2245/2880；generation 0.40/0.50/0.30、repair 0.914/0.833/0.994、understanding 1.00/1.00/0.999）。对照 superseding ADR-0012（owner 2026-09-05 决定：真实模型对新语言实测 ≈0.9 为现阶段达标水平）：**预算下达且达标**，§13 (d) = **实测 GO**；记录一个既定缺口 B-repair 0.833 < 0.850 target，供未来质量步骤跟踪。报告：[`docs/reports/ai-eval-live-model-v1.md`](./reports/ai-eval-live-model-v1.md)。
-
-[`STEP-0126`](./steps/STEP-0126-linux-provider-corpus.md) 已在 WSL2 Ubuntu-24.04（Linux x64 native）重跑全部 provider 语料与 runner http2 语料：provider 48/48、runner lib 37/37、http2 fixture 6/6、runner 集成 35/35（2 个为 `#[cfg(windows)]` 控制台测试）、STEP-0089 oracle 13/13，全部绿（证据 `target/evidence/step-0126/linux/validator.log`）。[`STEP-0127`](./steps/STEP-0127-m12-full-go-audit.md) 据此把 STEP-0118 的 GO-core 升级为 **M12 完整 GO**：10/10 exit gates GO，自动 NO-GO 清单零违例；M12 后不再有未关闭的内部里程碑门槛，M14 进入条件（M12 完整 GO + M13 收口 a/b/c GO + M0–M13 regression 可重跑）已满足。
-
-[`STEP-0125`](./steps/STEP-0125-http2-runner-integration.md) 已完成 STEP-0118 遗留交付物 (a)：`sico:script/http@0.2.0` 在 runner 内 guest-visible——provider 新增流式读取/连接池/幂等重试/流式上传与确定性 TLS HTTP 服务器 fixture，runner 链接 0.2.0 接口（缓冲、流式读、流式上传、secret 注入、per-Store 池与 abandoned fail-closed），CLI 新增 `--allow-endpoint/--http-trust-roots/--secret-file`，6 个手编 guest Component 测试全绿（池复用 1 连接 2 请求、chunked 字节精确、permission/protocol typed 拒绝、secret Host 侧注入、run 级取消）。源码层 import emission 留给 M14。交付物 (b) Linux x64 语料重跑为 STEP-0126。
-
-[`STEP-0075`](./steps/STEP-0075-script-profile-contract.md)–[`STEP-0084`](./steps/STEP-0084-m8-exit-audit.md) 已完成 M8，出口审计为 GO。M9 的 [`STEP-0085`](./steps/STEP-0085-streaming-script-rfc.md)–[`STEP-0094`](./steps/STEP-0094-m9-exit-audit.md) 也已完成并发出 GO；M9 Runtime execution 只在 Windows x64 上实证。M10 [`STEP-0095`](./steps/STEP-0095-observability-debug-contract.md)–[`STEP-0102`](./steps/STEP-0102-m10-exit-audit.md) 已全部完成：contract、debug triplet、typed source faults、Windows console/client cancellation、bounded task-aware events、exact DAP subset（12/20/6）与 editor/AI data boundary，exit audit 在重跑 M0–M9 aggregate 后发出 GO（[`M10 exit audit`](./reports/m10-exit-audit-v0.md)，Windows x64 GNU）。M11 STEP-0103 设计轨已完成 [`ADR-0010`](./adr/ADR-0010-single-store-structured-concurrency.md)（accepted-design），STEP-0104 完成 [`RFC-0036`](./rfc/RFC-0036-structured-concurrency-semantic-ir-v0.md) semantic/IR contract，STEP-0105 完成 scheduler core，STEP-0106 完成 cancellation tree/race/select，STEP-0107 完成 bounded channels；下一项为 STEP-0108 persistent runner, watch, REPL and DAP task integration。
-
-## 3. Verified repository facts
-
-基线检查时间：2026-07-29。
-
-| 事实 | 结果 | 状态 |
-|---|---:|---|
-| `.sico` 文件 | 214 | measured |
-| 代表性程序 | 10 | verified by `examples/` |
-| M9 stream throughput | 1/16/256 MiB exact；256 MiB peak RSS 10.8 MiB | Windows runtime-verified |
-| M9 blocked I/O cancellation | read/pump/write exit 123；127/124/136 ms total incl. 100 ms timer | Windows runtime-verified |
-| M9 persistent watch | one PID generations 1/2/3；exits 0/122/0；warm median 5.994 ms | Windows runtime-verified |
-| M9 REPL bounds | 4 KiB line；256 cells；16 KiB history；7.8 MiB peak RSS | Windows runtime-verified |
-| P0 A0 语义案例 | 58 | verified by semantic case validator |
-| 候选 B 案例 | 58 | verified by semantic case validator |
-| 候选 C 案例 | 58 | verified by semantic case validator |
-| 单点语法错误变体 | 36 | verified by mutation validator |
-| 固定 AI 评测任务 | 96 | verified by AI evaluation validator |
-| 稳定诊断 code/key | 41（其中 13 个由 parser 产生） | verified by diagnostic validator |
-| 已映射非法 case | 33 | verified by diagnostic validator |
-| Rust `.rs` 文件 | 111 | measured |
-| `Cargo.toml` | 34 | measured |
-| 数值原型单元测试 | 10 passed | verified |
-| resource/async 动态测试 | 10 passed | verified |
-| WASI 0.3 WIT parser 测试 | 1 passed | verified |
-| 真实 WebAssembly Component | 2 | verified |
-| Component sync/async 重跑 | 2 + 2 passed | verified |
-| 4096-bit/Decimal ABI roundtrip | 512 bytes + true | verified |
-| 正式编译器 workspace | 12 crates, build/test pass | verified |
-| source/line index | 6 tests passed | verified |
-| lossless lexer | 8 tests; B 58/58 | verified |
-| B happy-path parser | 58/58 + 58 snapshots | verified |
-| parser recovery/E1xxx | 12/12 mutation；E1001–E1012；top-level E1013 | verified |
-| canonical formatter | 58/58 AST stable + idempotent | verified |
-| `sico` CLI | 6 commands；8 integration tests；`.sapp` build/run/inspect | verified |
-| deterministic frontend properties | 8,192 inputs | verified |
-| parser limits | depth 256；diagnostics 100 | verified |
-| M1 performance | median 1061 ms / 4.190 MiB/s；no SLA | measured |
-| 实际 `.sico` core/nominal type-check | 7 valid pass；9 invalid exact primary | verified |
-| 实际 `.sico` match/Result check | 6 valid pass；8 invalid exact primary | verified |
-| 实际 `.sico` capability/Component check | 4 valid pass；4 invalid exact primary | verified |
-| 实际 `.sico` resource/task/stream check | 6 valid pass；6 invalid exact primary | verified |
-| 实际 `.sico` revision check | 2 valid pass；2 invalid exact primary | verified |
-| compiler-produced Semantic Index | 10 complete B modules；10 honest partial A modules；5 queries | verified |
-| semantic CLI full oracle | 25/25 valid；33/33 exact invalid；text/JSON | verified |
-| deterministic semantic properties/limits | 2,048 inputs；diagnostics 100；locals 2,000；depth 200 | verified |
-| M2 performance | median 1242.186 ms / 2.808 MiB/s；no SLA | measured |
-| typed Sico IR v0 | 14 types；19 operations；5 terminators | verified |
-| independent IR verifier | 9 mutation classes；diagnostic cap 100 | verified |
-| deterministic core lowering | 12 core valid lowered；7 task/flow cases；19/6 cumulative；33 invalid blocked | verified |
-| effect/resource/revision/task lowering | 7 flow cases；cumulative valid 19/25；task-scope table + 4 ops；verifier task mutations | verified |
-| deterministic Core Wasm backend | 2 byte-identical artifacts；wasmparser + Node engine；42/7/9 | verified |
-| compiler-generated Component | 2 byte-identical artifacts；wasmparser + Wasmtime 46.0.1；42 | verified |
-| WIT Result/record/resource boundary | Ok/Err；512-byte Int；Decimal；owned/borrowed/drop；host output 50 | verified |
-| future/stream Runtime contract | 3 Components；roundtrip/close/cancel；capacity 1/5；stable SHA-256 | verified |
-| async compiler boundary | Task/Future/Stream 3 feature-specific refusals | verified |
-| end-to-end CLI | file/stdin build；Int/Bool/Unit Wasmtime run；exit 0/1/2；failure no artifact | verified |
-| M3 deterministic quality | 2,048 scalar sources；1,000-function Component；3 Runtime cases | verified |
-| M3 performance | median 51.055 ms / 3.213 MiB/s；3 × 3,000 builds；no SLA | measured |
-| M4 Runtime limits | 11 dimensions；7 fault classes；6 tests；真实 infinite-loop + host survival | verified |
-| M4 package CLI/cache | deterministic `.sapp`；signed inspect/trusted run；corrupt cache refusal | verified |
-| M4 security properties | 2,048 signed mutations；1,024 Component mutations；256 resource permutations | verified |
-| M4 performance | build/verify/signature median 5.459/8.571/48.177 ms；3 × 1,000；no SLA | measured |
-| M5 Host install/open | signed-only；app+signer/revision/capability hashes；3 integration tests | verified |
-| M5 Windows Desktop Host | signed install/open/Wasmtime `42`/uninstall；native Forms；zip smoke | runtime-verified |
-| M5 desktop adapters | Windows runtime；macOS/Linux generated association artifacts | contract-verified where no runner |
-| M5 host properties | 10,240 identity/capability/UI/open inputs | verified |
-| M5 startup performance | median mean 32.344 ms；3 × 20 release launches；no SLA | measured |
-| M10 deterministic debug triplet | atomic Component/map/identity；real Core offsets；byte-identical rebuilds | verified |
-| M10 typed Runtime faults | 9 stable classes；exact verified source frames；256-frame bound | Windows runtime-verified |
-| M10 bounded execution events | 64 KiB chunks；1 MiB/channel capture；256-event/4 MiB queue；explicit overflow marker | verified |
-| M10 minimal DAP | 12 supported requests；20 typed refusals；6 events；real entry/source breakpoint、pause、nested stack、scalar locals | Windows runtime-verified |
-| M10 session isolation | 100 sequential DAP sessions；handles 92 → 92；bounded RSS | measured |
-| M10 exit audit | M0–M9 aggregate green；Windows x64 GNU only；external gates unchanged | verified |
-
-M0/M1/M2 已完成。STEP-0022–0029 证明完整 B HIR、25/25 valid、29/29 exact invalid、semantic CLI、compiler index/query 与有界质量基线；[`M2 exit audit`](./reports/m2-exit-audit.md) 已授权进入 M3 STEP-0030。M11 STEP-0104 已完成 [`RFC-0036`](./rfc/RFC-0036-structured-concurrency-semantic-ir-v0.md) 语义/IR 契约：E5003/E5103–E5105 四个新稳定诊断、忠实 task IR lowering（19 lowered / 6 typed-refused / 33 invalid blocked）、sequential-v1 codegen 投影与 `collect_tasks` 执行证据，M9 顺序行为逐字节保持。M11 STEP-0105 已在 `sico-runner` 内落地 ADR-0010 的有界 scheduler core：1,024 live-task 表、64 层 scope 树、1,024 FIFO ready queue、1,024 records / 16 MiB identity-checked Host completion ingress 与 16 MiB metadata 预算；1/2/16/256/1,024-task 合成与真实 guest 工作负载均在默认 run bounds 内执行，全部 limit+1 为稳定 typed faults，stale/duplicate/cross-run 完成记录 fail-closed，101 次重复运行无句柄/RSS 增长（Windows 实测 93→93 handles）。M11 STEP-0106 在 scheduler core 之上完成 downward cancellation tree（reverse-ownership commit、pending Host operation abandon、不上行）、scheduler 级 race/select（≤256 operands、canonical winner 与 wall-clock 无关、loser 确定取消）、timer readiness 与 typed deadlock 检测；completion-vs-cancel、timeout-vs-cancel、parent-vs-child failure、simultaneous-ready 四个矩阵均为单一结果，1,024 深任务链取消在毫秒级完成（release 实测 6.7 ms）。M11 STEP-0107 为 scheduler core 增加 task-aware bounded channels：每 channel 0..=1,024 items + 显式字节预算（≤16 MiB）、rendezvous（capacity 0）、FIFO waiter 队列与 suspend 式反压（被阻塞生产者不在 ready queue，无 busy spin）、owner-only close/drain、affine move、use-after-close/double-close/越界预算全部 typed；取消任务会移出 wait queue 并 failure-close 其拥有的 channel，teardown 按 idempotent cleanup path 反向关闭剩余 channel；1 GiB relay 通过 4-item/4 MiB channel 时 scheduler metadata 恒定（368 B）、进程 RSS 平稳。
-
-## 4. Completed assets
-
-- 方向与非目标：[`DIRECTION.md`](../DIRECTION.md)；
-- 工程与阶段架构：[`DEVELOPMENT.md`](../DEVELOPMENT.md)；
-- 核心语义草案：[`SEMANTICS.md`](../SEMANTICS.md)；
-- 候选语法与评测方法：[`SYNTAX.md`](../SYNTAX.md)；
-- 10 个代表性程序与问题矩阵：[`examples/`](../examples/README.md)；
-- 候选 A 跨样本语义审计：[`examples/SEMANTICS-AUDIT.md`](../examples/SEMANTICS-AUDIT.md)；
-- 58 个 P0 正反例：[`semantic-cases/`](../semantic-cases/README.md)；
-- A0/B/C 的 162 个一一对应案例与完整静态指标：[`syntax-candidates/`](../syntax-candidates/README.md)；
-- 36 个可复现单点结构错误变体：[`syntax-mutations/`](../syntax-mutations/README.md)；
-- 96 项 AI v1 评测协议与离线执行器：[`ai-eval/`](../ai-eval/README.md)；
-- 41 个稳定诊断（12 个真实 syntax、29 个 M2/M11 设计）、12 个 syntax mutation 与 33 个 semantic case 映射、JSON Schema 和校验器：[`diagnostics/`](../diagnostics/README.md)；
-- 10 模块 Semantic Index fixture、五类查询 JSON v0 与离线校验器：[`semantic-index/`](../semantic-index/README.md)；
-- `Int`/Decimal Rust 原型、WIT 候选、RFC 和可复现报告：[`prototypes/numeric/`](../prototypes/numeric/README.md)；
-- resource/async Rust 原型、compile-fail、WASI 0.3 WIT、RFC 和报告：[`prototypes/resource-async/`](../prototypes/resource-async/README.md)；
-- 真实 Component host call、resource、数值记录和原生 async 往返：[`prototypes/component-host-call/`](../prototypes/component-host-call/README.md)；
-- 桌面/Android Runtime 基线、发布政策与 Android 最小探针：[`ADR-0002`](./adr/ADR-0002-runtime-platform-baseline.md)、[`runtime report`](./reports/runtime-desktop-android-v0.md)；
-- M1 B labeled-block 语法基线、候选取舍与复审门槛：[`RFC-0005`](./rfc/RFC-0005-labeled-block-syntax-baseline.md)；
-- 12 类 AI-oriented 错误 taxonomy（真实频率未测量）：[`error-taxonomy.json`](../ai-eval/error-taxonomy.json)；
-- M0 requirement-by-requirement GO 结论与递延登记：[`M0 exit audit`](./reports/m0-exit-audit.md)；
-- STEP-0015–0021 前端工程计划：[`M1 compiler frontend`](./plans/M1-compiler-frontend.md)；
-- 正式 Rust workspace、lexical/source v0 与 21 个 contract case：[`STEP-0015`](./steps/STEP-0015-compiler-workspace-lexical-source.md)、[`RFC-0006`](./rfc/RFC-0006-lexical-source-contract-v0.md)；
-- strict source/span、line index 与 58-file lossless lexer：[`STEP-0016`](./steps/STEP-0016-source-span-lossless-lexer.md)；
-- B happy-path lossless parser 与 AST shape：[`STEP-0017`](./steps/STEP-0017-b-grammar-lossless-parser.md)；
-- parser recovery、E1001–E1012 与 text/JSON span：[`STEP-0018`](./steps/STEP-0018-parser-recovery-syntax-diagnostics.md)；top-level E1013：[`STEP-0092`](./steps/STEP-0092-top-level-script-syntax-decision.md)；
-- canonical formatter、comment/trivia policy 与 error-tree refusal：[`STEP-0019`](./steps/STEP-0019-canonical-formatter.md)；
-- `sico check`/`format`/`outline`、退出码与 M2 capability boundary：[`STEP-0020`](./steps/STEP-0020-cli-check-format-outline.md)；
-- frontend fuzz/limits/performance 与 M1 GO：[`STEP-0021`](./steps/STEP-0021-fuzz-performance-m1-exit.md)、[`M1 exit audit`](./reports/m1-exit-audit.md)；
-- STEP-0022–0029 静态语义执行计划：[`M2 static semantics`](./plans/M2-static-semantics.md)；
-- full B HIR/name/prelude contract：[`STEP-0022`](./steps/STEP-0022-full-hir-name-prelude-contract.md)、[`review report`](./reports/full-hir-name-prelude-v0.md)；
-- core/nominal type checker：[`STEP-0023`](./steps/STEP-0023-core-nominal-types.md)、[`review report`](./reports/core-nominal-types-v0.md)；
-- match/Result control flow：[`STEP-0024`](./steps/STEP-0024-match-result-control-flow.md)、[`review report`](./reports/match-result-control-flow-v0.md)；
-- effects/capabilities/Component boundary：[`STEP-0025`](./steps/STEP-0025-effects-capabilities-component.md)、[`review report`](./reports/effects-capabilities-component-v0.md)；
-- resource/task/stream flow：[`STEP-0026`](./steps/STEP-0026-resources-async-streams.md)、[`review report`](./reports/resources-async-streams-v0.md)；
-- revision contract dataflow：[`STEP-0027`](./steps/STEP-0027-revision-contract-dataflow.md)、[`review report`](./reports/revision-contract-dataflow-v0.md)；
-- compiler Semantic Index/query：[`STEP-0028`](./steps/STEP-0028-compiler-semantic-index.md)、[`review report`](./reports/compiler-semantic-index-v0.md)；
-- semantic CLI、quality baseline 与 M2 GO：[`STEP-0029`](./steps/STEP-0029-semantic-cli-fuzz-m2-exit.md)、[`review report`](./reports/semantic-cli-fuzz-performance-v0.md)、[`M2 exit audit`](./reports/m2-exit-audit.md)；
-- STEP-0030–0037 IR/Component 执行计划：[`M3 Sico IR and Component`](./plans/M3-sico-ir-component.md)；
-- typed Sico IR contract/verifier：[`STEP-0030`](./steps/STEP-0030-typed-sico-ir-contract-verifier.md)、[`RFC-0008`](./rfc/RFC-0008-typed-sico-ir-contract-v0.md)、[`review report`](./reports/typed-sico-ir-contract-v0.md)；
-- core lowering/evaluation order：[`STEP-0031`](./steps/STEP-0031-core-lowering-evaluation-order.md)、[`RFC-0009`](./rfc/RFC-0009-core-lowering-evaluation-order-v0.md)、[`review report`](./reports/core-lowering-evaluation-order-v0.md)；
-- effect/resource/revision IR flow：[`STEP-0032`](./steps/STEP-0032-effect-resource-revision-flow.md)、[`RFC-0010`](./rfc/RFC-0010-effect-resource-revision-ir-flow-v0.md)、[`review report`](./reports/effect-resource-revision-ir-flow-v0.md)；
-- deterministic Core Wasm backend：[`STEP-0033`](./steps/STEP-0033-deterministic-core-wasm-backend.md)、[`RFC-0011`](./rfc/RFC-0011-deterministic-core-wasm-backend-v0.md)、[`review report`](./reports/deterministic-core-wasm-backend-v0.md)；
-- Component/WIT boundary：[`STEP-0034`](./steps/STEP-0034-component-wit-boundary.md)、[`RFC-0012`](./rfc/RFC-0012-component-wit-boundary-v0.md)、[`review report`](./reports/component-wit-boundary-v0.md)；
-- async/task/stream backend contract：[`STEP-0035`](./steps/STEP-0035-async-task-stream-backend.md)、[`RFC-0013`](./rfc/RFC-0013-async-backend-support-v0.md)、[`review report`](./reports/async-task-stream-backend-v0.md)；
-- minimal end-to-end CLI：[`STEP-0036`](./steps/STEP-0036-minimal-end-to-end-cli.md)、[`RFC-0014`](./rfc/RFC-0014-minimal-build-run-cli-v0.md)、[`review report`](./reports/minimal-build-run-cli-v0.md)；
-- M3 quality/exit GO 与 M4 execution plan：[`STEP-0037`](./steps/STEP-0037-m3-quality-exit-audit.md)、[`M3 exit audit`](./reports/m3-exit-audit.md)、[`M4 plan`](./plans/M4-sapp-runtime.md)；
-- `.sapp` format/builder/trust/capability/storage/limits：[`STEP-0038–0043`](./steps/README.md)、[`RFC-0015–0018`](./rfc/README.md)、[`ADR-0003`](./adr/ADR-0003-isolated-storage-wasi-host-v0.md)；
-- package CLI/cache 与 M4 GO：[`STEP-0044`](./steps/STEP-0044-package-cli-source-cache.md)、[`STEP-0045`](./steps/STEP-0045-m4-security-quality-exit.md)、[`M4 exit audit`](./reports/m4-exit-audit.md)；
-- STEP-0046–0053 Desktop Host execution plan：[`M5 plan`](./plans/M5-desktop-host.md)；
-- 长期自治执行目标：[`AGENT_GOAL.md`](../AGENT_GOAL.md)。
-
-## 5. Incomplete M0 work
-
-无。真实 AI、Android、Future/Stream Runtime 与 proposed RFC 接受条件已登记为后续/外部证据，不是 M0 完成声明。
-
-## 6. Blockers
-
-M6 当前被外部 runner 阻塞：本机没有已授权 Android SDK/NDK、ADB、x86_64 emulator/AVD 或 arm64 device。仓库也尚无可构建 Gradle Android Host、`HostActivity`、JNI `cdylib` 或 APK。用户接受许可并提供 runner 后，仍需先补齐这些实现，不能直接把 cross-check 视为 Runtime evidence。
-
-2026-07-16 复查还确认当前 stable Rust 1.97.0 未安装 Android targets；仓库固定的 version-named toolchain 未单独安装，但同版本 stable toolchain 可用于平台无关工作。Harmony 没有 SDK、DevEco、仓库计划或实现；当前状态是 deferred scope，而不是已完成或已验证的目标。
-
-真实 AI API 批量评测仍需要模型凭据和成本授权；协议和离线工具已经完成，因此该条件不阻塞 STEP-0015/M1。没有真实调用前不产生模型分数。
-
-## 7. Risks
-
-- B frontend 与确定性 fuzz/limit 已完成，但 coverage-guided 长期 fuzz 和跨平台性能仍是后续质量工作；
-- `Int`/Decimal 记录已通过 Rust 原型和真实 Component 往返，但 RFC-0003 仍待非 Windows 重现与稳定限额诊断分类；contract invariant 和 Result 表层写法仍是草案；
-- STEP-0023–0029 已有真实 checker/index/CLI；仍无真实模型实测；
-- WIT 0.253 已真实往返 resource、数值记录、`async func`、`future<T>` 与 `stream<T>`；M9 compiler 已实现 parallelism-1 sequential Task scope 与 typed cancellation edge，真正并行 scheduler、first-class Future/Stream 和 task collection 仍保持专用 refusal；
-- Core Wasm、compiler-generated Component 与同步 scalar CLI 已由独立 engine/selected Wasmtime 执行；一般 aggregate/import adapter、package capability host 与 sandbox 留在 M4；
-- Wasmtime Android aarch64/x86_64 仍是 Tier 3；Pulley/真机/JNI/商店政策只有 M0 选择，尚无仓库实测；
-- E1xxx 与 catalog-mapped E2–E7 已有真实 compiler code、跨度、bounded cascade 与 CLI text/JSON；
-- 语义查询已有 compiler producer 与五类直接查询；跨包/IR facts、accuracy/latency 和真实模型收益仍未测量。
-- M10 DAP/debug 已把 runner 固定到 Wasmtime 47.0.2（unaligned debug-frame reads 修复）；未来引擎升级必须重跑 exact DAP 与 mapping 证据，process-global console 测试保持串行；
-- M10 非 SLA cold/warm launch 目标未达（P95 691.2816/138.9047 ms），已记录为待更多主机采样，不构成 correctness failure。
-
-## 8. Next step
-
-下一项执行 M12 STEP-0126：在 WSL2 Ubuntu-24.04 上重跑 sico-http-provider 全部语料与 runner http2 语料（Linux x64 native），随后 STEP-0127 复审 M12 exit gates（gate 7 pooling/retry 已由 STEP-0125 关闭）并发出 M12 完整 GO/NO-GO。实现期间不得改变 RFC-0037 冻结的 authority/TLS/framing/redirect/secret 语义与 STEP-0125 的 typed-error 边界。公网 rollout、真实 pilot/model 与移动平台仍服从各自外部 gate；源码层 http@0.2.0 import emission 属于 M14 应用就绪语言基线。
+M22（按 2026-11-28 修剪后主线）：W4 对账轴已由 **STEP-0667 收口**（`zero = 0`、`structural = 0`、build 语料基线对齐 193 且 `matches_frozen=True`），主线下一项为优先接入 `sico-ir::binary` 紧凑二进制 IR 传输（解除 8 MiB 通道墙）；同时须先收口 `selfhost_compiler.rs` 的 51 条测试失败（见 [STEP-0667 §5.1](./steps/STEP-0667-m22-w4-reconciliation-closure-and-corpus-baseline-193.md)，尺寸 pin 刷新属合同变更须 owner 裁决）；随后按 `selfhost/` 自身源码需求推进 W5 最小自编译子集，最终闭合 `B == C` 不动点、`.sapp` 信任链与门 4 预算实测。七门全部满足前 M22 overall 不得改 GO。GUI 格式转换器为外部 `PRJ-0001`（`案例项目/gui-converter/`），非仓库里程碑项。
