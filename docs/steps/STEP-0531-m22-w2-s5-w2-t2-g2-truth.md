@@ -3,7 +3,7 @@
 > - status: **本机实测绿（随本片提交并推送；独立 CI 裁决待下一批回填）**
 > - date: 2026-10-24
 > - owners: autonomous-agent
-> - depends: [STEP-0529](./STEP-0529-m22-w2-s5-w2-t2-frontend-knife.md)（**T2-g1 前端刀 F**）、[STEP-0530](./STEP-0530-m22-w2-s5-w2-t2-codegen-knife.md)（**T2-c1 codegen 刀 C**）、[STEP-0525](./STEP-0525-m22-w2-s5-w2-t1-call-arg-nested-call.md)（**T1 族 G-f2 刀**：嵌套调用实参的既有先例）、[STEP-0528](./STEP-0528-m22-w2-s5-w2-t2-text-length-truth.md)（本族拍 1 的方法学先例）
+> - depends: [STEP-0529](./STEP-0529-m22-w2-s5-w2-t2-frontend-knife.md)（**T2-g1 前端刀 F**）、[STEP-0530](./STEP-0530-m22-w2-s5-w2-t2-codegen-knife.md)（**T2-c1 codegen 刀 C**）、[STEP-0525](./STEP-0525-m22-w2-s5-w2-t1-gf2-nested-call-argument.md)（**T1 族 G-f2 刀**：嵌套调用实参的既有先例）、[STEP-0528](./STEP-0528-m22-w2-s5-w2-t2-text-length-truth.md)（本族拍 1 的方法学先例）
 > - gate: **不推进任何出口门** —— 本片是 **T2-g2 的真值测量片（truth slice）**，**guest 生产代码零改动**、**oracle 生产代码零改动** ⇒ **不包装为特性支持**
 > - numbering: **STEP-0531**（取号前已核对 `docs/steps/`：最大号 0530；*0531 未被占用*；M24 轨 STEP-0330–0337、M23 轨 0489/0490，均不冲突）
 > - 产物: [支持面登记表 §3.2](../reports/m22-support-surface-t2-text-length.md#32-t2-g2-的实测真值step-0531实现未做)

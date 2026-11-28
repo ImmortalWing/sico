@@ -3,7 +3,7 @@
 > - status: **本机实测绿（随本片提交并推送；独立 CI 裁决待下一批回填）**
 > - date: 2026-10-24
 > - owners: autonomous-agent
-> - depends: [STEP-0528](./STEP-0528-m22-w2-s5-w2-t2-text-length-truth.md)（上一片 · **T2 拍 1 真值测量**）、[STEP-0529](./STEP-0529-m22-w2-s5-w2-t2-frontend-knife.md)（上一片 · **T2 拍 2 前端刀 F**）、[STEP-0517](./STEP-0517-m22-w2-s5-w2-t1-text-concat-truth.md)（T1 拍 1 的方法学先例）、[STEP-0525](./STEP-0525-m22-w2-s5-w2-t1-call-arg-nested-call.md)（G-f2 刀）
+> - depends: [STEP-0528](./STEP-0528-m22-w2-s5-w2-t2-text-length-truth.md)（上一片 · **T2 拍 1 真值测量**）、[STEP-0529](./STEP-0529-m22-w2-s5-w2-t2-frontend-knife.md)（上一片 · **T2 拍 2 前端刀 F**）、[STEP-0517](./STEP-0517-m22-w2-s5-w2-t1-text-concat-truth.md)（T1 拍 1 的方法学先例）、[STEP-0525](./STEP-0525-m22-w2-s5-w2-t1-gf2-nested-call-argument.md)（G-f2 刀）
 > - gate: **不推进任何出口门** —— W2 的**第 3 拍（codegen 刀 C）**，按计划 §3.3.5 的「每族四拍」模板执行；**oracle 生产代码（`crates/*`）零改动**
 > - numbering: **STEP-0530**（取号前已核对 `docs/steps/`：最大号 0529；*0530 未被占用*；M24 轨 STEP-0330–0337、M23 轨 0489/0490，均不冲突）
 > - 产物: [支持面登记表](../reports/m22-support-surface-t2-text-length.md)（D15 风格，**族仍未闭合**）

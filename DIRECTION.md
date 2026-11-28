@@ -1,7 +1,7 @@
 # Sico：方向与设计目标
 
 > 状态：方向草案（已确认部分）
-> 更新日期：2026-09-04（所有者确认 application-ready language → Web/UI 与 Native Automation 分轨 → vision/model packages → application pilots 的应用层节奏；见 §3.1）
+> 更新日期：2026-11-19（最近修订：owner 里程碑/外部项目治理边界，见 §2；正文另有 2026-09-04 应用层节奏确认——application-ready language → Web/UI 与 Native Automation 分轨 → vision/model packages → application pilots，见 §3.1）
 
 ## 1. 名称
 

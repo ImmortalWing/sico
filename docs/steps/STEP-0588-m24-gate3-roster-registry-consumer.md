@@ -3,7 +3,7 @@
 > - status: **实现切片 + fail-closed 半部完成；happy-path 消费证据被 runner 侧 table 限额阻塞（具名缺口登记，未移动 §3 gate 3）**
 > - phase: M24 §3 gate 3 / §8.3 确定性视觉包 roster（三包：image-match / image-grid / image-contour）；对应 STEP-0586 盘点 **I4**
 > - completed: 2026-11-07
-> - contracts: [`RFC-0043`](../rfc/RFC-0043-deterministic-vision-packages-v0.md) §Summary（结果由 [`Amendment A1`](../rfc/RFC-0043-amendment-A1-region-packed-bytes.md) 冻结、输入由 [`Amendment A2`](../rfc/RFC-0043-amendment-A2-bitmap-input-serialization.md) 冻结）、[`ADR-0019`](../adr/ADR-0019-rust-compiled-package-core-production-v0.md)、[`RFC-0041`](../rfc/RFC-0041-image-data-contract-v0.md)、[`RFC-0039`](../rfc/RFC-0039-package-consumer-bridge-v0.md) §2.3/§2.4（M7 registry 路径 / package consumer 桥）
+> - contracts: [`RFC-0043`](../rfc/RFC-0043-deterministic-vision-packages-v0.md) §Summary（结果由 [`Amendment A1`](../rfc/RFC-0043-amendment-A1-region-packed-bytes.md) 冻结、输入由 [`Amendment A2`](../rfc/RFC-0043-amendment-A2-bitmap-input-serialization.md) 冻结）、[`ADR-0019`](../adr/ADR-0019-rust-compiled-package-core-production-v0.md)、[`RFC-0041`](../rfc/RFC-0041-image-data-contract-v0.md)、[`RFC-0039`](../rfc/RFC-0039-source-modules-package-resolution-user-wit-v0.md) §2.3/§2.4（M7 registry 路径 / package consumer 桥）
 > - evidence: internal-fixture（package/Component 级）；**fail-closed 面 runtime-verified**（4/4 绿）；**happy-path 消费未被验证**（阻塞，见 §Blocker）；**不是**脚本级、**不是**试点级；与 corpora 半部（STEP-0335/0336/0337）**分开记录**
 > - pre-existing dirty worktree: `runner/sico-runner/src/lib.rs`、`crates/sico-ui-renderer-d2d/**` 等由**并行代理**修改（STEP-0587 / 窗口壳与 D2D），本片**未触碰**；本片只新增 `runner/sico-runner/tests/package_roster_consumer.rs` 与 `docs/steps/STEP-0588-*.md`
 

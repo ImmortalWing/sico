@@ -66,7 +66,7 @@ STEP-0561 W4 verdict parity 发现 1 项 `lowered`（越权接受）：
 | `…step0526_codegen_functions_byte_exactly` | `cgs_function_instr_hex …`（CALL-SHAPE） | **既有红** |
 | `sico_compiler_reproduces_the_frozen_match_site_ledger` | `MS-225: the frozen site line no longer holds the match head` | **本修复引入的 ledger 行移位**（见 §4.3） |
 
-**4 个 CALL-SHAPE 既有红判定（实证）**：换回 HEAD 版 `parser.sico`（`git show HEAD:… > parser.sico`）→ 强制重编译测试二进制（`selfhost_compiler.rs:23` 的 `include_str!` 烘焙 `parser.sico`；重建二进制 mtime 21:03，`record_missing_field_name`（本修复新增函数名）在二进制中 0 次 ⇒ 确认烘焙 HEAD 版）→ 重跑 5 测试 ⇒ 4 个 CALL-SHAPE 测试**仍 FAILED** ⇒ **既有红**（HEAD 版同样失败，非本修复回归）。逻辑一致：本修复 diff 只新增 `CONSTRUCT-FIELD` 拒绝路径（0 处 `CALL-SHAPE`、0 删除），且若新检查触发，错误码是 `CONSTRUCT-FIELD` 而非 `CALL-SHAPE`。**后续收窄（[`STEP-0559`](./steps/STEP-0559-m22-w2-callshape-u64-list-get-frontend-gap.md)）**：其中 `step0519`/`step0520`（`cgs_value_ty`/`cgs_value_slot`）的根因已收窄为「guest 前端无法 materialize + match `sico.list.get[U64]` 的 `Result[U64,_]`」（前端能力缺口，非语法重塑可修），维持既有红；`step0507`/`step0526` 待同法收窄。
+**4 个 CALL-SHAPE 既有红判定（实证）**：换回 HEAD 版 `parser.sico`（`git show HEAD:… > parser.sico`）→ 强制重编译测试二进制（`selfhost_compiler.rs:23` 的 `include_str!` 烘焙 `parser.sico`；重建二进制 mtime 21:03，`record_missing_field_name`（本修复新增函数名）在二进制中 0 次 ⇒ 确认烘焙 HEAD 版）→ 重跑 5 测试 ⇒ 4 个 CALL-SHAPE 测试**仍 FAILED** ⇒ **既有红**（HEAD 版同样失败，非本修复回归）。逻辑一致：本修复 diff 只新增 `CONSTRUCT-FIELD` 拒绝路径（0 处 `CALL-SHAPE`、0 删除），且若新检查触发，错误码是 `CONSTRUCT-FIELD` 而非 `CALL-SHAPE`。**后续收窄（[`STEP-0559`](../steps/STEP-0559-m22-w2-callshape-u64-list-get-frontend-gap.md)）**：其中 `step0519`/`step0520`（`cgs_value_ty`/`cgs_value_slot`）的根因已收窄为「guest 前端无法 materialize + match `sico.list.get[U64]` 的 `Result[U64,_]`」（前端能力缺口，非语法重塑可修），维持既有红；`step0507`/`step0526` 待同法收窄。
 
 ### 4.3 MS-225 ledger（本修复的行移位后果 → 已收口）
 

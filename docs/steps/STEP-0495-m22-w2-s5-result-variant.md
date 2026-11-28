@@ -193,4 +193,4 @@ STEP-0488 缺口表的前端三项已全部闭合，缺口表**只剩 IR 摄取�
 2. **run 体发射**：把 `run` 函数的 IR（投影 / 构造 / 变体）发射成 Component 的 run 体，接上 STEP-0487 的 `--emit-component-hex` 骨架。
 3. 之后才是 **37 语料 → formatter → 全源 → ADR-0015 `A == B == C` + `.sapp`** 的 canary 阶梯。
 
-> 提醒（承接 [STEP-0491](./STEP-0491-m22-w2-s5-record-field-projection.md) §4、STEP-0494 §5 与 [`../handoff-m22.md`](../handoff-m22.md) §4/§5）：guest 前端的**形状前沿**与**语法/语义纪律**（返回类型必须写 `returns X:`；同函数内 `let` 不可重名；match 分支绑定与 `let` 单元共用命名空间；token 计数边界）共同构成"新代码必须能被 guest 自己降低"的全部已知约束。
+> 提醒（承接 [STEP-0491](./STEP-0491-m22-w2-s5-frontend-record-field-projection.md) §4、STEP-0494 §5 与 [`../handoff-m22.md`](../handoff-m22.md) §4/§5）：guest 前端的**形状前沿**与**语法/语义纪律**（返回类型必须写 `returns X:`；同函数内 `let` 不可重名；match 分支绑定与 `let` 单元共用命名空间；token 计数边界）共同构成"新代码必须能被 guest 自己降低"的全部已知约束。

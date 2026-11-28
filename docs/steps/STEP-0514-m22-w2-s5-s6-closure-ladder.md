@@ -89,7 +89,7 @@
 |---|---|---|
 | 规划合同 | `.\tools\validate-step-0124.ps1` | `STEP_0124_OK`（计划保留 `Entry gate` / `Non-goals` / `Exit gates` 与 `no STEP numbers reserved`；门 5 ADR-0015 行未动） |
 | 空白纪律 | `git diff --check` | 净 |
-| 合同修订 | [ADR-0016 A1](../adr/ADR-0016-selfhost-soa-compilation-unit-v0.md) + [STEP-0486 §2.4 对齐注记](../../steps/STEP-0486-m22-w2-s5-codegen-wave.md) | 决策 6 组件级 canary 次序 = `formatter 组件级 → 37 语料组件级 → bundle 组件级 → harness`；原句保留可追溯 |
+| 合同修订 | [ADR-0016 A1](../adr/ADR-0016-selfhost-soa-compilation-unit-v0.md) + [STEP-0486 §2.4 对齐注记](../steps/STEP-0486-m22-w2-s5-codegen-wave.md) | 决策 6 组件级 canary 次序 = `formatter 组件级 → 37 语料组件级 → bundle 组件级 → harness`；原句保留可追溯 |
 | 组件分段基线 | 解析 `target/tmp/step0506/compiler.component.wasm` | 1,024,613 B；core 1,024,161 / code 1,003,250 / data 16,487 / type 3,685 |
 | 内建族统计 | `selfhost/*.sico` 全文 `sico.<ns>.<fn>` 统计 | 20 族，`text.concat` 2,882 次最多 |
 | 语料分布 | `selfhost/script-build-corpus-v0.json` | 37 accepted / 178 refused；LEXICAL 116 / SCRIPT_ABI 28 / 散码 34 |

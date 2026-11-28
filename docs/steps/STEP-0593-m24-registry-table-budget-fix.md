@@ -3,7 +3,7 @@
 > - status: **实现 + 验证完成；gate 3 registry 消费半部（STEP-0588 ②）证据闭合；§3 gate 3 聚合裁决仍属出口审计，不翻转**
 > - phase: M24 §3 gate 3 / §8.3 确定性视觉包 roster（三包：image-match / image-grid / image-contour）与 `image-codec@1`（M24 #2）；解除 STEP-0588 §Blocker
 > - completed: 2026-11-07
-> - contracts: [`RFC-0043`](../rfc/RFC-0043-deterministic-vision-packages-v0.md) §Summary（[A1](../rfc/RFC-0043-amendment-A1-region-packed-bytes.md)/[A2](../rfc/RFC-0043-amendment-A2-bitmap-input-serialization.md)）、[`ADR-0019`](../adr/ADR-0019-rust-compiled-package-core-production-v0.md)、[`RFC-0039`](../rfc/RFC-0039-package-consumer-bridge-v0.md) §2.3/§2.4（M7 registry 路径）、[`RFC-0050`](../rfc/RFC-0050-image-codec-package-v0.md)（image-codec@1）
+> - contracts: [`RFC-0043`](../rfc/RFC-0043-deterministic-vision-packages-v0.md) §Summary（[A1](../rfc/RFC-0043-amendment-A1-region-packed-bytes.md)/[A2](../rfc/RFC-0043-amendment-A2-bitmap-input-serialization.md)）、[`ADR-0019`](../adr/ADR-0019-rust-compiled-package-core-production-v0.md)、[`RFC-0039`](../rfc/RFC-0039-source-modules-package-resolution-user-wit-v0.md) §2.3/§2.4（M7 registry 路径）、[`RFC-0050`](../rfc/RFC-0050-image-codec-jpeg-png-v0.md)（image-codec@1）
 > - evidence: ① runner 限额语义 = **contract-verified**（wasmtime 47.0.2 源码 `bump_resource_counts`/`limit_new`）；② registry 消费 = **internal-fixture**（package/Component 级）且 **runtime-verified**（11/11 在已执行 runner 上逐字节断言）；③ 包核 table 计数 = **internal-fixture**（四份 core `.wasm` 二进制解析）；**不是**脚本级、**不是**试点级
 > - pre-existing dirty worktree: `runner/sico-runner/src/lib.rs`、`crates/sico-ui-renderer-d2d/**`、`crates/sico-package/**` 等由**并行代理**修改（STEP-0587 / STEP-0592 D2D 布局 / 包侧改动）；本片**只**在 `lib.rs` 限额段做精确 Edit，未触碰任何并发文件，未触碰冻结语料与 digest-pinned core `.wasm`
 

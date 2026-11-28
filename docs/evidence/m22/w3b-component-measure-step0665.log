@@ -1,0 +1,61 @@
+   Compiling sico-runner v0.1.0 (E:\github\sico\runner\sico-runner)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.21s
+     Running tests\selfhost_compiler.rs (E:/github/sico-target-msvc\debug\build\sico-runner/88eacfeab06b45cb\out\selfhost_compiler-88eacfeab06b45cb.exe)
+
+running 1 test
+test w3b_measure_accepted_corpus_component_parity ... W3B_MEASURED path=tests/end-to-end/bit-ops-bitboard.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=4276 guest=4276
+W3B_MEASURED path=tests/end-to-end/block-solver.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT frozen=frozen-drift rust=44848 guest=0
+W3B_MEASURED path=tests/end-to-end/capability-state-machine.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-GWPACK-OTHER frozen=frozen-drift rust=13397 guest=0
+W3B_MEASURED path=tests/end-to-end/checked-mul-div.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=7540 guest=7540
+W3B_MEASURED path=tests/end-to-end/control-flow-counter.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT frozen=frozen-drift rust=2276 guest=0
+W3B_MEASURED path=tests/end-to-end/error-propagation.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION frozen=frozen-drift rust=3062 guest=0
+W3B_MEASURED path=tests/end-to-end/for-loop-collections.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-SHAPE frozen=frozen-drift rust=4294 guest=0
+W3B_MEASURED path=tests/end-to-end/for-loop-i64.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=2755 guest=2755
+W3B_MEASURED path=tests/end-to-end/for-loop-words.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=2709 guest=2709
+W3B_MEASURED path=tests/end-to-end/infix-equality.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=2070 guest=2070
+W3B_MEASURED path=tests/end-to-end/list-i64-family.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=2405 guest=2405
+W3B_MEASURED path=tests/end-to-end/list-i64-sort.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=3332 guest=3332
+W3B_MEASURED path=tests/end-to-end/list-numeric.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-SHAPE frozen=frozen-drift rust=7409 guest=0
+W3B_MEASURED path=tests/end-to-end/map-keys-traversal.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE frozen=frozen-drift rust=8572 guest=0
+W3B_MEASURED path=tests/end-to-end/map-set-frequency.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE frozen=frozen-drift rust=6645 guest=0
+W3B_MEASURED path=tests/end-to-end/modules-report/main.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT frozen=frozen-drift rust=1581 guest=0
+W3B_MEASURED path=tests/end-to-end/prng-xorshift.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=4418 guest=4418
+W3B_MEASURED path=tests/end-to-end/record-basic.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=2017 guest=2017
+W3B_MEASURED path=tests/end-to-end/record-copy-on-write.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=1668 guest=1668
+W3B_MEASURED path=tests/end-to-end/record-list-field.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=2098 guest=2098
+W3B_MEASURED path=tests/end-to-end/record-list-of-records.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-TYPE frozen=frozen-drift rust=5932 guest=0
+W3B_MEASURED path=tests/end-to-end/record-nested.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=1877 guest=1877
+W3B_MEASURED path=tests/end-to-end/recursion-depth.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=2521 guest=2521
+W3B_MEASURED path=tests/end-to-end/recursion-unbounded.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=1300 guest=1300
+W3B_MEASURED path=tests/end-to-end/script-args-echo.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=1298 guest=1298
+W3B_MEASURED path=tests/end-to-end/script-echo.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=1043 guest=1043
+W3B_MEASURED path=tests/end-to-end/script-file-transform.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE frozen=frozen-drift rust=4034 guest=0
+W3B_MEASURED path=tests/end-to-end/script-fs-escape.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE frozen=frozen-drift rust=4039 guest=0
+W3B_MEASURED path=tests/end-to-end/script-http-request.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT frozen=frozen-drift rust=3384 guest=0
+W3B_MEASURED path=tests/end-to-end/script-http2-request.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CONSTRUCT-VALUE frozen=frozen-drift rust=3497 guest=0
+W3B_SOURCE_DRIFT path=tests/end-to-end/script-json-filter.sico frozen=43a4f01262450896204be38c40c3dbc87ab661db778db5f8b0696411d057eb8b current=ce4e745ce4b48d5103c7aa34c71c698f188567bc9f5c4ce7ea89bd98906cf647
+W3B_MEASURED path=tests/end-to-end/script-json-filter.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET frozen=frozen-drift rust=4062 guest=0
+W3B_MEASURED path=tests/end-to-end/script-reject.sico axis=component-equal-frozen-drift frozen=frozen-drift rust=1005 guest=1005
+W3B_MEASURED path=tests/end-to-end/script-stream-passthrough.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-STATEMENT frozen=frozen-drift rust=4424 guest=0
+W3B_MEASURED path=tests/end-to-end/script-stream-pump.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT frozen=frozen-drift rust=2445 guest=0
+W3B_MEASURED path=tests/end-to-end/script-stream-read-once.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT frozen=frozen-drift rust=2290 guest=0
+W3B_MEASURED path=tests/end-to-end/script-stream-use-after-close.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT frozen=frozen-drift rust=2561 guest=0
+W3B_MEASURED path=tests/end-to-end/script-task-cancelled.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION frozen=frozen-drift rust=1615 guest=0
+W3B_MEASURED path=tests/end-to-end/script-task-collect.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION frozen=frozen-drift rust=1750 guest=0
+W3B_MEASURED path=tests/end-to-end/script-task-pair.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION frozen=frozen-drift rust=1546 guest=0
+W3B_SOURCE_DRIFT path=tests/end-to-end/script-word-count.sico frozen=e18905d956eecdec05e423a9541c1cdf1f9c7d84b937549352cd99a54c2cb7f7 current=c6d0dd0e5153e5740e28bd69432b36c5bfc0231c986f74653e50f3cc8019b093
+W3B_MEASURED path=tests/end-to-end/script-word-count.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-TARGET,{"result":2,"ty":{"kind":"bytes"},"operation":{"op":"intrinsic","data":{"name":"sico.text.encode","arguments":[1]}},"range":{"start":572,"end":700}} frozen=frozen-drift rust=2375 guest=0
+W3B_MEASURED path=tests/end-to-end/stdlib-batch2.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT frozen=frozen-drift rust=9180 guest=0
+W3B_MEASURED path=tests/end-to-end/stream-transform.sico axis=guest-domain:invalid-input:ERR:E-SH-IR-EXPRESSION frozen=frozen-drift rust=6880 guest=0
+W3B_DONE accepted=42 measured=42 report=C:\Users\64473\AppData\Local\Temp\sico-m22-w3b\component-parity.json
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 8.98s
+
+W3B_PROBE_EXIT 0
+W3B_REPORT path=C:\Users\64473\AppData\Local\Temp\sico-m22-w3b\component-parity.json entries=42
+  source drift: 2
+  axis component-equal-frozen-drift: 17
+  axis guest-domain: 25
+  digest frozen-drift: 42
+W3B_NOT_CLOSED

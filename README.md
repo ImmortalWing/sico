@@ -127,7 +127,7 @@ sico-app run --allow-unsigned-dev hello.sapp
 
 ### 开发与项目概念
 
-- **里程碑 M0–M26** — 项目阶段。M0–M13 为语言基础（已完成），M14+ 为宿主/应用层。
+- **里程碑 M0–M26** — 项目阶段。M0–M13 为语言基础（已完成），M14+ 为宿主/应用层；2026-11-19 起，GUI 格式转换器、M26 PDF 工具等应用改用独立 `PRJ-xxxx` 编号（仓库外），不占里程碑序列。
 - **STEP-xxxx** — 单步执行记录，每步唯一编号；非平凡工作必须对应唯一 STEP 与可复现验证器。
 - **RFC** — Request for Comments，语言 / WIT / 诊断合同的提案与冻结。
 - **ADR** — Architecture Decision Record，跨组件 / 跨平台架构决策记录。

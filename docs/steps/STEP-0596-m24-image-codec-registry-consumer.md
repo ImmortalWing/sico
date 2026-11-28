@@ -3,7 +3,7 @@
 > - status: **实现 + 验证完成；`image-codec@1` 经 M7 registry 路径被真实 consumer 消费的注册缺口（STEP-0593「未在本片补断言」）已闭合；§3 gate 3 聚合裁决仍属出口审计，不翻转**
 > - phase: M24 §3 gate 3 / §8.4 转换引擎（`image-codec@1`，STEP-0331 的 registry 消费半部）；结案 STEP-0593 对 `image-codec@1`（STEP-0331）的「预期受益方，待后续片验证」登记
 > - completed: 2026-11-07
-> - contracts: [`RFC-0050`](../rfc/RFC-0050-image-codec-package-v0.md)（A1 扁平面）、[`ADR-0019`](../adr/ADR-0019-rust-compiled-package-core-production-v0.md)、[`RFC-0039`](../rfc/RFC-0039-package-consumer-bridge-v0.md) §2.3/§2.4（M7 registry 路径）、[`STEP-0593`](./STEP-0593-m24-registry-table-budget-fix.md)
+> - contracts: [`RFC-0050`](../rfc/RFC-0050-image-codec-jpeg-png-v0.md)（A1 扁平面）、[`ADR-0019`](../adr/ADR-0019-rust-compiled-package-core-production-v0.md)、[`RFC-0039`](../rfc/RFC-0039-source-modules-package-resolution-user-wit-v0.md) §2.3/§2.4（M7 registry 路径）、[`STEP-0593`](./STEP-0593-m24-registry-table-budget-fix.md)
 > - evidence: **internal-fixture**（package/Component 级）且 **runtime-verified**（8/8 在已执行 runner 上逐字节断言）；**零 compile**（包为预编译、digest-pinned Component，消费仅实例化）；**不是**脚本级、**不是**试点级
 > - pre-existing dirty worktree: `runner/sico-runner/src/lib.rs`、`runner/sico-runner/src/ui.rs`、`crates/sico-ui-renderer-d2d/**`、`crates/sico-package/**`、`selfhost/`、`guests/**` 等由**并行代理**修改（STEP-0587 / STEP-0592 D2D / STEP-0593 限额 / M22 轨）；本片**只**新建一个测试文件与一个 STEP 文档，未触碰任何并发文件，未触碰冻结语料与 digest-pinned core `.wasm`
 

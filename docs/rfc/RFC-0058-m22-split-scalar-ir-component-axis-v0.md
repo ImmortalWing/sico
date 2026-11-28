@@ -1,6 +1,6 @@
 # RFC-0058: M22 拆小 `parser.sico:scalar_ir` 以闭合组件轴 v0
 
-> - status: proposed
+> - status: deferred (2026-11-28, owner-approved M22 path pruning: match-site ledger returns to diagnostic/localization tool; 25 scalar_ir sites remain covered by whole-file IR pin and R.6 oracle panic is not prioritized)
 > - date: 2026-11-20
 > - authors: autonomous-agent
 > - target language/platform version: draft
@@ -181,4 +181,4 @@ Track A 验证需要绿色 `selfhost_compiler` 基线。顺序重跑（`--test-t
 - [`m22-fuel-wall-decision-brief-2026-11-19`](../reports/m22-fuel-wall-decision-brief-2026-11-19.md)（owner 裁决依据）
 - [`ADR-0016`](../adr/ADR-0016-selfhost-soa-compilation-unit-v0.md)（`scalar_ir` 单一 lowering 模块边界）
 - [`ADR-0015`](../adr/ADR-0015-compiler-bootstrap-closure-v0.md)（`A == B == C` 合同，本 RFC 不弱化）
-- M22 计划 §10.1.4（燃料墙归因与 D-B/D-A 裁决）
+- AGENTS §10 归档「原 §10.1.4」（燃料墙归因与 D-B/D-A 裁决），见 [`docs/reports/m22-agents-addenda-archive.md`](../reports/m22-agents-addenda-archive.md)

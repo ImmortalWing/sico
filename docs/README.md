@@ -45,6 +45,11 @@
 - [架构决策 ADR](./adr/README.md)
 - [语言与接口 RFC](./rfc/README.md)
 - [实验与验证报告](./reports/README.md)
+- [M22 燃料敏感性等验证证据](./evidence/m22/README.md)
+
+## Historical ledgers
+
+- [历史台账目录（STATUS / ROADMAP / M22 plan 迁出原文，逐字保留）](./ledger/README.md)
 
 ## Templates
 

@@ -3,7 +3,7 @@
 > - 状态: **片 0–3 已实现并验证（本机，未 commit/push、不翻门）**；STEP 号 `0640` 已按共享序列确认（最高现存文件 STEP-0639，handoff 无冲突）。执行记录见 [`docs/steps/STEP-0640`](../steps/STEP-0640-sapp-double-click-runner.md)。
 > - 日期: 2026-11-20
 > - 阶段: **M5 shell-flow closure**（M5 Desktop Host 的未真正达成子项；不属 M22，不属 `sico案例程序` 外部 PRJ 序列）
-> - 关联: [`ADR-0004`](../adr/ADR-0004-desktop-host-identity-lifecycle-platform-v0.md)、[`STEP-0048`](./STEP-0048-permission-records.md)、[`STEP-0051`](./STEP-0051-windows-desktop-host-integration.md)、[`M5 计划`](../plans/M5-desktop-host.md)、[`RELEASING.md`](../development/RELEASING.md)
+> - 关联: [`ADR-0004`](../adr/ADR-0004-desktop-host-identity-lifecycle-platform-v0.md)、[`STEP-0048`](../steps/STEP-0048-permission-records.md)、[`STEP-0051`](../steps/STEP-0051-windows-desktop-host-integration.md)、[`M5 计划`](../plans/M5-desktop-host.md)、[`RELEASING.md`](../development/RELEASING.md)
 > - 触发: 本机实测发现 `.sapp` 文件关联已写入 HKCU，但 Explorer 双击实际发出的裸 `open "%1"` 因缺 `--store`/`--trusted-key`/`--runtime` 而失败（exit 2）
 
 ## 1. 问题

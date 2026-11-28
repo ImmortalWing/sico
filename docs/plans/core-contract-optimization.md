@@ -72,6 +72,8 @@
 - 不静默修改冻结 manifest；
 - 现有严格门不会因报告拆分被洗绿。
 
+实施结果（[STEP-0661](../steps/STEP-0661-m22-w3b-independent-semantic-parity-report.md)，2026-11-28）：新增 `sico.m22.w3b-semantic-parity.v1` 报告与版本化验证器，对 42 条 accepted 分别记录 guest/Rust 组件字节轴、两侧独立 validator、Rust/v0 frozen drift，以及三个相同有界输入下的真实 typed `RunOutcome`。Rust validator 42/42 accepted；guest 13/42 可发射且 validator accepted；已执行语义 case 39/39 equal；29 条 guest 拒绝与 42 条 frozen drift 显式保留，严格 v0 仍 0/42。旧冻结报告与判据未改。仍未完成：ADR-0015 的 `B == C` / 跨实现语义等价修订，以及授权 fs/HTTP/stream/task 全量 E2E；不得把本片通用 default-deny 探针称为完整 E2E 或门翻转。
+
 ### Phase 3：Script 可增长内存合同
 
 范围：

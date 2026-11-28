@@ -120,6 +120,6 @@ Zero grammar growth: the source imports the host `path-picker` surface the same 
 3. `poll_event`'s source-side representation (returns `option<ui-event>` variant) was the other
    §8.6.1 residual — **resolved 2026-11-04 as Option A** (flatten to `List[Text]`,
    zero-grammar-growth); see the
-   [`poll-event decision memo`](./poll-event-source-representation-decision-memo.md).
+   `poll-event decision memo`（未单独落盘，结论见本 RFC 正文）.
 4. Cross-platform dialog behaviour (native vs. headless) follows the ADR-0018 adapter model;
    headless/evidence-host behaviour is not specified by this RFC.
