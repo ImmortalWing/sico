@@ -12111,6 +12111,226 @@ function straight_text_length_packed(words: List[Text], src: Bytes, name_idx: U6
   end match
 end function
 
+// STEP-0671: the straight machines' general `sico.<mod>.<name>` intrinsic
+// packer with one or two arguments, mirroring `straight_text_length_packed`'s
+// argument grammar (nested call first, then parameter, cell, string literal)
+// and its five-field pack layout `total \n result \n kind \n pieces \n
+// intrinsic`. The per-argument kind checks stay strict so a wrong-type
+// argument keeps its typed refusal instead of silently lowering.
+function straight_intrinsic_call_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, line_end: U64, expr_start: U64, line_end_offset: U64, mode: Text, local_names: List[Text], local_kinds: List[Text], local_values: List[U64], parameter_count: U64, base: U64, sicp_result_kind: Text, sicp_intrinsic: Text, sicp_arg_kinds: List[Text]) returns Text:
+  let sicp_words_len = sico.list.length(words)
+  let sicp_open = next_index(next_index(next_index(next_index(next_index(receiver_idx, sicp_words_len), sicp_words_len), sicp_words_len), sicp_words_len), sicp_words_len)
+  if is_word(word_at(words, sicp_open), "("):
+    let sicp_open_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let sicp_close = matching_close(words, sicp_open, line_end)
+  if U64.equal(next_index(sicp_close, sicp_words_len), line_end):
+    let sicp_tail_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let sicp_arg_kinds_len = sico.list.length(sicp_arg_kinds)
+  let sicp_first_from = next_index(sicp_open, sicp_words_len)
+  if U64.equal(sicp_arg_kinds_len, U64.literal(1)):
+    let sicp_probe = sicp_first_from
+    let sicp_probe_depth = U64.literal(0)
+    while U64.less_than(sicp_probe, sicp_close):
+      if is_word(word_at(words, sicp_probe), "("):
+        set sicp_probe_depth = next_index(sicp_probe_depth, sicp_words_len)
+      else:
+        if is_word(word_at(words, sicp_probe), ")"):
+          match U64.checked_sub(sicp_probe_depth, U64.literal(1)):
+            case ok(next):
+              set sicp_probe_depth = next
+            case error(_):
+              return "ERR:E-SH-IR-RANGE"
+          end match
+        else:
+          if is_word(word_at(words, sicp_probe), ","):
+            if U64.equal(sicp_probe_depth, U64.literal(0)):
+              return "ERR:E-SH-IR-CALL-SHAPE"
+            end if
+          end if
+        end if
+      end if
+      set sicp_probe = next_index(sicp_probe, sicp_words_len)
+    end while
+  end if
+  let sicp_scan = sicp_first_from
+  let sicp_depth = U64.literal(0)
+  let sicp_comma = sicp_words_len
+  while U64.less_than(sicp_scan, sicp_close):
+    if is_word(word_at(words, sicp_scan), "("):
+      match U64.checked_add(sicp_depth, U64.literal(1)):
+        case ok(next):
+          set sicp_depth = next
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+    else:
+      if is_word(word_at(words, sicp_scan), ")"):
+        match U64.checked_sub(sicp_depth, U64.literal(1)):
+          case ok(next):
+            set sicp_depth = next
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+      else:
+        if is_word(word_at(words, sicp_scan), ","):
+          if U64.equal(sicp_depth, U64.literal(0)):
+            set sicp_comma = sicp_scan
+            set sicp_scan = sicp_close
+          end if
+        end if
+      end if
+    end if
+    set sicp_scan = next_index(sicp_scan, sicp_words_len)
+  end while
+  let sicp_pieces = ""
+  let sicp_cursor = base
+  let sicp_args = "["
+  let sicp_arg_idx = U64.literal(0)
+  let sicp_arg_from = sicp_first_from
+  while U64.less_than(sicp_arg_idx, sicp_arg_kinds_len):
+    let sicp_arg_to = sicp_close
+    if U64.less_than(sicp_comma, sicp_words_len):
+      if U64.equal(sicp_arg_idx, U64.literal(0)):
+        set sicp_arg_to = sicp_comma
+      end if
+    else:
+      if U64.equal(sicp_arg_idx, U64.literal(1)):
+        return "ERR:E-SH-IR-CALL-ARGUMENT"
+      end if
+    end if
+    let sicp_kind = word_at(sicp_arg_kinds, sicp_arg_idx)
+    let sicp_nested_pack = nested_text_call_packed(words, src, name_idx, expr_start, receiver_idx, sicp_arg_from, sicp_arg_to, parameter_count, sicp_cursor, sicp_kind, local_names, local_kinds, local_values)
+    let sicp_nested_len = sico.text.length(sicp_nested_pack)
+    let sicp_value = sicp_cursor
+    let sicp_advance = U64.literal(0)
+    let sicp_piece = ""
+    if U64.less_than(U64.literal(0), sicp_nested_len):
+      if sico.text.starts_with(sicp_nested_pack, "ERR:"):
+        return sicp_nested_pack
+      end if
+      let sicp_nested_parts = sico.text.split_lines(sicp_nested_pack)
+      let sicp_nested_count = gw_decimal_value(word_at(sicp_nested_parts, U64.literal(0)))
+      set sicp_value = gw_decimal_value(word_at(sicp_nested_parts, U64.literal(1)))
+      set sicp_piece = word_at(sicp_nested_parts, U64.literal(3))
+      set sicp_advance = sicp_nested_count
+    else:
+      if is_word(word_at(words, sicp_arg_from), ","):
+        return "ERR:E-SH-IR-CALL-ARGUMENT"
+      end if
+      if is_word(word_at(words, sicp_arg_from), ")"):
+        return "ERR:E-SH-IR-CALL-ARGUMENT"
+      end if
+      let sicp_next_tok = next_index(sicp_arg_from, sicp_words_len)
+      if is_word(word_at(words, sicp_next_tok), ","):
+        let sicp_atom_ok = I64.literal(1)
+      else:
+        if is_word(word_at(words, sicp_next_tok), ")"):
+          let sicp_atom_ok2 = I64.literal(1)
+        else:
+          return "ERR:E-SH-IR-CALL-ARGUMENT"
+        end if
+      end if
+      let sicp_atom = word_at(words, sicp_arg_from)
+      let sicp_param = binding_parameter_index(words, name_idx, sicp_atom)
+      if U64.less_than(sicp_param, parameter_count):
+        if is_word(binding_parameter_kind(words, name_idx, sicp_atom), sicp_kind):
+          set sicp_value = sicp_param
+        else:
+          return "ERR:E-SH-IR-CALL-TYPE"
+        end if
+      else:
+        let sicp_local = local_binding_index(local_names, sicp_atom)
+        let sicp_locals_len = sico.list.length(local_names)
+        if U64.less_than(sicp_local, sicp_locals_len):
+          if is_word(word_at(local_kinds, sicp_local), sicp_kind):
+            if is_word(mode, "cell"):
+              let sicp_off = word_span_offset(words, src, expr_start, receiver_idx, sicp_arg_from)
+              let sicp_off_end = sicp_off
+              match U64.checked_add(sicp_off, sico.bytes.length(sico.text.encode(sicp_atom))):
+                case ok(sicp_atom_end):
+                  set sicp_off_end = sicp_atom_end
+                case error(_):
+                  return "ERR:E-SH-IR-RANGE"
+              end match
+              set sicp_piece = read_local_instruction_json(sicp_cursor, sicp_kind, u64_list_at(local_values, sicp_local, U64.literal(0)), sicp_off, sicp_off_end)
+              set sicp_value = sicp_cursor
+              set sicp_advance = U64.literal(1)
+            else:
+              set sicp_value = u64_list_at(local_values, sicp_local, sicp_cursor)
+            end if
+          else:
+            return "ERR:E-SH-IR-CALL-TYPE"
+          end if
+        else:
+          if is_word(sicp_kind, "string"):
+            if is_string_token(sicp_atom):
+              let sicp_lit_off = word_span_offset(words, src, expr_start, receiver_idx, sicp_arg_from)
+              let sicp_lit_end = sicp_lit_off
+              match U64.checked_add(sicp_lit_off, sico.bytes.length(sico.text.encode(sicp_atom))):
+                case ok(sicp_after_lit):
+                  set sicp_lit_end = sicp_after_lit
+                case error(_):
+                  return "ERR:E-SH-IR-RANGE"
+              end match
+              set sicp_piece = scalar_const_instruction_json(sicp_cursor, "string", json_string_token(sicp_atom), sicp_lit_off, sicp_lit_end)
+              set sicp_value = sicp_cursor
+              set sicp_advance = U64.literal(1)
+            else:
+              return "ERR:E-SH-IR-CALL-ARGUMENT"
+            end if
+          else:
+            return "ERR:E-SH-IR-CALL-ARGUMENT"
+          end if
+        end if
+      end if
+    end if
+    if U64.less_than(U64.literal(0), sicp_arg_idx):
+      set sicp_args = sico.text.concat(sicp_args, ",")
+    end if
+    set sicp_args = sico.text.concat(sicp_args, sico.u64.to_text(sicp_value))
+    match U64.checked_add(sicp_cursor, sicp_advance):
+      case ok(next):
+        set sicp_cursor = next
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    if U64.less_than(U64.literal(0), sico.text.length(sicp_piece)):
+      if U64.less_than(U64.literal(0), sico.text.length(sicp_pieces)):
+        set sicp_pieces = sico.text.concat(sicp_pieces, ",")
+      end if
+      set sicp_pieces = sico.text.concat(sicp_pieces, sicp_piece)
+    end if
+    set sicp_arg_from = next_index(sicp_arg_to, sicp_words_len)
+    set sicp_arg_idx = next_index(sicp_arg_idx, sicp_words_len)
+  end while
+  set sicp_args = sico.text.concat(sicp_args, "]")
+  let sicp_inner = sicp_pieces
+  if U64.equal(sico.text.length(sicp_pieces), U64.literal(0)):
+    set sicp_inner = "-"
+  end if
+  match U64.checked_add(sicp_cursor, U64.literal(0)):
+    case ok(sicp_result):
+      let sicp_intrinsic_json = intrinsic_instruction_json(sicp_result, sicp_result_kind, sicp_intrinsic, sicp_args, expr_start, line_end_offset)
+      let sicp_flat = sico.text.concat(sico.u64.to_text(sicp_cursor), "\n")
+      set sicp_flat = sico.text.concat(sicp_flat, sico.u64.to_text(sicp_result))
+      set sicp_flat = sico.text.concat(sicp_flat, "\n")
+      set sicp_flat = sico.text.concat(sicp_flat, sicp_result_kind)
+      set sicp_flat = sico.text.concat(sicp_flat, "\n")
+      set sicp_flat = sico.text.concat(sicp_flat, sicp_inner)
+      set sicp_flat = sico.text.concat(sicp_flat, "\n")
+      set sicp_flat = sico.text.concat(sicp_flat, sicp_intrinsic_json)
+      return sicp_flat
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+end function
+
 function stc_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, expr_start: U64, receiver_idx: U64, call_open: U64, call_close: U64, seg_offset: U64, call_end: U64, mode: Text, local_names: List[Text], local_kinds: List[Text], local_values: List[U64], parameter_count: U64, base: U64, callee_ret: Text, callee_ordinal: U64) returns Text:
   let scco_words_len = sico.list.length(words)
   let scco_value = base
@@ -24218,6 +24438,66 @@ function straight_environment_function_ir(words: List[Text], src: Bytes, name_id
           set sef_instruction = word_at(sef_concat_parts, U64.literal(4))
           set sef_host_done = I64.literal(1)
         end if
+        if is_intrinsic_path(words, sef_receiver_idx, "text", "encode"):
+          let sef_encode_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_receiver_idx, sef_line_end, sef_expression_start, sef_expression_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "bytes", "sico.text.encode", sico.text.split_lines("string"))
+          if sico.text.starts_with(sef_encode_pack, "ERR:"):
+            return sef_encode_pack
+          end if
+          let sef_encode_parts = sico.text.split_lines(sef_encode_pack)
+          set sef_kind = "bytes"
+          set sef_literals = word_at(sef_encode_parts, U64.literal(3))
+          if is_word(sef_literals, "-"):
+            set sef_literals = ""
+          end if
+          set sef_operation_result = gw_decimal_value(word_at(sef_encode_parts, U64.literal(1)))
+          set sef_instruction = word_at(sef_encode_parts, U64.literal(4))
+          set sef_host_done = I64.literal(1)
+        end if
+        if is_intrinsic_path(words, sef_receiver_idx, "bytes", "length"):
+          let sef_blen_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_receiver_idx, sef_line_end, sef_expression_start, sef_expression_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "u64", "sico.bytes.length", sico.text.split_lines("bytes"))
+          if sico.text.starts_with(sef_blen_pack, "ERR:"):
+            return sef_blen_pack
+          end if
+          let sef_blen_parts = sico.text.split_lines(sef_blen_pack)
+          set sef_kind = "u64"
+          set sef_literals = word_at(sef_blen_parts, U64.literal(3))
+          if is_word(sef_literals, "-"):
+            set sef_literals = ""
+          end if
+          set sef_operation_result = gw_decimal_value(word_at(sef_blen_parts, U64.literal(1)))
+          set sef_instruction = word_at(sef_blen_parts, U64.literal(4))
+          set sef_host_done = I64.literal(1)
+        end if
+        if is_intrinsic_path(words, sef_receiver_idx, "text", "split_lines"):
+          let sef_split_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_receiver_idx, sef_line_end, sef_expression_start, sef_expression_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}", "sico.text.split_lines", sico.text.split_lines("string"))
+          if sico.text.starts_with(sef_split_pack, "ERR:"):
+            return sef_split_pack
+          end if
+          let sef_split_parts = sico.text.split_lines(sef_split_pack)
+          set sef_kind = "{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}"
+          set sef_literals = word_at(sef_split_parts, U64.literal(3))
+          if is_word(sef_literals, "-"):
+            set sef_literals = ""
+          end if
+          set sef_operation_result = gw_decimal_value(word_at(sef_split_parts, U64.literal(1)))
+          set sef_instruction = word_at(sef_split_parts, U64.literal(4))
+          set sef_host_done = I64.literal(1)
+        end if
+        if is_intrinsic_path(words, sef_receiver_idx, "text", "join"):
+          let sef_join_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_receiver_idx, sef_line_end, sef_expression_start, sef_expression_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "string", "sico.text.join", sico.text.split_lines("{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}\nstring"))
+          if sico.text.starts_with(sef_join_pack, "ERR:"):
+            return sef_join_pack
+          end if
+          let sef_join_parts = sico.text.split_lines(sef_join_pack)
+          set sef_kind = "string"
+          set sef_literals = word_at(sef_join_parts, U64.literal(3))
+          if is_word(sef_literals, "-"):
+            set sef_literals = ""
+          end if
+          set sef_operation_result = gw_decimal_value(word_at(sef_join_parts, U64.literal(1)))
+          set sef_instruction = word_at(sef_join_parts, U64.literal(4))
+          set sef_host_done = I64.literal(1)
+        end if
         if I64.equal(sef_host_done, I64.literal(0)):
         let sef_dot_idx = sef_after_receiver
         let sef_operation_idx = next_index(sef_dot_idx, sef_line_end)
@@ -24322,6 +24602,8 @@ function straight_environment_function_ir(words: List[Text], src: Bytes, name_id
       end if
     end while
   end while
+  if is_word(word_at(words, name_idx), "pg"):
+  end if
   if is_word(word_at(words, sef_body_idx), "return"):
     let sef_return_ok = I64.literal(1)
   else:
@@ -24561,6 +24843,86 @@ function straight_environment_function_ir(words: List[Text], src: Bytes, name_id
                     set sef_return_const = sico.text.concat(sef_return_const, ",")
                   end if
                   set sef_return_const = sico.text.concat(sef_return_const, word_at(sef_rconcat_parts, U64.literal(4)))
+                  set sef_return_host_done = I64.literal(1)
+                end if
+                if is_intrinsic_path(words, sef_return_value_idx, "text", "encode"):
+                  let sef_rencode_end = return_expression_end(src, sef_ret_expr_start)
+                  let sef_rencode_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_return_value_idx, sef_return_end, sef_ret_expr_start, sef_rencode_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "bytes", "sico.text.encode", sico.text.split_lines("string"))
+                  if sico.text.starts_with(sef_rencode_pack, "ERR:"):
+                    return sef_rencode_pack
+                  end if
+                  let sef_rencode_parts = sico.text.split_lines(sef_rencode_pack)
+                  set sef_return_value_kind = "bytes"
+                  set sef_return_value = gw_decimal_value(word_at(sef_rencode_parts, U64.literal(1)))
+                  set sef_return_const = word_at(sef_rencode_parts, U64.literal(3))
+                  if is_word(sef_return_const, "-"):
+                    set sef_return_const = ""
+                  end if
+                  set __h108 = sico.text.length(sef_return_const)
+                  if U64.less_than(U64.literal(0), __h108):
+                    set sef_return_const = sico.text.concat(sef_return_const, ",")
+                  end if
+                  set sef_return_const = sico.text.concat(sef_return_const, word_at(sef_rencode_parts, U64.literal(4)))
+                  set sef_return_host_done = I64.literal(1)
+                end if
+                if is_intrinsic_path(words, sef_return_value_idx, "bytes", "length"):
+                  let sef_rblen_end = return_expression_end(src, sef_ret_expr_start)
+                  let sef_rblen_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_return_value_idx, sef_return_end, sef_ret_expr_start, sef_rblen_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "u64", "sico.bytes.length", sico.text.split_lines("bytes"))
+                  if sico.text.starts_with(sef_rblen_pack, "ERR:"):
+                    return sef_rblen_pack
+                  end if
+                  let sef_rblen_parts = sico.text.split_lines(sef_rblen_pack)
+                  set sef_return_value_kind = "u64"
+                  set sef_return_value = gw_decimal_value(word_at(sef_rblen_parts, U64.literal(1)))
+                  set sef_return_const = word_at(sef_rblen_parts, U64.literal(3))
+                  if is_word(sef_return_const, "-"):
+                    set sef_return_const = ""
+                  end if
+                  set __h108 = sico.text.length(sef_return_const)
+                  if U64.less_than(U64.literal(0), __h108):
+                    set sef_return_const = sico.text.concat(sef_return_const, ",")
+                  end if
+                  set sef_return_const = sico.text.concat(sef_return_const, word_at(sef_rblen_parts, U64.literal(4)))
+                  set sef_return_host_done = I64.literal(1)
+                end if
+                if is_intrinsic_path(words, sef_return_value_idx, "text", "split_lines"):
+                  let sef_rsplit_end = return_expression_end(src, sef_ret_expr_start)
+                  let sef_rsplit_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_return_value_idx, sef_return_end, sef_ret_expr_start, sef_rsplit_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}", "sico.text.split_lines", sico.text.split_lines("string"))
+                  if sico.text.starts_with(sef_rsplit_pack, "ERR:"):
+                    return sef_rsplit_pack
+                  end if
+                  let sef_rsplit_parts = sico.text.split_lines(sef_rsplit_pack)
+                  set sef_return_value_kind = "{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}"
+                  set sef_return_value = gw_decimal_value(word_at(sef_rsplit_parts, U64.literal(1)))
+                  set sef_return_const = word_at(sef_rsplit_parts, U64.literal(3))
+                  if is_word(sef_return_const, "-"):
+                    set sef_return_const = ""
+                  end if
+                  set __h108 = sico.text.length(sef_return_const)
+                  if U64.less_than(U64.literal(0), __h108):
+                    set sef_return_const = sico.text.concat(sef_return_const, ",")
+                  end if
+                  set sef_return_const = sico.text.concat(sef_return_const, word_at(sef_rsplit_parts, U64.literal(4)))
+                  set sef_return_host_done = I64.literal(1)
+                end if
+                if is_intrinsic_path(words, sef_return_value_idx, "text", "join"):
+                  let sef_rjoin_end = return_expression_end(src, sef_ret_expr_start)
+                  let sef_rjoin_pack = straight_intrinsic_call_packed(words, src, name_idx, sef_return_value_idx, sef_return_end, sef_ret_expr_start, sef_rjoin_end, "ssa", sef_local_names, sef_local_kinds, sef_local_values, parameter_count, sef_next_result, "string", "sico.text.join", sico.text.split_lines("{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}\nstring"))
+                  if sico.text.starts_with(sef_rjoin_pack, "ERR:"):
+                    return sef_rjoin_pack
+                  end if
+                  let sef_rjoin_parts = sico.text.split_lines(sef_rjoin_pack)
+                  set sef_return_value_kind = "string"
+                  set sef_return_value = gw_decimal_value(word_at(sef_rjoin_parts, U64.literal(1)))
+                  set sef_return_const = word_at(sef_rjoin_parts, U64.literal(3))
+                  if is_word(sef_return_const, "-"):
+                    set sef_return_const = ""
+                  end if
+                  set __h108 = sico.text.length(sef_return_const)
+                  if U64.less_than(U64.literal(0), __h108):
+                    set sef_return_const = sico.text.concat(sef_return_const, ",")
+                  end if
+                  set sef_return_const = sico.text.concat(sef_return_const, word_at(sef_rjoin_parts, U64.literal(4)))
                   set sef_return_host_done = I64.literal(1)
                 end if
                 if I64.equal(sef_return_host_done, I64.literal(0)):

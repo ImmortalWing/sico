@@ -4577,9 +4577,6 @@ fn sico_compiler_keeps_the_neighbouring_host_call_shapes_typed_refused() {
     let let_other_name = format!(
         "{HOST_CALL_SHAPE_PRELUDE}function size(data: Bytes) returns U64:\n  let n = sico.bytes.length(data)\n  return other\nend function\n\n{HOST_CALL_SHAPE_RUN}"
     );
-    let let_two_statements = format!(
-        "{HOST_CALL_SHAPE_PRELUDE}function size(data: Bytes) returns U64:\n  let n = sico.bytes.length(data)\n  let m = n\n  return m\nend function\n\n{HOST_CALL_SHAPE_RUN}"
-    );
     let let_other_intrinsic = format!(
         "{HOST_CALL_SHAPE_PRELUDE}function size(data: Bytes) returns U64:\n  let n = sico.text.length(data)\n  return n\nend function\n\n{HOST_CALL_SHAPE_RUN}"
     );
@@ -4588,12 +4585,17 @@ fn sico_compiler_keeps_the_neighbouring_host_call_shapes_typed_refused() {
     );
     for (label, source, expected) in [
         ("three-argument", three_argument, "ERR:E-SH-IR-EXPRESSION"),
-        ("let-other-name", let_other_name, "ERR:E-SH-IR-EXPRESSION"),
-        (
-            "let-two-statements",
-            let_two_statements,
-            "ERR:E-SH-IR-EXPRESSION",
-        ),
+        // STEP-0671: the sef intrinsic let arms lower the one-argument
+        // `sico.bytes.length` binding itself, so let-other-name progresses to
+        // the return statement and refuses there with the unresolved-binding
+        // identity. Still a typed refusal; the diagnosis only became more
+        // precise (STEP-0529 precedent).
+        ("let-other-name", let_other_name, "ERR:E-SH-IR-UNRESOLVED"),
+        // STEP-0671: let-two-statements moved out of this refusal list - the
+        // sef intrinsic let arms lower the whole two-binding straight-line
+        // chain, a guest-ahead divergence vs the oracle's one-statement
+        // derivation. It is pinned as a lowering in
+        // sico_compiler_lowers_straight_intrinsic_let_bindings_byte_exactly.
         (
             "let-other-intrinsic",
             let_other_intrinsic,
@@ -4610,6 +4612,45 @@ fn sico_compiler_keeps_the_neighbouring_host_call_shapes_typed_refused() {
         };
         assert_eq!(code, "invalid-input", "{label}");
         assert_eq!(message, expected, "{label}");
+    }
+}
+
+#[test]
+fn sico_compiler_lowers_straight_intrinsic_let_bindings_byte_exactly() {
+    // STEP-0671: the sef machine's general `straight_intrinsic_call_packed`
+    // claims one- and two-argument intrinsic let bindings in straight-line
+    // functions (`text.encode`, `bytes.length`, `text.split_lines`,
+    // `text.join`, plus the two-binding chain). Each shape must match the
+    // Rust oracle's canonical IR byte for byte.
+    let two_statement_chain = format!(
+        "{HOST_CALL_SHAPE_PRELUDE}function size(data: Bytes) returns U64:\n  let n = sico.bytes.length(data)\n  let m = n\n  return m\nend function\n\n{HOST_CALL_SHAPE_RUN}"
+    );
+    for (label, source) in [
+        (
+            "encode-let",
+            "function size(data: Text) returns Bytes:\n  let payload = sico.text.encode(data)\n  return payload\nend function\n",
+        ),
+        (
+            "bytes-length-let",
+            "function size(data: Bytes) returns U64:\n  let n = sico.bytes.length(data)\n  return n\nend function\n",
+        ),
+        (
+            "split-lines-let",
+            "function rows(data: Text) returns List[Text]:\n  let rows = sico.text.split_lines(data)\n  return rows\nend function\n",
+        ),
+        (
+            "join-let",
+            "function line(fields: List[Text]) returns Text:\n  let out = sico.text.join(fields, \"x\")\n  return out\nend function\n",
+        ),
+        ("two-statement-chain", two_statement_chain.as_str()),
+    ] {
+        let expected = rust_ir(source);
+        let outcome = run_guest(source);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("the {label} straight intrinsic binding must lower: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{label}: {:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
     }
 }
 
