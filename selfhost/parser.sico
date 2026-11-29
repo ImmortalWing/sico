@@ -12863,7 +12863,7 @@ function straight_cell_function_ir(words: List[Text], src: Bytes, name_idx: U64,
         if U64.equal(next_index(sccall_close_idx, scc_line_end), scc_line_end):
           let sccall_shape_ok = I64.literal(1)
         else:
-          return "ERR:E-SH-IR-CALL-SHAPE"
+          return "ERR:E-SH-IR-MARK-SCC-12866"
         end if
         let sccall_args_start = next_index(sccall_open_idx, scc_line_end)
         let sccall_kind = declared_return_kind(words, next_index(sccall_callee_idx, scc_words_len))
@@ -13028,6 +13028,24 @@ function straight_cell_function_ir(words: List[Text], src: Bytes, name_idx: U64,
             if U64.less_than(next_index(sccall_seg_start, scc_words_len), sccall_seg_end):
               if is_word(word_at(words, next_index(sccall_seg_start, scc_words_len)), "("):
                 set sccall_call_segment = true
+              else:
+                // STEP-0673: a dotted intrinsic path (sico . family . member ( )
+                // is a call segment too - the per-argument cascade above already
+                // resolved it through construct_intrinsic_kind, so the fixed-
+                // operand width check below must not run on it.
+                if is_word(word_at(words, sccall_seg_start), "sico"):
+                  if is_word(word_at(words, next_index(sccall_seg_start, scc_words_len)), "."):
+                    let sccall_dot2_idx = next_index(next_index(next_index(sccall_seg_start, scc_words_len), scc_words_len), scc_words_len)
+                    if is_word(word_at(words, sccall_dot2_idx), "."):
+                      let sccall_open_probe = next_index(sccall_dot2_idx, scc_words_len)
+                      if is_word(word_at(words, next_index(sccall_open_probe, scc_words_len)), "("):
+                        if U64.less_than(sccall_open_probe, sccall_seg_end):
+                          set sccall_call_segment = true
+                        end if
+                      end if
+                    end if
+                  end if
+                end if
               end if
             end if
             if sccall_call_segment:
