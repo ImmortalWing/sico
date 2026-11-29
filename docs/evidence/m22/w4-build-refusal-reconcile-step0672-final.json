@@ -1,0 +1,1995 @@
+{
+ "schema": "sico.m22.w4-refusal-reconcile.v1",
+ "corpus": "build",
+ "checked_count": 193,
+ "exact_count": 162,
+ "structural_count": 0,
+ "zero_count": 0,
+ "not_guest_reachable_count": 31,
+ "diff_class_counts": {
+  "exact": 162,
+  "not-guest-reachable": 31
+ },
+ "composition_current": {
+  "lexical": 116,
+  "script_abi": 31,
+  "misc": 46,
+  "total": 193
+ },
+ "composition_frozen": {
+  "lexical": 116,
+  "script_abi": 31,
+  "misc": 46,
+  "total": 193
+ },
+ "composition_matches_frozen": true,
+ "span_axis": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+ "corpus_sha256": "dd0104978e955673b3b5f29210961320b48e79428999ea84ab03b6059bbb87c9",
+ "execution": {
+  "driver": "sico-runner",
+  "fuel": 800000000000,
+  "timeout_ms": 150000,
+  "memory_bytes": 2684354560,
+  "hostcall_fuel": 134217728,
+  "guest_arguments": [],
+  "compiler_component_sha256": "b581c4fce29ee5a03fcc657454759f8cd991deeb94ecfa4df521ecc13d9ad386",
+  "compiler_sources": [
+   {
+    "path": "selfhost/compiler.sico",
+    "source_sha256": "82da6687996bf7622421b77bbac981eade7f61d863cd7dd356eda46467f1ac47"
+   },
+   {
+    "path": "selfhost/compiler_lexer.sico",
+    "source_sha256": "0e62587d120c8058f627b7f511065dbbad82c06f6ed8a6ff525673b74a7e0c9b"
+   },
+   {
+    "path": "selfhost/compiler_parser.sico",
+    "source_sha256": "aa5f9cc1d4b9a532f3760dc67c7a662424b2544cd14cd8e3741caeff8e65d493"
+   },
+   {
+    "path": "selfhost/parser.sico",
+    "source_sha256": "448ba0c1cf8616ed544497341a2e1cbfc62246b2d04f7452429c1bab55a25f96"
+   },
+   {
+    "path": "selfhost/codegen.sico",
+    "source_sha256": "3173b07203a547f1bddcf80a663adc9c3156d8eb2b547e6077856c2e0a53e1ae"
+   }
+  ]
+ },
+ "mapped_by": {
+  "schema": "sico.m22.corpus-parity-map.v1",
+  "version": 1
+ },
+ "entries": [
+  {
+   "path": "semantic-cases/affine-resources/invalid/borrow-across-await.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/affine-resources/invalid/use-after-close.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/affine-resources/invalid/use-after-move.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/affine-resources/valid/close-once.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/affine-resources/valid/scoped-cleanup.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/component-call/invalid/trap-as-domain-error.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/component-call/invalid/version-as-type.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/component-call/valid/separated-call-outcome.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/component-call/valid/wit-safe-interface.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/effects-capabilities/invalid/undeclared-capability.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/effects-capabilities/invalid/undeclared-effect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/effects-capabilities/valid/explicit-boundary.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/effects-capabilities/valid/pure-boundary.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/exhaustive-match/invalid/missing-variant.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/exhaustive-match/invalid/unreachable-branch.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/exhaustive-match/invalid/wildcard-sealed-enum.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/exhaustive-match/invalid/wildcard-sealed-product.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/exhaustive-match/valid/all-product-cases.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/exhaustive-match/valid/all-variants.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/exhaustive-match/valid/ignore-payload.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/future-task/invalid/await-twice.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/future-task/invalid/detached-spawn.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/future-task/invalid/scope-nesting-limit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/future-task/invalid/task-escapes-scope.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/future-task/invalid/uncollected-task.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/future-task/valid/await-once.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/future-task/valid/structured-pair.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/invalid/invariant-violation.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/invalid/missing-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-TYPE",
+   "mapped_id": "ERR:E-SH-IR-RECORD-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/invalid/nominal-confusion.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/invalid/structural-record-confusion.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/invalid/unknown-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-TYPE",
+   "mapped_id": "ERR:E-SH-IR-RECORD-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/valid/complete-record.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-TYPE",
+   "mapped_id": "ERR:E-SH-IR-RECORD-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/valid/nominal-id.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/nominal-invariants/valid/satisfied-invariant.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/invalid/cross-currency.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/invalid/implicit-int-to-float.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/invalid/mixed-unit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/invalid/text-as-int.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/valid/explicit-int-to-float.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/valid/int-arbitrary-precision.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/valid/typed-bytes.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/numbers-units/valid/typed-currency.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/result-mapping/invalid/catch-all-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/result-mapping/invalid/error-type-mismatch.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/result-mapping/invalid/incomplete-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/result-mapping/invalid/unhandled-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/result-mapping/valid/explicit-result-handle.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/result-mapping/valid/same-error-try.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/result-mapping/valid/total-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/revision/invalid/missing-commit-revision.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/revision/invalid/unchecked-stale-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/revision/valid/stale-load-ignored.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/revision/valid/versioned-commit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/stream/invalid/missing-await.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/stream/invalid/unbounded-collect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/stream/valid/bounded-collect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "semantic-cases/stream/valid/pull-one.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/affine-resources/invalid/borrow-across-await.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5003",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-TYPE-MISMATCH",
+   "mapped_id": "ERR:E-SH-IR-TYPE-MISMATCH",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/affine-resources/invalid/use-after-close.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/affine-resources/invalid/use-after-move.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/affine-resources/valid/close-once.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/affine-resources/valid/scoped-cleanup.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/component-call/invalid/trap-as-domain-error.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E6002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/component-call/invalid/version-as-type.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E6001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/component-call/valid/separated-call-outcome.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/component-call/valid/wit-safe-interface.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/effects-capabilities/invalid/undeclared-capability.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E4001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/effects-capabilities/invalid/undeclared-effect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E4002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/effects-capabilities/valid/explicit-boundary.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/effects-capabilities/valid/pure-boundary.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/exhaustive-match/invalid/missing-variant.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-MATCH-SHAPE",
+   "mapped_id": "ERR:E-SH-IR-MATCH-SHAPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/exhaustive-match/invalid/unreachable-branch.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3003",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-MATCH-SHAPE",
+   "mapped_id": "ERR:E-SH-IR-MATCH-SHAPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/exhaustive-match/invalid/wildcard-sealed-enum.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-MATCH-SHAPE",
+   "mapped_id": "ERR:E-SH-IR-MATCH-SHAPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/exhaustive-match/invalid/wildcard-sealed-product.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-MATCH-SHAPE",
+   "mapped_id": "ERR:E-SH-IR-MATCH-SHAPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/exhaustive-match/valid/all-product-cases.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/exhaustive-match/valid/all-variants.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/exhaustive-match/valid/ignore-payload.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/future-task/invalid/await-twice.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5101",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/future-task/invalid/detached-spawn.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5104",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/future-task/invalid/scope-nesting-limit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5105",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/future-task/invalid/task-escapes-scope.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5102",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/future-task/invalid/uncollected-task.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5103",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/future-task/valid/await-once.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/future-task/valid/structured-pair.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/indentation/invalid/zero-indent-recovery-declaration.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E1001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-END",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/indentation/invalid/zero-indent-stale-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E7002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/indentation/invalid/zero-indent-undeclared-capability.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2031|E4001|E4002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/indentation/valid/zero-indent-mid-statement.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/indentation/valid/zero-indent-return.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/invalid/invariant-violation.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2020",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/invalid/missing-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2010",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-FIELD",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/invalid/nominal-confusion.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-UNRESOLVED",
+   "mapped_id": "ERR:E-SH-IR-UNRESOLVED",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/invalid/structural-record-confusion.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CALL-TARGET",
+   "mapped_id": "ERR:E-SH-IR-CALL-TARGET",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/invalid/unknown-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2011",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-FIELD",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/valid/complete-record.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/valid/nominal-id.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/nominal-invariants/valid/satisfied-invariant.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/invalid/cross-currency.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-UNRESOLVED",
+   "mapped_id": "ERR:E-SH-IR-UNRESOLVED",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/invalid/implicit-int-to-float.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RETURN-TYPE",
+   "mapped_id": "ERR:E-SH-IR-RETURN-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/invalid/mixed-unit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-UNRESOLVED",
+   "mapped_id": "ERR:E-SH-IR-UNRESOLVED",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/invalid/text-as-int.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-TYPE-MISMATCH",
+   "mapped_id": "ERR:E-SH-IR-TYPE-MISMATCH",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/valid/explicit-int-to-float.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/valid/int-arbitrary-precision.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/valid/typed-bytes.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/numbers-units/valid/typed-currency.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/result-mapping/invalid/catch-all-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3103",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "mapped_id": "ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/result-mapping/invalid/error-type-mismatch.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3101",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "mapped_id": "ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/result-mapping/invalid/incomplete-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3102",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "mapped_id": "ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/result-mapping/invalid/unhandled-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E3104",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "mapped_id": "ERR:E-SH-IR-VARIANT-PAYLOAD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/result-mapping/valid/explicit-result-handle.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/result-mapping/valid/same-error-try.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/result-mapping/valid/total-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/revision/invalid/cross-payload-guard-stale-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E7002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/revision/invalid/missing-commit-revision.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E7001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/revision/invalid/unchecked-stale-result-renamed.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E7002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/revision/invalid/unchecked-stale-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E7002",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-VALUE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/revision/valid/stale-load-ignored-renamed.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/revision/valid/stale-load-ignored.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/revision/valid/versioned-commit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/stream/invalid/missing-await.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5202",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/stream/invalid/unbounded-collect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E5201",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-EXPRESSION",
+   "mapped_id": "ERR:E-SH-IR-EXPRESSION",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/b/stream/valid/bounded-collect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/b/stream/valid/pull-one.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "syntax-candidates/c/affine-resources/invalid/borrow-across-await.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/affine-resources/invalid/use-after-close.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/affine-resources/invalid/use-after-move.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/affine-resources/valid/close-once.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/affine-resources/valid/scoped-cleanup.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/component-call/invalid/trap-as-domain-error.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/component-call/invalid/version-as-type.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/component-call/valid/separated-call-outcome.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/component-call/valid/wit-safe-interface.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/effects-capabilities/invalid/undeclared-capability.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/effects-capabilities/invalid/undeclared-effect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/effects-capabilities/valid/explicit-boundary.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/effects-capabilities/valid/pure-boundary.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/exhaustive-match/invalid/missing-variant.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/exhaustive-match/invalid/unreachable-branch.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/exhaustive-match/invalid/wildcard-sealed-enum.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/exhaustive-match/invalid/wildcard-sealed-product.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/exhaustive-match/valid/all-product-cases.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/exhaustive-match/valid/all-variants.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/exhaustive-match/valid/ignore-payload.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/future-task/invalid/await-twice.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/future-task/invalid/detached-spawn.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/future-task/invalid/scope-nesting-limit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/future-task/invalid/task-escapes-scope.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/future-task/invalid/uncollected-task.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/future-task/valid/await-once.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/future-task/valid/structured-pair.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/invalid/invariant-violation.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/invalid/missing-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-TYPE",
+   "mapped_id": "ERR:E-SH-IR-RECORD-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/invalid/nominal-confusion.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/invalid/structural-record-confusion.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/invalid/unknown-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-TYPE",
+   "mapped_id": "ERR:E-SH-IR-RECORD-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/valid/complete-record.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-TYPE",
+   "mapped_id": "ERR:E-SH-IR-RECORD-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/valid/nominal-id.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/nominal-invariants/valid/satisfied-invariant.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/invalid/cross-currency.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/invalid/implicit-int-to-float.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/invalid/mixed-unit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/invalid/text-as-int.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/valid/explicit-int-to-float.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/valid/int-arbitrary-precision.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/valid/typed-bytes.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/numbers-units/valid/typed-currency.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FUNCTION-COUNT",
+   "mapped_id": "ERR:E-SH-IR-FUNCTION-COUNT",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/result-mapping/invalid/catch-all-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/result-mapping/invalid/error-type-mismatch.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/result-mapping/invalid/incomplete-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/result-mapping/invalid/unhandled-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/result-mapping/valid/explicit-result-handle.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/result-mapping/valid/same-error-try.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/result-mapping/valid/total-error-map.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/revision/invalid/missing-commit-revision.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/revision/invalid/unchecked-stale-result.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/revision/valid/stale-load-ignored.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-RECORD-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/revision/valid/versioned-commit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/stream/invalid/missing-await.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/stream/invalid/unbounded-collect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/stream/valid/bounded-collect.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "syntax-candidates/c/stream/valid/pull-one.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "LEXICAL",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-ENUM-END",
+   "mapped_id": "ERR:E-SH-IR-ENUM-END",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/answer.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "tests/end-to-end/modules-report/math_util.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E8010",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-MODULE",
+   "mapped_id": "ERR:E-SH-IR-MODULE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/record-refusal-duplicate-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2021",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-DUPLICATE-FIELD",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-DUPLICATE-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/record-refusal-empty.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2022",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-RECORD-EMPTY",
+   "mapped_id": "ERR:E-SH-IR-RECORD-EMPTY",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/record-refusal-equality.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2024",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CALL-TYPE",
+   "mapped_id": "ERR:E-SH-IR-CALL-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/record-refusal-field-set.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2023",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-FIELD-IMMUTABLE",
+   "mapped_id": "ERR:E-SH-IR-FIELD-IMMUTABLE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/record-refusal-missing-field.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2010",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CONSTRUCT-FIELD",
+   "mapped_id": "ERR:E-SH-IR-CONSTRUCT-FIELD",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/record-refusal-nominal.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2001",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-CALL-TYPE",
+   "mapped_id": "ERR:E-SH-IR-CALL-TYPE",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/record-refusal-unknown-access.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "E2011",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "REFUSED:ERR:E-SH-IR-TYPE-MISMATCH",
+   "mapped_id": "ERR:E-SH-IR-TYPE-MISMATCH",
+   "parity": "exact",
+   "diff_class": "exact"
+  },
+  {
+   "path": "tests/end-to-end/truth.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  },
+  {
+   "path": "tests/end-to-end/unit.sico",
+   "expected_verdict": "REFUSED",
+   "expected_diagnostic_ids": "SCRIPT_ABI",
+   "expected_span": "not-comparable: frozen corpus carries no span; guest emits a bare ERR:E-SH-IR-* code with no span (see selfhost/corpus-parity-map-v1.json .span_axis)",
+   "actual_verdict": "NOT-RUN:SCRIPT_ABI",
+   "mapped_id": "",
+   "parity": "not-guest-reachable",
+   "diff_class": "not-guest-reachable"
+  }
+ ]
+}
