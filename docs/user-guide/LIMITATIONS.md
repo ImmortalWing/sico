@@ -15,6 +15,7 @@
 ## 语言与 Runtime 限制
 
 - 语言前端覆盖范围大于 Component codegen；精确到每个特性的 check/build/run 结果以 [application-profile-v0](../../tests/language-matrix/application-profile-v0.json) 矩阵为唯一权威来源；
+- **数字表示（显式 v1.0 限制，RFC-0003 保持 `proposed`）**：任意精度 `Int` 与 `Decimal` **未实现**（RFC-0003 第 162 行自述「arbitrary runtime `Int` conversion remains unimplemented」）。v1.0 冻结的是**固定宽度 `I64`/`U64` 子集**：显式在范围内字面量构造可用，checked add/sub 产生 typed `NumericError.overflow`/`underflow`，固定宽度比较经 IR 与 Wasm 保留符号性。该缺口已在矩阵 `refused` 段以 `unbounded-int-at-abi` 具名登记（refusal 消息 `unbounded Int parameter`）。owner 于 2026-11-29 裁决为**选项 A**（登记为 v1.0 显式限制，不推进 RFC-0003 为 accepted）；
 - Script Profile 已验证 aggregate `ScriptInput/ScriptOutput/Error`、bounded args/stdin 和 streaming resources；
 - task scopes 为顺序执行（parallelism-1）；M11 的有界 scheduler、downward 取消树与 race/select 已在 runner 落地，但一等 Task/Future/Stream 值仍为 typed 拒绝；
 - `sico watch` 只接受单文件与 buffered empty stdin，streaming stdin 不可重放；
@@ -32,6 +33,7 @@
 
 ## 发布与信任限制
 
+- **v1.0 Windows bundle 无 Authenticode 签名（显式延期，2026-11-29 owner 裁决）**：打包器 `CAB_ResvCodeSigning=0`，全仓无 `signtool`/证书；唯一的签名是 Sico **包级** `--sign-key`（`.sapp` 组件层），与 Windows Authenticode **不同层面**，不可互相顶替。证书采购与 CI 签名步骤属**外部依赖**，故 v1.0 先显式延期到独立的发布工程里程碑，不阻塞语言 v1 冻结。实测依据见 [STEP-0668 §13/§13.3](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)（证据等级 `internal-fixture`）；
 - 没有 production installer；
 - Windows zip 只是 smoke distribution；
 - development signature 不等于 production identity；

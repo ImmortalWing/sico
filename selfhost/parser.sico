@@ -22723,11 +22723,13 @@ function general_while_function_ir(words: List[Text], src: Bytes, name_idx: U64,
         match U64.checked_sub(gwh_len, U64.literal(1)):
           case ok(gbc_top):
             set gwf = sico.text.split_lines(word_at(gwh_frames, gbc_top))
-            if U64.less_than(sico.list.length(gwf), U64.literal(9)):
-              return "ERR:E-SH-IR-STATEMENT"
-            end if
-            if is_word(word_at(gwf, U64.literal(8)), "for"):
-              return "ERR:E-SH-IR-STATEMENT"
+            // STEP-0670: only a `for` frame (9+ fields, field 8 == "for")
+            // refuses break/continue. A plain while frame carries exactly
+            // eight fields and must fall through to the normal handling.
+            if U64.less_than(U64.literal(8), sico.list.length(gwf)):
+              if is_word(word_at(gwf, U64.literal(8)), "for"):
+                return "ERR:E-SH-IR-STATEMENT"
+              end if
             end if
           case error(_):
             return "ERR:E-SH-IR-RANGE"
