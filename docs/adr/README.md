@@ -21,7 +21,7 @@ ADR 记录工程与架构决定，例如 Component Runtime 引擎、`.sapp` 物�
 | [ADR-0015](./ADR-0015-compiler-bootstrap-closure-v0.md) | accepted | M22 编译器自举闭环：Rust seed `A`、两代自编译 `B/C` 字节一致，Rust verifier 永久 oracle，`.sapp` 信任链与预算证据固定 |
 | [ADR-0016](./ADR-0016-selfhost-soa-compilation-unit-v0.md) | accepted | M22 SOA 前端与 compilation-unit 边界：共享 lowering 模块、显式 entry/module 角色、canonical LF 身份与 fail-closed 对齐约束 |
 | [ADR-0017](./ADR-0017-selfhost-data-model-architecture-v0.md) | accepted (Option A; STEP-0269 owner direction, synchronized STEP-0279) | M22 自举数据模型架构 R0 决议：records RFC 先行，SOA 不变式在 re-baseline 前持续强制；Option B 仅为 revisit fallback |
-| [ADR-0018](./ADR-0018-native-renderer-fluent-subset-v0.md) | **proposed（owner acceptance required）** | M24 原生 renderer 架构：Direct2D+DirectWrite 自绘 Fluent token 子集（非 WinUI3/XAML 运行时），最小隔离 adapter crate 承载平台 unsafe，帧=UI 状态纯函数，UI 能力 default-deny 且不含 capture/input/剪贴板 |
+| [ADR-0018](./ADR-0018-native-renderer-fluent-subset-v0.md) | **accepted**（owner directive 2026-09-30 STEP-0323；2026-11-29 owner 复裁确认，两线登记不一致已收口） | M24 原生 renderer 架构：Direct2D+DirectWrite 自绘 Fluent token 子集（非 WinUI3/XAML 运行时），最小隔离 adapter crate 承载平台 unsafe，帧=UI 状态纯函数，UI 能力 default-deny 且不含 capture/input/剪贴板 |
 
 下一可用编号：`ADR-0019`。
 

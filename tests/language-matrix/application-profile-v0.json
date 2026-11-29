@@ -219,12 +219,14 @@
         "check": true,
         "build": true,
         "run": true,
+        "superseded_by": "for-loops-iterables",
         "notes": "RFC-0046 (STEP-0175): for x in expr over List[Text] and List[I64]; per-iteration binding via list.get desugar; break/continue supported"
       },
       "error-propagation": {
         "check": true,
         "build": true,
         "run": true,
+        "superseded_by": "error-propagation-question-mark",
         "notes": "RFC-0046 D2 (STEP-0175): let y = expr? desugars to match/return forwarding the NumericError payload (E3101 family)"
       },
       "records-v0-user-records": {

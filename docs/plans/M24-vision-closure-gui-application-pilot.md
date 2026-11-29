@@ -80,6 +80,24 @@ application pilot.
    2026-11-19 owner governance directive and is NOT an M24 exit gate; the
    former converter JPEG↔PNG requirement (and its #3 JPEG external door
    E2) is withdrawn from this milestone.
+
+   **§3 门 5 分项状态（2026-11-29 实测登记，并行线；未翻本门）**：
+   `runner/sico-runner` 五个 UI e2e（`ui_guest_visible` 3、`ui_frame_determinism` 4、
+   `ui_click_routing` 4、`ui_authority` 7、`ui_source` 6）= **24 passed / 0 failed /
+   0 ignored / 0 filtered**，打生产后端 `WindowedUiBackend`（真 OS 窗口 + Direct2D）；
+   `--nocapture` 下无 `ENV_LIMIT` 降级标记 ⇒ 本机走真实窗口路径，非空验证。
+   据此 **G1 ✓ / G2 ✓（收窄口径：guest 触发 + 宿主读回逐字节）/ G3 ✓（诚实降级：
+   `ui@1` 无 guest 可见 `close`，`closed` 仅在宿主投递 `WM_CLOSE` 后可观测）/ G5 ✓**，
+   **G4 部分**（`click(handle)` ✓ STEP-0597；`select` 为合同/模型缺口 STEP-0599，
+   不可交付）；**G6 悬空**——试点源 `案例项目/gui-converter/converter.sico` 仍调用
+   `sico.bytes.le_u64`，而该 intrinsic 的 RFC-0057 已于 **2026-11-20 由 owner 裁
+   `withdrawn`（回退）**，oracle 改动已复原但试点源与 `g6_converter_pilot.rs`（16 条）
+   仍已提交未同步 ⇒ 实测 `g6_converter_pilot` **16 failed / 0 passed**，单一根因
+   `E2031 unresolved call target sico.bytes.le_u64`（第 120/122 行）；release
+   `sico build --profile script-v0` 直接构建同一源亦 **exit 1** ⇒ 悬空消费者，
+   待 owner 裁决（恢复 intrinsic 或改写试点源）。证据标签：上述 24 条均为
+   `internal-fixture`，与 `clean-room-consumer` 不可互换。**结论：G1–G5 达成、
+   G4 部分、G6 悬空 ⇒ 本门仍 NO-GO，未翻转。**
 6. Evidence labels stay distinct: `internal-fixture` for M17 corpora
    and refusal fixtures, `clean-room-consumer` for the pilot
    application; any external observation stays owner-gated and is not

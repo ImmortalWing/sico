@@ -157,6 +157,21 @@ STEP-0010 已满足下列第 1、2 项；RFC 保持 `proposed`，直到其余条
 3. 至少验证一个非 Windows 构建环境，或在 M0 审计中明确保留跨平台风险；
 4. 决定资源超限在编译期、边界调用和实例执行中的稳定诊断/trap 分类。
 
+### v1.0 处置登记（2026-11-29，owner 裁决）
+
+**RFC 状态保持 `proposed`，不推进为 accepted。** owner 于 2026-11-29 就 [`STEP-0668 §10`](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md) 列出的 A/B/C 三选项裁决为**选项 A：登记为 v1.0 显式限制**。判据是本文第 162 行的自述：任意精度 `Int` 的运行时转换 `remains unimplemented`，故 v1.0 冻结的是固定宽度 `I64/U64` 子集。该限制已同步登记于 [LIMITATIONS.md](../user-guide/LIMITATIONS.md)「语言与 Runtime 限制」。
+
+上列 4 项验收条件的证据现状（**仅登记，不改变状态**）：
+
+| # | 条件 | 现状 |
+|---|---|---|
+| 1 | 真实 Component + Runtime 往返 | 已满足（STEP-0010） |
+| 2 | WIT grammar / Canonical ABI 验证 | 已满足（STEP-0010） |
+| 3 | 非 Windows 构建环境 | **证据已在仓，本次回挂**：[STEP-0126](../steps/STEP-0126-linux-provider-corpus.md) Linux x86_64 native `http@0.2.0` corpus 全绿、真实 Linux 内核（WSL2 Ubuntu-24.04），配 `tools/validate-step-0126.sh`，并有 M12 门 10 GO 的 Linux 48/48 记录 |
+| 4 | 稳定诊断 / trap 分类 | 由 [SEMANTICS.md](../../SEMANTICS.md) **SEM-074【确认】**（Trap 与业务失败隔离）与 **SEM-093【确认】**（资源限额属于 Runtime policy）覆盖。SEM-093 原为【草案】、是条件 4 的单点阻塞；owner 于 2026-11-29 授权翻转 24 条状态标记（含 SEM-093，见 [`semantics-draft-bucketing-v0 §6.1`](../reports/semantics-draft-bucketing-v0.md)），该阻塞**现已消除** |
+
+**据此 4 项验收条件的文字条件均已具备，但本 RFC 仍不收口为 accepted**：其**主体**（任意精度 `Int` / `Decimal` 的运行时支持）按第 162 行仍未实现，「条件齐备」不等于「特性已交付」。v1.0 的诚实口径是**限制已具名登记**，而非特性已支持。
+
 ## M8 fixed-width implementation note
 
 STEP-0077 implements the Script v0 `I64/U64` subset without changing this RFC's arbitrary-precision `Int` direction. Explicit in-range literal construction is available; arbitrary runtime `Int` conversion remains unimplemented. Checked add/sub produce typed `NumericError.overflow` or `NumericError.underflow`, and fixed-width comparisons preserve signedness through verified IR and Wasm. This evidence does not complete the remaining arbitrary-precision Runtime or cross-platform acceptance gates of this RFC.

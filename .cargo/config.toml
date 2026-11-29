@@ -1,2 +1,9 @@
 [target.x86_64-pc-windows-gnu]
 linker = "rust-lld"
+
+# sha2 0.11 无 build.rs：其 `compress` 由 src/sha256.rs 的 cfg_if! 按 sha2_backend cfg 选择分支定义。
+# 该 cfg 未设置时全部分支落空，`compress` 一个都不定义 ⇒ 构建失败（见 STEP-0668 §5.4 根因）。
+# 此处固化，使全新主机无需手工导出 RUSTFLAGS 即可按 AGENTS.md §8 的标准命令集构建。
+# 注意：若设置了 RUSTFLAGS 环境变量，本行的 rustflags 会被忽略（env 优先）。
+[build]
+rustflags = ["--cfg", "sha2_backend=\"soft\""]
