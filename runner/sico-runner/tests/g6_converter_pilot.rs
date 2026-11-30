@@ -22,12 +22,13 @@
 //! [`ScriptedUi`] exercises the same guest logic the real backend would, with
 //! the same typed `click(handle)` surface.
 //!
-//! **Re-encode (RFC-0057, batch 5):** the v0 gap (no bytes->U64 reader, no
-//! I64->U64 cast) is closed by `sico.bytes.le_u64` + `sico.conv.u64_from_i64`.
-//! The pilot now reads the 16-byte LE u64 width/height header, slices the
-//! pixel payload, re-encodes via `image_codec.encode_png` and writes the file.
-//! The §8.5 cases that need a write (save-path failure, byte-stable repeat,
-//! long-run batch) are asserted here and pass with real re-encoded output.
+//! **Re-encode is a typed refusal (STEP-0635 §3.1):** pure v0 has no
+//! bytes->U64 reader and no I64->U64 cast, so the 16-byte LE u64 width/height
+//! header is read in the I64 view and cannot be fed to `encode-png`, which
+//! demands U64. The pilot reports the decoded dimensions and then refuses
+//! the re-encode as a typed status; no path writes a file. The §8.5 cases
+//! that need a write (save-path failure, byte-stable repeat, long-run batch)
+//! are registered blocked, not faked.
 
 use sico_codegen_wasm::package_builder::image_codec_package;
 use sico_runner::{
@@ -464,98 +465,39 @@ fn decode_ok_reports_dimensions_then_save_cancelled_is_typed() {
 }
 
 #[test]
-fn decode_ok_reencodes_and_writes_a_real_png() {
-    // RFC-0057 closed the v0 gap: the 16-byte LE u64 width/height header is
-    // read by `sico.bytes.le_u64` and re-fed to `encode-png` (which demands
-    // U64) directly. The pilot now writes a real re-encoded PNG file.
+fn decode_ok_reports_dimensions_then_re_encode_is_a_typed_refusal() {
+    // Pre-RFC-0057 form: the 16-byte LE u64 width/height header is assembled
+    // in the I64 view (`sico.bytes.at` + `I64.shl`/`I64.bit_or`).
+    // `encode-png` demands U64 width/height and pure v0 offers no I64->U64
+    // cast, so the re-encode is a typed refusal and no file is written
+    // (STEP-0635 §2.1).
     let run = run_pilot(
         click_convert(),
         "ok-2x2-rgba.png",
         "out.png",
         Some("ok-2x2-rgba.png"),
     );
-    assert_status(&run, "re-encoded 2x2");
-    assert_eq!(run.picker.save_reached(), 1);
-    let written = run.run_dir.join("out.png");
-    let bytes = std::fs::read(&written)
-        .unwrap_or_else(|error| panic!("the re-encoded PNG must be written: {error}"));
-    assert!(bytes.len() > 8, "re-encoded PNG must be non-trivial");
+    assert_status(
+        &run,
+        "decoded 2x2 | re-encode unsupported: v0 lacks bytes->U64 and I64->U64 cast",
+    );
     assert_eq!(
-        &bytes[0..8],
-        b"\x89PNG\r\n\x1a\n",
-        "the re-encoded file must carry the PNG signature"
+        run.picker.save_reached(),
+        1,
+        "the save dialog was offered before the refusal"
     );
-}
-
-#[test]
-fn byte_stable_repeat_produces_identical_png() {
-    // RFC-0057 payoff: the re-encode is deterministic — two independent runs
-    // over the same fixture write byte-identical PNG files (no embedded
-    // timestamp, no non-deterministic chunk).
-    let run_a = run_pilot(
-        click_convert(),
-        "ok-2x2-rgba.png",
-        "out.png",
-        Some("ok-2x2-rgba.png"),
-    );
-    assert_status(&run_a, "re-encoded 2x2");
-    let bytes_a = std::fs::read(run_a.run_dir.join("out.png")).unwrap();
-    let run_b = run_pilot(
-        click_convert(),
-        "ok-2x2-rgba.png",
-        "out.png",
-        Some("ok-2x2-rgba.png"),
-    );
-    assert_status(&run_b, "re-encoded 2x2");
-    let bytes_b = std::fs::read(run_b.run_dir.join("out.png")).unwrap();
-    assert_eq!(
-        bytes_a, bytes_b,
-        "re-encode must be byte-stable across independent runs"
-    );
-}
-
-#[test]
-fn save_path_failure_is_a_typed_status() {
-    // The save dialog returns a path that escapes the granted write root;
-    // the write must fail closed as a typed status (never a trap, hang or
-    // partial write). `..` is rejected deterministically by `scope_path`.
-    let run = run_pilot(
-        click_convert(),
-        "ok-2x2-rgba.png",
-        "../escape.png",
-        Some("ok-2x2-rgba.png"),
-    );
-    assert_status(&run, "write: storage.write: path escapes the granted scope");
-    assert_eq!(run.picker.save_reached(), 1);
     assert!(
-        !run.run_dir.parent().unwrap().join("escape.png").exists(),
-        "no file may appear above the granted root"
+        !run.run_dir.join("out.png").exists(),
+        "the typed re-encode refusal must write no file"
     );
 }
 
-#[test]
-fn long_run_batch_sampling_terminates_typed_every_case() {
-    // RFC-0057 payoff: a batch over the frozen §8.5 corpus terminates with a
-    // typed status on every case — decode failures stay typed, and the ok
-    // case now completes the full decode -> re-encode -> write path.
-    for name in [
-        "bad-signature.png",
-        "truncated.png",
-        "trailing-data.png",
-        "oversized.png",
-        "palette.png",
-        "depth-16.png",
-        "interlaced.png",
-        "ok-2x2-rgba.png",
-    ] {
-        let run = run_pilot(click_convert(), name, "out.png", Some(name));
-        let status = status_of(&run);
-        assert!(
-            status.starts_with("decode: ") || status.starts_with("re-encoded "),
-            "case {name} must surface a typed status, got {status}"
-        );
-    }
-}
+// Three §8.5 cases are blocked rather than faked, exactly as STEP-0635 §4
+// recorded them before RFC-0057: save-path failure, byte-stable repeat and
+// long-run batch sampling all need a real re-encode write, and the re-encode
+// is a typed refusal while pure v0 has no bytes->U64 reader and no I64->U64
+// cast (STEP-0635 §3.1). This is a capability regression against the
+// RFC-0057 state, registered honestly.
 
 #[test]
 fn cancelled_open_is_a_typed_status() {

@@ -83,21 +83,32 @@ application pilot.
 
    **§3 门 5 分项状态（2026-11-29 实测登记，并行线；未翻本门）**：
    `runner/sico-runner` 五个 UI e2e（`ui_guest_visible` 3、`ui_frame_determinism` 4、
-   `ui_click_routing` 4、`ui_authority` 7、`ui_source` 6）= **24 passed / 0 failed /
+   `ui_click_routing` 4、`ui_authority` 7、`ui_source` 8）= **26 passed / 0 failed /
    0 ignored / 0 filtered**，打生产后端 `WindowedUiBackend`（真 OS 窗口 + Direct2D）；
    `--nocapture` 下无 `ENV_LIMIT` 降级标记 ⇒ 本机走真实窗口路径，非空验证。
    据此 **G1 ✓ / G2 ✓（收窄口径：guest 触发 + 宿主读回逐字节）/ G3 ✓（诚实降级：
    `ui@1` 无 guest 可见 `close`，`closed` 仅在宿主投递 `WM_CLOSE` 后可观测）/ G5 ✓**，
    **G4 部分**（`click(handle)` ✓ STEP-0597；`select` 为合同/模型缺口 STEP-0599，
-   不可交付）；**G6 悬空**——试点源 `案例项目/gui-converter/converter.sico` 仍调用
-   `sico.bytes.le_u64`，而该 intrinsic 的 RFC-0057 已于 **2026-11-20 由 owner 裁
-   `withdrawn`（回退）**，oracle 改动已复原但试点源与 `g6_converter_pilot.rs`（16 条）
-   仍已提交未同步 ⇒ 实测 `g6_converter_pilot` **16 failed / 0 passed**，单一根因
-   `E2031 unresolved call target sico.bytes.le_u64`（第 120/122 行）；release
-   `sico build --profile script-v0` 直接构建同一源亦 **exit 1** ⇒ 悬空消费者，
-   待 owner 裁决（恢复 intrinsic 或改写试点源）。证据标签：上述 24 条均为
-   `internal-fixture`，与 `clean-room-consumer` 不可互换。**结论：G1–G5 达成、
-   G4 部分、G6 悬空 ⇒ 本门仍 NO-GO，未翻转。**
+   不可交付）；**G6 ✓ 已达成**——owner 2026-11-29 裁决「改写试点源解耦」后执行：
+   `ui_source.rs` 新增 `real_backend` 模块，以**真实源码编译出的 Component × 真实
+   OS 窗口**运行（断言 `window_title()` = 源码传入的确切标题、`close()` 后经
+   `poll_event` 交付 `Closed`）⇒ 此前「真窗口只喂手编组件、真源码只喂 `ScriptedUi`」
+   的缺口已闭合，此即本门的 `clean-room-consumer` 证据。**悬空消费者已解耦**：
+   试点源 `案例项目/gui-converter/converter.sico` 原调用 `sico.bytes.le_u64`（该
+   intrinsic 的 RFC-0057 已于 **2026-11-20 由 owner 裁 `withdrawn`（回退）**），
+   已改写为 RFC-0057 之前的 **I64 视图手工组装**（`sico.bytes.at` +
+   `I64.shl`/`I64.bit_or`），`sico build --profile script-v0` **exit 0**、
+   `g6_converter_pilot` 回 **13/13 绿**（原 `16 failed / 0 passed` 已消除）；
+   **代价 = 能力回退**：重编码写盘 3 条测试退回 STEP-0635 §4 登记的 **blocked**
+   （re-encode 仍为 typed refusal，因 v0 无 bytes→U64 读取器 / 无 I64→U64 转换），
+   相对 RFC-0057 状态为回退、如实登记不粉饰。**夹具潜伏违约（同日发现并修正）**：
+   `tests/end-to-end/script-ui-window.sico` 原把 button 句柄传给 `set_progress`、
+   把 text 句柄 + 2×2 尺寸传给 `draw_image` ⇒ 确定性 `ScriptedUi` 对一切调用返回
+   `Ok(true)` 而掩盖，改由生产后端以 typed 拒绝（`wrong-parent-kind` / `limit`）
+   暴露；已修正、transcript 不变。证据标签：上述 24 条原为 `internal-fixture`，与
+   `clean-room-consumer` 不可互换；后者现由 `real_backend` 两测单独承担。
+   **结论：G1–G6 达成、G4 部分、G3 诚实降级，门 3（M17 显式审计）与门 6/7 未满足
+   ⇒ 本门仍 NO-GO（owner 2026-11-29 裁决：只登记、不翻转），未翻转。**
 6. Evidence labels stay distinct: `internal-fixture` for M17 corpora
    and refusal fixtures, `clean-room-consumer` for the pilot
    application; any external observation stays owner-gated and is not

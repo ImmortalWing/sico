@@ -9,8 +9,14 @@
 //! whole chain — source → IR → codegen → Component → runner → UI backend — is
 //! exercised. A granted guest receives the backend's node ids, the typed
 //! event kind, and the backend's booleans; an ungranted guest surfaces the
-//! typed `authority-denied` case name without touching the backend. The real
-//! Direct2D frame and OS window remain named residuals (ADR-0018 #4).
+//! typed `authority-denied` case name without touching the backend.
+//!
+//! The scripted tests below keep the deterministic backend (the authority
+//! verdicts are about the binding, not the renderer); the `real_backend`
+//! module at the end of this file runs the **same compiled source** against the
+//! production [`D2dUiRenderer`] — the M24 §3 gate 5 **G6** combination (a
+//! clean-room-consumer guest UI capability building and running against a
+//! real window), which no other test in the repository exercised.
 //!
 //! `poll-event` is RFC-0056 D5/D7 (STEP-0632): the frozen WIT keeps
 //! `option<ui-event>` on the host side, and the guest binds it into the
@@ -20,7 +26,7 @@
 
 use sico_runner::{
     CancelToken, FsGrants, NetGrants, RunOutcome, Runner, RunnerLimits, ScriptInput,
-    ui::{UiError, UiEvent, UiGrants, UiHandle, UiRenderer, UiSelection},
+    ui::{D2dUiRenderer, UiError, UiEvent, UiGrants, UiHandle, UiRenderer, UiSelection},
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -277,4 +283,146 @@ fn a_guest_without_a_ui_backend_fails_to_instantiate() {
         message.to_lowercase().contains("ui"),
         "expected the ui import failure, got {message}"
     );
+}
+
+/// M24 §3 gate 5, **G6**: the same source-compiled Component run against the
+/// **production** backend. This is the combination nothing else in the
+/// repository had exercised — every source-level test above feeds the compiled
+/// guest to the deterministic [`ScriptedUi`], and every real-window test
+/// (`ui_authority`, `ui_guest_visible`) feeds a `wasm-encoder` hand-encoded
+/// fixture instead. Here the guest is a real Sico source program *and* the
+/// renderer is the production Direct2D + window-shell backend, so a granted
+/// `sico.ui.window` call has to create a **real OS window**.
+///
+/// Real windows need an interactive desktop; on a headless host the guest's
+/// `window` call returns a typed `ui-error` and the test degrades to asserting
+/// that typed refusal plus an explicit `ENV_LIMIT` marker (never a fabricated
+/// "presented" — the same discipline as `ui_authority::real_backend`).
+#[cfg(windows)]
+mod real_backend {
+    use super::*;
+    use std::sync::Arc;
+
+    /// The title the fixture source passes to `sico.ui.window`. It is a
+    /// source-level literal, so a match proves the guest's own call reached a
+    /// real OS window rather than a scripted stand-in.
+    const SOURCE_TITLE: &str = "sico ui window";
+
+    fn build() -> Arc<D2dUiRenderer> {
+        Arc::new(
+            D2dUiRenderer::new().expect("the Direct2D + window-shell backend builds on Windows"),
+        )
+    }
+
+    /// Compiles the fixture source and runs the resulting Component through the
+    /// real runner with the production backend. This is the whole G6 chain:
+    /// source → IR → codegen → Component → runner → real OS window.
+    fn run_source_real() -> (RunOutcome, Arc<D2dUiRenderer>) {
+        let component = compile_source();
+        let renderer = build();
+        let runner = Runner::new()
+            .expect("runner builds")
+            .with_ui_backend(UiGrants { window: true }, renderer.clone());
+        // `prepare` links the ui surface; reaching the guest at all is proof the
+        // *compiled* component carries the ui@1 import.
+        let prepared = runner
+            .prepare_program_with_net(&component, &FsGrants::default(), &NetGrants::default())
+            .expect("source-compiled ui component links with the real backend");
+        let outcome = prepared
+            .run(
+                &ScriptInput {
+                    arguments: vec!["unused".to_owned()],
+                    stdin: Vec::new(),
+                },
+                &RunnerLimits::default(),
+                &CancelToken::new(),
+            )
+            .expect("the run completes");
+        (outcome, renderer)
+    }
+
+    /// Pumps until a `Closed` event surfaces or `rounds` pumps are exhausted.
+    fn pump_until_closed(renderer: &D2dUiRenderer, rounds: usize) -> bool {
+        for _ in 0..rounds {
+            match renderer.poll_event() {
+                Some(UiEvent::Closed) => return true,
+                Some(_) => {}
+                None => {}
+            }
+        }
+        false
+    }
+
+    fn teardown(renderer: &D2dUiRenderer) {
+        if let Err(error) = renderer.destroy() {
+            // A failed destroy is a real Win32 failure: report it rather than
+            // swallow it, but do not turn teardown noise into a gate verdict —
+            // the guest-level assertions above already ran.
+            eprintln!("ENV_LIMIT: window destroy reported {error:?}");
+        }
+    }
+
+    #[test]
+    fn a_source_compiled_guest_builds_a_real_os_window() {
+        let (outcome, renderer) = run_source_real();
+        let stdout = decode_stdout(&outcome);
+        let title = renderer.window_title();
+        if title.is_some() {
+            // The host confirms a real OS window carrying the title the source
+            // itself passed — guest → host surface → OS window, end to end.
+            assert_eq!(
+                title.as_deref(),
+                Some(SOURCE_TITLE),
+                "the host confirms a real OS window with the title the source requested"
+            );
+            // The guest built the whole tree and ran to the end.
+            assert!(stdout.starts_with("window="), "got {stdout:?}");
+            assert!(
+                stdout.ends_with("|poll=none"),
+                "no event was posted yet, so the guest's own poll reads none; got {stdout:?}"
+            );
+            assert!(
+                !stdout.contains("authority-denied"),
+                "a granted guest must not surface an authority refusal; got {stdout:?}"
+            );
+            assert_exit_code(&outcome, 0);
+            // No click was injected, so the honestly-skipped-click counter stays
+            // at zero — the guest saw `none`, not a silently dropped click.
+            assert_eq!(renderer.skipped_click_count(), 0);
+        } else {
+            // Headless / no interactive desktop: the guest took the source's own
+            // `window:` error arm — a typed refusal, never a trap and never a
+            // fabricated window.
+            assert!(
+                stdout.starts_with("window:"),
+                "expected the source's typed window refusal, got {stdout:?}"
+            );
+            assert_exit_code(&outcome, 1);
+            eprintln!(
+                "ENV_LIMIT: no interactive desktop; real window creation refused as a typed ui-error"
+            );
+        }
+        teardown(&renderer);
+    }
+
+    #[test]
+    fn a_source_compiled_guest_terminates_on_the_host_close_event() {
+        let (outcome, renderer) = run_source_real();
+        if renderer.window_title().is_none() {
+            // The close/close-observe drive needs a real window, so it is
+            // honestly skipped on a headless host.
+            assert!(decode_stdout(&outcome).starts_with("window:"));
+            eprintln!("ENV_LIMIT: no interactive desktop; the close lifecycle drive is skipped");
+            return;
+        }
+        // Host lifecycle action: the same `WM_CLOSE` a user closing the window
+        // would trigger. `ui@1` has no guest-visible `close`, so the guest
+        // observes the result through the host event pump.
+        renderer.close().expect("the real window is open");
+        assert!(
+            pump_until_closed(&renderer, 32),
+            "the host close event must surface as a typed Closed event"
+        );
+        teardown(&renderer);
+    }
 }
