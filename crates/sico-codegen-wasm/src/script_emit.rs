@@ -4842,6 +4842,17 @@ fn emit_intrinsic(
             body.instruction(&Instruction::LocalSet(*length));
             body.instruction(&Instruction::LocalSet(*pointer));
         }
+        // STEP-0674 (M22 compact binary IR transport): I64 -> U64 bit-pattern
+        // passthrough. Both are i64 at the wasm level, so the value flows
+        // through unchanged (no helper, no reallocation).
+        "sico.u64.from_i64" => {
+            let [value] = result else {
+                return Err(unsupported(&function.name, "from_i64 result layout"));
+            };
+            let source = scalar(0)?;
+            body.instruction(&Instruction::LocalGet(source));
+            body.instruction(&Instruction::LocalSet(*value));
+        }
         // STEP-0484 arena treadmill (RFC-0029 amendment): owned-arena cores;
         // transport modules were refused earlier in `build_script_core`.
         "sico.arena.enter_scratch" | "sico.arena.exit_scratch" => {

@@ -1529,6 +1529,11 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
         ),
         "sico.u64.to_text" => (vec![Type::U64], Type::String),
         "sico.i64.to_text" => (vec![Type::I64], Type::String),
+        // STEP-0674 (M22 compact binary IR transport): the guest binary
+        // decoder needs the byte value (I64, from `sico.bytes.at`) as a U64
+        // for ULEB/SLEB arithmetic. Both are i64 at the wasm level, so this
+        // is a pure bit-pattern passthrough with no lowering cost.
+        "sico.u64.from_i64" => (vec![Type::I64], Type::U64),
         // STEP-0484 arena treadmill (RFC-0029 amendment): owned-arena
         // (non-transport) script cores only; the codegen refuses these in
         // transport modules at build.
