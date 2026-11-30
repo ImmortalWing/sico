@@ -11605,6 +11605,7 @@ fn injection_component() -> &'static [u8] {
 
 /// The guest's answer for one injected canonical IR: the emitted component
 /// hex, or the identity of the refusal.
+#[derive(Debug, PartialEq)]
 enum GuestEmission {
     Component(String),
     Refusal(String),
@@ -11619,6 +11620,12 @@ fn component_fuel() -> u64 {
 }
 
 fn guest_emission(ir: &str) -> GuestEmission {
+    guest_emission_bytes(ir.as_bytes())
+}
+
+/// The bytes variant: inject arbitrary IR bytes (canonical JSON text or binary
+/// IR v1) as stdin and read the guest's component emission.
+fn guest_emission_bytes(ir: &[u8]) -> GuestEmission {
     static POOL: std::sync::OnceLock<PreparedPool> = std::sync::OnceLock::new();
     let pool = POOL.get_or_init(|| {
         let component: Vec<u8> = injection_component().to_vec();
@@ -11628,7 +11635,7 @@ fn guest_emission(ir: &str) -> GuestEmission {
     let outcome = prepared.run(
         &ScriptInput {
             arguments: Vec::new(),
-            stdin: ir.as_bytes().to_vec(),
+            stdin: ir.to_vec(),
         },
         &RunnerLimits {
             fuel: component_fuel(),
@@ -16491,4 +16498,221 @@ end function
             );
         }
     }
+}
+
+#[test]
+#[ignore = "binary IR transport viability probe; run explicitly"]
+fn sico_compiler_probes_binary_ir_transport_viability() {
+    // Dump reference canonical JSON + binary IR to a temp dir so the guest
+    // transcoder can be developed against exact serde ground truth.
+    let dump_dir = std::env::temp_dir().join("sico-m22-binary-json");
+    std::fs::create_dir_all(&dump_dir).expect("create reference dump dir");
+
+    let dump = |name: &str, source: &str| {
+        let module = rust_module(source);
+        let json = canonical_json(&module).expect("canonical IR");
+        let binary = sico_ir::binary::encode_binary(&module).expect("binary IR");
+        std::fs::write(dump_dir.join(format!("{name}.json")), json.as_bytes())
+            .expect("write reference json");
+        std::fs::write(dump_dir.join(format!("{name}.bin")), &binary).expect("write reference bin");
+        println!(
+            "BINARY_IR_PROBE name={name} json_bytes={} binary_bytes={} ratio={:.2} fits_8mib={}",
+            json.len(),
+            binary.len(),
+            json.len() as f64 / binary.len() as f64,
+            binary.len() < 8 * 1024 * 1024
+        );
+    };
+
+    dump("next_index", &parser_closure_source("next_index"));
+    dump("scalar_ir", &parser_closure_source("scalar_ir"));
+    println!("BINARY_IR_PROBE dump_dir={}", dump_dir.display());
+
+    // Direct serde ground truth for shapes the corpus modules do not exercise.
+    println!(
+        "BINARY_IR_PROBE return_none={}",
+        serde_json::to_string(&Terminator::Return(None)).expect("serde return none")
+    );
+    println!(
+        "BINARY_IR_PROBE return_some={}",
+        serde_json::to_string(&Terminator::Return(Some(ValueId(7)))).expect("serde return some")
+    );
+    println!(
+        "BINARY_IR_PROBE const_bytes={}",
+        serde_json::to_string(&Operation::ConstBytes(vec![0, 1, 255, 10])).expect("serde bytes")
+    );
+    println!(
+        "BINARY_IR_PROBE const_int={}",
+        serde_json::to_string(&Operation::ConstInt("123".to_owned())).expect("serde const int")
+    );
+
+    // STEP-0674: the `sico.u64.from_i64` stdlib intrinsic must lower (the
+    // frontend + verifier accept it) and reach the IR as the intrinsic call.
+    let from_i64_source = r#"
+function main() returns U64:
+  let bytes = sico.text.encode("A")
+  let b = sico.bytes.at(bytes, U64.literal(0), I64.literal(0))
+  return sico.u64.from_i64(b)
+end function
+"#;
+    let module = rust_module(from_i64_source);
+    let found = module
+        .functions
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.instructions)
+        .any(|i| {
+            matches!(
+                &i.operation,
+                sico_ir::Operation::Intrinsic { name, .. }
+                    if name == "sico.u64.from_i64"
+            )
+        });
+    assert!(found, "from_i64 must reach the IR as an intrinsic call");
+    println!(
+        "BINARY_IR_PROBE from_i64_ok functions={}",
+        module.functions.len()
+    );
+
+    // STEP-0674: the guest transcoder. A dedicated fixture exposes
+    // `codegen.binary_to_canonical_json` so the decoded canonical JSON can be
+    // diffed byte-for-byte against the Rust oracle, and the same binary is
+    // also injected through the production `component_hex_for_ir` path to
+    // prove the emitted component is identical to the JSON-injected one.
+    let echo_source = r#"
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+use codegen.binary_to_canonical_json
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let json = codegen.binary_to_canonical_json(input.stdin)
+  if sico.text.starts_with(json, "ERR:"):
+    return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: json))
+  end if
+  return ok(ScriptOutput(stdout: sico.text.encode(json), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+"#;
+    let echo_component = cached_component(
+        "inject_echo.sico",
+        &[
+            ("inject_echo.sico", echo_source),
+            ("codegen.sico", CODEGEN_SOURCE),
+        ],
+    );
+    let echo_pool = PreparedPool::new(1, move || prepare_slot(&echo_component));
+    let echo_run = |bin: &[u8]| -> String {
+        let prepared = echo_pool.acquire();
+        let outcome = prepared.run(
+            &ScriptInput {
+                arguments: Vec::new(),
+                stdin: bin.to_vec(),
+            },
+            &RunnerLimits {
+                fuel: component_fuel(),
+                timeout: std::time::Duration::from_secs(120),
+                memory_bytes: 2560 * 1024 * 1024,
+                hostcall_fuel: 8 << 30,
+            },
+            &CancelToken::new(),
+        );
+        echo_pool.release(prepared);
+        match outcome.expect("the echo bounds hold") {
+            RunOutcome::Output(output) => {
+                assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+                String::from_utf8(output.stdout).expect("the json is utf-8")
+            }
+            other => panic!("the echo fixture must answer with output: {other:?}"),
+        }
+    };
+
+    for name in ["next_index", "scalar_ir"] {
+        let module = rust_module(&parser_closure_source(name));
+        let json = canonical_json(&module).expect("canonical IR");
+        let binary = sico_ir::binary::encode_binary(&module).expect("binary IR");
+        // A decoded JSON of that size cannot itself be echoed back through the
+        // guest's bounded stdout channel, so the byte-for-byte claim is made
+        // only where the text round-trips; the transport claim below holds for
+        // both.
+        if json.len() <= 8 * 1024 * 1024 {
+            let decoded = echo_run(&binary);
+            assert_eq!(decoded, json, "BINARY_IR_TRANSPORT decoded JSON differs for {name}");
+            println!(
+                "BINARY_IR_PROBE transcoder_ok name={name} decoded_json_bytes={}",
+                decoded.len()
+            );
+            // Because the decoded JSON is byte-for-byte the canonical IR text, the
+            // two production paths feed the guest emitter the same input; equal
+            // emission is therefore the transport claim. A shared typed refusal
+            // (a module shape the guest emitter does not accept) is the honest
+            // equal outcome, not a pass/fail asymmetry.
+            let json_comp = guest_emission(&json);
+            let bin_comp = guest_emission_bytes(&binary);
+            assert_eq!(
+                json_comp, bin_comp,
+                "BINARY_IR_TRANSPORT emission differs for {name}"
+            );
+            println!("BINARY_IR_PROBE transport_ok name={name}");
+        } else {
+            // The canonical JSON text cannot cross the 8 MiB channel at all, so
+            // this is the wall the binary transport removes. The binary is
+            // bounded and measured; the full emission is not chased here
+            // because its hex answer would itself exceed the harness output
+            // bound.
+            assert!(
+                binary.len() <= 8 * 1024 * 1024,
+                "BINARY_IR_TRANSPORT binary exceeds the channel for {name}"
+            );
+            println!(
+                "BINARY_IR_PROBE oversized_json_bypass name={name} json_bytes={} binary_bytes={} ratio={:.2}",
+                json.len(),
+                binary.len(),
+                json.len() as f64 / binary.len() as f64
+            );
+        }
+    }
+
+    // The transport claim where the guest emitter actually answers with a
+    // component: the same IR reaches the emitter through canonical JSON text and
+    // through binary IR v1 and must come back byte identical.
+    let source = include_str!("../../../tests/end-to-end/script-stream-passthrough.sico");
+    let module = w3b_script_module(source);
+    let json = canonical_json(&module).expect("canonical IR");
+    let binary = sico_ir::binary::encode_binary(&module).expect("binary IR");
+    let decoded = echo_run(&binary);
+    assert_eq!(decoded, json, "BINARY_IR_TRANSPORT decoded JSON differs for the stream passthrough");
+    let GuestEmission::Component(json_hex) = guest_emission(&json) else {
+        panic!("BINARY_IR_TRANSPORT the JSON path must emit the stream passthrough component")
+    };
+    let GuestEmission::Component(binary_hex) = guest_emission_bytes(&binary) else {
+        panic!("BINARY_IR_TRANSPORT the binary path must emit the stream passthrough component")
+    };
+    assert_eq!(json_hex, binary_hex, "BINARY_IR_TRANSPORT component hex differs for the stream passthrough");
+    println!(
+        "BINARY_IR_PROBE component_ok json_bytes={} binary_bytes={} component_hex_bytes={}",
+        json.len(),
+        binary.len(),
+        json_hex.len()
+    );
+    println!("BINARY_IR_PROBE transcoder_all_ok");
 }
