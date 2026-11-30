@@ -1,0 +1,428 @@
+// M24 desktop calculator — `sico.ui.*`-only implementation.
+//
+// Layout: header / display / 4 rows × 4 buttons (digits + + − × ÷ = C).
+// Every mutable state is a U64/Bool local of `main`; record/enum payloads
+// never cross function boundaries (v0 script-profile scalar ABI).
+//
+// Launch note: `sico-app run` cannot grant `sico:script/ui@1.0.0` (it does not
+// call `Runner::with_ui_backend`), so driving the compiled component requires
+// a small Rust harness that constructs
+//   `Runner::new().with_ui_backend(UiGrants { window: true },
+//                                    Arc::new(D2dUiRenderer::new()?))`
+// — the same wiring as `runner/sico-runner/tests/ui_authority.rs::real_backend`
+// (see docs/steps/STEP-0581-m24-runner-ui-d2d-backend-wiring.md).
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+/// Pinned `ui_event` shape (RFC-0056 D5, E2028-validated).
+enum ui_event:
+  case click(id: U64)
+  case select(handle: U64, index: U64)
+  case closed
+end enum
+
+// ----- Operator tags -----
+
+function OP_NONE() returns U64:
+  return U64.literal(0)
+end function
+
+function OP_ADD() returns U64:
+  return U64.literal(1)
+end function
+
+function OP_SUB() returns U64:
+  return U64.literal(2)
+end function
+
+function OP_MUL() returns U64:
+  return U64.literal(3)
+end function
+
+function OP_DIV() returns U64:
+  return U64.literal(4)
+end function
+
+// ----- Small predicates / helpers -----
+
+function is_zero(n: U64) returns Bool:
+  return U64.equal(n, U64.literal(0))
+end function
+
+function is_op(op: U64, tag: U64) returns Bool:
+  return U64.equal(op, tag)
+end function
+
+/// `op != OP_NONE()` — expressed as `0 < op` because v0 has no Bool negation
+/// (`!` / `!=` on Bool is refused; `==` on Bool does not lower through codegen).
+function has_op(op: U64) returns Bool:
+  return U64.less_than(U64.literal(0), op)
+end function
+
+/// `n * 10 + d` clamped on overflow.
+function mul10_add(n: U64, d: U64) returns U64:
+  match U64.checked_mul(n, U64.literal(10)):
+    case ok(m):
+      match U64.checked_add(m, d):
+        case ok(v):
+          return v
+        case error(_):
+          return n
+      end match
+    case error(_):
+      return n
+  end match
+end function
+
+/// `a op b` where `op` is OP_ADD/OP_SUB/OP_MUL/OP_DIV. Falls back to `a` on
+/// div-by-zero or overflow; callers that need to distinguish those cases must
+/// pre-check.
+function apply_op(a: U64, op: U64, b: U64) returns U64:
+  if is_op(op, OP_ADD()):
+    match U64.checked_add(a, b):
+      case ok(v):
+        return v
+      case error(_):
+        return a
+    end match
+  end if
+  if is_op(op, OP_SUB()):
+    match U64.checked_sub(a, b):
+      case ok(v):
+        return v
+      case error(_):
+        return a
+    end match
+  end if
+  if is_op(op, OP_MUL()):
+    match U64.checked_mul(a, b):
+      case ok(v):
+        return v
+      case error(_):
+        return a
+    end match
+  end if
+  if is_op(op, OP_DIV()):
+    if is_zero(b):
+      return a
+    end if
+    match U64.checked_div(a, b):
+      case ok(v):
+        return v
+      case error(_):
+        return a
+    end match
+  end if
+  return a
+end function
+
+// ----- Display -----
+
+function display_text(acc: U64, show_eq: Bool) returns Text:
+  if show_eq:
+    return sico.text.concat("= ", sico.u64.to_text(acc))
+  end if
+  return sico.u64.to_text(acc)
+end function
+
+function update_display(display_h: U64, acc: U64, show_eq: Bool) returns Text:
+  let text = display_text(acc, show_eq)
+  match sico.ui.set_text(display_h, text):
+    case ok(_):
+      return text
+    case error(name):
+      return name
+  end match
+end function
+
+function present() returns Text:
+  match sico.ui.run():
+    case ok(_):
+      return ""
+    case error(name):
+      return name
+  end match
+end function
+
+function fail(message: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(message), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.ui.window("Sico Calculator", I64.literal(420), I64.literal(560)):
+    case error(name):
+      return fail(sico.text.concat("window: ", name))
+    case ok(win):
+      match sico.ui.column(win):
+        case error(name):
+          return fail(sico.text.concat("column: ", name))
+        case ok(root):
+          match sico.ui.text(root, "Sico Calculator (M24 UI)"):
+            case error(name):
+              return fail(sico.text.concat("header: ", name))
+            case ok(_):
+              match sico.ui.text(root, "0"):
+                case error(name):
+                  return fail(sico.text.concat("display: ", name))
+                case ok(display_h):
+                  match sico.ui.column(root):
+                    case error(name):
+                      return fail(sico.text.concat("grid: ", name))
+                    case ok(grid):
+                      match sico.ui.row(grid):
+                        case error(name):
+                          return fail(sico.text.concat("row0: ", name))
+                        case ok(r0):
+                          match sico.ui.button(r0, "7"):
+                            case error(name):
+                              return fail(sico.text.concat("btn7: ", name))
+                            case ok(b7):
+                              match sico.ui.button(r0, "8"):
+                                case error(name):
+                                  return fail(sico.text.concat("btn8: ", name))
+                                case ok(b8):
+                                  match sico.ui.button(r0, "9"):
+                                    case error(name):
+                                      return fail(sico.text.concat("btn9: ", name))
+                                    case ok(b9):
+                                      match sico.ui.button(r0, "C"):
+                                        case error(name):
+                                          return fail(sico.text.concat("btnC: ", name))
+                                        case ok(bc):
+                                          match sico.ui.row(grid):
+                                            case error(name):
+                                              return fail(sico.text.concat("row1: ", name))
+                                            case ok(r1):
+                                              match sico.ui.button(r1, "4"):
+                                                case error(name):
+                                                  return fail(sico.text.concat("btn4: ", name))
+                                                case ok(b4):
+                                                  match sico.ui.button(r1, "5"):
+                                                    case error(name):
+                                                      return fail(sico.text.concat("btn5: ", name))
+                                                    case ok(b5):
+                                                      match sico.ui.button(r1, "6"):
+                                                        case error(name):
+                                                          return fail(sico.text.concat("btn6: ", name))
+                                                        case ok(b6):
+                                                          match sico.ui.button(r1, "+"):
+                                                            case error(name):
+                                                              return fail(sico.text.concat("btnPlus: ", name))
+                                                            case ok(badd):
+                                                              match sico.ui.row(grid):
+                                                                case error(name):
+                                                                  return fail(sico.text.concat("row2: ", name))
+                                                                case ok(r2):
+                                                                  match sico.ui.button(r2, "1"):
+                                                                    case error(name):
+                                                                      return fail(sico.text.concat("btn1: ", name))
+                                                                    case ok(b1):
+                                                                      match sico.ui.button(r2, "2"):
+                                                                        case error(name):
+                                                                          return fail(sico.text.concat("btn2: ", name))
+                                                                        case ok(b2):
+                                                                          match sico.ui.button(r2, "3"):
+                                                                            case error(name):
+                                                                              return fail(sico.text.concat("btn3: ", name))
+                                                                            case ok(b3):
+                                                                              match sico.ui.button(r2, "-"):
+                                                                                case error(name):
+                                                                                  return fail(sico.text.concat("btnSub: ", name))
+                                                                                case ok(bsub):
+                                                                                  match sico.ui.row(grid):
+                                                                                    case error(name):
+                                                                                      return fail(sico.text.concat("row3: ", name))
+                                                                                    case ok(r3):
+                                                                                      match sico.ui.button(r3, "0"):
+                                                                                        case error(name):
+                                                                                          return fail(sico.text.concat("btn0: ", name))
+                                                                                        case ok(b0):
+                                                                                          match sico.ui.button(r3, "="):
+                                                                                            case error(name):
+                                                                                              return fail(sico.text.concat("btnEq: ", name))
+                                                                                            case ok(beq):
+                                                                                              match sico.ui.button(r3, "×"):
+                                                                                                case error(name):
+                                                                                                  return fail(sico.text.concat("btnMul: ", name))
+                                                                                                case ok(bmul):
+                                                                                                  match sico.ui.button(r3, "÷"):
+                                                                                                    case error(name):
+                                                                                                      return fail(sico.text.concat("btnDiv: ", name))
+                                                                                                    case ok(bdiv):
+                                                                                                      let acc = U64.literal(0)
+                                                                                                      let operand = U64.literal(0)
+                                                                                                      let pending = OP_NONE()
+                                                                                                      let show_eq = false
+                                                                                                      let refresh = update_display(display_h, acc, show_eq)
+                                                                                                      let stop = present()
+                                                                                                      while U64.equal(sico.text.length(stop), U64.literal(0)):
+                                                                                                        match sico.ui.poll_event():
+                                                                                                          case some(event):
+                                                                                                            match event:
+                                                                                                              case ui_event.click(handle_id):
+                                                                                                                let digit = U64.literal(0)
+                                                                                                                let digit_hit = false
+                                                                                                                let op_hit = OP_NONE()
+                                                                                                                if is_op(handle_id, b7):
+                                                                                                                  set digit = U64.literal(7)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b8):
+                                                                                                                  set digit = U64.literal(8)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b9):
+                                                                                                                  set digit = U64.literal(9)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b4):
+                                                                                                                  set digit = U64.literal(4)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b5):
+                                                                                                                  set digit = U64.literal(5)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b6):
+                                                                                                                  set digit = U64.literal(6)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b1):
+                                                                                                                  set digit = U64.literal(1)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b2):
+                                                                                                                  set digit = U64.literal(2)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b3):
+                                                                                                                  set digit = U64.literal(3)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, b0):
+                                                                                                                  set digit = U64.literal(0)
+                                                                                                                  set digit_hit = true
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, badd):
+                                                                                                                  set op_hit = OP_ADD()
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, bsub):
+                                                                                                                  set op_hit = OP_SUB()
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, bmul):
+                                                                                                                  set op_hit = OP_MUL()
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, bdiv):
+                                                                                                                  set op_hit = OP_DIV()
+                                                                                                                end if
+                                                                                                                if digit_hit:
+                                                                                                                  set operand = mul10_add(operand, digit)
+                                                                                                                  set show_eq = false
+                                                                                                                  set refresh = update_display(display_h, operand, show_eq)
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, badd):
+                                                                                                                  if has_op(pending):
+                                                                                                                    set acc = apply_op(acc, pending, operand)
+                                                                                                                  end if
+                                                                                                                  set pending = OP_ADD()
+                                                                                                                  set show_eq = false
+                                                                                                                  set refresh = update_display(display_h, acc, show_eq)
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, bsub):
+                                                                                                                  if has_op(pending):
+                                                                                                                    set acc = apply_op(acc, pending, operand)
+                                                                                                                  end if
+                                                                                                                  set pending = OP_SUB()
+                                                                                                                  set show_eq = false
+                                                                                                                  set refresh = update_display(display_h, acc, show_eq)
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, bmul):
+                                                                                                                  if has_op(pending):
+                                                                                                                    set acc = apply_op(acc, pending, operand)
+                                                                                                                  end if
+                                                                                                                  set pending = OP_MUL()
+                                                                                                                  set show_eq = false
+                                                                                                                  set refresh = update_display(display_h, acc, show_eq)
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, bdiv):
+                                                                                                                  if has_op(pending):
+                                                                                                                    set acc = apply_op(acc, pending, operand)
+                                                                                                                  end if
+                                                                                                                  set pending = OP_DIV()
+                                                                                                                  set show_eq = false
+                                                                                                                  set refresh = update_display(display_h, acc, show_eq)
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, beq):
+                                                                                                                  if has_op(pending):
+                                                                                                                    set acc = apply_op(acc, pending, operand)
+                                                                                                                    set operand = acc
+                                                                                                                    set pending = OP_NONE()
+                                                                                                                    set show_eq = true
+                                                                                                                    set refresh = update_display(display_h, acc, show_eq)
+                                                                                                                  end if
+                                                                                                                end if
+                                                                                                                if is_op(handle_id, bc):
+                                                                                                                  set acc = U64.literal(0)
+                                                                                                                  set operand = U64.literal(0)
+                                                                                                                  set pending = OP_NONE()
+                                                                                                                  set show_eq = false
+                                                                                                                  set refresh = update_display(display_h, acc, show_eq)
+                                                                                                                end if
+                                                                                                              case ui_event.select(_, _):
+                                                                                                              case ui_event.closed:
+                                                                                                                set stop = "closed"
+                                                                                                            end match
+                                                                                                            if U64.equal(sico.text.length(stop), U64.literal(0)):
+                                                                                                              set stop = present()
+                                                                                                            end if
+                                                                                                          case none:
+                                                                                                        end match
+                                                                                                      end while
+                                                                                                      return ok(ScriptOutput(stdout: sico.text.encode("closed"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+  end match
+end function

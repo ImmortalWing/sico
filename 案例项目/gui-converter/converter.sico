@@ -56,15 +56,15 @@ end record
 /// M24 G6: the clean-room-consumer GUI PNG converter pilot (PNG-only slice).
 ///
 /// This is the §8.5 fail-closed consumer: every step of the Convert action
-/// (`picker.open` -> `fs.read` -> `image_codec.decode_png` ->
-/// `sico.bytes.le_u64` header -> `sico.bytes.slice` pixels ->
-/// `image_codec.encode_png` -> `fs.write`) surfaces a typed status Text,
-/// never a trap, a hang, a partial write or a silent fallback.
+/// (`picker.open` -> `fs.read` -> `image_codec.decode_png` -> the 16-byte LE
+/// u64 header -> `image_codec.encode_png` -> `fs.write`) surfaces a typed
+/// status Text, never a trap, a hang, a partial write or a silent fallback.
 ///
-/// RFC-0057 (batch 5) closed the v0 gap: the 16-byte LE u64 width/height
-/// header is read by `sico.bytes.le_u64` (Result[U64, Text]) and re-fed to
-/// `encode-png` (which demands U64) directly — no hand-rolled byte assembly,
-/// no I64 view, no hidden fallback. The re-encode now writes a real file.
+/// The header is read in the **I64 view** (`sico.bytes.at` + `I64.shl` /
+/// `I64.bit_or`). Pure v0 has no bytes->U64 reader and no I64->U64 cast
+/// (STEP-0635 §3.1), so the U64 width/height `encode-png` demands cannot be
+/// obtained from the decoded payload: the re-encode step is a **typed
+/// refusal** and no path writes a file.
 ///
 /// The event loop is bounded (`POLL_BOUND` empty polls) so an automated run
 /// terminates; a real interactive session would loop until the window closes.
@@ -80,7 +80,7 @@ function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
             match ev:
               case ui_event.click(id):
                 if U64.equal(id, handles.convert):
-                  let result = do_convert(handles)
+                  let result = do_convert()
                   set status = report_status(handles, result)
                 end if
               case ui_event.select(h, i):
@@ -105,9 +105,9 @@ function POLL_BOUND() returns U64:
 end function
 
 /// One Convert action, fully typed. Reads the decode payload's 16-byte LE
-/// u64 width/height header via `sico.bytes.le_u64` (RFC-0057) and hands the
-/// U64 dimensions to the re-encode step.
-function do_convert(handles: UiHandles) returns Text:
+/// u64 width/height header in the I64 view and hands the dimensions to the
+/// re-encode step.
+function do_convert() returns Text:
   match sico.picker.open("Open PNG image", sico.text.split_words("*.png")):
     case ok(path):
       if U64.equal(sico.text.length(path), U64.literal(0)):
@@ -117,17 +117,9 @@ function do_convert(handles: UiHandles) returns Text:
         case ok(bytes):
           match image_codec.decode_png(bytes):
             case ok(decoded):
-              match sico.bytes.le_u64(decoded, U64.literal(0)):
-                case ok(w):
-                  match sico.bytes.le_u64(decoded, U64.literal(8)):
-                    case ok(h):
-                      return re_encode(handles, decoded, w, h)
-                    case error(name):
-                      return sico.text.concat("header: ", name)
-                  end match
-                case error(name):
-                  return sico.text.concat("header: ", name)
-              end match
+              let w = le_header(decoded, U64.literal(0))
+              let h = le_header(decoded, U64.literal(8))
+              return re_encode(w, h)
             case error(name):
               return sico.text.concat("decode: ", name)
           end match
@@ -139,46 +131,48 @@ function do_convert(handles: UiHandles) returns Text:
   end match
 end function
 
-/// After a successful decode: offer the save path, slice the pixel payload
-/// off the 16-byte LE header, re-encode and write the file. Every step is a
-/// typed `Result`; no path traps, hangs or silently falls back.
-function re_encode(handles: UiHandles, decoded: Bytes, w: U64, h: U64) returns Text:
+/// After a successful decode: offer the save path, then report the dimensions.
+/// The re-encode itself is a **typed refusal** — `encode-png` demands U64
+/// width/height and pure v0 offers no I64->U64 cast (STEP-0635 §3.1), so no
+/// path slices the pixels, encodes or writes. `picker.save` is still offered
+/// first, so a cancelled save surfaces before the refusal.
+function re_encode(w: I64, h: I64) returns Text:
   match sico.picker.save("Save re-encoded PNG", "re-encoded.png", sico.text.split_words("*.png")):
     case ok(save_path):
       if U64.equal(sico.text.length(save_path), U64.literal(0)):
         return "cancelled"
       end if
-      match sico.bytes.slice(decoded, U64.literal(16), pixel_length(decoded)):
-        case ok(pixels):
-          match image_codec.encode_png(pixels, w, h):
-            case ok(encoded):
-              match sico.fs.write(save_path, encoded):
-                case ok(_):
-                  return sico.text.concat("re-encoded ", sico.text.concat(sico.u64.to_text(w), sico.text.concat("x", sico.u64.to_text(h))))
-                case error(name):
-                  return sico.text.concat("write: ", name)
-              end match
-            case error(name):
-              return sico.text.concat("encode: ", name)
-          end match
-        case error(_):
-          return "pixels: out-of-range"
-      end match
+      let dims = sico.text.concat(sico.text.concat("decoded ", sico.i64.to_text(w)), sico.text.concat("x", sico.i64.to_text(h)))
+      return sico.text.concat(dims, " | re-encode unsupported: v0 lacks bytes->U64 and I64->U64 cast")
     case error(name):
       return sico.text.concat("save: ", name)
   end match
 end function
 
-/// The pixel payload length: total decoded bytes minus the 16-byte LE header.
-/// Fail-closed: an underflow (decode returned fewer than 16 bytes) is 0.
-function pixel_length(decoded: Bytes) returns U64:
-  let total = sico.bytes.length(decoded)
-  match U64.checked_sub(total, U64.literal(16)):
-    case ok(len):
-      return len
+/// Saturated (fail-closed) U64 add: an overflow clamps to `a` rather than
+/// trapping. Only walks the 16-byte header offsets, so it never overflows.
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(sum):
+      return sum
     case error(_):
-      return U64.literal(0)
+      return a
   end match
+end function
+
+/// Little-endian u64 at `base`, assembled in the I64 view. `sico.bytes.at`
+/// yields an I64 and wasm's `i64.shl` wraps rather than trapping, so the
+/// eight bytes accumulate without a bytes->U64 reader — which pure v0 lacks.
+function le_header(data: Bytes, base: U64) returns I64:
+  let acc = sico.bytes.at(data, base, I64.literal(0))
+  set acc = I64.bit_or(acc, I64.shl(sico.bytes.at(data, add_u64(base, U64.literal(1)), I64.literal(0)), I64.literal(8)))
+  set acc = I64.bit_or(acc, I64.shl(sico.bytes.at(data, add_u64(base, U64.literal(2)), I64.literal(0)), I64.literal(16)))
+  set acc = I64.bit_or(acc, I64.shl(sico.bytes.at(data, add_u64(base, U64.literal(3)), I64.literal(0)), I64.literal(24)))
+  set acc = I64.bit_or(acc, I64.shl(sico.bytes.at(data, add_u64(base, U64.literal(4)), I64.literal(0)), I64.literal(32)))
+  set acc = I64.bit_or(acc, I64.shl(sico.bytes.at(data, add_u64(base, U64.literal(5)), I64.literal(0)), I64.literal(40)))
+  set acc = I64.bit_or(acc, I64.shl(sico.bytes.at(data, add_u64(base, U64.literal(6)), I64.literal(0)), I64.literal(48)))
+  set acc = I64.bit_or(acc, I64.shl(sico.bytes.at(data, add_u64(base, U64.literal(7)), I64.literal(0)), I64.literal(56)))
+  return acc
 end function
 
 /// Builds the window tree. Every step is a typed `Result[U64, Text]`; the

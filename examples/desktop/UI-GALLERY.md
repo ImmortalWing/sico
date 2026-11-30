@@ -44,9 +44,9 @@ demo 是**正确的、可编译的** M24 GUI 程序，但**今天无法通过双
 
 - `ui@1` 是 default-deny 宿主能力，只能通过 runner 的编程 API `Runner::with_ui_backend(UiGrants { window: true }, renderer)`（[`runner/sico-runner/src/lib.rs`](../../../runner/sico-runner/src/lib.rs)）授予并提供渲染后端。
 - `sico-app run`（`--grant`）与 `sico-desktop-host open` **都没有调用 `with_ui_backend`**，且其包授权表里没有 `ui@1` ⇒ `sico-app run` 报 `capability is unknown: sico:script/ui@1.0.0`。
-- 这正是 [`AGENTS.md §2`](../../../AGENTS.md) 登记的 M24 残余：**「渲染器核心已成，但 OS 窗口壳/事件泵/runner 接线未做 ⇒ 无 guest 可见 UI 能力」**（M24 overall 仍 NO-GO，ADR-0018 #4）。
+- **runner 侧的窗口壳 / 事件泵 / `ui@1` 接线已成**：窗口壳 + 事件泵 = [STEP-0577](../../../docs/steps/STEP-0577-m24-window-shell-event-pump.md)，runner 接线 = [STEP-0581](../../../docs/steps/STEP-0581-m24-runner-ui-d2d-backend-wiring.md)（`runner/sico-runner/src/ui.rs` 的 `D2dUiRenderer`）。真实可见窗口已在 **runner 编程 API 面**达成（`ui_source.rs` 的 `real_backend` 模块以真实源码编译出的 Component 打开真 OS 窗口）。**残余只在可执行宿主入口**：`sico-app run` / `sico-desktop-host open` 仍未接 `with_ui_backend`，故双击路径无窗口（M24 §3 门 5 仍 NO-GO，owner 2026-11-29 裁决）。
 
-因此 demo 当前只能像既有 [`runner/sico-runner/tests/ui_source.rs`](../../../runner/sico-runner/tests/ui_source.rs)（驱动同 API 的 `script-ui-window.sico`）与 `g6_converter_pilot.rs` 那样，**经 runner 测试架 + 确定性 `ScriptedUi`/`D2dUiRenderer` 后端**执行；真实可见窗口待 M24 把窗口壳/事件泵接进 runner/host。一旦接线完成，本 demo 无需改动即可被双击路径加载运行。
+因此 demo 当前只能像既有 [`runner/sico-runner/tests/ui_source.rs`](../../../runner/sico-runner/tests/ui_source.rs)（驱动同 API 的 `script-ui-window.sico`）与 `g6_converter_pilot.rs` 那样，**经 runner 编程 API + `D2dUiRenderer` / 确定性 `ScriptedUi` 后端**执行。demo 本身要变可见，还差**把 `with_ui_backend` 接进可执行宿主入口**（`sico-app run` 的 `--grant` 授权表 + `sico-desktop-host open`）；这一步之后本 demo 无需改动即可被双击路径加载运行。
 
 ## 设计约束备注（v0 语言 profile）
 

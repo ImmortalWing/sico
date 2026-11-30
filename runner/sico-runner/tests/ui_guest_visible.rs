@@ -6,20 +6,24 @@
 //! `run()`, `close()` and `poll()` through **host-side** affordances on
 //! `D2dUiRenderer`, not through guest imports. This file is that slice.
 //!
-//! The compiler frontend does not emit `ui@1` imports (M14 baseline), so these
-//! tests encode real guest Components with `wasm-encoder` and run them through
-//! the real `Runner` prepare/run path against the **production** backend. The
-//! production backend is [`WindowedUiBackend`] (STEP-0338 renderer core +
-//! STEP-0577 window shell, composed in STEP-0581); the runner's `D2dUiRenderer`
-//! wraps it but does **not** expose `read_presented_frame()` (only
-//! `window_title`/`skipped_click_count`/`close`/`destroy` are host-side
-//! affordances, `runner/sico-runner/src/ui.rs`). So this fixture drives the
-//! SAME production backend through a thin test-local adapter
-//! ([`ReadbackBackend`]) that delegates every `ui@1` op to [`WindowedUiBackend`
-//! ] exactly as `D2dUiRenderer` does, and additionally exposes the host-side
-//! readback affordance the byte-level G2 check needs. The guest path is
-//! unchanged: the guest calls `window`/`text`/`run`/`poll-event` imports that
-//! reach the real renderer + OS window.
+//! The compiler frontend **does** emit `ui@1` imports for sources that call
+//! `sico.ui.*` — the M14-era "no frontend arm" baseline is superseded, and
+//! [`ui_source.rs`](./ui_source.rs) compiles `script-ui-window.sico` through the
+//! real frontend and runs the result against this same production backend.
+//! These tests still encode guest Components with `wasm-encoder` for a
+//! separate reason: they need the host-side `read_presented_frame()` readback
+//! the byte-level G2 check depends on. The production backend is
+//! [`WindowedUiBackend`] (STEP-0338 renderer core + STEP-0577 window shell,
+//! composed in STEP-0581); the runner's `D2dUiRenderer` wraps it but does
+//! **not** expose that readback (only `window_title`/`skipped_click_count`/
+//! `close`/`destroy` are host-side affordances,
+//! `runner/sico-runner/src/ui.rs`). So this fixture drives the SAME production
+//! backend through a thin test-local adapter ([`ReadbackBackend`]) that
+//! delegates every `ui@1` op to [`WindowedUiBackend`] exactly as
+//! `D2dUiRenderer` does, and additionally exposes the host-side readback
+//! affordance the byte-level G2 check needs. The guest path is unchanged: the
+//! guest calls `window`/`text`/`run`/`poll-event` imports that reach the real
+//! renderer + OS window.
 //!
 //! Two guest Components share one backend across two generations:
 //!

@@ -82,7 +82,7 @@ function build_tree() returns Result[ScriptOutput, ScriptError]:
                     case error(name):
                       return fail(sico.text.concat("set_text:", name))
                   end match
-                  match sico.ui.set_progress(button, U64.literal(3), U64.literal(8)):
+                  match sico.ui.set_progress(progress, U64.literal(3), U64.literal(8)):
                     case ok(flag):
                       match flag:
                         case true:
@@ -93,7 +93,10 @@ function build_tree() returns Result[ScriptOutput, ScriptError]:
                     case error(name):
                       return fail(sico.text.concat("set_progress:", name))
                   end match
-                  match sico.ui.draw_image(node, U64.literal(2), U64.literal(2), sico.text.encode("rgba")):
+                  // 1x1 BGRA8 is exactly 4 bytes, so the literal "rgba" fills the preview;
+                  // `preview` is the image node — a text/button handle is a
+                  // typed `wrong-parent-kind` refusal in the real backend.
+                  match sico.ui.draw_image(preview, U64.literal(1), U64.literal(1), sico.text.encode("rgba")):
                     case ok(flag):
                       match flag:
                         case true:
