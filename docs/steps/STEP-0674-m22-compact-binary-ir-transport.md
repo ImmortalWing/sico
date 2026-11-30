@@ -18,7 +18,9 @@ STEP-0639 实测：`parser.sico:scalar_ir` 的 canonical IR = 9,102,533 B（8.68
 | `selfhost/codegen.sico` | 新增 `cg_b_*` binary IR v1 转码器族（uleb/sleb/u16/u32/u64、byte、const_bytes、const_int、string、pattern、operation、terminator、record/enum/type、import 表、task-scope 表、module 顶层）+ 入口 `binary_to_canonical_json`（`:11055`） | **+2006 / -0**（纯新增，零删除，冻结段不动） |
 | `runner/sico-runner/tests/selfhost_compiler.rs` | `guest_emission` 拆出字节注入面 `guest_emission_bytes(&[u8])`（同一生产注入组件，只改 stdin 字节源）；`GuestEmission` 加 `PartialEq`；新增 `sico_compiler_probes_binary_ir_transport_viability` | +212 / -4 |
 
-**单写方纪律**：本步只写 `selfhost/codegen.sico`（未动 `selfhost/parser.sico`）；未动冻结语料、Rust oracle（`crates/*`）、七门定义、ADR-0015、任何限额。
+**单写方纪律**：本步只写 `selfhost/codegen.sico`（未动 `selfhost/parser.sico`）；未动冻结语料、七门定义、ADR-0015、任何限额。
+
+**宿主侧依赖（2026-11-30 补记）**：本步新增的转码器族在 `selfhost/codegen.sico` 的 **3 处**（`:9150`、`:9162`、`:10565`）调用 `sico.u64.from_i64`，把 `sico.bytes.at` 的 I64 结果当作 U64 参与 ULEB/SLEB 算术。该 intrinsic 的宿主侧接线**不在本步提交内**，而是紧随其后的独立提交（`sico-ir::intrinsic_signature`、`sico-semantics::infer_stdlib_call`、`sico-codegen-wasm` 的 `helper_signature` 与 `emit_intrinsic` 各一处）。`313a827`（本步）与那笔必须**同时在场**才能编译；缺后者时 guest 源以 `E2031 unresolved call target sico.u64.from_i64` 类型化拒绝。该 intrinsic 是 I64→U64 **位模式直通**（wasm 层同为 i64，`emit_intrinsic` 只做 `LocalGet`/`LocalSet`，无 helper、无重分配），不新增语义、不放宽任何授权，且**不复活已撤回的 RFC-0057**（`sico.bytes.le_u64` 仍不存在）。
 
 ## 3. 根因发现：`sico.json.quote` 发射非法 wasm（真缺陷，已登记 deferred）
 

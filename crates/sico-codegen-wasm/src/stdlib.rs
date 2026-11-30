@@ -52,6 +52,9 @@ pub(crate) fn helper_signature(
         | "sico.text.ends_with"
         | "sico.bytes.equal" => (i32s(4), i32s(1)),
         "sico.u64.to_text" | "sico.i64.to_text" => (vec![ValType::I64], i32s(2)),
+        // STEP-0674 (M22 compact binary IR transport): I64 -> U64 bit-pattern
+        // passthrough; both are i64, so no helper function is needed.
+        "sico.u64.from_i64" => (vec![ValType::I64], vec![ValType::I64]),
 
         // STEP-0484 arena treadmill (RFC-0029 amendment): owned-arena cores.
         "sico.arena.enter_scratch" | "sico.arena.exit_scratch" => (vec![], vec![ValType::I64]),
