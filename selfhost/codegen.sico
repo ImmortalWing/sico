@@ -822,7 +822,20 @@ end function
 // Component wrapper around the core module (fixed section ids per
 // wasm-encoder's ComponentSectionId: Type 7, CoreModule 1, CoreInstance 2,
 // Alias 6, CanonicalFunction 8, Import 10, Export 11).
+// Entry: binary IR v1 is transcoded to canonical JSON first, then the JSON
+// ingestion path runs unchanged.
 function cg_component_hex(ir: Bytes) returns Text:
+  if cg_b_is_binary(ir):
+    let cch_json = cg_b_decode_module(ir)
+    if sico.text.starts_with(cch_json, "ERR:"):
+      return cch_json
+    end if
+    return cg_component_hex_json(sico.text.encode(cch_json))
+  end if
+  return cg_component_hex_json(ir)
+end function
+
+function cg_component_hex_json(ir: Bytes) returns Text:
   let core = cg_core_module_hex(ir)
   if sico.text.starts_with(core, "ERR:"):
     return core
@@ -9048,4 +9061,1997 @@ function cgs_core_code_hex(bytes: Bytes, arena_base: U64) returns Text:
     set cccsh_parts = sico.list.append(cccsh_parts, cccsh_u64_helper)
   end if
   return sico.text.join(cccsh_parts, "")
+end function
+
+// ---------------------------------------------------------------------------
+// STEP-0674 (M22 compact binary IR transport): guest-side decoder from
+// `sico-ir::binary` v1 bytes to the structural-equivalent canonical IR JSON.
+//
+// The canonical IR crosses the runner channel today as JSON text
+// (`serde_json::to_string(Module)`), which exceeds the 8 MiB channel wall for
+// the `scalar_ir` closure (12.08 MB JSON vs 1.23 MB binary, 9.85x). This
+// decoder reads the compact binary and rebuilds the same canonical JSON, so
+// the existing `cgs_*` JSON scanners and the whole emission pipeline run
+// unchanged (Option A: decode-then-reuse; the guest never has to unescape).
+//
+// The binary layout is fixed by `crates/sico-ir/src/binary.rs` `finish()`
+// and `decode_binary()`: magic `SICOIR` (6 bytes) + version (2 bytes LE) +
+// ULEB128 string-table count + (ULEB128 len + raw UTF-8 bytes)* + ULEB128
+// type-table count + (tag + child indices)* + module body.
+//
+// Reader convention: every reader returns `List[Text]` = `[value, next_pos]`
+// where `value` is the decimal text (numbers), the JSON fragment (emitters),
+// or an "ERR:..." refusal identity. `next_pos` is the cursor as decimal
+// text. A value beginning with "ERR:" signals a fail-closed refusal; the
+// caller propagates it unchanged (ADR-0016 decision 6, no approximation).
+//
+// The string table holds already-`sico.json.quote`d JSON text and the type
+// table holds already-rendered JSON fragments, so the body walker only ever
+// copies pre-escaped fragments and never unescapes (matching the canonical
+// JSON spelling the Rust oracle produces, byte for byte).
+// ---------------------------------------------------------------------------
+
+// The empty list (Sico has no list literal; `split_lines("")` is the idiom).
+function cg_b_empty() returns List[Text]:
+  return sico.text.split_lines("")
+end function
+
+// A two-element list. Sico has no list literal, so pairs are built by append.
+function cg_b_pair(a: Text, b: Text) returns List[Text]:
+  let out = cg_b_empty()
+  set out = sico.list.append(out, a)
+  set out = sico.list.append(out, b)
+  return out
+end function
+
+// Boolean negation. Sico has no `not` prefix operator, so the match form is
+// the idiom.
+function cg_b_not(b: Bool) returns Bool:
+  match b:
+    case true:
+      return false
+    case false:
+      return true
+  end match
+end function
+
+// The fail-closed refusal identity for a decode failure.
+function cg_b_err(which: Text) returns Text:
+  return sico.text.concat("ERR:E-SH-CG-B-", which)
+end function
+
+// Whether a reader result carries the refusal identity.
+function cg_b_is_err(value: Text) returns Bool:
+  return sico.text.starts_with(value, "ERR:")
+end function
+
+// The cursor for a read that failed; the caller only inspects the identity.
+function cg_b_err_pos(pos: U64) returns List[Text]:
+  return cg_b_pair("", sico.u64.to_text(pos))
+end function
+
+// Whether `ir` carries the binary IR magic (else it is canonical JSON text).
+function cg_b_is_binary(ir: Bytes) returns Bool:
+  if U64.less_than(sico.bytes.length(ir), U64.literal(6)):
+    return false
+  end if
+  match sico.bytes.slice(ir, U64.literal(0), U64.literal(6)):
+    case ok(cgbi_head):
+      return sico.bytes.equal(cgbi_head, sico.text.encode("SICOIR"))
+    case error(_):
+      return false
+  end match
+end function
+
+// One byte at `pos` as a U64 decimal; refuses on end-of-input.
+function cg_b_byte(ir: Bytes, pos: U64) returns List[Text]:
+  if U64.less_than(pos, sico.bytes.length(ir)):
+    let b = sico.bytes.at(ir, pos, I64.literal(0))
+    return cg_b_pair(sico.u64.to_text(sico.u64.from_i64(b)), sico.u64.to_text(cg_next(pos)))
+  end if
+  return cg_b_pair(cg_b_err("EOF"), sico.u64.to_text(pos))
+end function
+
+// Decimal string to U64; refuses (returns MAX) on any non-digit or overflow.
+function cg_b_parse_u64(text: Text) returns U64:
+  let s = sico.text.encode(text)
+  let len = sico.bytes.length(s)
+  let i = U64.literal(0)
+  let acc = U64.literal(0)
+  while U64.less_than(i, len):
+    let b_u = sico.u64.from_i64(sico.bytes.at(s, i, I64.literal(0)))
+    if U64.less_than(b_u, U64.literal(48)):
+      return U64.literal(18446744073709551615)
+    end if
+    if U64.less_than(U64.literal(57), b_u):
+      return U64.literal(18446744073709551615)
+    end if
+    match U64.checked_sub(b_u, U64.literal(48)):
+      case ok(cgbpu_d):
+        match U64.checked_mul(acc, U64.literal(10)):
+          case ok(cgbpu_t):
+            match U64.checked_add(cgbpu_t, cgbpu_d):
+              case ok(cgbpu_p):
+                set acc = cgbpu_p
+              case error(_):
+                return U64.literal(18446744073709551615)
+            end match
+          case error(_):
+            return U64.literal(18446744073709551615)
+        end match
+      case error(_):
+        return U64.literal(18446744073709551615)
+    end match
+    set i = cg_next(i)
+  end while
+  return acc
+end function
+
+// Unsigned LEB128 (matching `read_u64`): `[value, next_pos]`.
+function cg_b_uleb(ir: Bytes, pos: U64) returns List[Text]:
+  let value = U64.literal(0)
+  let shift = U64.literal(0)
+  let cur = pos
+  while true:
+    if cg_b_not(U64.less_than(shift, U64.literal(64))):
+      return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+    end if
+    let pair = cg_b_byte(ir, cur)
+    let b_text = cg_list_at(pair, U64.literal(0))
+    if cg_b_is_err(b_text):
+      return cg_b_pair(b_text, cg_list_at(pair, U64.literal(1)))
+    end if
+    set cur = cg_b_parse_u64(cg_list_at(pair, U64.literal(1)))
+    let b = cg_b_parse_u64(b_text)
+    if U64.equal(shift, U64.literal(63)):
+      if U64.literal(1) < b:
+        return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+      end if
+    end if
+    let digit = U64.bit_and(b, U64.literal(127))
+    set value = U64.bit_or(value, U64.shl(digit, shift))
+    if U64.less_than(b, U64.literal(128)):
+      return cg_b_pair(sico.u64.to_text(value), sico.u64.to_text(cur))
+    end if
+    match U64.checked_add(shift, U64.literal(7)):
+      case ok(cgbue_s):
+        set shift = cgbue_s
+      case error(_):
+        return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+    end match
+  end while
+  return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+end function
+
+// Two's-complement bit pattern -> signed decimal text (matching serde_json's
+// i64 spelling, e.g. `-5`, `-9223372036854775808`).
+function cg_b_i64_decimal(pattern: U64) returns Text:
+  if U64.equal(U64.shr(pattern, U64.literal(63)), U64.literal(1)):
+    // magnitude = 2^64 - pattern = (~pattern) + 1 = (MAX - pattern) + 1.
+    match U64.checked_sub(U64.literal(18446744073709551615), pattern):
+      case ok(cgbid_i):
+        match U64.checked_add(cgbid_i, U64.literal(1)):
+          case ok(cgbid_m):
+            return sico.text.concat("-", sico.u64.to_text(cgbid_m))
+          case error(_):
+            return cg_b_err("OVFL")
+        end match
+      case error(_):
+        return cg_b_err("OVFL")
+    end match
+  end if
+  return sico.u64.to_text(pattern)
+end function
+
+// Signed LEB128 (matching `read_i64`): `[signed_decimal, next_pos]`.
+function cg_b_sleb(ir: Bytes, pos: U64) returns List[Text]:
+  let value = U64.literal(0)
+  let shift = U64.literal(0)
+  let cur = pos
+  while true:
+    if cg_b_not(U64.less_than(shift, U64.literal(64))):
+      return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+    end if
+    let pair = cg_b_byte(ir, cur)
+    let b_text = cg_list_at(pair, U64.literal(0))
+    if cg_b_is_err(b_text):
+      return cg_b_pair(b_text, cg_list_at(pair, U64.literal(1)))
+    end if
+    set cur = cg_b_parse_u64(cg_list_at(pair, U64.literal(1)))
+    let b = cg_b_parse_u64(b_text)
+    if U64.equal(shift, U64.literal(63)):
+      if cg_b_not(U64.equal(b, U64.literal(0))):
+
+        if cg_b_not(U64.equal(b, U64.literal(127))):
+
+          return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+        end if
+      end if
+    end if
+    let digit = U64.bit_and(b, U64.literal(127))
+    set value = U64.bit_or(value, U64.shl(digit, shift))
+    match U64.checked_add(shift, U64.literal(7)):
+      case ok(cgbs_s):
+        set shift = cgbs_s
+      case error(_):
+        return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+    end match
+    if U64.less_than(b, U64.literal(128)):
+      if U64.less_than(shift, U64.literal(64)):
+        if U64.equal(U64.bit_and(b, U64.literal(64)), U64.literal(64)):
+          let mask = U64.shl(U64.literal(18446744073709551615), shift)
+          set value = U64.bit_or(value, mask)
+        end if
+      end if
+      return cg_b_pair(cg_b_i64_decimal(value), sico.u64.to_text(cur))
+    end if
+  end while
+  return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(cur))
+end function
+
+// One u32 (ULEB, must be <= u32::MAX): `[decimal, next_pos]`.
+function cg_b_u32(ir: Bytes, pos: U64) returns List[Text]:
+  let pair = cg_b_uleb(ir, pos)
+  let v_text = cg_list_at(pair, U64.literal(0))
+  if cg_b_is_err(v_text):
+    return cg_b_pair(v_text, cg_list_at(pair, U64.literal(1)))
+  end if
+  let v = cg_b_parse_u64(v_text)
+  if cg_b_not(U64.less_than(v, U64.literal(4294967296))):
+    return cg_b_pair(cg_b_err("OVFL"), cg_list_at(pair, U64.literal(1)))
+  end if
+  return cg_b_pair(v_text, cg_list_at(pair, U64.literal(1)))
+end function
+
+// A u16 little-endian (the binary version field): `[decimal, next_pos]`.
+function cg_b_u16(ir: Bytes, pos: U64) returns List[Text]:
+  let p0 = cg_b_byte(ir, pos)
+  let b0_text = cg_list_at(p0, U64.literal(0))
+  if cg_b_is_err(b0_text):
+    return cg_b_pair(b0_text, cg_list_at(p0, U64.literal(1)))
+  end if
+  let p1 = cg_b_byte(ir, cg_b_parse_u64(cg_list_at(p0, U64.literal(1))))
+  let b1_text = cg_list_at(p1, U64.literal(0))
+  if cg_b_is_err(b1_text):
+    return cg_b_pair(b1_text, cg_list_at(p1, U64.literal(1)))
+  end if
+  let b0 = cg_b_parse_u64(b0_text)
+  let b1 = cg_b_parse_u64(b1_text)
+  let shifted = U64.shl(b1, U64.literal(8))
+  match U64.checked_add(b0, shifted):
+    case ok(cgbus_value):
+      return cg_b_pair(sico.u64.to_text(cgbus_value), cg_list_at(p1, U64.literal(1)))
+    case error(_):
+      return cg_b_pair(cg_b_err("OVFL"), cg_list_at(p1, U64.literal(1)))
+  end match
+end function
+
+// One string-table reference: the already-quoted JSON string, or a refusal.
+function cg_b_str(strings: List[Text], id_text: Text) returns Text:
+  let quoted = cg_list_at(strings, cg_b_parse_u64(id_text))
+  if cg_is_word(quoted, ""):
+    return cg_b_err("STR-INDEX")
+  end if
+  return quoted
+end function
+
+// One type-table reference: the already-rendered JSON fragment, or a refusal.
+function cg_b_ty(types: List[Text], id_text: Text) returns Text:
+  let frag = cg_list_at(types, cg_b_parse_u64(id_text))
+  if cg_is_word(frag, ""):
+    return cg_b_err("TY-INDEX")
+  end if
+  return frag
+end function
+
+// One type-table entry, rendered to its JSON fragment. Child references are
+// indices into `types` (always smaller than the current entry, because
+// `intern_type` interns children before parents), so `types` is built in
+// order and `cg_b_ty` can look any child up already.
+function cg_b_type_entry(ir: Bytes, pos: U64, strings: List[Text], types: List[Text], tag: U64) returns List[Text]:
+  // tag 0: unit, 1: bool, 2: int, 3: i64, 4: u64, 5: float64, 6: string, 7: bytes.
+  if U64.less_than(tag, U64.literal(8)):
+    if U64.equal(tag, U64.literal(0)):
+      return cg_b_pair("{\"kind\":\"unit\"}", sico.u64.to_text(pos))
+    end if
+    if U64.equal(tag, U64.literal(1)):
+      return cg_b_pair("{\"kind\":\"bool\"}", sico.u64.to_text(pos))
+    end if
+    if U64.equal(tag, U64.literal(2)):
+      return cg_b_pair("{\"kind\":\"int\"}", sico.u64.to_text(pos))
+    end if
+    if U64.equal(tag, U64.literal(3)):
+      return cg_b_pair("{\"kind\":\"i64\"}", sico.u64.to_text(pos))
+    end if
+    if U64.equal(tag, U64.literal(4)):
+      return cg_b_pair("{\"kind\":\"u64\"}", sico.u64.to_text(pos))
+    end if
+    if U64.equal(tag, U64.literal(5)):
+      return cg_b_pair("{\"kind\":\"float64\"}", sico.u64.to_text(pos))
+    end if
+    if U64.equal(tag, U64.literal(6)):
+      return cg_b_pair("{\"kind\":\"string\"}", sico.u64.to_text(pos))
+    end if
+    if U64.equal(tag, U64.literal(7)):
+      return cg_b_pair("{\"kind\":\"bytes\"}", sico.u64.to_text(pos))
+    end if
+    return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
+  end if
+  if U64.equal(tag, U64.literal(8)):
+    let inner_8 = cg_b_u32(ir, pos)
+    let inner_text_8 = cg_list_at(inner_8, U64.literal(0))
+    if cg_b_is_err(inner_text_8):
+      return cg_b_pair(inner_text_8, cg_list_at(inner_8, U64.literal(1)))
+    end if
+    let frag_8 = sico.text.concat("{\"kind\":\"list\",\"data\":", cg_b_ty(types, inner_text_8))
+    set frag_8 = sico.text.concat(frag_8, "}")
+    return cg_b_pair(frag_8, cg_list_at(inner_8, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(9)):
+    let key_9 = cg_b_u32(ir, pos)
+    let key_text_9 = cg_list_at(key_9, U64.literal(0))
+    if cg_b_is_err(key_text_9):
+      return cg_b_pair(key_text_9, cg_list_at(key_9, U64.literal(1)))
+    end if
+    let val_9 = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(key_9, U64.literal(1))))
+    let val_text_9 = cg_list_at(val_9, U64.literal(0))
+    if cg_b_is_err(val_text_9):
+      return cg_b_pair(val_text_9, cg_list_at(val_9, U64.literal(1)))
+    end if
+    let frag_9 = sico.text.concat("{\"kind\":\"map\",\"data\":{\"key\":", cg_b_ty(types, key_text_9))
+    set frag_9 = sico.text.concat(frag_9, ",\"value\":")
+    set frag_9 = sico.text.concat(frag_9, cg_b_ty(types, val_text_9))
+    set frag_9 = sico.text.concat(frag_9, "}}")
+    return cg_b_pair(frag_9, cg_list_at(val_9, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(10)):
+    let inner_10 = cg_b_u32(ir, pos)
+    let inner_text_10 = cg_list_at(inner_10, U64.literal(0))
+    if cg_b_is_err(inner_text_10):
+      return cg_b_pair(inner_text_10, cg_list_at(inner_10, U64.literal(1)))
+    end if
+    let frag_10 = sico.text.concat("{\"kind\":\"set\",\"data\":", cg_b_ty(types, inner_text_10))
+    set frag_10 = sico.text.concat(frag_10, "}")
+    return cg_b_pair(frag_10, cg_list_at(inner_10, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(11)):
+    let name_11 = cg_b_u32(ir, pos)
+    let name_text_11 = cg_list_at(name_11, U64.literal(0))
+    if cg_b_is_err(name_text_11):
+      return cg_b_pair(name_text_11, cg_list_at(name_11, U64.literal(1)))
+    end if
+    let frag_11 = sico.text.concat("{\"kind\":\"named\",\"data\":", cg_b_str(strings, name_text_11))
+    set frag_11 = sico.text.concat(frag_11, "}")
+    return cg_b_pair(frag_11, cg_list_at(name_11, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(12)):
+    let inner_12 = cg_b_u32(ir, pos)
+    let inner_text_12 = cg_list_at(inner_12, U64.literal(0))
+    if cg_b_is_err(inner_text_12):
+      return cg_b_pair(inner_text_12, cg_list_at(inner_12, U64.literal(1)))
+    end if
+    let frag_12 = sico.text.concat("{\"kind\":\"option\",\"data\":", cg_b_ty(types, inner_text_12))
+    set frag_12 = sico.text.concat(frag_12, "}")
+    return cg_b_pair(frag_12, cg_list_at(inner_12, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(13)):
+    let ok_13 = cg_b_u32(ir, pos)
+    let ok_text_13 = cg_list_at(ok_13, U64.literal(0))
+    if cg_b_is_err(ok_text_13):
+      return cg_b_pair(ok_text_13, cg_list_at(ok_13, U64.literal(1)))
+    end if
+    let err_13 = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(ok_13, U64.literal(1))))
+    let err_text_13 = cg_list_at(err_13, U64.literal(0))
+    if cg_b_is_err(err_text_13):
+      return cg_b_pair(err_text_13, cg_list_at(err_13, U64.literal(1)))
+    end if
+    let frag_13 = sico.text.concat("{\"kind\":\"result\",\"data\":{\"ok\":", cg_b_ty(types, ok_text_13))
+    set frag_13 = sico.text.concat(frag_13, ",\"error\":")
+    set frag_13 = sico.text.concat(frag_13, cg_b_ty(types, err_text_13))
+    set frag_13 = sico.text.concat(frag_13, "}}")
+    return cg_b_pair(frag_13, cg_list_at(err_13, U64.literal(1)))
+  end if
+  // tag 14: capability, 15: owned_resource, 16: borrowed_resource (string child).
+  if U64.equal(tag, U64.literal(14)):
+    let name_14 = cg_b_u32(ir, pos)
+    let name_text_14 = cg_list_at(name_14, U64.literal(0))
+    if cg_b_is_err(name_text_14):
+      return cg_b_pair(name_text_14, cg_list_at(name_14, U64.literal(1)))
+    end if
+    let frag_14 = sico.text.concat("{\"kind\":\"capability\",\"data\":", cg_b_str(strings, name_text_14))
+    set frag_14 = sico.text.concat(frag_14, "}")
+    return cg_b_pair(frag_14, cg_list_at(name_14, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(15)):
+    let name_15 = cg_b_u32(ir, pos)
+    let name_text_15 = cg_list_at(name_15, U64.literal(0))
+    if cg_b_is_err(name_text_15):
+      return cg_b_pair(name_text_15, cg_list_at(name_15, U64.literal(1)))
+    end if
+    let frag_15 = sico.text.concat("{\"kind\":\"owned_resource\",\"data\":", cg_b_str(strings, name_text_15))
+    set frag_15 = sico.text.concat(frag_15, "}")
+    return cg_b_pair(frag_15, cg_list_at(name_15, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(16)):
+    let name_16 = cg_b_u32(ir, pos)
+    let name_text_16 = cg_list_at(name_16, U64.literal(0))
+    if cg_b_is_err(name_text_16):
+      return cg_b_pair(name_text_16, cg_list_at(name_16, U64.literal(1)))
+    end if
+    let frag_16 = sico.text.concat("{\"kind\":\"borrowed_resource\",\"data\":", cg_b_str(strings, name_text_16))
+    set frag_16 = sico.text.concat(frag_16, "}")
+    return cg_b_pair(frag_16, cg_list_at(name_16, U64.literal(1)))
+  end if
+  // tag 17: task, 18: future, 19: stream (type child).
+  if U64.equal(tag, U64.literal(17)):
+    let inner_17 = cg_b_u32(ir, pos)
+    let inner_text_17 = cg_list_at(inner_17, U64.literal(0))
+    if cg_b_is_err(inner_text_17):
+      return cg_b_pair(inner_text_17, cg_list_at(inner_17, U64.literal(1)))
+    end if
+    let frag_17 = sico.text.concat("{\"kind\":\"task\",\"data\":", cg_b_ty(types, inner_text_17))
+    set frag_17 = sico.text.concat(frag_17, "}")
+    return cg_b_pair(frag_17, cg_list_at(inner_17, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(18)):
+    let inner_18 = cg_b_u32(ir, pos)
+    let inner_text_18 = cg_list_at(inner_18, U64.literal(0))
+    if cg_b_is_err(inner_text_18):
+      return cg_b_pair(inner_text_18, cg_list_at(inner_18, U64.literal(1)))
+    end if
+    let frag_18 = sico.text.concat("{\"kind\":\"future\",\"data\":", cg_b_ty(types, inner_text_18))
+    set frag_18 = sico.text.concat(frag_18, "}")
+    return cg_b_pair(frag_18, cg_list_at(inner_18, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(19)):
+    let inner_19 = cg_b_u32(ir, pos)
+    let inner_text_19 = cg_list_at(inner_19, U64.literal(0))
+    if cg_b_is_err(inner_text_19):
+      return cg_b_pair(inner_text_19, cg_list_at(inner_19, U64.literal(1)))
+    end if
+    let frag_19 = sico.text.concat("{\"kind\":\"stream\",\"data\":", cg_b_ty(types, inner_text_19))
+    set frag_19 = sico.text.concat(frag_19, "}")
+    return cg_b_pair(frag_19, cg_list_at(inner_19, U64.literal(1)))
+  end if
+  return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
+end function
+
+// A `count`-long list of u32 value ids rendered as a JSON array `[a,b,...]`.
+function cg_b_id_list(ir: Bytes, pos: U64, count: U64) returns List[Text]:
+  let parts = cg_b_empty()
+  let cur = pos
+  let i = U64.literal(0)
+  while U64.less_than(i, count):
+    let id_pair = cg_b_u32(ir, cur)
+    let id_text = cg_list_at(id_pair, U64.literal(0))
+    if cg_b_is_err(id_text):
+      return cg_b_pair(id_text, cg_list_at(id_pair, U64.literal(1)))
+    end if
+    set cur = cg_b_parse_u64(cg_list_at(id_pair, U64.literal(1)))
+    set parts = sico.list.append(parts, id_text)
+    set i = cg_next(i)
+  end while
+  return cg_b_pair(sico.text.concat("[", sico.text.concat(sico.text.join(parts, ","), "]")), sico.u64.to_text(cur))
+end function
+
+// `{"op":op_name,"data":{"left":L,"right":R}}` for the two-value-id ops.
+function cg_b_binop(ir: Bytes, pos: U64, op_name: Text) returns List[Text]:
+  let l = cg_b_u32(ir, pos)
+  let l_text = cg_list_at(l, U64.literal(0))
+  if cg_b_is_err(l_text):
+    return cg_b_pair(l_text, cg_list_at(l, U64.literal(1)))
+  end if
+  let r = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(l, U64.literal(1))))
+  let r_text = cg_list_at(r, U64.literal(0))
+  if cg_b_is_err(r_text):
+    return cg_b_pair(r_text, cg_list_at(r, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"", op_name)
+  set frag = sico.text.concat(frag, "\",\"data\":{\"left\":")
+  set frag = sico.text.concat(frag, l_text)
+  set frag = sico.text.concat(frag, ",\"right\":")
+  set frag = sico.text.concat(frag, r_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(r, U64.literal(1)))
+end function
+
+// `{"op":op_name,"data":{"value":V,"amount":A}}` for shl/shr.
+function cg_b_shift(ir: Bytes, pos: U64, op_name: Text) returns List[Text]:
+  let v = cg_b_u32(ir, pos)
+  let v_text = cg_list_at(v, U64.literal(0))
+  if cg_b_is_err(v_text):
+    return cg_b_pair(v_text, cg_list_at(v, U64.literal(1)))
+  end if
+  let a = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(v, U64.literal(1))))
+  let a_text = cg_list_at(a, U64.literal(0))
+  if cg_b_is_err(a_text):
+    return cg_b_pair(a_text, cg_list_at(a, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"", op_name)
+  set frag = sico.text.concat(frag, "\",\"data\":{\"value\":")
+  set frag = sico.text.concat(frag, v_text)
+  set frag = sico.text.concat(frag, ",\"amount\":")
+  set frag = sico.text.concat(frag, a_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(a, U64.literal(1)))
+end function
+
+// `{"op":op_name,"data":<id>}` for the single-value-id ops.
+function cg_b_single(ir: Bytes, pos: U64, op_name: Text) returns List[Text]:
+  let v = cg_b_u32(ir, pos)
+  let v_text = cg_list_at(v, U64.literal(0))
+  if cg_b_is_err(v_text):
+    return cg_b_pair(v_text, cg_list_at(v, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"", op_name)
+  set frag = sico.text.concat(frag, "\",\"data\":")
+  set frag = sico.text.concat(frag, v_text)
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, cg_list_at(v, U64.literal(1)))
+end function
+
+// A `count`-long u32 value-id list is read by `cg_b_id_list`; this reads the
+// count first and then the list: `["[a,b,...]", next_pos]`.
+function cg_b_args(ir: Bytes, pos: U64) returns List[Text]:
+  let count_pair = cg_b_u32(ir, pos)
+  let count_text = cg_list_at(count_pair, U64.literal(0))
+  if cg_b_is_err(count_text):
+    return cg_b_pair(count_text, cg_list_at(count_pair, U64.literal(1)))
+  end if
+  return cg_b_id_list(ir, cg_b_parse_u64(cg_list_at(count_pair, U64.literal(1))), cg_b_parse_u64(count_text))
+end function
+
+// `{"op":"call","data":{"function":F,"arguments":[...]}}`.
+function cg_b_call(ir: Bytes, pos: U64) returns List[Text]:
+  let f = cg_b_u32(ir, pos)
+  let f_text = cg_list_at(f, U64.literal(0))
+  if cg_b_is_err(f_text):
+    return cg_b_pair(f_text, cg_list_at(f, U64.literal(1)))
+  end if
+  let args = cg_b_args(ir, cg_b_parse_u64(cg_list_at(f, U64.literal(1))))
+  let args_text = cg_list_at(args, U64.literal(0))
+  if cg_b_is_err(args_text):
+    return cg_b_pair(args_text, cg_list_at(args, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"call\",\"data\":{\"function\":", f_text)
+  set frag = sico.text.concat(frag, ",\"arguments\":")
+  set frag = sico.text.concat(frag, args_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(args, U64.literal(1)))
+end function
+
+// `{"op":op_name,"data":{"name":<quoted>,"arguments":[...]}}` for intrinsic
+// and `{"op":op_name,"data":{"effect":<quoted>,"arguments":[...]}}` for
+// effect_call (same shape, different key).
+function cg_b_name_args(ir: Bytes, pos: U64, strings: List[Text], op_name: Text, key: Text) returns List[Text]:
+  let n = cg_b_u32(ir, pos)
+  let n_text = cg_list_at(n, U64.literal(0))
+  if cg_b_is_err(n_text):
+    return cg_b_pair(n_text, cg_list_at(n, U64.literal(1)))
+  end if
+  let args = cg_b_args(ir, cg_b_parse_u64(cg_list_at(n, U64.literal(1))))
+  let args_text = cg_list_at(args, U64.literal(0))
+  if cg_b_is_err(args_text):
+    return cg_b_pair(args_text, cg_list_at(args, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"", op_name)
+  set frag = sico.text.concat(frag, "\",\"data\":{\"")
+  set frag = sico.text.concat(frag, key)
+  set frag = sico.text.concat(frag, "\":")
+  set frag = sico.text.concat(frag, cg_b_str(strings, n_text))
+  set frag = sico.text.concat(frag, ",\"arguments\":")
+  set frag = sico.text.concat(frag, args_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(args, U64.literal(1)))
+end function
+
+// `{"op":"variant","data":{"name":<quoted>,"payload":[...]}}`.
+function cg_b_variant(ir: Bytes, pos: U64, strings: List[Text]) returns List[Text]:
+  let n = cg_b_u32(ir, pos)
+  let n_text = cg_list_at(n, U64.literal(0))
+  if cg_b_is_err(n_text):
+    return cg_b_pair(n_text, cg_list_at(n, U64.literal(1)))
+  end if
+  let payload = cg_b_args(ir, cg_b_parse_u64(cg_list_at(n, U64.literal(1))))
+  let payload_text = cg_list_at(payload, U64.literal(0))
+  if cg_b_is_err(payload_text):
+    return cg_b_pair(payload_text, cg_list_at(payload, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"variant\",\"data\":{\"name\":", cg_b_str(strings, n_text))
+  set frag = sico.text.concat(frag, ",\"payload\":")
+  set frag = sico.text.concat(frag, payload_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(payload, U64.literal(1)))
+end function
+
+// `{"op":"construct","data":{"name":<quoted>,"fields":[{"name":<quoted>,"value":<id>},...]}}`.
+function cg_b_construct(ir: Bytes, pos: U64, strings: List[Text]) returns List[Text]:
+  let n = cg_b_u32(ir, pos)
+  let n_text = cg_list_at(n, U64.literal(0))
+  if cg_b_is_err(n_text):
+    return cg_b_pair(n_text, cg_list_at(n, U64.literal(1)))
+  end if
+  let count_pair = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(n, U64.literal(1))))
+  let count_text = cg_list_at(count_pair, U64.literal(0))
+  if cg_b_is_err(count_text):
+    return cg_b_pair(count_text, cg_list_at(count_pair, U64.literal(1)))
+  end if
+  let count = cg_b_parse_u64(count_text)
+  let parts = cg_b_empty()
+  let cur = cg_b_parse_u64(cg_list_at(count_pair, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, count):
+    let fn_pair = cg_b_u32(ir, cur)
+    let fn_text = cg_list_at(fn_pair, U64.literal(0))
+    if cg_b_is_err(fn_text):
+      return cg_b_pair(fn_text, cg_list_at(fn_pair, U64.literal(1)))
+    end if
+    let fv_pair = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(fn_pair, U64.literal(1))))
+    let fv_text = cg_list_at(fv_pair, U64.literal(0))
+    if cg_b_is_err(fv_text):
+      return cg_b_pair(fv_text, cg_list_at(fv_pair, U64.literal(1)))
+    end if
+    let field = sico.text.concat("{\"name\":", cg_b_str(strings, fn_text))
+    set field = sico.text.concat(field, ",\"value\":")
+    set field = sico.text.concat(field, fv_text)
+    set field = sico.text.concat(field, "}")
+    set parts = sico.list.append(parts, field)
+    set cur = cg_b_parse_u64(cg_list_at(fv_pair, U64.literal(1)))
+    set i = cg_next(i)
+  end while
+  let frag = sico.text.concat("{\"op\":\"construct\",\"data\":{\"name\":", cg_b_str(strings, n_text))
+  set frag = sico.text.concat(frag, ",\"fields\":[")
+  set frag = sico.text.concat(frag, sico.text.join(parts, ","))
+  set frag = sico.text.concat(frag, "]}}")
+  return cg_b_pair(frag, sico.u64.to_text(cur))
+end function
+
+// `{"op":"project","data":{"base":B,"field":<quoted>}}`.
+function cg_b_project(ir: Bytes, pos: U64, strings: List[Text]) returns List[Text]:
+  let b = cg_b_u32(ir, pos)
+  let b_text = cg_list_at(b, U64.literal(0))
+  if cg_b_is_err(b_text):
+    return cg_b_pair(b_text, cg_list_at(b, U64.literal(1)))
+  end if
+  let f = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(b, U64.literal(1))))
+  let f_text = cg_list_at(f, U64.literal(0))
+  if cg_b_is_err(f_text):
+    return cg_b_pair(f_text, cg_list_at(f, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"project\",\"data\":{\"base\":", b_text)
+  set frag = sico.text.concat(frag, ",\"field\":")
+  set frag = sico.text.concat(frag, cg_b_str(strings, f_text))
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(f, U64.literal(1)))
+end function
+
+// `{"op":"resource_call","data":{"resource":R,"method":<quoted>,"arguments":[...]}}`.
+function cg_b_resource_call(ir: Bytes, pos: U64, strings: List[Text]) returns List[Text]:
+  let r = cg_b_u32(ir, pos)
+  let r_text = cg_list_at(r, U64.literal(0))
+  if cg_b_is_err(r_text):
+    return cg_b_pair(r_text, cg_list_at(r, U64.literal(1)))
+  end if
+  let m = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(r, U64.literal(1))))
+  let m_text = cg_list_at(m, U64.literal(0))
+  if cg_b_is_err(m_text):
+    return cg_b_pair(m_text, cg_list_at(m, U64.literal(1)))
+  end if
+  let args = cg_b_args(ir, cg_b_parse_u64(cg_list_at(m, U64.literal(1))))
+  let args_text = cg_list_at(args, U64.literal(0))
+  if cg_b_is_err(args_text):
+    return cg_b_pair(args_text, cg_list_at(args, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"resource_call\",\"data\":{\"resource\":", r_text)
+  set frag = sico.text.concat(frag, ",\"method\":")
+  set frag = sico.text.concat(frag, cg_b_str(strings, m_text))
+  set frag = sico.text.concat(frag, ",\"arguments\":")
+  set frag = sico.text.concat(frag, args_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(args, U64.literal(1)))
+end function
+
+// `{"op":"revision_check","data":{"value":V,"expected":E}}`.
+function cg_b_revision(ir: Bytes, pos: U64) returns List[Text]:
+  let v = cg_b_u32(ir, pos)
+  let v_text = cg_list_at(v, U64.literal(0))
+  if cg_b_is_err(v_text):
+    return cg_b_pair(v_text, cg_list_at(v, U64.literal(1)))
+  end if
+  let e = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(v, U64.literal(1))))
+  let e_text = cg_list_at(e, U64.literal(0))
+  if cg_b_is_err(e_text):
+    return cg_b_pair(e_text, cg_list_at(e, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"revision_check\",\"data\":{\"value\":", v_text)
+  set frag = sico.text.concat(frag, ",\"expected\":")
+  set frag = sico.text.concat(frag, e_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(e, U64.literal(1)))
+end function
+
+// `{"op":"write_local","data":{"local":L,"value":V}}`.
+function cg_b_write_local(ir: Bytes, pos: U64) returns List[Text]:
+  let l = cg_b_u32(ir, pos)
+  let l_text = cg_list_at(l, U64.literal(0))
+  if cg_b_is_err(l_text):
+    return cg_b_pair(l_text, cg_list_at(l, U64.literal(1)))
+  end if
+  let v = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(l, U64.literal(1))))
+  let v_text = cg_list_at(v, U64.literal(0))
+  if cg_b_is_err(v_text):
+    return cg_b_pair(v_text, cg_list_at(v, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"write_local\",\"data\":{\"local\":", l_text)
+  set frag = sico.text.concat(frag, ",\"value\":")
+  set frag = sico.text.concat(frag, v_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(v, U64.literal(1)))
+end function
+
+// `{"op":"spawn","data":{"scope":S,"callee":C,"arguments":[...]}}`.
+function cg_b_spawn(ir: Bytes, pos: U64) returns List[Text]:
+  let s = cg_b_u32(ir, pos)
+  let s_text = cg_list_at(s, U64.literal(0))
+  if cg_b_is_err(s_text):
+    return cg_b_pair(s_text, cg_list_at(s, U64.literal(1)))
+  end if
+  let c = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(s, U64.literal(1))))
+  let c_text = cg_list_at(c, U64.literal(0))
+  if cg_b_is_err(c_text):
+    return cg_b_pair(c_text, cg_list_at(c, U64.literal(1)))
+  end if
+  let args = cg_b_args(ir, cg_b_parse_u64(cg_list_at(c, U64.literal(1))))
+  let args_text = cg_list_at(args, U64.literal(0))
+  if cg_b_is_err(args_text):
+    return cg_b_pair(args_text, cg_list_at(args, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"spawn\",\"data\":{\"scope\":", s_text)
+  set frag = sico.text.concat(frag, ",\"callee\":")
+  set frag = sico.text.concat(frag, c_text)
+  set frag = sico.text.concat(frag, ",\"arguments\":")
+  set frag = sico.text.concat(frag, args_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(args, U64.literal(1)))
+end function
+
+// `{"op":"const_bytes","data":[b0,b1,...]}`.
+function cg_b_const_bytes(ir: Bytes, pos: U64) returns List[Text]:
+  let len_pair = cg_b_u32(ir, pos)
+  let len_text = cg_list_at(len_pair, U64.literal(0))
+  if cg_b_is_err(len_text):
+    return cg_b_pair(len_text, cg_list_at(len_pair, U64.literal(1)))
+  end if
+  let blen = cg_b_parse_u64(len_text)
+  let start = cg_b_parse_u64(cg_list_at(len_pair, U64.literal(1)))
+  let end_u64 = U64.literal(0)
+  match U64.checked_add(start, blen):
+    case ok(cgbc_end):
+      set end_u64 = cgbc_end
+    case error(_):
+      return cg_b_pair(cg_b_err("EOF"), cg_list_at(len_pair, U64.literal(1)))
+  end match
+  let parts = cg_b_empty()
+  let i = U64.literal(0)
+  let off = start
+  while U64.less_than(i, blen):
+    let bp = cg_b_byte(ir, off)
+    let b_text = cg_list_at(bp, U64.literal(0))
+    if cg_b_is_err(b_text):
+      return cg_b_pair(b_text, cg_list_at(bp, U64.literal(1)))
+    end if
+    set parts = sico.list.append(parts, b_text)
+    set i = cg_next(i)
+    match U64.checked_add(off, U64.literal(1)):
+      case ok(cgbc_off):
+        set off = cgbc_off
+      case error(_):
+        return cg_b_pair(cg_b_err("EOF"), sico.u64.to_text(off))
+    end match
+  end while
+  let frag = sico.text.concat("{\"op\":\"const_bytes\",\"data\":[", sico.text.join(parts, ","))
+  set frag = sico.text.concat(frag, "]}")
+  return cg_b_pair(frag, sico.u64.to_text(end_u64))
+end function
+
+// `{"op":op_name,"data":{"local":L}}` for read_local.
+function cg_b_local_op(ir: Bytes, pos: U64, op_name: Text) returns List[Text]:
+  let l = cg_b_u32(ir, pos)
+  let l_text = cg_list_at(l, U64.literal(0))
+  if cg_b_is_err(l_text):
+    return cg_b_pair(l_text, cg_list_at(l, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"", op_name)
+  set frag = sico.text.concat(frag, "\",\"data\":{\"local\":")
+  set frag = sico.text.concat(frag, l_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(l, U64.literal(1)))
+end function
+
+// `{"op":op_name,"data":{"scope":S}}` for task_scope_open/close.
+function cg_b_scope_op(ir: Bytes, pos: U64, op_name: Text) returns List[Text]:
+  let s = cg_b_u32(ir, pos)
+  let s_text = cg_list_at(s, U64.literal(0))
+  if cg_b_is_err(s_text):
+    return cg_b_pair(s_text, cg_list_at(s, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"", op_name)
+  set frag = sico.text.concat(frag, "\",\"data\":{\"scope\":")
+  set frag = sico.text.concat(frag, s_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(s, U64.literal(1)))
+end function
+
+// `{"op":"task_collect","data":{"scope":S,"tasks":T}}`.
+function cg_b_task_collect(ir: Bytes, pos: U64) returns List[Text]:
+  let s = cg_b_u32(ir, pos)
+  let s_text = cg_list_at(s, U64.literal(0))
+  if cg_b_is_err(s_text):
+    return cg_b_pair(s_text, cg_list_at(s, U64.literal(1)))
+  end if
+  let t = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(s, U64.literal(1))))
+  let t_text = cg_list_at(t, U64.literal(0))
+  if cg_b_is_err(t_text):
+    return cg_b_pair(t_text, cg_list_at(t, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"op\":\"task_collect\",\"data\":{\"scope\":", s_text)
+  set frag = sico.text.concat(frag, ",\"tasks\":")
+  set frag = sico.text.concat(frag, t_text)
+  set frag = sico.text.concat(frag, "}}")
+  return cg_b_pair(frag, cg_list_at(t, U64.literal(1)))
+end function
+
+// One operation, dispatched on the operation tag (STEP-0674 §layout).
+function cg_b_operation(ir: Bytes, pos: U64, strings: List[Text], types: List[Text], tag: U64) returns List[Text]:
+  // 0 const_int (string payload), 1 const_i64, 2 const_u64, 3 const_bool,
+  // 4 const_string (string payload), 5 const_bytes, 6 copy.
+  if U64.less_than(tag, U64.literal(7)):
+    if U64.equal(tag, U64.literal(0)):
+      let n = cg_b_u32(ir, pos)
+      let n_text = cg_list_at(n, U64.literal(0))
+      if cg_b_is_err(n_text):
+        return cg_b_pair(n_text, cg_list_at(n, U64.literal(1)))
+      end if
+      let frag = sico.text.concat("{\"op\":\"const_int\",\"data\":", cg_b_str(strings, n_text))
+      set frag = sico.text.concat(frag, "}")
+      return cg_b_pair(frag, cg_list_at(n, U64.literal(1)))
+    end if
+    if U64.equal(tag, U64.literal(1)):
+      let p = cg_b_sleb(ir, pos)
+      let p_text = cg_list_at(p, U64.literal(0))
+      if cg_b_is_err(p_text):
+        return cg_b_pair(p_text, cg_list_at(p, U64.literal(1)))
+      end if
+      return cg_b_pair(sico.text.concat("{\"op\":\"const_i64\",\"data\":", sico.text.concat(p_text, "}")), cg_list_at(p, U64.literal(1)))
+    end if
+    if U64.equal(tag, U64.literal(2)):
+      let p_u = cg_b_uleb(ir, pos)
+      let p_text_u = cg_list_at(p_u, U64.literal(0))
+      if cg_b_is_err(p_text_u):
+        return cg_b_pair(p_text_u, cg_list_at(p_u, U64.literal(1)))
+      end if
+      return cg_b_pair(sico.text.concat("{\"op\":\"const_u64\",\"data\":", sico.text.concat(p_text_u, "}")), cg_list_at(p_u, U64.literal(1)))
+    end if
+    if U64.equal(tag, U64.literal(3)):
+      let bp = cg_b_byte(ir, pos)
+      let b_text = cg_list_at(bp, U64.literal(0))
+      if cg_b_is_err(b_text):
+        return cg_b_pair(b_text, cg_list_at(bp, U64.literal(1)))
+      end if
+      let b = cg_b_parse_u64(b_text)
+      if U64.equal(b, U64.literal(0)):
+        return cg_b_pair("{\"op\":\"const_bool\",\"data\":false}", cg_list_at(bp, U64.literal(1)))
+      end if
+      if U64.equal(b, U64.literal(1)):
+        return cg_b_pair("{\"op\":\"const_bool\",\"data\":true}", cg_list_at(bp, U64.literal(1)))
+      end if
+      return cg_b_pair(cg_b_err("BOOL"), cg_list_at(bp, U64.literal(1)))
+    end if
+    if U64.equal(tag, U64.literal(4)):
+      let n_s = cg_b_u32(ir, pos)
+      let n_text_s = cg_list_at(n_s, U64.literal(0))
+      if cg_b_is_err(n_text_s):
+        return cg_b_pair(n_text_s, cg_list_at(n_s, U64.literal(1)))
+      end if
+      let frag_s = sico.text.concat("{\"op\":\"const_string\",\"data\":", cg_b_str(strings, n_text_s))
+      set frag_s = sico.text.concat(frag_s, "}")
+      return cg_b_pair(frag_s, cg_list_at(n_s, U64.literal(1)))
+    end if
+    if U64.equal(tag, U64.literal(5)):
+      return cg_b_const_bytes(ir, pos)
+    end if
+    if U64.equal(tag, U64.literal(6)):
+      return cg_b_single(ir, pos, "copy")
+    end if
+    return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
+  end if
+  // 7-16 the two-value-id ops, 17-18 shl/shr.
+  if U64.less_than(tag, U64.literal(17)):
+    if U64.equal(tag, U64.literal(7)):
+      return cg_b_binop(ir, pos, "add_int")
+    end if
+    if U64.equal(tag, U64.literal(8)):
+      return cg_b_binop(ir, pos, "checked_add")
+    end if
+    if U64.equal(tag, U64.literal(9)):
+      return cg_b_binop(ir, pos, "checked_sub")
+    end if
+    if U64.equal(tag, U64.literal(10)):
+      return cg_b_binop(ir, pos, "checked_mul")
+    end if
+    if U64.equal(tag, U64.literal(11)):
+      return cg_b_binop(ir, pos, "checked_div")
+    end if
+    if U64.equal(tag, U64.literal(12)):
+      return cg_b_binop(ir, pos, "equal_fixed")
+    end if
+    if U64.equal(tag, U64.literal(13)):
+      return cg_b_binop(ir, pos, "less_fixed")
+    end if
+    if U64.equal(tag, U64.literal(14)):
+      return cg_b_binop(ir, pos, "bit_and")
+    end if
+    if U64.equal(tag, U64.literal(15)):
+      return cg_b_binop(ir, pos, "bit_or")
+    end if
+    if U64.equal(tag, U64.literal(16)):
+      return cg_b_binop(ir, pos, "bit_xor")
+    end if
+    return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
+  end if
+  if U64.equal(tag, U64.literal(17)):
+    return cg_b_shift(ir, pos, "shl")
+  end if
+  if U64.equal(tag, U64.literal(18)):
+    return cg_b_shift(ir, pos, "shr")
+  end if
+  if U64.equal(tag, U64.literal(19)):
+    return cg_b_call(ir, pos)
+  end if
+  if U64.equal(tag, U64.literal(20)):
+    return cg_b_name_args(ir, pos, strings, "intrinsic", "name")
+  end if
+  if U64.equal(tag, U64.literal(21)):
+    return cg_b_construct(ir, pos, strings)
+  end if
+  if U64.equal(tag, U64.literal(22)):
+    return cg_b_project(ir, pos, strings)
+  end if
+  if U64.equal(tag, U64.literal(23)):
+    return cg_b_variant(ir, pos, strings)
+  end if
+  if U64.equal(tag, U64.literal(24)):
+    return cg_b_name_args(ir, pos, strings, "effect_call", "effect")
+  end if
+  if U64.equal(tag, U64.literal(25)):
+    return cg_b_resource_call(ir, pos, strings)
+  end if
+  if U64.equal(tag, U64.literal(26)):
+    return cg_b_single(ir, pos, "resource_move")
+  end if
+  if U64.equal(tag, U64.literal(27)):
+    return cg_b_single(ir, pos, "resource_borrow")
+  end if
+  if U64.equal(tag, U64.literal(28)):
+    return cg_b_single(ir, pos, "resource_drop")
+  end if
+  if U64.equal(tag, U64.literal(29)):
+    return cg_b_revision(ir, pos)
+  end if
+  if U64.equal(tag, U64.literal(30)):
+    return cg_b_single(ir, pos, "try")
+  end if
+  if U64.equal(tag, U64.literal(31)):
+    return cg_b_single(ir, pos, "await")
+  end if
+  if U64.equal(tag, U64.literal(32)):
+    return cg_b_single(ir, pos, "stream_next")
+  end if
+  if U64.equal(tag, U64.literal(33)):
+    return cg_b_local_op(ir, pos, "read_local")
+  end if
+  if U64.equal(tag, U64.literal(34)):
+    return cg_b_write_local(ir, pos)
+  end if
+  if U64.equal(tag, U64.literal(35)):
+    return cg_b_scope_op(ir, pos, "task_scope_open")
+  end if
+  if U64.equal(tag, U64.literal(36)):
+    return cg_b_scope_op(ir, pos, "task_scope_close")
+  end if
+  if U64.equal(tag, U64.literal(37)):
+    return cg_b_spawn(ir, pos)
+  end if
+  if U64.equal(tag, U64.literal(38)):
+    return cg_b_task_collect(ir, pos)
+  end if
+  return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
+end function
+
+// `{"start":S,"end":E}`.
+function cg_b_range(ir: Bytes, pos: U64) returns List[Text]:
+  let s = cg_b_u32(ir, pos)
+  let s_text = cg_list_at(s, U64.literal(0))
+  if cg_b_is_err(s_text):
+    return cg_b_pair(s_text, cg_list_at(s, U64.literal(1)))
+  end if
+  let e = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(s, U64.literal(1))))
+  let e_text = cg_list_at(e, U64.literal(0))
+  if cg_b_is_err(e_text):
+    return cg_b_pair(e_text, cg_list_at(e, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"start\":", s_text)
+  set frag = sico.text.concat(frag, ",\"end\":")
+  set frag = sico.text.concat(frag, e_text)
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, cg_list_at(e, U64.literal(1)))
+end function
+
+// One pattern, dispatched on the pattern tag (0 wildcard, 1 binding,
+// 2 bool-false, 3 bool-true, 4 variant).
+function cg_b_pattern(ir: Bytes, pos: U64, strings: List[Text], tag: U64) returns List[Text]:
+  if U64.equal(tag, U64.literal(0)):
+    return cg_b_pair("{\"kind\":\"wildcard\"}", sico.u64.to_text(pos))
+  end if
+  if U64.equal(tag, U64.literal(1)):
+    let n = cg_b_u32(ir, pos)
+    let n_text = cg_list_at(n, U64.literal(0))
+    if cg_b_is_err(n_text):
+      return cg_b_pair(n_text, cg_list_at(n, U64.literal(1)))
+    end if
+    let frag = sico.text.concat("{\"kind\":\"binding\",\"data\":", cg_b_str(strings, n_text))
+    set frag = sico.text.concat(frag, "}")
+    return cg_b_pair(frag, cg_list_at(n, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(2)):
+    return cg_b_pair("{\"kind\":\"bool\",\"data\":false}", sico.u64.to_text(pos))
+  end if
+  if U64.equal(tag, U64.literal(3)):
+    return cg_b_pair("{\"kind\":\"bool\",\"data\":true}", sico.u64.to_text(pos))
+  end if
+  if U64.equal(tag, U64.literal(4)):
+    let n_v = cg_b_u32(ir, pos)
+    let n_text_v = cg_list_at(n_v, U64.literal(0))
+    if cg_b_is_err(n_text_v):
+      return cg_b_pair(n_text_v, cg_list_at(n_v, U64.literal(1)))
+    end if
+    let payload_pair = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(n_v, U64.literal(1))))
+    let payload_text = cg_list_at(payload_pair, U64.literal(0))
+    if cg_b_is_err(payload_text):
+      return cg_b_pair(payload_text, cg_list_at(payload_pair, U64.literal(1)))
+    end if
+    let pcount = cg_b_parse_u64(payload_text)
+    let parts = cg_b_empty()
+    let cur = cg_b_parse_u64(cg_list_at(payload_pair, U64.literal(1)))
+    let i = U64.literal(0)
+    while U64.less_than(i, pcount):
+      let ptag = cg_b_byte(ir, cur)
+      let ptag_text = cg_list_at(ptag, U64.literal(0))
+      if cg_b_is_err(ptag_text):
+        return cg_b_pair(ptag_text, cg_list_at(ptag, U64.literal(1)))
+      end if
+      let sub = cg_b_pattern(ir, cg_b_parse_u64(cg_list_at(ptag, U64.literal(1))), strings, cg_b_parse_u64(ptag_text))
+      let sub_text = cg_list_at(sub, U64.literal(0))
+      if cg_b_is_err(sub_text):
+        return cg_b_pair(sub_text, cg_list_at(sub, U64.literal(1)))
+      end if
+      set parts = sico.list.append(parts, sub_text)
+      set cur = cg_b_parse_u64(cg_list_at(sub, U64.literal(1)))
+      set i = cg_next(i)
+    end while
+    let frag_v = sico.text.concat("{\"kind\":\"variant\",\"data\":{\"name\":", cg_b_str(strings, n_text_v))
+    set frag_v = sico.text.concat(frag_v, ",\"payload\":[")
+    set frag_v = sico.text.concat(frag_v, sico.text.join(parts, ","))
+    set frag_v = sico.text.concat(frag_v, "]}}")
+    return cg_b_pair(frag_v, sico.u64.to_text(cur))
+  end if
+  return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
+end function
+
+// One terminator, dispatched on the terminator tag (0 return-none,
+// 1 return-some, 2 jump, 3 branch, 4 match, 5 unreachable).
+function cg_b_terminator(ir: Bytes, pos: U64, strings: List[Text], types: List[Text], tag: U64) returns List[Text]:
+  if U64.equal(tag, U64.literal(0)):
+    return cg_b_pair("{\"kind\":\"return\",\"data\":null}", sico.u64.to_text(pos))
+  end if
+  if U64.equal(tag, U64.literal(1)):
+    let v = cg_b_u32(ir, pos)
+    let v_text = cg_list_at(v, U64.literal(0))
+    if cg_b_is_err(v_text):
+      return cg_b_pair(v_text, cg_list_at(v, U64.literal(1)))
+    end if
+    return cg_b_pair(sico.text.concat("{\"kind\":\"return\",\"data\":", sico.text.concat(v_text, "}")), cg_list_at(v, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(2)):
+    let b = cg_b_u32(ir, pos)
+    let b_text = cg_list_at(b, U64.literal(0))
+    if cg_b_is_err(b_text):
+      return cg_b_pair(b_text, cg_list_at(b, U64.literal(1)))
+    end if
+    return cg_b_pair(sico.text.concat("{\"kind\":\"jump\",\"data\":", sico.text.concat(b_text, "}")), cg_list_at(b, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(3)):
+    let c = cg_b_u32(ir, pos)
+    let c_text = cg_list_at(c, U64.literal(0))
+    if cg_b_is_err(c_text):
+      return cg_b_pair(c_text, cg_list_at(c, U64.literal(1)))
+    end if
+    let t = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(c, U64.literal(1))))
+    let t_text = cg_list_at(t, U64.literal(0))
+    if cg_b_is_err(t_text):
+      return cg_b_pair(t_text, cg_list_at(t, U64.literal(1)))
+    end if
+    let e = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(t, U64.literal(1))))
+    let e_text = cg_list_at(e, U64.literal(0))
+    if cg_b_is_err(e_text):
+      return cg_b_pair(e_text, cg_list_at(e, U64.literal(1)))
+    end if
+    let frag = sico.text.concat("{\"kind\":\"branch\",\"data\":{\"condition\":", c_text)
+    set frag = sico.text.concat(frag, ",\"then_block\":")
+    set frag = sico.text.concat(frag, t_text)
+    set frag = sico.text.concat(frag, ",\"else_block\":")
+    set frag = sico.text.concat(frag, e_text)
+    set frag = sico.text.concat(frag, "}}")
+    return cg_b_pair(frag, cg_list_at(e, U64.literal(1)))
+  end if
+  if U64.equal(tag, U64.literal(4)):
+    let values = cg_b_args(ir, pos)
+    let values_text = cg_list_at(values, U64.literal(0))
+    if cg_b_is_err(values_text):
+      return cg_b_pair(values_text, cg_list_at(values, U64.literal(1)))
+    end if
+    let arms_pair = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(values, U64.literal(1))))
+    let arms_text = cg_list_at(arms_pair, U64.literal(0))
+    if cg_b_is_err(arms_text):
+      return cg_b_pair(arms_text, cg_list_at(arms_pair, U64.literal(1)))
+    end if
+    let acount = cg_b_parse_u64(arms_text)
+    let arm_parts = cg_b_empty()
+    let cur = cg_b_parse_u64(cg_list_at(arms_pair, U64.literal(1)))
+    let i = U64.literal(0)
+    while U64.less_than(i, acount):
+      let pats_pair = cg_b_u32(ir, cur)
+      let pats_text = cg_list_at(pats_pair, U64.literal(0))
+      if cg_b_is_err(pats_text):
+        return cg_b_pair(pats_text, cg_list_at(pats_pair, U64.literal(1)))
+      end if
+      let pcount = cg_b_parse_u64(pats_text)
+      let pat_parts = cg_b_empty()
+      let curp = cg_b_parse_u64(cg_list_at(pats_pair, U64.literal(1)))
+      let j = U64.literal(0)
+      while U64.less_than(j, pcount):
+        let ptag = cg_b_byte(ir, curp)
+        let ptag_text = cg_list_at(ptag, U64.literal(0))
+        if cg_b_is_err(ptag_text):
+          return cg_b_pair(ptag_text, cg_list_at(ptag, U64.literal(1)))
+        end if
+        let sub = cg_b_pattern(ir, cg_b_parse_u64(cg_list_at(ptag, U64.literal(1))), strings, cg_b_parse_u64(ptag_text))
+        let sub_text = cg_list_at(sub, U64.literal(0))
+        if cg_b_is_err(sub_text):
+          return cg_b_pair(sub_text, cg_list_at(sub, U64.literal(1)))
+        end if
+        set pat_parts = sico.list.append(pat_parts, sub_text)
+        set curp = cg_b_parse_u64(cg_list_at(sub, U64.literal(1)))
+        set j = cg_next(j)
+      end while
+      let tgt = cg_b_u32(ir, curp)
+      let tgt_text = cg_list_at(tgt, U64.literal(0))
+      if cg_b_is_err(tgt_text):
+        return cg_b_pair(tgt_text, cg_list_at(tgt, U64.literal(1)))
+      end if
+      let rg = cg_b_range(ir, cg_b_parse_u64(cg_list_at(tgt, U64.literal(1))))
+      let rg_text = cg_list_at(rg, U64.literal(0))
+      if cg_b_is_err(rg_text):
+        return cg_b_pair(rg_text, cg_list_at(rg, U64.literal(1)))
+      end if
+      let arm = sico.text.concat("{\"patterns\":[", sico.text.join(pat_parts, ","))
+      set arm = sico.text.concat(arm, "],\"target\":")
+      set arm = sico.text.concat(arm, tgt_text)
+      set arm = sico.text.concat(arm, ",\"range\":")
+      set arm = sico.text.concat(arm, rg_text)
+      set arm = sico.text.concat(arm, "}")
+      set arm_parts = sico.list.append(arm_parts, arm)
+      set cur = cg_b_parse_u64(cg_list_at(rg, U64.literal(1)))
+      set i = cg_next(i)
+    end while
+    let frag_m = sico.text.concat("{\"kind\":\"match\",\"data\":{\"values\":", values_text)
+    set frag_m = sico.text.concat(frag_m, ",\"arms\":[")
+    set frag_m = sico.text.concat(frag_m, sico.text.join(arm_parts, ","))
+    set frag_m = sico.text.concat(frag_m, "]}}")
+    return cg_b_pair(frag_m, sico.u64.to_text(cur))
+  end if
+  if U64.equal(tag, U64.literal(5)):
+    return cg_b_pair("{\"kind\":\"unreachable\"}", sico.u64.to_text(pos))
+  end if
+  return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
+end function
+
+// One parameter: `{"id":ID,"name":N,"ty":T,"range":RG}`.
+function cg_b_parameter(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let pid = cg_b_u32(ir, pos)
+  let pid_text = cg_list_at(pid, U64.literal(0))
+  if cg_b_is_err(pid_text):
+    return cg_b_pair(pid_text, cg_list_at(pid, U64.literal(1)))
+  end if
+  let pnm = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(pid, U64.literal(1))))
+  let pnm_text = cg_list_at(pnm, U64.literal(0))
+  if cg_b_is_err(pnm_text):
+    return cg_b_pair(pnm_text, cg_list_at(pnm, U64.literal(1)))
+  end if
+  let pty = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(pnm, U64.literal(1))))
+  let pty_text = cg_list_at(pty, U64.literal(0))
+  if cg_b_is_err(pty_text):
+    return cg_b_pair(pty_text, cg_list_at(pty, U64.literal(1)))
+  end if
+  let prg = cg_b_range(ir, cg_b_parse_u64(cg_list_at(pty, U64.literal(1))))
+  let prg_text = cg_list_at(prg, U64.literal(0))
+  if cg_b_is_err(prg_text):
+    return cg_b_pair(prg_text, cg_list_at(prg, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"id\":", pid_text)
+  set frag = sico.text.concat(frag, ",\"name\":")
+  set frag = sico.text.concat(frag, cg_b_str(strings, pnm_text))
+  set frag = sico.text.concat(frag, ",\"ty\":")
+  set frag = sico.text.concat(frag, cg_b_ty(types, pty_text))
+  set frag = sico.text.concat(frag, ",\"range\":")
+  set frag = sico.text.concat(frag, prg_text)
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, cg_list_at(prg, U64.literal(1)))
+end function
+
+// One local: `{"name":N,"ty":T,"range":RG}`.
+function cg_b_local(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let lnm = cg_b_u32(ir, pos)
+  let lnm_text = cg_list_at(lnm, U64.literal(0))
+  if cg_b_is_err(lnm_text):
+    return cg_b_pair(lnm_text, cg_list_at(lnm, U64.literal(1)))
+  end if
+  let lty = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(lnm, U64.literal(1))))
+  let lty_text = cg_list_at(lty, U64.literal(0))
+  if cg_b_is_err(lty_text):
+    return cg_b_pair(lty_text, cg_list_at(lty, U64.literal(1)))
+  end if
+  let lrg = cg_b_range(ir, cg_b_parse_u64(cg_list_at(lty, U64.literal(1))))
+  let lrg_text = cg_list_at(lrg, U64.literal(0))
+  if cg_b_is_err(lrg_text):
+    return cg_b_pair(lrg_text, cg_list_at(lrg, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"name\":", cg_b_str(strings, lnm_text))
+  set frag = sico.text.concat(frag, ",\"ty\":")
+  set frag = sico.text.concat(frag, cg_b_ty(types, lty_text))
+  set frag = sico.text.concat(frag, ",\"range\":")
+  set frag = sico.text.concat(frag, lrg_text)
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, cg_list_at(lrg, U64.literal(1)))
+end function
+
+// One instruction: `{"result":R,"ty":T,"operation":O,"range":RG}`.
+function cg_b_instruction(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let r = cg_b_u32(ir, pos)
+  let r_text = cg_list_at(r, U64.literal(0))
+  if cg_b_is_err(r_text):
+    return cg_b_pair(r_text, cg_list_at(r, U64.literal(1)))
+  end if
+  let t = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(r, U64.literal(1))))
+  let t_text = cg_list_at(t, U64.literal(0))
+  if cg_b_is_err(t_text):
+    return cg_b_pair(t_text, cg_list_at(t, U64.literal(1)))
+  end if
+  let tag = cg_b_byte(ir, cg_b_parse_u64(cg_list_at(t, U64.literal(1))))
+  let tag_text = cg_list_at(tag, U64.literal(0))
+  if cg_b_is_err(tag_text):
+    return cg_b_pair(tag_text, cg_list_at(tag, U64.literal(1)))
+  end if
+  let op = cg_b_operation(ir, cg_b_parse_u64(cg_list_at(tag, U64.literal(1))), strings, types, cg_b_parse_u64(tag_text))
+  let op_text = cg_list_at(op, U64.literal(0))
+  if cg_b_is_err(op_text):
+    return cg_b_pair(op_text, cg_list_at(op, U64.literal(1)))
+  end if
+  let rg = cg_b_range(ir, cg_b_parse_u64(cg_list_at(op, U64.literal(1))))
+  let rg_text = cg_list_at(rg, U64.literal(0))
+  if cg_b_is_err(rg_text):
+    return cg_b_pair(rg_text, cg_list_at(rg, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"result\":", r_text)
+  set frag = sico.text.concat(frag, ",\"ty\":")
+  set frag = sico.text.concat(frag, cg_b_ty(types, t_text))
+  set frag = sico.text.concat(frag, ",\"operation\":")
+  set frag = sico.text.concat(frag, op_text)
+  set frag = sico.text.concat(frag, ",\"range\":")
+  set frag = sico.text.concat(frag, rg_text)
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, cg_list_at(rg, U64.literal(1)))
+end function
+
+// One block: `{"id":ID,"instructions":[...],"terminator":T,"range":RG}`.
+function cg_b_block(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let bid = cg_b_u32(ir, pos)
+  let bid_text = cg_list_at(bid, U64.literal(0))
+  if cg_b_is_err(bid_text):
+    return cg_b_pair(bid_text, cg_list_at(bid, U64.literal(1)))
+  end if
+  let cnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(bid, U64.literal(1))))
+  let cnt_text = cg_list_at(cnt, U64.literal(0))
+  if cg_b_is_err(cnt_text):
+    return cg_b_pair(cnt_text, cg_list_at(cnt, U64.literal(1)))
+  end if
+  let icount = cg_b_parse_u64(cnt_text)
+  let parts = cg_b_empty()
+  let cur = cg_b_parse_u64(cg_list_at(cnt, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, icount):
+    let sub = cg_b_instruction(ir, cur, strings, types)
+    let sub_text = cg_list_at(sub, U64.literal(0))
+    if cg_b_is_err(sub_text):
+      return cg_b_pair(sub_text, cg_list_at(sub, U64.literal(1)))
+    end if
+    set parts = sico.list.append(parts, sub_text)
+    set cur = cg_b_parse_u64(cg_list_at(sub, U64.literal(1)))
+    set i = cg_next(i)
+  end while
+  let ttag = cg_b_byte(ir, cur)
+  let ttag_text = cg_list_at(ttag, U64.literal(0))
+  if cg_b_is_err(ttag_text):
+    return cg_b_pair(ttag_text, cg_list_at(ttag, U64.literal(1)))
+  end if
+  let term = cg_b_terminator(ir, cg_b_parse_u64(cg_list_at(ttag, U64.literal(1))), strings, types, cg_b_parse_u64(ttag_text))
+  let term_text = cg_list_at(term, U64.literal(0))
+  if cg_b_is_err(term_text):
+    return cg_b_pair(term_text, cg_list_at(term, U64.literal(1)))
+  end if
+  let rg = cg_b_range(ir, cg_b_parse_u64(cg_list_at(term, U64.literal(1))))
+  let rg_text = cg_list_at(rg, U64.literal(0))
+  if cg_b_is_err(rg_text):
+    return cg_b_pair(rg_text, cg_list_at(rg, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"id\":", bid_text)
+  set frag = sico.text.concat(frag, ",\"instructions\":[")
+  set frag = sico.text.concat(frag, sico.text.join(parts, ","))
+  set frag = sico.text.concat(frag, "],\"terminator\":")
+  set frag = sico.text.concat(frag, term_text)
+  set frag = sico.text.concat(frag, ",\"range\":")
+  set frag = sico.text.concat(frag, rg_text)
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, cg_list_at(rg, U64.literal(1)))
+end function
+
+// One function: `{"id":ID,"name":N,"parameters":[...],"return_type":T,"effects":[...],"locals":[...],"entry":E,"blocks":[...],"range":RG}`.
+function cg_b_function(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let fid = cg_b_u32(ir, pos)
+  let fid_text = cg_list_at(fid, U64.literal(0))
+  if cg_b_is_err(fid_text):
+    return cg_b_pair(fid_text, cg_list_at(fid, U64.literal(1)))
+  end if
+  let fnm = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(fid, U64.literal(1))))
+  let fnm_text = cg_list_at(fnm, U64.literal(0))
+  if cg_b_is_err(fnm_text):
+    return cg_b_pair(fnm_text, cg_list_at(fnm, U64.literal(1)))
+  end if
+  let pcnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(fnm, U64.literal(1))))
+  let pcnt_text = cg_list_at(pcnt, U64.literal(0))
+  if cg_b_is_err(pcnt_text):
+    return cg_b_pair(pcnt_text, cg_list_at(pcnt, U64.literal(1)))
+  end if
+  let pcount = cg_b_parse_u64(pcnt_text)
+  let pparts = cg_b_empty()
+  let cur = cg_b_parse_u64(cg_list_at(pcnt, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, pcount):
+    let psub = cg_b_parameter(ir, cur, strings, types)
+    let psub_text = cg_list_at(psub, U64.literal(0))
+    if cg_b_is_err(psub_text):
+      return cg_b_pair(psub_text, cg_list_at(psub, U64.literal(1)))
+    end if
+    set pparts = sico.list.append(pparts, psub_text)
+    set cur = cg_b_parse_u64(cg_list_at(psub, U64.literal(1)))
+    set i = cg_next(i)
+  end while
+  let rt = cg_b_u32(ir, cur)
+  let rt_text = cg_list_at(rt, U64.literal(0))
+  if cg_b_is_err(rt_text):
+    return cg_b_pair(rt_text, cg_list_at(rt, U64.literal(1)))
+  end if
+  let ecnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(rt, U64.literal(1))))
+  let ecnt_text = cg_list_at(ecnt, U64.literal(0))
+  if cg_b_is_err(ecnt_text):
+    return cg_b_pair(ecnt_text, cg_list_at(ecnt, U64.literal(1)))
+  end if
+  let ecount = cg_b_parse_u64(ecnt_text)
+  let eparts = cg_b_empty()
+  set cur = cg_b_parse_u64(cg_list_at(ecnt, U64.literal(1)))
+  let j = U64.literal(0)
+  while U64.less_than(j, ecount):
+    let estr = cg_b_u32(ir, cur)
+    let estr_text = cg_list_at(estr, U64.literal(0))
+    if cg_b_is_err(estr_text):
+      return cg_b_pair(estr_text, cg_list_at(estr, U64.literal(1)))
+    end if
+    set eparts = sico.list.append(eparts, cg_b_str(strings, estr_text))
+    set cur = cg_b_parse_u64(cg_list_at(estr, U64.literal(1)))
+    set j = cg_next(j)
+  end while
+  let lcnt = cg_b_u32(ir, cur)
+  let lcnt_text = cg_list_at(lcnt, U64.literal(0))
+  if cg_b_is_err(lcnt_text):
+    return cg_b_pair(lcnt_text, cg_list_at(lcnt, U64.literal(1)))
+  end if
+  let lcount = cg_b_parse_u64(lcnt_text)
+  let lparts = cg_b_empty()
+  set cur = cg_b_parse_u64(cg_list_at(lcnt, U64.literal(1)))
+  let k = U64.literal(0)
+  while U64.less_than(k, lcount):
+    let lsub = cg_b_local(ir, cur, strings, types)
+    let lsub_text = cg_list_at(lsub, U64.literal(0))
+    if cg_b_is_err(lsub_text):
+      return cg_b_pair(lsub_text, cg_list_at(lsub, U64.literal(1)))
+    end if
+    set lparts = sico.list.append(lparts, lsub_text)
+    set cur = cg_b_parse_u64(cg_list_at(lsub, U64.literal(1)))
+    set k = cg_next(k)
+  end while
+  let ent = cg_b_u32(ir, cur)
+  let ent_text = cg_list_at(ent, U64.literal(0))
+  if cg_b_is_err(ent_text):
+    return cg_b_pair(ent_text, cg_list_at(ent, U64.literal(1)))
+  end if
+  let bcnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(ent, U64.literal(1))))
+  let bcnt_text = cg_list_at(bcnt, U64.literal(0))
+  if cg_b_is_err(bcnt_text):
+    return cg_b_pair(bcnt_text, cg_list_at(bcnt, U64.literal(1)))
+  end if
+  let bcount = cg_b_parse_u64(bcnt_text)
+  let bparts = cg_b_empty()
+  set cur = cg_b_parse_u64(cg_list_at(bcnt, U64.literal(1)))
+  let m = U64.literal(0)
+  while U64.less_than(m, bcount):
+    let bsub = cg_b_block(ir, cur, strings, types)
+    let bsub_text = cg_list_at(bsub, U64.literal(0))
+    if cg_b_is_err(bsub_text):
+      return cg_b_pair(bsub_text, cg_list_at(bsub, U64.literal(1)))
+    end if
+    set bparts = sico.list.append(bparts, bsub_text)
+    set cur = cg_b_parse_u64(cg_list_at(bsub, U64.literal(1)))
+    set m = cg_next(m)
+  end while
+  let frg = cg_b_range(ir, cur)
+  let frg_text = cg_list_at(frg, U64.literal(0))
+  if cg_b_is_err(frg_text):
+    return cg_b_pair(frg_text, cg_list_at(frg, U64.literal(1)))
+  end if
+  let frag = sico.text.concat("{\"id\":", fid_text)
+  set frag = sico.text.concat(frag, ",\"name\":")
+  set frag = sico.text.concat(frag, cg_b_str(strings, fnm_text))
+  set frag = sico.text.concat(frag, ",\"parameters\":[")
+  set frag = sico.text.concat(frag, sico.text.join(pparts, ","))
+  set frag = sico.text.concat(frag, "],\"return_type\":")
+  set frag = sico.text.concat(frag, cg_b_ty(types, rt_text))
+  set frag = sico.text.concat(frag, ",\"effects\":[")
+  set frag = sico.text.concat(frag, sico.text.join(eparts, ","))
+  set frag = sico.text.concat(frag, "]")
+  if cg_b_not(U64.equal(lcount, U64.literal(0))):
+    set frag = sico.text.concat(frag, ",\"locals\":[")
+    set frag = sico.text.concat(frag, sico.text.join(lparts, ","))
+    set frag = sico.text.concat(frag, "]")
+  end if
+  set frag = sico.text.concat(frag, ",\"entry\":")
+  set frag = sico.text.concat(frag, ent_text)
+  set frag = sico.text.concat(frag, ",\"blocks\":[")
+  set frag = sico.text.concat(frag, sico.text.join(bparts, ","))
+  set frag = sico.text.concat(frag, "],\"range\":")
+  set frag = sico.text.concat(frag, frg_text)
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, cg_list_at(frg, U64.literal(1)))
+end function
+
+// The `\u00XX` form of one control byte that has no short escape. The frozen
+// `sico.json.quote` helper writes lowercase hex digits (`+48`, else `+55`),
+// so the nibble text comes from the shared `cg_hex_digit` table.
+function cg_b_ctrl_escape(byte: I64) returns Text:
+  if I64.equal(byte, I64.literal(8)):
+    return sico.text.concat("\\", "b")
+  end if
+  if I64.equal(byte, I64.literal(9)):
+    return sico.text.concat("\\", "t")
+  end if
+  if I64.equal(byte, I64.literal(10)):
+    return sico.text.concat("\\", "n")
+  end if
+  if I64.equal(byte, I64.literal(12)):
+    return sico.text.concat("\\", "f")
+  end if
+  if I64.equal(byte, I64.literal(13)):
+    return sico.text.concat("\\", "r")
+  end if
+  let cbe_value = sico.u64.from_i64(byte)
+  let cbe_high = U64.shr(cbe_value, U64.literal(4))
+  let cbe_low = U64.bit_and(cbe_value, U64.literal(15))
+  return sico.text.concat(sico.text.concat("\\", "u00"), sico.text.concat(cg_hex_digit(cbe_high), cg_hex_digit(cbe_low)))
+end function
+
+// The JSON literal for a UTF-8 payload, mirroring the frozen `sico.json.quote`
+// byte rules: `"` and `\` gain a backslash, 0x08/0x09/0x0A/0x0C/0x0D become
+// the short escapes, any other byte below 0x20 becomes `\u00XX`, and every
+// remaining byte passes through unchanged. Walking the characters of the
+// decoded text (rather than its bytes) keeps a multi-byte UTF-8 scalar whole,
+// which is exactly what the byte-wise pass-through of the frozen helper does;
+// `sico.text.encode` is the identity on storage, so the first byte of the
+// scalar is the byte the frozen helper would have tested. Sico string literals
+// only accept the escapes `"`, `\`, `n`, `r`, `t`, `0`, so the backslash of
+// every escape sequence is spliced on with `sico.text.concat`.
+function cg_b_json_quote(text: Text) returns Text:
+  let cbq_len = sico.text.length(text)
+  let cbq_out = "\""
+  let cbq_index = U64.literal(0)
+  while U64.less_than(cbq_index, cbq_len):
+    match sico.text.char_at(text, cbq_index):
+      case ok(cbq_char):
+        let cbq_bytes = sico.text.encode(cbq_char)
+        let cbq_byte = sico.bytes.at(cbq_bytes, U64.literal(0), I64.literal(0))
+        if I64.equal(cbq_byte, I64.literal(92)):
+          set cbq_out = sico.text.concat(cbq_out, "\\\\\\\\")
+        else:
+          if I64.equal(cbq_byte, I64.literal(34)):
+            set cbq_out = sico.text.concat(cbq_out, "\\\"")
+          else:
+            if I64.less_than(cbq_byte, I64.literal(32)):
+              set cbq_out = sico.text.concat(cbq_out, cg_b_ctrl_escape(cbq_byte))
+            else:
+              set cbq_out = sico.text.concat(cbq_out, cbq_char)
+            end if
+          end if
+        end if
+      case error(_):
+        set cbq_index = cbq_len
+      end match
+    set cbq_index = cg_next(cbq_index)
+  end while
+  return sico.text.concat(cbq_out, "\"")
+end function
+
+// One length-prefixed UTF-8 string from the stream: `[quoted_json_text, next_pos]`.
+function cg_b_string(ir: Bytes, pos: U64) returns List[Text]:
+  let len_pair = cg_b_uleb(ir, pos)
+  let len_text = cg_list_at(len_pair, U64.literal(0))
+  if cg_b_is_err(len_text):
+    return cg_b_pair(len_text, cg_list_at(len_pair, U64.literal(1)))
+  end if
+  let blen = cg_b_parse_u64(len_text)
+  let data_start = cg_b_parse_u64(cg_list_at(len_pair, U64.literal(1)))
+  match sico.bytes.slice(ir, data_start, blen):
+    case ok(cgbs_slice):
+      if cg_b_not(sico.bytes.is_utf8(cgbs_slice)):
+        return cg_b_pair(cg_b_err("UTF8"), sico.u64.to_text(data_start))
+      end if
+      let text = sico.bytes.utf8_decode(cgbs_slice)
+      match U64.checked_add(data_start, blen):
+        case ok(cgbs_next):
+          return cg_b_pair(cg_b_json_quote(text), sico.u64.to_text(cgbs_next))
+        case error(_):
+          return cg_b_pair(cg_b_err("OVFL"), sico.u64.to_text(data_start))
+      end match
+    case error(_):
+      return cg_b_pair(cg_b_err("EOF"), sico.u64.to_text(data_start))
+  end match
+end function
+
+// The optional task-scope table: `{"<func_id>":[{"scope":S,"parent":P},...],...}`
+// or `""` when the table is absent (binary flag 0).
+function cg_b_task_scopes(ir: Bytes, pos: U64) returns List[Text]:
+  let flag = cg_b_byte(ir, pos)
+  let flag_text = cg_list_at(flag, U64.literal(0))
+  if cg_b_is_err(flag_text):
+    return cg_b_pair(flag_text, cg_list_at(flag, U64.literal(1)))
+  end if
+  if U64.equal(cg_b_parse_u64(flag_text), U64.literal(0)):
+    return cg_b_pair("", cg_list_at(flag, U64.literal(1)))
+  end if
+  let cnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(flag, U64.literal(1))))
+  let cnt_text = cg_list_at(cnt, U64.literal(0))
+  if cg_b_is_err(cnt_text):
+    return cg_b_pair(cnt_text, cg_list_at(cnt, U64.literal(1)))
+  end if
+  let count = cg_b_parse_u64(cnt_text)
+  let parts = cg_b_empty()
+  let cur = cg_b_parse_u64(cg_list_at(cnt, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, count):
+    let fid = cg_b_u32(ir, cur)
+    let fid_text = cg_list_at(fid, U64.literal(0))
+    if cg_b_is_err(fid_text):
+      return cg_b_pair(fid_text, cg_list_at(fid, U64.literal(1)))
+    end if
+    let scnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(fid, U64.literal(1))))
+    let scnt_text = cg_list_at(scnt, U64.literal(0))
+    if cg_b_is_err(scnt_text):
+      return cg_b_pair(scnt_text, cg_list_at(scnt, U64.literal(1)))
+    end if
+    let scount = cg_b_parse_u64(scnt_text)
+    let sparts = cg_b_empty()
+    set cur = cg_b_parse_u64(cg_list_at(scnt, U64.literal(1)))
+    let j = U64.literal(0)
+    while U64.less_than(j, scount):
+      let sscope = cg_b_u32(ir, cur)
+      let sscope_text = cg_list_at(sscope, U64.literal(0))
+      if cg_b_is_err(sscope_text):
+        return cg_b_pair(sscope_text, cg_list_at(sscope, U64.literal(1)))
+      end if
+      let pflag = cg_b_byte(ir, cg_b_parse_u64(cg_list_at(sscope, U64.literal(1))))
+      let pflag_text = cg_list_at(pflag, U64.literal(0))
+      if cg_b_is_err(pflag_text):
+        return cg_b_pair(pflag_text, cg_list_at(pflag, U64.literal(1)))
+      end if
+      let scope_frag = sico.text.concat("{\"scope\":", sscope_text)
+      set scope_frag = sico.text.concat(scope_frag, ",\"parent\":")
+      let pcur = cg_b_parse_u64(cg_list_at(pflag, U64.literal(1)))
+      if U64.equal(cg_b_parse_u64(pflag_text), U64.literal(0)):
+        set scope_frag = sico.text.concat(scope_frag, "null")
+        set cur = pcur
+      else:
+        let pval = cg_b_u32(ir, pcur)
+        let pval_text = cg_list_at(pval, U64.literal(0))
+        if cg_b_is_err(pval_text):
+          return cg_b_pair(pval_text, cg_list_at(pval, U64.literal(1)))
+        end if
+        set scope_frag = sico.text.concat(scope_frag, pval_text)
+        set cur = cg_b_parse_u64(cg_list_at(pval, U64.literal(1)))
+      end if
+      set scope_frag = sico.text.concat(scope_frag, "}")
+      set sparts = sico.list.append(sparts, scope_frag)
+      set j = cg_next(j)
+    end while
+    let entry = sico.text.concat("\"", fid_text)
+    set entry = sico.text.concat(entry, "\":[")
+    set entry = sico.text.concat(entry, sico.text.join(sparts, ","))
+    set entry = sico.text.concat(entry, "]")
+    set parts = sico.list.append(parts, entry)
+    set i = cg_next(i)
+  end while
+  let frag = sico.text.concat("{", sico.text.join(parts, ","))
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, sico.u64.to_text(cur))
+end function
+
+// The optional import-signature table: `{"<name>":[[<params>],<ret>],...}` or
+// `""` when empty.
+function cg_b_imports(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let cnt = cg_b_u32(ir, pos)
+  let cnt_text = cg_list_at(cnt, U64.literal(0))
+  if cg_b_is_err(cnt_text):
+    return cg_b_pair(cnt_text, cg_list_at(cnt, U64.literal(1)))
+  end if
+  let count = cg_b_parse_u64(cnt_text)
+  if U64.equal(count, U64.literal(0)):
+    return cg_b_pair("", cg_list_at(cnt, U64.literal(1)))
+  end if
+  let parts = cg_b_empty()
+  let cur = cg_b_parse_u64(cg_list_at(cnt, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, count):
+    let nm = cg_b_u32(ir, cur)
+    let nm_text = cg_list_at(nm, U64.literal(0))
+    if cg_b_is_err(nm_text):
+      return cg_b_pair(nm_text, cg_list_at(nm, U64.literal(1)))
+    end if
+    let pcnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(nm, U64.literal(1))))
+    let pcnt_text = cg_list_at(pcnt, U64.literal(0))
+    if cg_b_is_err(pcnt_text):
+      return cg_b_pair(pcnt_text, cg_list_at(pcnt, U64.literal(1)))
+    end if
+    let pcount = cg_b_parse_u64(pcnt_text)
+    let ptparts = cg_b_empty()
+    set cur = cg_b_parse_u64(cg_list_at(pcnt, U64.literal(1)))
+    let j = U64.literal(0)
+    while U64.less_than(j, pcount):
+      let pty = cg_b_u32(ir, cur)
+      let pty_text = cg_list_at(pty, U64.literal(0))
+      if cg_b_is_err(pty_text):
+        return cg_b_pair(pty_text, cg_list_at(pty, U64.literal(1)))
+      end if
+      set ptparts = sico.list.append(ptparts, cg_b_ty(types, pty_text))
+      set cur = cg_b_parse_u64(cg_list_at(pty, U64.literal(1)))
+      set j = cg_next(j)
+    end while
+    let rty = cg_b_u32(ir, cur)
+    let rty_text = cg_list_at(rty, U64.literal(0))
+    if cg_b_is_err(rty_text):
+      return cg_b_pair(rty_text, cg_list_at(rty, U64.literal(1)))
+    end if
+    let entry = sico.text.concat(cg_b_str(strings, nm_text), ":[[")
+    set entry = sico.text.concat(entry, sico.text.join(ptparts, ","))
+    set entry = sico.text.concat(entry, "],")
+    set entry = sico.text.concat(entry, cg_b_ty(types, rty_text))
+    set entry = sico.text.concat(entry, "]")
+    set parts = sico.list.append(parts, entry)
+    set cur = cg_b_parse_u64(cg_list_at(rty, U64.literal(1)))
+    set i = cg_next(i)
+  end while
+  let frag = sico.text.concat("{", sico.text.join(parts, ","))
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, sico.u64.to_text(cur))
+end function
+
+// The optional record table: `{"<name>":[{"name":..,"ty":..},...],...}` or `""`
+// when empty.
+function cg_b_records(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let cnt = cg_b_u32(ir, pos)
+  let cnt_text = cg_list_at(cnt, U64.literal(0))
+  if cg_b_is_err(cnt_text):
+    return cg_b_pair(cnt_text, cg_list_at(cnt, U64.literal(1)))
+  end if
+  let count = cg_b_parse_u64(cnt_text)
+  if U64.equal(count, U64.literal(0)):
+    return cg_b_pair("", cg_list_at(cnt, U64.literal(1)))
+  end if
+  let parts = cg_b_empty()
+  let cur = cg_b_parse_u64(cg_list_at(cnt, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, count):
+    let nm = cg_b_u32(ir, cur)
+    let nm_text = cg_list_at(nm, U64.literal(0))
+    if cg_b_is_err(nm_text):
+      return cg_b_pair(nm_text, cg_list_at(nm, U64.literal(1)))
+    end if
+    let fcnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(nm, U64.literal(1))))
+    let fcnt_text = cg_list_at(fcnt, U64.literal(0))
+    if cg_b_is_err(fcnt_text):
+      return cg_b_pair(fcnt_text, cg_list_at(fcnt, U64.literal(1)))
+    end if
+    let fcount = cg_b_parse_u64(fcnt_text)
+    let fparts = cg_b_empty()
+    set cur = cg_b_parse_u64(cg_list_at(fcnt, U64.literal(1)))
+    let j = U64.literal(0)
+    while U64.less_than(j, fcount):
+      let fname = cg_b_u32(ir, cur)
+      let fname_text = cg_list_at(fname, U64.literal(0))
+      if cg_b_is_err(fname_text):
+        return cg_b_pair(fname_text, cg_list_at(fname, U64.literal(1)))
+      end if
+      let fty = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(fname, U64.literal(1))))
+      let fty_text = cg_list_at(fty, U64.literal(0))
+      if cg_b_is_err(fty_text):
+        return cg_b_pair(fty_text, cg_list_at(fty, U64.literal(1)))
+      end if
+      let field = sico.text.concat("{\"name\":", cg_b_str(strings, fname_text))
+      set field = sico.text.concat(field, ",\"ty\":")
+      set field = sico.text.concat(field, cg_b_ty(types, fty_text))
+      set field = sico.text.concat(field, "}")
+      set fparts = sico.list.append(fparts, field)
+      set cur = cg_b_parse_u64(cg_list_at(fty, U64.literal(1)))
+      set j = cg_next(j)
+    end while
+    let entry = sico.text.concat(cg_b_str(strings, nm_text), ":[")
+    set entry = sico.text.concat(entry, sico.text.join(fparts, ","))
+    set entry = sico.text.concat(entry, "]")
+    set parts = sico.list.append(parts, entry)
+    set i = cg_next(i)
+  end while
+  let frag = sico.text.concat("{", sico.text.join(parts, ","))
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, sico.u64.to_text(cur))
+end function
+
+// The optional enum table: `{"<name>":[{"name":..,"payload":[types]},...],...}`
+// or `""` when empty.
+function cg_b_enums(ir: Bytes, pos: U64, strings: List[Text], types: List[Text]) returns List[Text]:
+  let cnt = cg_b_u32(ir, pos)
+  let cnt_text = cg_list_at(cnt, U64.literal(0))
+  if cg_b_is_err(cnt_text):
+    return cg_b_pair(cnt_text, cg_list_at(cnt, U64.literal(1)))
+  end if
+  let count = cg_b_parse_u64(cnt_text)
+  if U64.equal(count, U64.literal(0)):
+    return cg_b_pair("", cg_list_at(cnt, U64.literal(1)))
+  end if
+  let parts = cg_b_empty()
+  let cur = cg_b_parse_u64(cg_list_at(cnt, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, count):
+    let nm = cg_b_u32(ir, cur)
+    let nm_text = cg_list_at(nm, U64.literal(0))
+    if cg_b_is_err(nm_text):
+      return cg_b_pair(nm_text, cg_list_at(nm, U64.literal(1)))
+    end if
+    let vcnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(nm, U64.literal(1))))
+    let vcnt_text = cg_list_at(vcnt, U64.literal(0))
+    if cg_b_is_err(vcnt_text):
+      return cg_b_pair(vcnt_text, cg_list_at(vcnt, U64.literal(1)))
+    end if
+    let vcount = cg_b_parse_u64(vcnt_text)
+    let vparts = cg_b_empty()
+    set cur = cg_b_parse_u64(cg_list_at(vcnt, U64.literal(1)))
+    let j = U64.literal(0)
+    while U64.less_than(j, vcount):
+      let vname = cg_b_u32(ir, cur)
+      let vname_text = cg_list_at(vname, U64.literal(0))
+      if cg_b_is_err(vname_text):
+        return cg_b_pair(vname_text, cg_list_at(vname, U64.literal(1)))
+      end if
+      let plcnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(vname, U64.literal(1))))
+      let plcnt_text = cg_list_at(plcnt, U64.literal(0))
+      if cg_b_is_err(plcnt_text):
+        return cg_b_pair(plcnt_text, cg_list_at(plcnt, U64.literal(1)))
+      end if
+      let plcount = cg_b_parse_u64(plcnt_text)
+      let plparts = cg_b_empty()
+      set cur = cg_b_parse_u64(cg_list_at(plcnt, U64.literal(1)))
+      let k = U64.literal(0)
+      while U64.less_than(k, plcount):
+        let pty = cg_b_u32(ir, cur)
+        let pty_text = cg_list_at(pty, U64.literal(0))
+        if cg_b_is_err(pty_text):
+          return cg_b_pair(pty_text, cg_list_at(pty, U64.literal(1)))
+        end if
+        set plparts = sico.list.append(plparts, cg_b_ty(types, pty_text))
+        set cur = cg_b_parse_u64(cg_list_at(pty, U64.literal(1)))
+        set k = cg_next(k)
+      end while
+      let variant = sico.text.concat("{\"name\":", cg_b_str(strings, vname_text))
+      if cg_b_not(U64.equal(plcount, U64.literal(0))):
+        set variant = sico.text.concat(variant, ",\"payload\":[")
+        set variant = sico.text.concat(variant, sico.text.join(plparts, ","))
+        set variant = sico.text.concat(variant, "]")
+      end if
+      set variant = sico.text.concat(variant, "}")
+      set vparts = sico.list.append(vparts, variant)
+      set j = cg_next(j)
+    end while
+    let entry = sico.text.concat(cg_b_str(strings, nm_text), ":[")
+    set entry = sico.text.concat(entry, sico.text.join(vparts, ","))
+    set entry = sico.text.concat(entry, "]")
+    set parts = sico.list.append(parts, entry)
+    set i = cg_next(i)
+  end while
+  let frag = sico.text.concat("{", sico.text.join(parts, ","))
+  set frag = sico.text.concat(frag, "}")
+  return cg_b_pair(frag, sico.u64.to_text(cur))
+end function
+
+// Decode deterministic compact binary IR v1 to canonical JSON text
+// (byte-identical to `serde_json::to_string(module)`). Refuses on bad magic,
+// version, truncation, invalid UTF-8, unknown tags, out-of-range indices,
+// overflow, or trailing bytes.
+function cg_b_decode_module(ir: Bytes) returns Text:
+  if cg_b_not(cg_b_is_binary(ir)):
+  end if
+  let ver = cg_b_u16(ir, U64.literal(6))
+  let ver_text = cg_list_at(ver, U64.literal(0))
+  if cg_b_is_err(ver_text):
+    return ver_text
+  end if
+  if cg_b_not(U64.equal(cg_b_parse_u64(ver_text), U64.literal(1))):
+    return cg_b_err("VER")
+  end if
+  let cur = cg_b_parse_u64(cg_list_at(ver, U64.literal(1)))
+  let strings = cg_b_empty()
+  let scnt = cg_b_u32(ir, cur)
+  let scnt_text = cg_list_at(scnt, U64.literal(0))
+  if cg_b_is_err(scnt_text):
+    return scnt_text
+  end if
+  let scount = cg_b_parse_u64(scnt_text)
+  set cur = cg_b_parse_u64(cg_list_at(scnt, U64.literal(1)))
+  let i = U64.literal(0)
+  while U64.less_than(i, scount):
+    let sread = cg_b_string(ir, cur)
+    let s_text = cg_list_at(sread, U64.literal(0))
+    if cg_b_is_err(s_text):
+      return s_text
+    end if
+    set strings = sico.list.append(strings, s_text)
+    set cur = cg_b_parse_u64(cg_list_at(sread, U64.literal(1)))
+    set i = cg_next(i)
+  end while
+  let types = cg_b_empty()
+  let tcnt = cg_b_u32(ir, cur)
+  let tcnt_text = cg_list_at(tcnt, U64.literal(0))
+  if cg_b_is_err(tcnt_text):
+    return tcnt_text
+  end if
+  let tcount = cg_b_parse_u64(tcnt_text)
+  set cur = cg_b_parse_u64(cg_list_at(tcnt, U64.literal(1)))
+  set i = U64.literal(0)
+  while U64.less_than(i, tcount):
+    let ttag = cg_b_byte(ir, cur)
+    let ttag_text = cg_list_at(ttag, U64.literal(0))
+    if cg_b_is_err(ttag_text):
+      return ttag_text
+    end if
+    let tentry = cg_b_type_entry(ir, cg_b_parse_u64(cg_list_at(ttag, U64.literal(1))), strings, types, cg_b_parse_u64(ttag_text))
+    let tfrag = cg_list_at(tentry, U64.literal(0))
+    if cg_b_is_err(tfrag):
+      return tfrag
+    end if
+    set types = sico.list.append(types, tfrag)
+    set cur = cg_b_parse_u64(cg_list_at(tentry, U64.literal(1)))
+    set i = cg_next(i)
+  end while
+  let schema = cg_b_u32(ir, cur)
+  let schema_text = cg_list_at(schema, U64.literal(0))
+  if cg_b_is_err(schema_text):
+    return schema_text
+  end if
+  let source_name = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(schema, U64.literal(1))))
+  let source_name_text = cg_list_at(source_name, U64.literal(0))
+  if cg_b_is_err(source_name_text):
+    return source_name_text
+  end if
+  let source_len = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(source_name, U64.literal(1))))
+  let source_len_text = cg_list_at(source_len, U64.literal(0))
+  if cg_b_is_err(source_len_text):
+    return source_len_text
+  end if
+  let fcnt = cg_b_u32(ir, cg_b_parse_u64(cg_list_at(source_len, U64.literal(1))))
+  let fcnt_text = cg_list_at(fcnt, U64.literal(0))
+  if cg_b_is_err(fcnt_text):
+    return fcnt_text
+  end if
+  let fcount = cg_b_parse_u64(fcnt_text)
+  let fparts = cg_b_empty()
+  set cur = cg_b_parse_u64(cg_list_at(fcnt, U64.literal(1)))
+  set i = U64.literal(0)
+  while U64.less_than(i, fcount):
+    let fsub = cg_b_function(ir, cur, strings, types)
+    let fsub_text = cg_list_at(fsub, U64.literal(0))
+    if cg_b_is_err(fsub_text):
+      return fsub_text
+    end if
+    set fparts = sico.list.append(fparts, fsub_text)
+    set cur = cg_b_parse_u64(cg_list_at(fsub, U64.literal(1)))
+    set i = cg_next(i)
+  end while
+  let ts = cg_b_task_scopes(ir, cur)
+  let ts_text = cg_list_at(ts, U64.literal(0))
+  if cg_b_is_err(ts_text):
+    return ts_text
+  end if
+  let im = cg_b_imports(ir, cg_b_parse_u64(cg_list_at(ts, U64.literal(1))), strings, types)
+  let im_text = cg_list_at(im, U64.literal(0))
+  if cg_b_is_err(im_text):
+    return im_text
+  end if
+  let rc = cg_b_records(ir, cg_b_parse_u64(cg_list_at(im, U64.literal(1))), strings, types)
+  let rc_text = cg_list_at(rc, U64.literal(0))
+  if cg_b_is_err(rc_text):
+    return rc_text
+  end if
+  let en = cg_b_enums(ir, cg_b_parse_u64(cg_list_at(rc, U64.literal(1))), strings, types)
+  let en_text = cg_list_at(en, U64.literal(0))
+  if cg_b_is_err(en_text):
+    return en_text
+  end if
+  let final_pos = cg_b_parse_u64(cg_list_at(en, U64.literal(1)))
+  if cg_b_not(U64.equal(final_pos, sico.bytes.length(ir))):
+    return cg_b_err("TRAIL")
+  end if
+  let frag = sico.text.concat("{\"schema\":", cg_b_str(strings, schema_text))
+  set frag = sico.text.concat(frag, ",\"source_name\":")
+  set frag = sico.text.concat(frag, cg_b_str(strings, source_name_text))
+  set frag = sico.text.concat(frag, ",\"source_len\":")
+  set frag = sico.text.concat(frag, source_len_text)
+  set frag = sico.text.concat(frag, ",\"functions\":[")
+  set frag = sico.text.concat(frag, sico.text.join(fparts, ","))
+  set frag = sico.text.concat(frag, "]")
+  if cg_b_not(cg_is_word(ts_text, "")):
+    set frag = sico.text.concat(frag, ",\"task_scopes\":")
+    set frag = sico.text.concat(frag, ts_text)
+  end if
+  if cg_b_not(cg_is_word(im_text, "")):
+    set frag = sico.text.concat(frag, ",\"import_signatures\":")
+    set frag = sico.text.concat(frag, im_text)
+  end if
+  if cg_b_not(cg_is_word(rc_text, "")):
+    set frag = sico.text.concat(frag, ",\"records\":")
+    set frag = sico.text.concat(frag, rc_text)
+  end if
+  if cg_b_not(cg_is_word(en_text, "")):
+    set frag = sico.text.concat(frag, ",\"enums\":")
+    set frag = sico.text.concat(frag, en_text)
+  end if
+  set frag = sico.text.concat(frag, "}")
+  return frag
+end function
+
+// Decode binary IR and return the canonical JSON text (entry for the probe).
+function binary_to_canonical_json(ir: Bytes) returns Text:
+  return cg_b_decode_module(ir)
 end function
