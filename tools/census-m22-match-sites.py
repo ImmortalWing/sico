@@ -81,8 +81,25 @@ SCHEMA = "sico.m22.match-coverage.v1"
 # guards into `gw_checked_add_match_ranges` and add two operand guards plus the
 # range helper's own three guards, so the candidate set is now 464.
 # The W3-b straight-environment/call-argument/construct lowering fixes add
-# nine real checked_add guards, so the current candidate set is 473.
-EXPECTED_SITES = 473
+# nine real checked_add guards, so the candidate set was 473.  The W3-b
+# straight-machine equality/compare/condition/projection/subject/result-match/
+# word-end/field-count/stream-close/construct-route widening and the machine
+# self-host packed widening added further checked_add guards (six in
+# `gw_infix_equality_packed`, five in `straight_intrinsic_call_packed`, four in
+# `gw_condition_packed`, two each in `gw_checked_add_projection_operand_packed`
+# and `result_match_expression_pack`, and one each in `word_end_offset`,
+# `construct_field_call_count`, `gw_checked_add_subject_packed`,
+# `gw_stream_close_condition_packed` and `general_while_function_ir`); the
+# checked-arithmetic compare helper rename (`gw_u64_less_than_value_packed` ->
+# `gw_u64_compare_value_packed`) rewrote the helper's match heads, replacing
+# the two older sites with four compare guards there.  The candidate set
+# was 498.
+# The STEP-0674 binary IR v1 transcoder adds five checked_add guards in
+# `codegen.sico` (`cg_b_uleb`, `cg_b_sleb`, `cg_b_u16` and two in
+# `cg_b_const_bytes`).  Its JSON-string escaper deliberately increments through
+# the existing `cg_next` helper rather than inlining a `match U64.checked_add`
+# so it contributes no site of its own.  The candidate set is now 503.
+EXPECTED_SITES = 503
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -300,7 +317,7 @@ def main() -> int:
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 473 candidate sites of the frozen S (the 396 of "
+            "count -- the 503 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
             "the 2 added by the STEP-0623 variant-construct leading-let scan, "
             "the 1 added by the STEP-0627 no-while general-route gate, "
@@ -314,8 +331,24 @@ def main() -> int:
             "and the 21 added by the STEP-0655 record-construct `is_cfg` "
             "threading / straight-environment pack guards, with the "
             "general-while terminator-block refactor moving one older site "
-            "into `gw_terminator_blocks`, and the W3-b checked-arithmetic "
-            "operand/range helper extraction adding a net one site)"
+            "into `gw_terminator_blocks`, the W3-b checked-arithmetic "
+            "operand/range helper extraction adding a net one site, and the "
+            "W3-b straight-machine equality/compare/condition/projection/"
+            "subject/result-match/word-end/field-count/stream-close widening "
+            "adding the sites whose enclosing functions are "
+            "`gw_infix_equality_packed` (6), `straight_intrinsic_call_packed` "
+            "(5), `gw_condition_packed` (4), "
+            "`gw_checked_add_projection_operand_packed` (2) and "
+            "`result_match_expression_pack` (2), with one each in "
+            "`word_end_offset`, `construct_field_call_count`, "
+            "`gw_checked_add_subject_packed`, `gw_stream_close_condition_packed` "
+            "and `general_while_function_ir` -- while the checked-arithmetic "
+            "compare helper rename (`gw_u64_less_than_value_packed` -> "
+            "`gw_u64_compare_value_packed`) rewrote the helper's match heads, "
+            "replacing the two older sites with four compare guards there, and "
+            "the STEP-0674 binary IR v1 transcoder adds five guards in "
+            "`codegen.sico` (`cg_b_uleb`, `cg_b_sleb`, `cg_b_u16` and two in "
+            "`cg_b_const_bytes`))"
         ),
         "sites": records,
     }

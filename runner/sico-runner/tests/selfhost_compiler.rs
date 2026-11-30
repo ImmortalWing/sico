@@ -11234,8 +11234,8 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
     );
     assert_eq!(
         ledger.sites.len(),
-        473,
-        "the ledger registers the 473 candidate sites"
+        503,
+        "the ledger registers the 503 candidate sites"
     );
 
     // The site list itself must stay derived from the frozen S: every entry
@@ -11408,8 +11408,8 @@ fn every_match_site_is_measured_on_the_component_axis() {
         serde_json::from_str(MATCH_COVERAGE_LEDGER).expect("the match site ledger is valid JSON");
     assert_eq!(
         ledger.sites.len(),
-        473,
-        "the ledger registers the 473 candidate sites"
+        503,
+        "the ledger registers the 503 candidate sites"
     );
     // A `closure-too-large` residue is honest (a named not-comparable, IR
     // witnessed by the whole-file pin) only when its file is pinned AND its
@@ -11427,7 +11427,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         silent_skips.is_empty(),
-        "{} of the 473 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
+        "{} of the 503 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
         silent_skips.len()
     );
     // A site with no compared-source digest was never compiled -- unless it is
@@ -11442,7 +11442,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unmeasured.is_empty(),
-        "{} of the 473 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
+        "{} of the 503 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
         unmeasured.len()
     );
     let unnamed: Vec<&str> = ledger
@@ -11453,7 +11453,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unnamed.is_empty(),
-        "{} of the 473 sites carry no verdict at all: {unnamed:?}",
+        "{} of the 503 sites carry no verdict at all: {unnamed:?}",
         unnamed.len()
     );
 }
