@@ -12,6 +12,7 @@
 | [status-decisions.md](./status-decisions.md) | `docs/STATUS.md` 现行块内的已作废 next step 与 roadmap decision | 2026-11-21 | ≈6 KiB |
 | [roadmap-m22-log.md](./roadmap-m22-log.md) | `docs/ROADMAP.md` 第 339–439 行 | 2026-11-28 | ≈132 KiB |
 | [m22-plan-log.md](./m22-plan-log.md) | `docs/plans/M22-compiler-self-host.md` 原 §3.1 / §3.2 / §3.3 / §8 与头部历史 addenda、旧状态行 | 2026-11-28 | ≈165 KiB |
+| [handoff-m22-log.md](./handoff-m22-log.md) | `docs/handoff-m22.md` 原 STEP-0389 至 STEP-0672 全量流水账原文 | 2026-11-29 | ≈387 KiB |
 
 ## 追加规则
 
