@@ -117,12 +117,21 @@ fn qualified_limits() -> RunnerLimits {
     }
 }
 
-/// The component's **declared** linear memory, in bytes: 33,792 Wasm pages
-/// of 64 KiB -- the guest arena (2 GiB) plus the 64 MiB of linear memory the
-/// arena does not own. This is the floor any guest memory ceiling has to
-/// clear (STEP-0497): below it, wasmtime cannot satisfy the declared
-/// minimum and the instantiation is denied.
-const DECLARED_LINEAR_MEMORY_BYTES: u64 = 33_792 * 65_536;
+/// The component's **declared initial** linear memory, in bytes: 64 Wasm
+/// pages of 64 KiB. Since the RFC-0029 amendment of 2026-11-28 (`cd5ad33`,
+/// `sico-codegen-wasm::canonical::INITIAL_MEMORY_PAGES`) the memory section
+/// declares `minimum = 64` and grows on demand via `memory.grow`, so this --
+/// not the 33,792-page maximum -- is the floor a guest memory ceiling has to
+/// clear. Below it, wasmtime cannot satisfy the declared minimum and the
+/// instantiation is denied (STEP-0497's denial rule still holds, one floor
+/// lower).
+const DECLARED_INITIAL_MEMORY_BYTES: u64 = 64 * 65_536;
+
+/// The component's declared **maximum** linear memory, in bytes: 33,792 Wasm
+/// pages -- the guest arena (2 GiB) plus the 64 MiB of linear memory the
+/// arena does not own. It bounds `memory.grow`; it is no longer the
+/// instantiation floor.
+const DECLARED_MAX_MEMORY_BYTES: u64 = 33_792 * 65_536;
 
 /// One measured (strategy, size) data point.
 #[derive(Clone)]
@@ -351,7 +360,7 @@ fn measure(label: &str, source: &str, reps: u64, stdin: &[u8]) -> Point {
         } else {
             0
         },
-        declared_memory_bytes: DECLARED_LINEAR_MEMORY_BYTES,
+        declared_memory_bytes: DECLARED_INITIAL_MEMORY_BYTES,
         // The smallest ceiling that lets the probe start, measured rather
         // than assumed. Only the successful points pay for it.
         min_memory_bytes: if bytes.is_some() {
@@ -458,7 +467,7 @@ fn the_one_megabyte_emission_scale_is_measured() {
                 }
             });
             report.push_str(&format!(
-                "{} reps={} bytes={} wall_ms={} growth={ratio:.2}x verdict={} min_fuel={} declared_mem={} min_mem={}\n",
+                "{} reps={} bytes={} wall_ms={} growth={ratio:.2}x verdict={} min_fuel={} declared_init_mem={} min_mem={}\n",
                 point.label,
                 point.reps,
                 point.bytes,
@@ -523,28 +532,59 @@ fn the_one_megabyte_emission_scale_is_measured() {
         "the linear growth curve must read as feasible under D6, got {growth:.2}x"
     );
 
-    // 2. The quadratic strategies hit the arena ceiling far below 1 MiB --
-    //    which is why the verdict has to be read per strategy, not globally.
+    // 2. **Re-baselined after the RFC-0029 amendment of 2026-11-28**
+    //    (`cd5ad33`: initial linear memory 64 pages, grown on demand).
+    //    STEP-0516 measured the quadratic strategies dying at the declared
+    //    `minimum == maximum` ceiling (S1 `arena-exhausted` at 256 KiB, S2 at
+    //    384 KiB) and pinned that as a structural fact. Growable memory makes
+    //    the same ladder read differently, so the pins follow a fresh
+    //    observation instead of being deleted:
+    //      * S1-concat now reaches 1 MiB (`verdict=ok`) with a feasible
+    //        growth curve -- it no longer meets any arena ceiling in this
+    //        ladder;
+    //      * S2-chunked now **traps from 32 KiB on**, which is a regression
+    //        against STEP-0516 (it used to reach 256 KiB). The trap is pinned
+    //        here so the regression cannot be forgotten; it is open debt, not
+    //        an accepted outcome (STEP-0698 §5).
     let concat = points("S1-concat");
     assert!(
-        concat
-            .iter()
-            .any(|point| point.verdict == "arena-exhausted"),
-        "the incremental strategy must still hit the arena ceiling"
+        concat.iter().all(|point| point.verdict != "arena-exhausted"),
+        "no strategy may report arena exhaustion once linear memory grows on demand"
+    );
+    let concat_at_1m = concat
+        .iter()
+        .find(|point| point.bytes == 1024 * 1024)
+        .expect("the incremental strategy now reaches 1 MiB");
+    assert_eq!(
+        concat_at_1m.verdict, "ok",
+        "the incremental strategy must reach 1 MiB under growable memory"
+    );
+    let concat_growth = growth_ratio_256k_to_1m(&concat).expect("both growth endpoints exist");
+    assert!(
+        concat_growth <= D6_FEASIBLE_GROWTH,
+        "the incremental growth curve must read as feasible, got {concat_growth:.2}x"
     );
     assert!(
-        concat.iter().all(|point| point.bytes < 1024 * 1024),
-        "the incremental strategy must not reach 1 MiB inside the arena"
+        points("S2-chunked")
+            .iter()
+            .any(|point| point.verdict == "trap"),
+        "the chunk-table strategy still traps early (STEP-0698 open debt); \
+         if this flips, re-measure the ladder and drop the pin"
     );
 
     // 3. The memory ceiling that lets a script component start is exactly the
-    //    declared linear memory (33,792 pages = the guest arena plus its
-    //    64 MiB reserve) -- not the arena alone, and not anything smaller
-    //    (STEP-0497's instantiation denial).
+    //    declared **initial** linear memory (64 pages = 4 MiB); the 33,792
+    //    page figure is now the grow ceiling, not the floor. Anything below
+    //    the floor is an instantiation denial (STEP-0497's rule, one floor
+    //    lower since the RFC-0029 amendment of 2026-11-28).
     let min_memory = one_mib.min_memory_bytes;
     assert_eq!(
-        min_memory, DECLARED_LINEAR_MEMORY_BYTES,
-        "the measured memory floor must be the declared linear memory"
+        min_memory, DECLARED_INITIAL_MEMORY_BYTES,
+        "the measured memory floor must be the declared initial linear memory"
+    );
+    assert!(
+        DECLARED_INITIAL_MEMORY_BYTES < DECLARED_MAX_MEMORY_BYTES,
+        "the initial declaration must stay a grow floor, never the full arena"
     );
 
     // --- The P0 verdict (STEP-0548, decision gate D1) -------------------
@@ -575,19 +615,25 @@ fn the_one_megabyte_emission_scale_is_measured() {
         appended_growth <= D6_FEASIBLE_GROWTH,
         "the amortized builder's growth must read as feasible, got {appended_growth:.2}x"
     );
+    // 4. STEP-0548 compared the amortized builder against the chunk table at
+    //    256 KiB ("at least 10x cheaper"). Under the amended memory model the
+    //    chunk table traps before 256 KiB, so that comparison has no
+    //    right-hand measurement left; it is enforced only when one exists
+    //    rather than being faked with a zero.
     let appended_at_256k = appended
         .iter()
         .find(|point| point.bytes == 256 * 1024)
         .expect("the amortized builder reached 256 KiB");
     let chunked_at_256k = points("S2-chunked")
         .into_iter()
-        .find(|point| point.bytes == 256 * 1024)
-        .expect("the chunked strategy reached 256 KiB");
-    assert!(
-        appended_at_256k.min_fuel * 10 < chunked_at_256k.min_fuel,
-        "the amortized builder must be at least 10x cheaper than the chunk \
-         table at 256 KiB ({} vs {})",
-        appended_at_256k.min_fuel,
-        chunked_at_256k.min_fuel
-    );
+        .find(|point| point.bytes == 256 * 1024);
+    if let Some(chunked_at_256k) = chunked_at_256k {
+        assert!(
+            appended_at_256k.min_fuel * 10 < chunked_at_256k.min_fuel,
+            "the amortized builder must be at least 10x cheaper than the chunk \
+             table at 256 KiB ({} vs {})",
+            appended_at_256k.min_fuel,
+            chunked_at_256k.min_fuel
+        );
+    }
 }

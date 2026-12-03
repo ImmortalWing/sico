@@ -1,0 +1,87 @@
+// case: LOOP-001
+// expect: accept
+// semantics: SEM-066
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+
+function fail(message: Text) returns Result[ScriptOutput, ScriptError]:
+  return error(ScriptError(code: ScriptErrorCode.DomainError, message: message))
+end function
+
+function ok_out(label: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(label), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+
+function count_to(limit: I64) returns I64:
+  let index = I64.literal(0)
+  let hits = I64.literal(0)
+  while I64.less_than(index, limit):
+    match I64.checked_add(index, I64.literal(1)):
+      case ok(next_index):
+        set index = next_index
+      case error(_):
+        return hits
+    end match
+    if I64.equal(index, I64.literal(3)):
+      continue
+    end if
+    if I64.equal(index, I64.literal(5)):
+      break
+    end if
+    match I64.checked_add(hits, I64.literal(1)):
+      case ok(next_hits):
+        set hits = next_hits
+      case error(_):
+        return hits
+    end match
+  end while
+  return hits
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let hits = count_to(I64.literal(10))
+  let m1 = sico.map.put[Text,I64](sico.map.empty[Text,I64](), "a", I64.literal(1))
+  let keys = sico.map.keys[Text,I64](m1)
+  let visited = I64.literal(0)
+  for k in keys:
+    match I64.checked_add(visited, I64.literal(1)):
+      case ok(next_visited):
+        set visited = next_visited
+      case error(_):
+        return fail("overflow")
+    end match
+  end for
+  match I64.equal(hits, I64.literal(3)):
+    case true:
+      match I64.equal(visited, I64.literal(1)):
+        case true:
+          return ok_out("loop-exit-ok")
+        case false:
+          return fail("for count")
+      end match
+    case false:
+      return fail("while count")
+  end match
+end function

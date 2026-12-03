@@ -1,7 +1,7 @@
 //! `sico-runner`: in-process runner for `sico:script/program@0.1.0` Program
 //! Components with the RFC-0029 exit mapping.
 //!
-//! Usage: `sico-runner [--json] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
+//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
 //!
 //! Guest stdin is the process stdin (bounded, 8 MiB). Guest stdout goes to
 //! process stdout; everything else is a machine-readable JSON diagnostic on
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use sico_runner::{
     CancelToken, CancellationSource, FsGrants, HttpPolicy, NetGrants, ObservationError,
     ObservedRun, RunOutcome, Runner, RunnerLimits, ScriptInput, apply_cancel_request,
-    register_console_cancellation,
+    register_console_cancellation, ui::UiGrants,
 };
 
 const EXIT_TOOL_ERROR: i32 = 121;
@@ -36,6 +36,7 @@ fn main() {
 
 fn run() -> i32 {
     let mut json = false;
+    let mut grant_ui = false;
     let mut component = None;
     let mut arguments = Vec::new();
     let mut passthrough = false;
@@ -60,6 +61,8 @@ fn run() -> i32 {
             passthrough = true;
         } else if argument == "--json" {
             json = true;
+        } else if argument == "--grant-ui" {
+            grant_ui = true;
         } else if argument == "--watch" {
             watch = true;
         } else if argument == "--watch-runs" {
@@ -171,7 +174,7 @@ fn run() -> i32 {
         return diagnostic(
             json,
             "cli",
-            "usage: sico-runner [--watch] [--json] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... PROGRAM.component.wasm [-- ARGS...]",
+            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... PROGRAM.component.wasm [-- ARGS...]",
         );
     };
     if !watch && watch_runs.is_some() {
@@ -208,10 +211,42 @@ fn run() -> i32 {
             return diagnostic(json, "cli", &format!("cannot read component: {error}"));
         }
     };
-    let runner = match Runner::new() {
+    let mut runner = match Runner::new() {
         Ok(runner) => runner,
         Err(error) => return diagnostic(json, "cli", &format!("engine setup failed: {error}")),
     };
+    // The shipped executable host must wire `ui@1` explicitly. A declared but
+    // ungranted or unsupported UI capability, or an unavailable backend, is a
+    // typed host diagnostic — never a silent "no window" success.
+    match runner.component_ui_import(&component) {
+        sico_runner::UiImport::Absent => {}
+        sico_runner::UiImport::Unsupported(name) => {
+            return diagnostic(
+                json,
+                "ui-capability-unsupported",
+                &format!("unsupported UI import {name}; only sico:script/ui@1.0.0 is available"),
+            );
+        }
+        sico_runner::UiImport::Supported if !grant_ui => {
+            return diagnostic(
+                json,
+                "ui-capability-declined",
+                "guest declares sico:script/ui@1.0.0; pass --grant-ui to grant the window capability",
+            );
+        }
+        sico_runner::UiImport::Supported => {
+            runner = match runner.with_native_ui_backend(UiGrants { window: true }) {
+                Ok(runner) => runner,
+                Err(error) => {
+                    return diagnostic(
+                        json,
+                        "ui-backend-unavailable",
+                        &format!("native UI backend unavailable: {error:?}"),
+                    );
+                }
+            };
+        }
+    }
     let cancel_bridge = cancel_request_path.map(ClientCancelBridge::start);
     let debug_prepared = if let (Some(map_path), Some(identity_path)) =
         (debug_map_path.as_deref(), debug_identity_path.as_deref())

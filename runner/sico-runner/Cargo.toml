@@ -37,10 +37,26 @@ wasm-encoder = "=0.253.0"
 # selfhost sources, all of which are dependencies of this crate. Debug
 # codegen there dominates guest execution cost; opt-level 1 on every
 # non-member dependency trades a one-time slower build for substantially
-# faster test execution. Workspace members keep debug codegen so test-file
-# iteration rebuilds stay fast.
+# faster test execution.
+#
+# STEP-0693 build economics: full debuginfo was the dominant disk cost, not
+# codegen. Every target statically links wasmtime/cranelift, so each one
+# emitted a 250-360 MB PDB next to a 20-40 MB exe, and Cargo keeps one
+# `build/sico-runner/<hash>/out` per fingerprint change (146 dirs / 17 GiB
+# observed across one week of measurement runs). debug = 0 drops the PDB
+# while leaving test semantics untouched: `assert_eq!` output, panic
+# `at file:line` (a compile-time `&'static str`), typed-refusal error codes,
+# and wasm trap backtraces (wasmtime's `debug` feature, unrelated to host
+# debuginfo) all keep working. Lost: per-frame `at file:line` in
+# `RUST_BACKTRACE`, interactive breakpoints, and profiler symbolication.
+# To temporarily restore symbols for a crash investigation, run with
+# CARGO_PROFILE_DEV_DEBUG=2 (or "line-tables-only") instead of editing this.
+[profile.dev]
+debug = 0
+
 [profile.dev.package."*"]
 opt-level = 1
+debug = 0
 
 [lints.rust]
 unsafe_code = "forbid"

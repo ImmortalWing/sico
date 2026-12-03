@@ -1,0 +1,79 @@
+// case: NOMIN-001
+// expect: accept
+// semantics: SEM-040
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+
+function fail(message: Text) returns Result[ScriptOutput, ScriptError]:
+  return error(ScriptError(code: ScriptErrorCode.DomainError, message: message))
+end function
+
+function ok_out(label: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(label), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+
+record Size:
+  w: I64
+  h: I64
+end record
+
+record Span:
+  w: I64
+  h: I64
+end record
+
+function take_size(s: Size) returns I64:
+  match I64.checked_add(s.w, s.h):
+    case ok(v):
+      return v
+    case error(_):
+      return I64.literal(0)
+  end match
+end function
+
+function take_span(p: Span) returns I64:
+  match I64.checked_add(p.w, p.h):
+    case ok(v):
+      return v
+    case error(_):
+      return I64.literal(0)
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let a = take_size(Size(w: I64.literal(2), h: I64.literal(3)))
+  let b = take_span(Span(w: I64.literal(2), h: I64.literal(3)))
+  match I64.equal(a, I64.literal(5)):
+    case true:
+      match I64.equal(b, I64.literal(5)):
+        case true:
+          return ok_out("nominal")
+        case false:
+          return fail("span")
+      end match
+    case false:
+      return fail("size")
+  end match
+end function

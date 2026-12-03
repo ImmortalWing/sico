@@ -28,12 +28,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import pathlib
 import re
 import sys
 import tempfile
+from functools import lru_cache
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SOURCE_DIRECTORY = REPO / "selfhost"
@@ -45,6 +47,154 @@ MATCH = re.compile(r"^(\s*)match\s+(.*?):\s*$")
 CASE = re.compile(r"^\s*case\s+([A-Za-z_][A-Za-z0-9_]*)\s*(\([^)]*\))?\s*:\s*$")
 
 SCHEMA = "sico.m22.match-coverage.v1"
+
+# STEP-0690: the closure digest is a pure function of the frozen S text and
+# two harness constants.  Mirroring the four Rust helpers below makes
+# `--check` a real freshness check without running the guest compiler or the
+# Rust oracle.  All constants and the epoch are read from the firmware test
+# source, so this script cannot silently drift from the harness it guards.
+HARNESS_TEST = REPO / "runner" / "sico-runner" / "tests" / "selfhost_compiler.rs"
+
+
+@lru_cache(maxsize=None)
+def harness_text() -> str:
+    return HARNESS_TEST.read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=None)
+def rust_string(name: str) -> str:
+    text = harness_text()
+    matched = re.search(r'const ' + re.escape(name) + r': &str = "(.*?)";', text, re.S)
+    if matched is None:
+        raise SystemExit(f"HARNESS_MISSING_CONST {name}")
+    # Rust and JSON agree on these `\n` escapes; json.loads keeps this honest.
+    return json.loads('"' + matched.group(1) + '"')
+
+
+@lru_cache(maxsize=None)
+def rust_usize(name: str) -> int:
+    matched = re.search(r'const ' + re.escape(name) + r': usize = ([\d_]+);', harness_text())
+    if matched is None:
+        raise SystemExit(f"HARNESS_MISSING_CONST {name}")
+    return int(matched.group(1).replace("_", ""))
+
+
+@lru_cache(maxsize=None)
+def measurement_epoch() -> str:
+    matched = re.search(r'const MATCH_MEASUREMENT_EPOCH: &str = "([^"]+)";', harness_text())
+    if matched is None:
+        raise SystemExit("HARNESS_MISSING_CONST MATCH_MEASUREMENT_EPOCH")
+    return matched.group(1)
+
+
+def ascii_alphanumeric(byte: int) -> bool:
+    return 48 <= byte <= 57 or 65 <= byte <= 90 or 97 <= byte <= 122
+
+
+def sico_functions(text: str) -> list[tuple[str, str]]:
+    """Mirror `match_sico_functions`: (name, whole function text) in file order."""
+    lines = text.split("\n")
+    out: list[tuple[str, str]] = []
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].lstrip()
+        if not stripped.startswith("function "):
+            index += 1
+            continue
+        name = ""
+        for character in stripped[len("function "):]:
+            if character.isascii() and (character.isalnum() or character == "_"):
+                name += character
+            else:
+                break
+        end = index
+        while end < len(lines) and lines[end].strip() != "end function":
+            end += 1
+        if end < len(lines) and name:
+            out.append((name, "\n".join(lines[index : end + 1])))
+            index = end + 1
+            continue
+        index += 1
+    return out
+
+
+def sico_callees(text: str, known: list[str]) -> list[str]:
+    """Mirror `match_sico_callees`: bare `name(` calls to known same-file names."""
+    data = text.encode("utf-8")
+    found: list[str] = []
+    known_set = set(known)
+    for index, byte in enumerate(data):
+        if byte != 0x28:  # '('
+            continue
+        start = index
+        while start > 0 and (ascii_alphanumeric(data[start - 1]) or data[start - 1] == 0x5F):
+            start -= 1
+        if start == index or start == 0:
+            continue
+        before = data[start - 1]
+        if before == 0x2E or ascii_alphanumeric(before) or before == 0x5F:
+            continue
+        name = data[start:index].decode("ascii", errors="ignore")
+        if name in known_set and name not in found:
+            found.append(name)
+    return found
+
+
+def sico_closure(text: str, root: str, function_limit: int, byte_limit: int) -> tuple[str, str]:
+    """Mirror `match_sico_closure`: returns (closure_text, bound_reason)."""
+    functions = sico_functions(text)
+    names = [name for name, _ in functions]
+    selected: set[int] = set()
+    stack = [root]
+    count = 0
+    size = 0
+    while stack:
+        name = stack.pop()
+        if name not in names:
+            continue
+        position = names.index(name)
+        if position in selected:
+            continue
+        selected.add(position)
+        count += 1
+        size += len(functions[position][1].encode("utf-8"))
+        if count > function_limit or size > byte_limit:
+            return "", f"closure-too-large:{count}fn/{size}B"
+        for callee in sico_callees(functions[position][1], names):
+            stack.append(callee)
+    closure = "".join(functions[i][1] + "\n" for i in range(len(functions)) if i in selected)
+    return closure, ""
+
+
+def expected_evidence(path: str, function: str) -> tuple[str, str]:
+    """Return (source_sha256, verdict_reason); exactly one is non-empty."""
+    text = (SOURCE_DIRECTORY / path).read_text(encoding="utf-8")
+    closure, reason = sico_closure(
+        text,
+        function,
+        rust_usize("MATCH_CLOSURE_FUNCTION_LIMIT"),
+        rust_usize("MATCH_CLOSURE_BYTE_LIMIT"),
+    )
+    if reason:
+        return "", reason
+    source = f"{rust_string('HOST_CALL_SHAPE_PRELUDE')}{closure}\n{rust_string('HOST_CALL_SHAPE_RUN')}"
+    return hashlib.sha256(source.encode("utf-8")).hexdigest(), ""
+
+
+def validate_actual(entry: dict[str, str], expected: tuple[str, str] | None) -> str:
+    """Reject a measurement report taken against a different closure source."""
+    if expected is None:
+        return "the report names a group absent from the ledger"
+    digest, reason = expected
+    if reason:
+        if not str(entry.get("verdict", "")).startswith(reason):
+            return f"expected bound reason {reason}, got {entry.get('verdict', '')}"
+        if entry.get("source_sha256") or entry.get("ir_sha256") or entry.get("component_sha256"):
+            return "a closure-too-large measurement must carry no compared digests"
+        return ""
+    if str(entry.get("source_sha256", "")) != digest:
+        return f"source digest {entry.get('source_sha256', '')[:12]} != current {digest[:12]}"
+    return ""
 
 # The number of `U64.checked_add` match statements in the frozen S, at any
 # parameter count.  STEP-0534 measured 354 of them behind the parameter-count
@@ -98,8 +248,8 @@ SCHEMA = "sico.m22.match-coverage.v1"
 # `codegen.sico` (`cg_b_uleb`, `cg_b_sleb`, `cg_b_u16` and two in
 # `cg_b_const_bytes`).  Its JSON-string escaper deliberately increments through
 # the existing `cg_next` helper rather than inlining a `match U64.checked_add`
-# so it contributes no site of its own.  The candidate set is now 503.
-EXPECTED_SITES = 503
+# so it contributes no site of its own.  The candidate set is now 511.
+EXPECTED_SITES = 542
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -249,6 +399,21 @@ def main() -> int:
     previous = load_ledger()
     actuals = load_actuals()
 
+    # STEP-0690: a report is only admissible when its measured closure digest
+    # still matches the current frozen S.  This makes a stale `actual.json`
+    # from an interrupted/older run harmless and removes the need to trust
+    # file timestamps or report names.
+    epoch = measurement_epoch()
+    expected: dict[tuple[str, str], tuple[str, str]] = {}
+    for path, function in sorted({(str(site["path"]), str(site["function"])) for site in sites} | set(actuals)):
+        expected[(path, function)] = expected_evidence(path, function)
+    if arguments.update:
+        for (path, function), entry in actuals.items():
+            problem = validate_actual(entry, expected.get((path, function)))
+            if problem:
+                print(f"ACTUAL_STALE {path}:{function} {problem}")
+                return 1
+
     # A site can move between functions when a refactor splits a helper out of
     # its enclosing function (e.g. the general-while terminator-block match
     # moving into `gw_terminator_blocks`).  Its identity (path + head) survives;
@@ -264,19 +429,21 @@ def main() -> int:
         moved_by_head.setdefault(record["head"], record)
 
     records = []
+    adopted_legacy = 0
     for number, site in enumerate(sites, start=1):
         key = site_key(site)
         old = previous.get(key, {})
         if not old:
             # A new key may be a moved site: transfer by unique head.
             old = moved_by_head.get(site["head"], {})
-        actual = actuals.get((str(site["path"]), str(site["function"])))
+        actual = actuals.get((str(site["path"]), str(site["function"]))) if arguments.update else None
         verdict = str(old.get("verdict", "pending"))
         source_digest = str(old.get("source_sha256", ""))
         ir_digest = str(old.get("ir_sha256", ""))
         component_digest = str(old.get("component_sha256", ""))
         note = str(old.get("note", ""))
-        if actual is not None and (arguments.update or verdict == "pending"):
+        measured_epoch = str(old.get("measurement_epoch", ""))
+        if actual is not None:
             verdict = str(actual["verdict"])
             source_digest = str(actual["source_sha256"])
             ir_digest = str(actual["ir_sha256"])
@@ -292,6 +459,20 @@ def main() -> int:
                 note = f"IR witness: the whole-file differential pin {pin}"
             elif not note:
                 note = "measured by the frozen ledger firmware test"
+            measured_epoch = epoch
+        elif not measured_epoch:
+            # Legacy records predate the epoch field. Their closure digest
+            # proves the evidence was measured on the current source; adopt
+            # them only when that digest/reason is actually current. A real
+            # epoch bump leaves a non-empty old epoch and is never adopted.
+            digest, reason = expected[(str(site["path"]), str(site["function"]))]
+            current = (
+                (bool(reason) and str(verdict).startswith(reason))
+                or (bool(digest) and source_digest == digest)
+            )
+            if current:
+                measured_epoch = epoch
+                adopted_legacy += 1
         records.append(
             {
                 "id": f"MS-{number:03d}",
@@ -308,16 +489,18 @@ def main() -> int:
                 "ir_sha256": ir_digest,
                 "component_sha256": component_digest,
                 "note": note,
+                "measurement_epoch": measured_epoch,
             }
         )
 
     ledger = {
         "schema": SCHEMA,
+        "measurement_epoch": epoch,
         "generated_by": "tools/census-m22-match-sites.py",
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 503 candidate sites of the frozen S (the 396 of "
+            "count -- the 511 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
             "the 2 added by the STEP-0623 variant-construct leading-let scan, "
             "the 1 added by the STEP-0627 no-while general-route gate, "
@@ -358,16 +541,51 @@ def main() -> int:
         if not LEDGER.exists():
             print("LEDGER_MISSING")
             return 1
-        current = LEDGER.read_text(encoding="utf-8")
-        if current != text:
-            print("LEDGER_STALE")
+        current_text = LEDGER.read_text(encoding="utf-8")
+        current = json.loads(current_text)
+        counters: dict[str, int] = {}
+        new_by_key: dict[str, dict[str, object]] = {}
+        for record in records:
+            scope = f"{record['path']}:{record['function']}"
+            ordinal = counters.get(scope, 0)
+            counters[scope] = ordinal + 1
+            new_by_key[f"{scope}:{ordinal}"] = record
+        reasons: list[str] = []
+        for key, old in previous.items():
+            new = new_by_key.get(key)
+            if new is None:
+                reasons.append(f"{key}: removed from the frozen S")
+                continue
+            for field in (
+                "line", "function_line", "function", "head", "labels",
+                "case_shape", "parameter_count", "verdict", "source_sha256",
+                "ir_sha256", "component_sha256", "note", "measurement_epoch",
+            ):
+                if str(old.get(field, "")) != str(new.get(field, "")):
+                    reasons.append(f"{key}:{field}")
+            digest, reason = expected[(str(old["path"]), str(old["function"]))]
+            if reason and not str(old.get("verdict", "")).startswith(reason):
+                reasons.append(f"{key}:bound-reason {reason}")
+            if digest and str(old.get("source_sha256", "")) != digest:
+                reasons.append(f"{key}:closure-digest {digest[:12]}")
+            if str(old.get("measurement_epoch", "")) != epoch:
+                reasons.append(f"{key}:measurement-epoch {old.get('measurement_epoch', '')!r}")
+        if current_text != text or reasons:
+            print(f"LEDGER_STALE sites={len(records)} reasons={len(reasons)}")
+            for reason in reasons[:12]:
+                print(f"  {reason}")
+            if not reasons:
+                print("  root metadata or record order differs")
             return 1
-        print(f"LEDGER_CURRENT sites={len(records)}")
+        print(f"LEDGER_CURRENT sites={len(records)} groups={len(expected)} epoch={epoch}")
         return 0
 
     LEDGER.write_text(text, encoding="utf-8", newline="\n")
     pending = sum(1 for record in records if record["verdict"] == "pending")
-    print(f"LEDGER_WRITTEN sites={len(records)} pending={pending}")
+    print(
+        f"LEDGER_WRITTEN sites={len(records)} pending={pending} "
+        f"measured={len(actuals)} adopted_legacy={adopted_legacy}"
+    )
     return 0
 
 

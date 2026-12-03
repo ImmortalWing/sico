@@ -1,0 +1,11 @@
+// case: GEN-101
+// expect: reject(TYPE_MISMATCH)
+// semantics: SEM-041
+
+function total(items: List[I64]) returns Int:
+  return 0
+end function
+
+function bad(words: List[Text]) returns Int:
+  return total(words)
+end function

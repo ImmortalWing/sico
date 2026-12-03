@@ -1,0 +1,15 @@
+// case: EQID-101
+// expect: reject(RECORD_COMPARISON)
+// semantics: SEM-043
+
+record Point:
+  field x: Int
+  field y: Int
+end record
+
+function bad(a: Point, b: Point) returns Int:
+  if a == b:
+    return 1
+  end if
+  return 0
+end function

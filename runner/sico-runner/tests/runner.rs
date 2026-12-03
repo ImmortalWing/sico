@@ -170,9 +170,12 @@ fn trap_fuel_memory_and_malformed_guests_fail_closed_and_host_survives() {
     assert_eq!(outcome, RunOutcome::Timeout);
     assert_eq!(outcome.exit_code(), 124);
 
-    // Memory ceiling below the program's declared minimum.
+    // Memory ceiling below the program's declared **initial** linear memory.
+    // Since the RFC-0029 amendment of 2026-11-28 the declaration is 64 pages
+    // (4 MiB) that grows on demand, so the sub-floor case is 2 MiB; the old
+    // 8 MiB ceiling now instantiates and runs instead of failing closed.
     let tiny = RunnerLimits {
-        memory_bytes: 8 * 1024 * 1024,
+        memory_bytes: 2 * 1024 * 1024,
         ..limits.clone()
     };
     let outcome = runner
@@ -1246,8 +1249,13 @@ fn runner_watch_accepts_generation_bound_client_cancellation() {
     // pre-publish generation-0 slot (which would time out instead of
     // cancelling).
     // The bridge polls every 5 ms; a bounded grace period covers process
-    // spawn before the request file appears.
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    // spawn before the request file appears. The grace is generous (750 ms)
+    // because this target runs 37 tests in parallel and a saturated host can
+    // delay the child's first scheduling well past 100 ms -- a pre-publish
+    // write would be consumed as the stale generation-0 slot and the spin
+    // guest would then run to its 10 s timeout (exit 124) instead of
+    // cancelling (exit 123).
+    std::thread::sleep(std::time::Duration::from_millis(750));
     std::fs::write(
         &request,
         br#"{"schema":"sico.cancel-request.v0","run_id":"watch","generation_id":1,"cause":"client"}"#,

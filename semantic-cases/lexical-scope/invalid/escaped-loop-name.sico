@@ -1,0 +1,11 @@
+// case: SCOPE-101
+// expect: reject(UNRESOLVED_NAME)
+// semantics: SEM-010
+
+function bad(items: List[Text]) returns Int:
+  let n = 0
+  for w in items:
+    set n = 1
+  end for
+  return w
+end function

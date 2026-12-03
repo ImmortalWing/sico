@@ -1325,7 +1325,42 @@ function gw_intrinsic_call_packed(words: List[Text], src: Bytes, name_idx: U64, 
           return "ERR:E-SH-IR-CALL-ARGUMENT"
         end if
       else:
-        return "ERR:E-SH-IR-CALL-ARGUMENT"
+        let gic_string_arg = I64.literal(0)
+        if is_word(gic_intr_name, "sico.text.encode"):
+          set gic_string_arg = I64.literal(1)
+        end if
+        if is_word(gic_intr_name, "sico.text.length"):
+          set gic_string_arg = I64.literal(1)
+        end if
+        if I64.equal(gic_string_arg, I64.literal(1)):
+          if is_string_token(gic_atom):
+            let gic_str_off = word_span_offset(words, src, expr_start, receiver_idx, gic_arg)
+            let gic_str_end = gic_str_off
+            match U64.checked_add(gic_str_off, sico.bytes.length(sico.text.encode(gic_atom))):
+              case ok(gic_str_after):
+                set gic_str_end = gic_str_after
+              case error(_):
+                return "ERR:E-SH-IR-RANGE"
+            end match
+            let gic_str_const = scalar_const_instruction_json(base, "string", json_string_token(gic_atom), gic_str_off, gic_str_end)
+            let gic_str_id = next_index(base, base)
+            let __nc_gic_str = sico.text.concat(sico.u64.to_text(base), "]")
+            let gic_str_args = sico.text.concat("[", __nc_gic_str)
+            let gic_str_intr = intrinsic_instruction_json(gic_str_id, ret_kind, gic_intr_name, gic_str_args, expr_start, line_end_offset)
+            let gic_str_pieces = sico.text.concat(gic_str_const, ",")
+            set gic_str_pieces = sico.text.concat(gic_str_pieces, gic_str_intr)
+            let __flat_gic_str = sico.text.concat("2\n", sico.u64.to_text(gic_str_id))
+            set __flat_gic_str = sico.text.concat(__flat_gic_str, "\n")
+            set __flat_gic_str = sico.text.concat(__flat_gic_str, ret_kind)
+            set __flat_gic_str = sico.text.concat(__flat_gic_str, "\n")
+            set __flat_gic_str = sico.text.concat(__flat_gic_str, gic_str_pieces)
+            set gic_out = __flat_gic_str
+          else:
+            return "ERR:E-SH-IR-CALL-ARGUMENT"
+          end if
+        else:
+          return "ERR:E-SH-IR-CALL-ARGUMENT"
+        end if
       end if
     end if
   end if
@@ -2903,7 +2938,23 @@ function while_call_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, rec
               let scl_uc_done = I64.literal(0)
               let scl_uc_callee = function_declaration_index(words, scl_atom)
               if U64.equal(scl_uc_callee, words_len):
+                let scl_ud_receiver = I64.literal(0)
                 if is_word(scl_atom, "sico"):
+                  set scl_ud_receiver = I64.literal(1)
+                end if
+                let scl_ud_second = next_index(scl_seg_start, scl_close_idx)
+                if is_word(word_at(words, scl_ud_second), "."):
+                  let scl_ud_third = next_index(scl_ud_second, scl_close_idx)
+                  if U64.less_than(U64.literal(0), sico.text.length(fixed_op_name(word_at(words, scl_ud_third)))):
+                    if is_word(scl_atom, "U64"):
+                      set scl_ud_receiver = I64.literal(1)
+                    end if
+                    if is_word(scl_atom, "I64"):
+                      set scl_ud_receiver = I64.literal(1)
+                    end if
+                  end if
+                end if
+                if I64.equal(scl_ud_receiver, I64.literal(1)):
                   let scl_ud_off = word_span_offset(words, src, expr_start, receiver_idx, scl_seg_start)
                   let scl_ud_last = scl_seg_start
                   match U64.checked_sub(scl_seg_end, U64.literal(1)):
@@ -3015,6 +3066,25 @@ function while_call_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, rec
             end if
           end if
         end if
+      end if
+    end if
+    if is_word(word_at(words, next_index(scl_seg_start, words_len)), "."):
+      if is_word(parameter_type_word(words, name_idx, binding_parameter_index(words, name_idx, word_at(words, scl_seg_start))), "ScriptInput"):
+        let scl_proj_pack = gw_chain_field_argument_packed(words, src, name_idx, scl_seg_start, scl_seg_end, scl_seg_offset, scl_seg_offset, parameter_count, scl_base)
+        if sico.text.starts_with(scl_proj_pack, "ERR:"):
+          return scl_proj_pack
+        end if
+        let scl_proj_parts = sico.text.split_lines(scl_proj_pack)
+        set scl_arg_value = scl_base
+        set scl_arg_kind = word_at(scl_proj_parts, U64.literal(2))
+        set scl_arg_instr = word_at(scl_proj_parts, U64.literal(3))
+        set scl_advance = gw_decimal_value(word_at(scl_proj_parts, U64.literal(0)))
+        match U64.checked_sub(scl_seg_end, scl_seg_start):
+          case ok(scl_proj_width):
+            set scl_width_override = scl_proj_width
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
       end if
     end if
     let scl_seg_width = U64.literal(0)
@@ -3895,11 +3965,42 @@ function while_bytes_at_rhs_packed(words: List[Text], src: Bytes, name_idx: U64,
   let sbi_cursor = next_index(sbi_comma1, sbi_close)
   let sbi_comma2 = next_index(sbi_cursor, sbi_close)
   let sbi_default = next_index(sbi_comma2, sbi_close)
+  let sbi_cursor_is_expr = I64.literal(0)
+  let sbi_cursor_is_lit = I64.literal(0)
   if is_word(word_at(words, sbi_comma1), ","):
     if is_word(word_at(words, sbi_comma2), ","):
       let sbi_commas_ok = I64.literal(1)
     else:
-      return "ERR:E-SH-IR-CALL-SHAPE"
+      let sbi_cursor_open = next_index(sbi_cursor, sbi_close)
+      if is_word(word_at(words, sbi_cursor_open), "("):
+        let sbi_cursor_close = matching_close(words, sbi_cursor_open, sbi_close)
+        set sbi_comma2 = next_index(sbi_cursor_close, sbi_close)
+        if is_word(word_at(words, sbi_comma2), ","):
+          set sbi_default = next_index(sbi_comma2, sbi_close)
+          set sbi_cursor_is_expr = I64.literal(1)
+        else:
+          return "ERR:E-SH-IR-CALL-SHAPE"
+        end if
+      else:
+        if is_word(word_at(words, sbi_cursor), "U64"):
+          set sbi_cursor_is_lit = I64.literal(1)
+        else:
+          if is_word(word_at(words, sbi_cursor), "I64"):
+            set sbi_cursor_is_lit = I64.literal(1)
+          end if
+        end if
+        if I64.equal(sbi_cursor_is_lit, I64.literal(1)):
+          let sbi_cursor_lit_close = next_index(next_index(next_index(next_index(next_index(sbi_cursor, sbi_close), sbi_close), sbi_close), sbi_close), sbi_close)
+          set sbi_comma2 = next_index(sbi_cursor_lit_close, sbi_close)
+          if is_word(word_at(words, sbi_comma2), ","):
+            set sbi_default = next_index(sbi_comma2, sbi_close)
+          else:
+            return "ERR:E-SH-IR-CALL-SHAPE"
+          end if
+        else:
+          return "ERR:E-SH-IR-CALL-SHAPE"
+        end if
+      end if
     end if
   else:
     return "ERR:E-SH-IR-CALL-SHAPE"
@@ -3917,26 +4018,34 @@ function while_bytes_at_rhs_packed(words: List[Text], src: Bytes, name_idx: U64,
   let sbi_cursor_cell = local_binding_index(cell_names, word_at(words, sbi_cursor))
   let sbi_cursor_param = binding_parameter_index(words, name_idx, word_at(words, sbi_cursor))
   let sbi_cursor_is_param = I64.literal(0)
-  if U64.less_than(sbi_cursor_cell, sico.list.length(cell_names)):
-    if is_word(word_at(cell_kinds, sbi_cursor_cell), "u64"):
-      let sbi_cursor_ok = I64.literal(1)
-    else:
-      return "ERR:E-SH-IR-CALL-TYPE"
-    end if
+  if I64.equal(sbi_cursor_is_expr, I64.literal(1)):
+    let sbi_expr_cursor_ok = I64.literal(1)
   else:
-    if U64.less_than(sbi_cursor_param, parameter_count):
-      let sbi_cursor_pk = parameter_kind_by_id(words, name_idx, sbi_cursor_param)
-      if sico.text.starts_with(sbi_cursor_pk, "ERR:"):
-        return sbi_cursor_pk
-      end if
-      if is_word(sbi_cursor_pk, "u64"):
-        set sbi_cursor_is_param = I64.literal(1)
+  if I64.equal(sbi_cursor_is_lit, I64.literal(1)):
+    let sbi_cursor_lit_ok = I64.literal(1)
+  else:
+    if U64.less_than(sbi_cursor_cell, sico.list.length(cell_names)):
+      if is_word(word_at(cell_kinds, sbi_cursor_cell), "u64"):
+        let sbi_cursor_ok = I64.literal(1)
       else:
         return "ERR:E-SH-IR-CALL-TYPE"
       end if
     else:
-      return "ERR:E-SH-IR-CALL-ARGUMENT"
+      if U64.less_than(sbi_cursor_param, parameter_count):
+        let sbi_cursor_pk = parameter_kind_by_id(words, name_idx, sbi_cursor_param)
+        if sico.text.starts_with(sbi_cursor_pk, "ERR:"):
+          return sbi_cursor_pk
+        end if
+        if is_word(sbi_cursor_pk, "u64"):
+          set sbi_cursor_is_param = I64.literal(1)
+        else:
+          return "ERR:E-SH-IR-CALL-TYPE"
+        end if
+      else:
+        return "ERR:E-SH-IR-CALL-ARGUMENT"
+      end if
     end if
+  end if
   end if
   if is_word(fixed_literal_argument(words, sbi_default), "i64"):
     let sbi_default_ok = I64.literal(1)
@@ -3966,35 +4075,77 @@ function while_bytes_at_rhs_packed(words: List[Text], src: Bytes, name_idx: U64,
   end match
   let sbi_cursor_json = ""
   let sbi_default_result = base
-  if I64.equal(sbi_cursor_is_param, I64.literal(1)):
-    let sbi_param_cursor_ok = I64.literal(1)
+  let sbi_cursor_value = base
+  let sbi_cursor_expr_count = U64.literal(0)
+  let sbi_cursor_prefixed = I64.literal(0)
+  if I64.equal(sbi_cursor_is_expr, I64.literal(1)):
+    let sbi_expr_offset = word_span_offset(words, src, expr_start, receiver_idx, sbi_cursor)
+    let sbi_expr_pack = construct_expression_parts(words, src, name_idx, parameter_count, sbi_cursor, sbi_comma2, base, sbi_cursor, sbi_expr_offset, sbi_cursor)
+    if sico.text.starts_with(sbi_expr_pack, "ERR:"):
+      return sbi_expr_pack
+    end if
+    let sbi_expr_parts = sico.text.split_lines(sbi_expr_pack)
+    set sbi_cursor_expr_count = gw_decimal_value(word_at(sbi_expr_parts, U64.literal(0)))
+    set sbi_cursor_value = gw_decimal_value(word_at(sbi_expr_parts, U64.literal(1)))
+    set sbi_cursor_json = word_at(sbi_expr_parts, U64.literal(2))
+    if is_word(sbi_cursor_json, "-"):
+      set sbi_cursor_json = ""
+    end if
+    if U64.less_than(U64.literal(0), sico.text.length(sbi_cursor_json)):
+      set sbi_cursor_prefixed = I64.literal(1)
+    end if
+    match U64.checked_add(base, sbi_cursor_expr_count):
+      case ok(sbi_after_expr):
+        set sbi_default_result = sbi_after_expr
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
   else:
-    set sbi_cursor_json = read_local_instruction_json(base, "u64", u64_list_at(cell_locals, sbi_cursor_cell, U64.literal(0)), sbi_cursor_start, sbi_cursor_end)
-    set sbi_default_result = next_index(base, base)
+    if I64.equal(sbi_cursor_is_lit, I64.literal(1)):
+      let sbi_cursor_lit_json = fixed_literal_const_instruction(words, src, sbi_cursor, sbi_comma2, sbi_cursor, sbi_cursor_start, base)
+      if sico.text.starts_with(sbi_cursor_lit_json, "ERR:"):
+        return sbi_cursor_lit_json
+      end if
+      set sbi_cursor_json = sbi_cursor_lit_json
+      set sbi_cursor_value = base
+      set sbi_default_result = next_index(base, base)
+      set sbi_cursor_prefixed = I64.literal(1)
+    else:
+    if I64.equal(sbi_cursor_is_param, I64.literal(1)):
+      set sbi_cursor_value = sbi_cursor_param
+    else:
+      set sbi_cursor_json = read_local_instruction_json(base, "u64", u64_list_at(cell_locals, sbi_cursor_cell, U64.literal(0)), sbi_cursor_start, sbi_cursor_end)
+      set sbi_default_result = next_index(base, base)
+      set sbi_cursor_prefixed = I64.literal(1)
+    end if
+    end if
   end if
   let sbi_default_json = fixed_literal_operand_json(words, src, sbi_default, receiver_idx, expr_start, sbi_default_result)
   if sico.text.starts_with(sbi_default_json, "ERR:"):
     return sbi_default_json
   end if
   let sbi_result = next_index(sbi_default_result, sbi_default_result)
-  let sbi_cursor_value = base
-  if I64.equal(sbi_cursor_is_param, I64.literal(1)):
-    set sbi_cursor_value = sbi_cursor_param
-  end if
   let __nc_while_bytes_at_rhs_packed_20 = sico.text.concat(sico.u64.to_text(sbi_default_result), "]")
   let sbi_arguments = sico.text.concat("[", sico.text.concat(sico.u64.to_text(sbi_src_value), sico.text.concat(",", sico.text.concat(sico.u64.to_text(sbi_cursor_value), sico.text.concat(",", __nc_while_bytes_at_rhs_packed_20)))))
   let sbi_intrinsic = intrinsic_instruction_json(sbi_result, "i64", "sico.bytes.at", sbi_arguments, expr_start, line_end_offset)
   let __nc_while_bytes_at_rhs_packed_21 = sico.text.concat(",", sbi_intrinsic)
   let sbi_json = sico.text.concat(sbi_default_json, __nc_while_bytes_at_rhs_packed_21)
-  if I64.equal(sbi_cursor_is_param, I64.literal(1)):
-    let sbi_param_tail_ok = I64.literal(1)
-  else:
+  if I64.equal(sbi_cursor_prefixed, I64.literal(1)):
     let __nc_while_bytes_at_rhs_packed_22 = sico.text.concat(",", sbi_json)
     set sbi_json = sico.text.concat(sbi_cursor_json, __nc_while_bytes_at_rhs_packed_22)
   end if
   let sbi_count = U64.literal(2)
-  if I64.equal(sbi_cursor_is_param, I64.literal(0)):
-    set sbi_count = U64.literal(3)
+  if I64.equal(sbi_cursor_is_expr, I64.literal(1)):
+    match U64.checked_add(sbi_count, sbi_cursor_expr_count):
+      case ok(sbi_expr_total):
+        set sbi_count = sbi_expr_total
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+  else:
+    if I64.equal(sbi_cursor_is_param, I64.literal(0)):
+      set sbi_count = U64.literal(3)
+    end if
   end if
   return sico.text.concat("i64", sico.text.concat("\n", sico.text.concat(sico.u64.to_text(sbi_result), sico.text.concat("\n", sico.text.concat(sico.u64.to_text(sbi_count), sico.text.concat("\n", sbi_json))))))
 end function
@@ -4324,6 +4475,8 @@ function chain_condition_packed(words: List[Text], src: Bytes, name_idx: U64, co
   let ccp_r_kind = ""
   let ccp_r_at = U64.literal(0)
   let ccp_r_close = line_end
+  let ccp_r_call_ok = I64.literal(0)
+  let ccp_r_call_close_idx = ccp_r_idx
   if is_intrinsic_path(words, ccp_r_idx, "bytes", "at"):
     let ccp_r_open = next_index(next_index(next_index(next_index(next_index(ccp_r_idx, line_end), line_end), line_end), line_end), line_end)
     if is_word(word_at(words, ccp_r_open), "("):
@@ -4363,21 +4516,92 @@ function chain_condition_packed(words: List[Text], src: Bytes, name_idx: U64, co
       set ccp_r_value = ccp_r_param
       set ccp_r_kind = binding_parameter_kind(words, name_idx, ccp_r_atom)
     else:
-      set ccp_r_kind = operand_nonparam_kind(words, ccp_r_idx, cell_names, cell_kinds)
-      if sico.text.starts_with(ccp_r_kind, "ERR:"):
-        return ccp_r_kind
+      let ccp_r_callee = sico.list.length(words)
+      if is_word(ccp_r_atom, "sico"):
+        let ccp_r_builtin_reserved = true
+      else:
+        if is_word(ccp_r_atom, "I64"):
+          let ccp_r_i64_reserved = true
+        else:
+          if is_word(ccp_r_atom, "U64"):
+            let ccp_r_u64_reserved = true
+          else:
+            set ccp_r_callee = function_declaration_index(words, ccp_r_atom)
+          end if
+        end if
       end if
-      set __h415 = sico.text.length(ccp_r_kind)
-      if U64.equal(__h415, U64.literal(0)):
-        return "ERR:E-SH-IR-EXPRESSION"
+      let ccp_r_words_len = sico.list.length(words)
+      if U64.less_than(ccp_r_callee, ccp_r_words_len):
+        let cccrc_open = next_index(ccp_r_idx, line_end)
+        if is_word(word_at(words, cccrc_open), "("):
+          let cccrc_open_ok = I64.literal(1)
+        else:
+          return "ERR:E-SH-IR-CALL-SHAPE"
+        end if
+        let cccrc_close = matching_close(words, cccrc_open, line_end)
+        if is_word(word_at(words, next_index(cccrc_close, line_end)), ")"):
+          let cccrc_tail_ok = I64.literal(1)
+        else:
+          return "ERR:E-SH-IR-CALL-SHAPE"
+        end if
+        let cccrc_start = word_span_offset(words, src, cond_start, cond_idx, ccp_r_idx)
+        let cccrc_close_off = word_span_offset(words, src, cccrc_start, ccp_r_idx, cccrc_close)
+        set __h415 = sico.bytes.length(src)
+        let cccrc_end = next_index(cccrc_close_off, __h415)
+        let cccrc_pack = while_call_rhs_packed(words, src, name_idx, ccp_r_idx, next_index(cccrc_close, line_end), cccrc_start, cccrc_end, cell_names, cell_kinds, cell_locals, parameter_count, ccp_r_base, false)
+        if sico.text.starts_with(cccrc_pack, "ERR:"):
+          return cccrc_pack
+        end if
+        let cccrc_parts = sico.text.split_lines(cccrc_pack)
+        set ccp_r_kind = word_at(cccrc_parts, U64.literal(0))
+        let cccrc_args = word_at(cccrc_parts, U64.literal(1))
+        let cccrc_emit = word_at(cccrc_parts, U64.literal(2))
+        if is_word(cccrc_emit, "-"):
+          set cccrc_emit = ""
+        end if
+        let cccrc_pre = gw_instr_count(cccrc_emit)
+        let cccrc_value = ccp_r_base
+        match U64.checked_add(ccp_r_base, cccrc_pre):
+          case ok(cccrc_slot):
+            set cccrc_value = cccrc_slot
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        let cccrc_call_json = call_instruction_json(cccrc_value, ccp_r_kind, function_declaration_ordinal(words, ccp_r_callee), cccrc_args, cccrc_start, cccrc_end)
+        let cccrc_json = cccrc_call_json
+        set __h415 = sico.text.length(cccrc_emit)
+        if U64.less_than(U64.literal(0), __h415):
+          set cccrc_json = sico.text.concat(cccrc_emit, ",")
+          set cccrc_json = sico.text.concat(cccrc_json, cccrc_call_json)
+        end if
+        set ccp_r_json = cccrc_json
+        set ccp_r_value = cccrc_value
+        match U64.checked_add(cccrc_pre, U64.literal(1)):
+          case ok(cccrc_total):
+            set ccp_r_count = cccrc_total
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        set ccp_r_call_ok = I64.literal(1)
+        set ccp_r_call_close_idx = next_index(cccrc_close, line_end)
       end if
-      set ccp_r_json = operand_cell_or_literal_json(words, src, ccp_r_idx, ccp_r_base, cond_idx, cond_start, cell_names, cell_kinds, cell_locals)
-      if sico.text.starts_with(ccp_r_json, "ERR:"):
-        return ccp_r_json
-      end if
-      set __h415 = sico.text.length(ccp_r_json)
-      if U64.less_than(U64.literal(0), __h415):
-        set ccp_r_count = U64.literal(1)
+      if I64.equal(ccp_r_call_ok, I64.literal(0)):
+        set ccp_r_kind = operand_nonparam_kind(words, ccp_r_idx, cell_names, cell_kinds)
+        if sico.text.starts_with(ccp_r_kind, "ERR:"):
+          return ccp_r_kind
+        end if
+        set __h415 = sico.text.length(ccp_r_kind)
+        if U64.equal(__h415, U64.literal(0)):
+          return "ERR:E-SH-IR-EXPRESSION"
+        end if
+        set ccp_r_json = operand_cell_or_literal_json(words, src, ccp_r_idx, ccp_r_base, cond_idx, cond_start, cell_names, cell_kinds, cell_locals)
+        if sico.text.starts_with(ccp_r_json, "ERR:"):
+          return ccp_r_json
+        end if
+        set __h415 = sico.text.length(ccp_r_json)
+        if U64.less_than(U64.literal(0), __h415):
+          set ccp_r_count = U64.literal(1)
+        end if
       end if
     end if
   end if
@@ -4390,13 +4614,17 @@ function chain_condition_packed(words: List[Text], src: Bytes, name_idx: U64, co
   if U64.equal(ccp_r_at, U64.literal(1)):
     set ccp_close_idx = next_index(ccp_r_close, line_end)
   else:
-    let ccp_r_width = fixed_operation_operand_width(words, ccp_r_idx, name_idx)
-    match U64.checked_add(ccp_r_idx, ccp_r_width):
-      case ok(ccp_after_r):
-        set ccp_close_idx = ccp_after_r
-      case error(_):
-        return "ERR:E-SH-IR-RANGE"
-    end match
+    if I64.equal(ccp_r_call_ok, I64.literal(1)):
+      set ccp_close_idx = ccp_r_call_close_idx
+    else:
+      let ccp_r_width = fixed_operation_operand_width(words, ccp_r_idx, name_idx)
+      match U64.checked_add(ccp_r_idx, ccp_r_width):
+        case ok(ccp_after_r):
+          set ccp_close_idx = ccp_after_r
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+    end if
   end if
   if is_word(word_at(words, ccp_close_idx), ")"):
     let ccp_shape_ok = I64.literal(1)
@@ -5394,6 +5622,56 @@ set gws_pack_out = sico.text.concat(gws_pack_out, gws_tail)
 return gws_pack_out
 end function
 
+function gw_fixed_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, expr_start: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64, operand_idx: U64, end_idx: U64) returns Text:
+  let gwfc_len = sico.list.length(words)
+  let gwfc_limit = gwfc_len
+  if U64.less_than(U64.literal(0), end_idx):
+    set gwfc_limit = end_idx
+  end if
+  if is_word(word_at(words, operand_idx), "sico"):
+    let gwfc_root_ok = I64.literal(1)
+  else:
+    return ""
+  end if
+  let gwfc_open = gwfc_limit
+  let gwfc_i = operand_idx
+  while U64.less_than(gwfc_i, gwfc_limit):
+    let gwfc_w = word_at(words, gwfc_i)
+    if is_word(gwfc_w, "("):
+      set gwfc_open = gwfc_i
+      set gwfc_i = gwfc_limit
+    else:
+      if is_word(gwfc_w, ","):
+        set gwfc_i = gwfc_limit
+      else:
+        if is_word(gwfc_w, ")"):
+          set gwfc_i = gwfc_limit
+        else:
+          set gwfc_i = next_index(gwfc_i, gwfc_limit)
+        end if
+      end if
+    end if
+  end while
+  if U64.equal(gwfc_open, gwfc_limit):
+    return ""
+  end if
+  let gwfc_close = matching_close(words, gwfc_open, gwfc_limit)
+  if U64.equal(gwfc_close, gwfc_limit):
+    return ""
+  end if
+  let gwfc_line_end = next_index(gwfc_close, gwfc_limit)
+  let gwfc_start = word_span_offset(words, src, expr_start, receiver_idx, operand_idx)
+  let gwfc_close_off = word_span_offset(words, src, gwfc_start, operand_idx, gwfc_close)
+  let gwfc_end = gwfc_close_off
+  match U64.checked_add(gwfc_close_off, U64.literal(1)):
+    case ok(gwfc_after):
+      set gwfc_end = gwfc_after
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  return gw_rhs_packed(words, src, name_idx, operand_idx, gwfc_line_end, gwfc_start, gwfc_end, cell_names, cell_kinds, cell_locals, parameter_count, base)
+end function
+
 function gw_fixed_nested_operand_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, expr_start: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64, operand_idx: U64, end_idx: U64) returns Text:
   let gfno_atom = word_at(words, operand_idx)
   if is_word(gfno_atom, "I64"):
@@ -5445,6 +5723,10 @@ function gwf_l_operand(words: List[Text], src: Bytes, name_idx: U64, receiver_id
   if U64.less_than(U64.literal(0), sico.text.length(gwf_l_nested)):
     return gwf_l_nested
   end if
+  let gwf_l_call = gw_fixed_call_operand_packed(words, src, name_idx, receiver_idx, expr_start, cell_names, cell_kinds, cell_locals, parameter_count, base, gwf_l_idx, U64.literal(0))
+  if U64.less_than(U64.literal(0), sico.text.length(gwf_l_call)):
+    return gwf_l_call
+  end if
   let gwf_l_param = binding_parameter_index(words, name_idx, gwf_l_atom)
   if U64.less_than(gwf_l_param, parameter_count):
     let gwf_l_pvalue = gwf_l_param
@@ -5492,6 +5774,63 @@ function gwf_r_operand(words: List[Text], src: Bytes, name_idx: U64, receiver_id
   let gwf_r_nested = gw_fixed_nested_operand_packed(words, src, name_idx, receiver_idx, expr_start, cell_names, cell_kinds, cell_locals, parameter_count, gwf_r_base, gwf_r_idx, U64.literal(0))
   if U64.less_than(U64.literal(0), sico.text.length(gwf_r_nested)):
     return gwf_r_nested
+  end if
+  let gwf_r_call = gw_fixed_call_operand_packed(words, src, name_idx, receiver_idx, expr_start, cell_names, cell_kinds, cell_locals, parameter_count, gwf_r_base, gwf_r_idx, U64.literal(0))
+  if U64.less_than(U64.literal(0), sico.text.length(gwf_r_call)):
+    return gwf_r_call
+  end if
+  let gwf_r_callee = function_declaration_index(words, gwf_r_atom)
+  let gwf_r_words_len = sico.list.length(words)
+  if U64.less_than(gwf_r_callee, gwf_r_words_len):
+    let gwf_rc_open = next_index(gwf_r_idx, gwf_r_words_len)
+    if is_word(word_at(words, gwf_rc_open), "("):
+      let gwf_rc_close = matching_close(words, gwf_rc_open, gwf_r_words_len)
+      let gwf_rc_start = word_span_offset(words, src, expr_start, receiver_idx, gwf_r_idx)
+      let gwf_rc_close_off = word_span_offset(words, src, gwf_rc_start, gwf_r_idx, gwf_rc_close)
+      let gwf_rc_src_len = sico.bytes.length(src)
+      let gwf_rc_end = next_index(gwf_rc_close_off, gwf_rc_src_len)
+      let gwf_rc_pack = while_call_rhs_packed(words, src, name_idx, gwf_r_idx, next_index(gwf_rc_close, gwf_r_words_len), gwf_rc_start, gwf_rc_end, cell_names, cell_kinds, cell_locals, parameter_count, gwf_r_base, false)
+      if sico.text.starts_with(gwf_rc_pack, "ERR:"):
+        return gwf_rc_pack
+      end if
+      let gwf_rc_parts = sico.text.split_lines(gwf_rc_pack)
+      let gwf_rc_kind = word_at(gwf_rc_parts, U64.literal(0))
+      let gwf_rc_args = word_at(gwf_rc_parts, U64.literal(1))
+      let gwf_rc_emit = word_at(gwf_rc_parts, U64.literal(2))
+      if is_word(gwf_rc_emit, "-"):
+        set gwf_rc_emit = ""
+      end if
+      let gwf_rc_pre = gw_instr_count(gwf_rc_emit)
+      let gwf_rc_value = gwf_r_base
+      match U64.checked_add(gwf_r_base, gwf_rc_pre):
+        case ok(gwf_rc_slot):
+          set gwf_rc_value = gwf_rc_slot
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      let gwf_rc_call_json = call_instruction_json(gwf_rc_value, gwf_rc_kind, function_declaration_ordinal(words, gwf_r_callee), gwf_rc_args, gwf_rc_start, gwf_rc_end)
+      let gwf_rc_json = gwf_rc_call_json
+      let gwf_rc_emit_len = sico.text.length(gwf_rc_emit)
+      if U64.less_than(U64.literal(0), gwf_rc_emit_len):
+        set gwf_rc_json = sico.text.concat(gwf_rc_emit, ",")
+        set gwf_rc_json = sico.text.concat(gwf_rc_json, gwf_rc_call_json)
+      end if
+      let gwf_rc_total = gwf_rc_pre
+      match U64.checked_add(gwf_rc_pre, U64.literal(1)):
+        case ok(gwf_rc_after):
+          set gwf_rc_total = gwf_rc_after
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      let gwf_rc_out = sico.u64.to_text(gwf_rc_total)
+      set gwf_rc_out = sico.text.concat(gwf_rc_out, "\n")
+      set gwf_rc_out = sico.text.concat(gwf_rc_out, sico.u64.to_text(gwf_rc_value))
+      set gwf_rc_out = sico.text.concat(gwf_rc_out, "\n")
+      set gwf_rc_out = sico.text.concat(gwf_rc_out, gwf_rc_kind)
+      set gwf_rc_out = sico.text.concat(gwf_rc_out, "\n")
+      set gwf_rc_out = sico.text.concat(gwf_rc_out, gwf_rc_json)
+      return gwf_rc_out
+    end if
   end if
   let gwf_r_param = binding_parameter_index(words, name_idx, gwf_r_atom)
   if U64.less_than(gwf_r_param, parameter_count):
@@ -5641,6 +5980,27 @@ function gw_rhs_at_dispatch(words: List[Text], src: Bytes, name_idx: U64, receiv
   set gws_disp2 = sico.text.concat(gws_disp2, "\n")
   set gws_disp2 = sico.text.concat(gws_disp2, word_at(gws_bat_parts, U64.literal(3)))
   return gws_disp2
+end function
+
+// `sico.bytes.at(...)` as a guard-condition operand. `gw_rhs_at_dispatch`
+// already picks between a `Bytes` parameter source and a `Bytes` cell source;
+// it returns `count \n value \n kind \n json`, while the condition lowering
+// reads `kind \n value \n count \n json`, so repack here instead of teaching
+// each condition shape both source forms.
+function gw_condition_at_pack(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, line_end: U64, expr_start: U64, line_end_offset: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
+  let gcap_pack = gw_rhs_at_dispatch(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base)
+  if sico.text.starts_with(gcap_pack, "ERR:"):
+    return gcap_pack
+  end if
+  let gcap_parts = sico.text.split_lines(gcap_pack)
+  let gcap_out = word_at(gcap_parts, U64.literal(2))
+  set gcap_out = sico.text.concat(gcap_out, "\n")
+  set gcap_out = sico.text.concat(gcap_out, word_at(gcap_parts, U64.literal(1)))
+  set gcap_out = sico.text.concat(gcap_out, "\n")
+  set gcap_out = sico.text.concat(gcap_out, word_at(gcap_parts, U64.literal(0)))
+  set gcap_out = sico.text.concat(gcap_out, "\n")
+  set gcap_out = sico.text.concat(gcap_out, word_at(gcap_parts, U64.literal(3)))
+  return gcap_out
 end function
 
 function fixed_literal_const_segment(words: List[Text], src: Bytes, expr_idx: U64, seg_end: U64, anchor_idx: U64, anchor_offset: U64, result_id: U64) returns Text:
@@ -7746,6 +8106,32 @@ function gw_map_put_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, rec
   return __flat11
 end function
 
+function gw_compare_value_dispatch(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, line_end: U64, expr_start: U64, line_end_offset: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
+  if is_word(word_at(words, receiver_idx), "U64"):
+    let gcvd_u64 = I64.literal(1)
+  else:
+    if is_word(word_at(words, receiver_idx), "I64"):
+      let gcvd_i64 = I64.literal(1)
+    else:
+      return ""
+    end if
+  end if
+  let gcvd_dot = next_index(receiver_idx, line_end)
+  if is_word(word_at(words, gcvd_dot), "."):
+    let gcvd_dot_ok = I64.literal(1)
+  else:
+    return ""
+  end if
+  let gcvd_pred = next_index(gcvd_dot, line_end)
+  if is_word(word_at(words, gcvd_pred), "less_than"):
+    return gw_u64_compare_value_packed(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base, "less_than", "less_fixed")
+  end if
+  if is_word(word_at(words, gcvd_pred), "equal"):
+    return gw_u64_compare_value_packed(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base, "equal", "equal_fixed")
+  end if
+  return ""
+end function
+
 function gw_u64_compare_value_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_idx: U64, line_end: U64, expr_start: U64, line_end_offset: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64, pred: Text, op: Text) returns Text:
   let glv_dot = next_index(receiver_idx, line_end)
   let glv_pred = next_index(glv_dot, line_end)
@@ -8156,7 +8542,18 @@ function gw_text_list_binary_packed(words: List[Text], src: Bytes, name_idx: U64
   if is_word(word_at(words, gla_comma), ","):
     let gla_comma_ok = I64.literal(1)
   else:
-    return "ERR:E-SH-IR-CALL-SHAPE"
+    if is_word(word_at(words, gla_comma), "("):
+      let gla_list_close = matching_close(words, gla_comma, gla_close)
+      set gla_comma = next_index(gla_list_close, gla_close)
+      if is_word(word_at(words, gla_comma), ","):
+        set gla_text_idx = next_index(gla_comma, gla_close)
+        let gla_expr_list_ok = I64.literal(1)
+      else:
+        return "ERR:E-SH-IR-CALL-SHAPE"
+      end if
+    else:
+      return "ERR:E-SH-IR-CALL-SHAPE"
+    end if
   end if
   if U64.less_than(gla_text_idx, gla_close):
     let gla_shape_scan = gla_text_idx
@@ -8379,17 +8776,9 @@ function gw_rhs_packed(words: List[Text], src: Bytes, name_idx: U64, receiver_id
       return gow_r
     end if
   end if
-  if is_word(word_at(words, receiver_idx), "U64"):
-    let glv_arm_dot = next_index(receiver_idx, line_end)
-    if is_word(word_at(words, glv_arm_dot), "."):
-      let glv_arm_pred = next_index(glv_arm_dot, line_end)
-      if is_word(word_at(words, glv_arm_pred), "less_than"):
-        return gw_u64_compare_value_packed(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base, "less_than", "less_fixed")
-      end if
-      if is_word(word_at(words, glv_arm_pred), "equal"):
-        return gw_u64_compare_value_packed(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base, "equal", "equal_fixed")
-      end if
-    end if
+  let glv_cmp = gw_compare_value_dispatch(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base)
+  if U64.less_than(U64.literal(0), sico.text.length(glv_cmp)):
+    return glv_cmp
   end if
   if is_intrinsic_path(words, receiver_idx, "map", "keys"):
     return gw_map_keys_packed(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base)
@@ -9056,7 +9445,34 @@ function gw_rhs_multi_pack(words: List[Text], src: Bytes, name_idx: U64, receive
         if is_intrinsic_path(words, receiver_idx, "text", "concat"):
           return gw_text_concat_packed(words, src, name_idx, receiver_idx, line_end, expr_start, line_end_offset, cell_names, cell_kinds, cell_locals, parameter_count, base)
         end if
-        return "ERR:E-SH-IR-EXPRESSION"
+        if is_intrinsic_path(words, receiver_idx, "bytes", "equal"):
+          let gws_be_pack = gw_condition_early_arm_packed(words, src, name_idx, receiver_idx, line_end, expr_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
+          if sico.text.starts_with(gws_be_pack, "ERR:"):
+            return gws_be_pack
+          end if
+          let gws_be_parts = sico.text.split_lines(gws_be_pack)
+          let gws_be_out = word_at(gws_be_parts, U64.literal(1))
+          set gws_be_out = sico.text.concat(gws_be_out, "\n")
+          set gws_be_out = sico.text.concat(gws_be_out, word_at(gws_be_parts, U64.literal(0)))
+          set gws_be_out = sico.text.concat(gws_be_out, "\nbool\n")
+          set gws_be_out = sico.text.concat(gws_be_out, word_at(gws_be_parts, U64.literal(2)))
+          return gws_be_out
+        end if
+        if is_intrinsic_path(words, receiver_idx, "text", "starts_with"):
+          let gws_sw_pack = gw_starts_with_condition_packed(words, src, name_idx, receiver_idx, line_end, expr_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
+          if sico.text.starts_with(gws_sw_pack, "ERR:"):
+            return gws_sw_pack
+          end if
+          let gws_sw_parts = sico.text.split_lines(gws_sw_pack)
+          let gws_sw_out = word_at(gws_sw_parts, U64.literal(1))
+          set gws_sw_out = sico.text.concat(gws_sw_out, "\n")
+          set gws_sw_out = sico.text.concat(gws_sw_out, word_at(gws_sw_parts, U64.literal(0)))
+          set gws_sw_out = sico.text.concat(gws_sw_out, "\nbool\n")
+          set gws_sw_out = sico.text.concat(gws_sw_out, word_at(gws_sw_parts, U64.literal(2)))
+          return gws_sw_out
+        else:
+          return "ERR:E-SH-IR-EXPRESSION"
+        end if
       end if
       let gwf_open = next_index(gws_third, line_end)
       if is_word(word_at(words, gwf_open), "("):
@@ -9112,6 +9528,25 @@ function gw_rhs_multi_pack(words: List[Text], src: Bytes, name_idx: U64, receive
         return "ERR:E-SH-IR-CALL-TYPE"
       end if
       let gwf_r_width = fixed_operation_operand_width(words, gwf_r_idx, name_idx)
+      let gwf_rf_atom = word_at(words, gwf_r_idx)
+      let gwf_rf_callee = function_declaration_index(words, gwf_rf_atom)
+      if U64.less_than(gwf_rf_callee, sico.list.length(words)):
+        let gwf_rf_open = next_index(gwf_r_idx, line_end)
+        if is_word(word_at(words, gwf_rf_open), "("):
+          let gwf_rf_close = matching_close(words, gwf_rf_open, line_end)
+          match U64.checked_add(gwf_rf_close, U64.literal(1)):
+            case ok(gwf_rf_after):
+              match U64.checked_sub(gwf_rf_after, gwf_r_idx):
+                case ok(gwf_rf_width):
+                  set gwf_r_width = gwf_rf_width
+                case error(_):
+                  return "ERR:E-SH-IR-RANGE"
+              end match
+            case error(_):
+              return "ERR:E-SH-IR-RANGE"
+          end match
+        end if
+      end if
       let gwf_close_idx = gwf_r_idx
       match U64.checked_add(gwf_r_idx, gwf_r_width):
         case ok(gwf_after_r):
@@ -9341,7 +9776,15 @@ end function
 function fixed_literal_or_delegated_packed(words: List[Text], src: Bytes, name_idx: U64, expr_idx: U64, line_end: U64, anchor_idx: U64, anchor_offset: U64, base: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64) returns Text:
   let flod_atom = word_at(words, expr_idx)
   let flod_out = ""
+  let flod_delegate = false
   if is_word(flod_atom, "sico"):
+    set flod_delegate = true
+  else:
+    if U64.less_than(function_declaration_index(words, flod_atom), sico.list.length(words)):
+      set flod_delegate = true
+    end if
+  end if
+  if flod_delegate:
     let flod_end_off = return_expression_end(src, anchor_offset)
     set flod_out = gw_rhs_packed(words, src, name_idx, expr_idx, line_end, anchor_offset, flod_end_off, cell_names, cell_kinds, cell_locals, parameter_count, base)
   else:
@@ -11560,7 +12003,20 @@ function straight_text_concat_packed(words: List[Text], src: Bytes, name_idx: U6
                     return "ERR:E-SH-IR-CALL-ARGUMENT"
                   end if
                 else:
-                  return "ERR:E-SH-IR-CALL-ARGUMENT"
+                  let stc_ia_pack = stc_intrinsic_argument_packed(words, src, name_idx, expr_start, receiver_idx, stc_seg, stc_seg_end, mode, local_names, local_kinds, local_values, parameter_count, stc_value)
+                  if sico.text.starts_with(stc_ia_pack, "ERR:"):
+                    return stc_ia_pack
+                  end if
+                  if U64.equal(sico.text.length(stc_ia_pack), U64.literal(0)):
+                    return "ERR:E-SH-IR-CALL-ARGUMENT"
+                  end if
+                  let stc_ia_parts = sico.text.split_lines(stc_ia_pack)
+                  set stc_advance = gw_decimal_value(word_at(stc_ia_parts, U64.literal(0)))
+                  set stc_arg_value = gw_decimal_value(word_at(stc_ia_parts, U64.literal(1)))
+                  set stc_arg_instr = word_at(stc_ia_parts, U64.literal(2))
+                  if is_word(stc_arg_instr, "-"):
+                    set stc_arg_instr = ""
+                  end if
                 end if
               end if
           end if
@@ -12457,6 +12913,101 @@ function straight_intrinsic_call_packed(words: List[Text], src: Bytes, name_idx:
   end match
 end function
 
+// STEP-0695: an intrinsic invocation occupying one whole argument position
+// (`f(sico.text.join(xs, ""))`, `f(sico.text.concat(a, b))`,
+// `f(sico.list.length(xs))`). `stc_call_operand_packed` used to accept only a
+// bare param/local/string/u64/nested-user-call here and returned
+// CALL-ARGUMENT for every intrinsic; this helper delegates to the intrinsic
+// lowering that already owns the shape and flattens it to the
+// `advance\nvalue\ninstr` triple those callers consume. An empty result means
+// "not an intrinsic invocation" so the caller keeps its own refusal.
+function stc_intrinsic_argument_packed(words: List[Text], src: Bytes, name_idx: U64, expr_start: U64, receiver_idx: U64, arg_idx: U64, arg_end: U64, mode: Text, local_names: List[Text], local_kinds: List[Text], local_values: List[U64], parameter_count: U64, base: U64) returns Text:
+  let sia_words_len = sico.list.length(words)
+  if U64.equal(next_index(arg_idx, arg_end), arg_end):
+    return ""
+  end if
+  if is_word(word_at(words, next_index(arg_idx, arg_end)), "."):
+    let sia_dot = next_index(arg_idx, arg_end)
+  else:
+    return ""
+  end if
+  let sia_open = next_index(next_index(next_index(next_index(sia_dot, arg_end), arg_end), arg_end), arg_end)
+  if is_word(word_at(words, sia_open), "("):
+    let sia_open_ok = I64.literal(1)
+  else:
+    return ""
+  end if
+  let sia_close = matching_close(words, sia_open, arg_end)
+  if U64.equal(next_index(sia_close, sia_words_len), arg_end):
+    let sia_close_ok = I64.literal(1)
+  else:
+    return ""
+  end if
+  let sia_start = word_span_offset(words, src, expr_start, receiver_idx, arg_idx)
+  let sia_close_off = word_span_offset(words, src, expr_start, receiver_idx, sia_close)
+  let sia_end = sia_close_off
+  match U64.checked_add(sia_close_off, U64.literal(1)):
+    case ok(sia_after_close):
+      set sia_end = sia_after_close
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let sia_line_end = next_index(sia_close, arg_end)
+  if is_intrinsic_path(words, arg_idx, "text", "concat"):
+    let sia_cpack = straight_text_concat_packed(words, src, name_idx, arg_idx, sia_line_end, sia_start, sia_end, mode, local_names, local_kinds, local_values, parameter_count, base)
+    if sico.text.starts_with(sia_cpack, "ERR:"):
+      return sia_cpack
+    end if
+    let sia_cparts = sico.text.split_lines(sia_cpack)
+    let sia_c_inner = word_at(sia_cparts, U64.literal(3))
+    let sia_c_instr = word_at(sia_cparts, U64.literal(4))
+    if is_word(sia_c_inner, "-"):
+      let sia_c_inner_ok = I64.literal(1)
+    else:
+      set sia_c_instr = sico.text.concat(sia_c_inner, ",")
+      set sia_c_instr = sico.text.concat(sia_c_instr, word_at(sia_cparts, U64.literal(4)))
+    end if
+    let sia_c_out = sico.text.concat(word_at(sia_cparts, U64.literal(0)), "\n")
+    set sia_c_out = sico.text.concat(sia_c_out, word_at(sia_cparts, U64.literal(1)))
+    set sia_c_out = sico.text.concat(sia_c_out, "\n")
+    set sia_c_out = sico.text.concat(sia_c_out, sia_c_instr)
+    return sia_c_out
+  end if
+  if is_intrinsic_path(words, arg_idx, "text", "join"):
+    let sia_jpack = straight_intrinsic_call_packed(words, src, name_idx, arg_idx, sia_line_end, sia_start, sia_end, mode, local_names, local_kinds, local_values, parameter_count, base, "string", "sico.text.join", sico.text.split_lines("{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}\nstring"))
+    if sico.text.starts_with(sia_jpack, "ERR:"):
+      return sia_jpack
+    end if
+    let sia_jparts = sico.text.split_lines(sia_jpack)
+    let sia_j_inner = word_at(sia_jparts, U64.literal(3))
+    let sia_j_instr = word_at(sia_jparts, U64.literal(4))
+    if is_word(sia_j_inner, "-"):
+      let sia_j_inner_ok = I64.literal(1)
+    else:
+      set sia_j_instr = sico.text.concat(sia_j_inner, ",")
+      set sia_j_instr = sico.text.concat(sia_j_instr, word_at(sia_jparts, U64.literal(4)))
+    end if
+    let sia_j_out = sico.text.concat(word_at(sia_jparts, U64.literal(0)), "\n")
+    set sia_j_out = sico.text.concat(sia_j_out, word_at(sia_jparts, U64.literal(1)))
+    set sia_j_out = sico.text.concat(sia_j_out, "\n")
+    set sia_j_out = sico.text.concat(sia_j_out, sia_j_instr)
+    return sia_j_out
+  end if
+  if is_intrinsic_path(words, arg_idx, "list", "length"):
+    let sia_lpack = gw_intrinsic_call_packed(words, src, name_idx, arg_idx, sia_line_end, sia_start, sia_end, local_names, local_kinds, local_values, parameter_count, base, "u64", "sico.list.length", mode)
+    if sico.text.starts_with(sia_lpack, "ERR:"):
+      return sia_lpack
+    end if
+    let sia_lparts = sico.text.split_lines(sia_lpack)
+    let sia_l_out = sico.text.concat(word_at(sia_lparts, U64.literal(0)), "\n")
+    set sia_l_out = sico.text.concat(sia_l_out, word_at(sia_lparts, U64.literal(1)))
+    set sia_l_out = sico.text.concat(sia_l_out, "\n")
+    set sia_l_out = sico.text.concat(sia_l_out, word_at(sia_lparts, U64.literal(3)))
+    return sia_l_out
+  end if
+  return ""
+end function
+
 function stc_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, expr_start: U64, receiver_idx: U64, call_open: U64, call_close: U64, seg_offset: U64, call_end: U64, mode: Text, local_names: List[Text], local_kinds: List[Text], local_values: List[U64], parameter_count: U64, base: U64, callee_ret: Text, callee_ordinal: U64) returns Text:
   let scco_words_len = sico.list.length(words)
   let scco_value = base
@@ -12595,7 +13146,20 @@ function stc_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, e
                 return "ERR:E-SH-IR-CALL-ARGUMENT"
               end if
             else:
-              return "ERR:E-SH-IR-CALL-ARGUMENT"
+              let scca_pack = stc_intrinsic_argument_packed(words, src, name_idx, expr_start, receiver_idx, scco_arg, scco_end, mode, local_names, local_kinds, local_values, parameter_count, scco_value)
+              if sico.text.starts_with(scca_pack, "ERR:"):
+                return scca_pack
+              end if
+              if U64.equal(sico.text.length(scca_pack), U64.literal(0)):
+                return "ERR:E-SH-IR-CALL-ARGUMENT"
+              end if
+              let scca_parts = sico.text.split_lines(scca_pack)
+              set scco_arg_advance = gw_decimal_value(word_at(scca_parts, U64.literal(0)))
+              set scco_arg_value = gw_decimal_value(word_at(scca_parts, U64.literal(1)))
+              set scco_arg_instr = word_at(scca_parts, U64.literal(2))
+              if is_word(scco_arg_instr, "-"):
+                set scco_arg_instr = ""
+              end if
             end if
           end if
         end if
@@ -12785,6 +13349,30 @@ function straight_cell_function_ir(words: List[Text], src: Bytes, name_idx: U64,
           set scc_rhs_instrs = sico.text.concat(scc_rhs_instrs, ",")
         end if
         set scc_rhs_instrs = sico.text.concat(scc_rhs_instrs, word_at(scc_length_parts, U64.literal(4)))
+        set scc_host_done = I64.literal(1)
+      end if
+      if is_intrinsic_path(words, scc_receiver_idx, "text", "split_lines"):
+        let scc_sl_pack = gw_single_argument_packed(words, src, name_idx, scc_receiver_idx, scc_line_end, scc_expr_start, scc_line_end_offset, scc_cell_names, scc_cell_kinds, scc_cell_locals, parameter_count, scc_next_result, "{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}", "sico.text.split_lines")
+        if sico.text.starts_with(scc_sl_pack, "ERR:"):
+          return scc_sl_pack
+        end if
+        let scc_sl_parts = sico.text.split_lines(scc_sl_pack)
+        set scc_rhs_count = gw_decimal_value(word_at(scc_sl_parts, U64.literal(0)))
+        set scc_rhs_value = gw_decimal_value(word_at(scc_sl_parts, U64.literal(1)))
+        set scc_rhs_kind = word_at(scc_sl_parts, U64.literal(2))
+        set scc_rhs_instrs = word_at(scc_sl_parts, U64.literal(3))
+        set scc_host_done = I64.literal(1)
+      end if
+      if is_intrinsic_path(words, scc_receiver_idx, "list", "append"):
+        let scc_ap_pack = gw_text_list_binary_packed(words, src, name_idx, scc_receiver_idx, scc_line_end, scc_expr_start, scc_line_end_offset, scc_cell_names, scc_cell_kinds, scc_cell_locals, parameter_count, scc_next_result, "{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}", "sico.list.append")
+        if sico.text.starts_with(scc_ap_pack, "ERR:"):
+          return scc_ap_pack
+        end if
+        let scc_ap_parts = sico.text.split_lines(scc_ap_pack)
+        set scc_rhs_count = gw_decimal_value(word_at(scc_ap_parts, U64.literal(0)))
+        set scc_rhs_value = gw_decimal_value(word_at(scc_ap_parts, U64.literal(1)))
+        set scc_rhs_kind = word_at(scc_ap_parts, U64.literal(2))
+        set scc_rhs_instrs = word_at(scc_ap_parts, U64.literal(3))
         set scc_host_done = I64.literal(1)
       end if
       if I64.equal(scc_host_done, I64.literal(0)):
@@ -13715,6 +14303,9 @@ function construct_intrinsic_kind(words: List[Text], value_first: U64, value_end
             end if
           end if
           if is_word(cik_family, "bytes"):
+            if is_word(cik_member, "at"):
+              set cik_kind = "i64"
+            end if
             if is_word(cik_member, "utf8_decode"):
               set cik_kind = "string"
             end if
@@ -14289,6 +14880,11 @@ function construct_intrinsic_parts(words: List[Text], src: Bytes, name_idx: U64,
   if is_word(cip_family, "list"):
     if is_word(cip_member, "append"):
       set cip_expected = U64.literal(2)
+    end if
+  end if
+  if is_word(cip_family, "bytes"):
+    if is_word(cip_member, "at"):
+      set cip_expected = U64.literal(3)
     end if
   end if
   if is_word(cip_family, "stream"):
@@ -15585,6 +16181,624 @@ function record_variant_function_ir(words: List[Text], src: Bytes, name_idx: U64
   return "SKIP"
 end function
 
+// STEP-0696: a function body that is a chain of guard clauses
+// (`if <cond>: return <expr> end if`, repeated) followed by exactly one
+// final `return <expr>`. `control_if_function_ir` only lowers the
+// both-branches-return form, so `codegen.sico:cg_hex_digit` (six guards)
+// used to be refused as a plain EXPRESSION. The Rust oracle lowers this
+// shape as a branch chain: entry block 0 branches to then 1 / else 2n+1;
+// then-block 2i+1 returns; else-block 2n+1+i jumps to join 2i+2; the last
+// join carries the final return. Every block of guard i shares that
+// guard's `if` range, block 0 carries the whole function range. This
+// helper reproduces that numbering exactly; any body outside the shape
+// returns "" so the caller keeps its own fallback and error identity.
+// STEP-0696: one expression in a guard-clause return position. Numbers,
+// strings, params, locals and calls go through the shared channel; the two
+// `to_text` intrinsics are routed to `gw_intrinsic_call_packed` because a
+// guard body has no cells (they read params directly).
+// STEP-0696: a single-token value in a guard-clause return position.
+// `fixed_literal_const_instruction` only accepts `U64.literal(..)`-style
+// constants, so a bare string or `true`/`false` used to fall through to a
+// plain EXPRESSION refusal. Returns "" when the token is not one of those
+// so the caller can delegate to the general expression channel.
+function gcf_atom_packed(words: List[Text], name_idx: U64, expr_idx: U64, expr_line_end: U64, anchor_offset: U64, base: U64, parameter_count: U64) returns Text:
+  if U64.less_than(next_index(expr_idx, expr_line_end), expr_line_end):
+    return ""
+  end if
+  let gca_atom = word_at(words, expr_idx)
+  let gca_end = anchor_offset
+  match U64.checked_add(anchor_offset, sico.bytes.length(sico.text.encode(gca_atom))):
+    case ok(gca_after):
+      set gca_end = gca_after
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gca_param = binding_parameter_index(words, name_idx, gca_atom)
+  if U64.less_than(gca_param, parameter_count):
+    let gca_param_pack = sico.text.concat("0\n", sico.u64.to_text(gca_param))
+    set gca_param_pack = sico.text.concat(gca_param_pack, "\nu64\n-")
+    return gca_param_pack
+  end if
+  if is_word(gca_atom, "true"):
+    let gca_true = sico.text.concat("1\n", sico.u64.to_text(base))
+    set gca_true = sico.text.concat(gca_true, "\nbool\n")
+    set gca_true = sico.text.concat(gca_true, scalar_const_instruction_json(base, "bool", "true", anchor_offset, gca_end))
+    return gca_true
+  end if
+  if is_word(gca_atom, "false"):
+    let gca_false = sico.text.concat("1\n", sico.u64.to_text(base))
+    set gca_false = sico.text.concat(gca_false, "\nbool\n")
+    set gca_false = sico.text.concat(gca_false, scalar_const_instruction_json(base, "bool", "false", anchor_offset, gca_end))
+    return gca_false
+  end if
+  if is_string_token(gca_atom):
+    let gca_string = sico.text.concat("1\n", sico.u64.to_text(base))
+    set gca_string = sico.text.concat(gca_string, "\nstring\n")
+    set gca_string = sico.text.concat(gca_string, scalar_const_instruction_json(base, "string", json_string_token(gca_atom), anchor_offset, gca_end))
+    return gca_string
+  end if
+  return ""
+end function
+
+function gcf_value_packed(words: List[Text], src: Bytes, name_idx: U64, expr_idx: U64, expr_line_end: U64, anchor_offset: U64, base: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64) returns Text:
+  let gcfv_atom = gcf_atom_packed(words, name_idx, expr_idx, expr_line_end, anchor_offset, base, parameter_count)
+  if U64.less_than(U64.literal(0), sico.text.length(gcfv_atom)):
+    return gcfv_atom
+  end if
+  if U64.equal(next_index(expr_idx, expr_line_end), expr_line_end):
+    let gcfv_loc_atom = word_at(words, expr_idx)
+    let gcfv_loc_found = sico.list.length(cell_names)
+    let gcfv_loc_scan = U64.literal(0)
+    while U64.less_than(gcfv_loc_scan, sico.list.length(cell_names)):
+      if is_word(word_at(cell_names, gcfv_loc_scan), gcfv_loc_atom):
+        set gcfv_loc_found = gcfv_loc_scan
+      end if
+      set gcfv_loc_scan = next_index(gcfv_loc_scan, gcfv_loc_scan)
+    end while
+    if U64.less_than(gcfv_loc_found, sico.list.length(cell_names)):
+      let gcfv_loc_kind = word_at(cell_kinds, gcfv_loc_found)
+      let gcfv_loc_slot = u64_list_at(cell_locals, gcfv_loc_found, U64.literal(0))
+      let gcfv_loc_end = return_expression_end(src, anchor_offset)
+      let gcfv_loc_instr = read_local_instruction_json(base, gcfv_loc_kind, gcfv_loc_slot, anchor_offset, gcfv_loc_end)
+      let gcfv_loc_out = sico.text.concat("1\n", sico.u64.to_text(base))
+      set gcfv_loc_out = sico.text.concat(gcfv_loc_out, "\n")
+      set gcfv_loc_out = sico.text.concat(gcfv_loc_out, gcfv_loc_kind)
+      set gcfv_loc_out = sico.text.concat(gcfv_loc_out, "\n")
+      set gcfv_loc_out = sico.text.concat(gcfv_loc_out, gcfv_loc_instr)
+      return gcfv_loc_out
+    end if
+  end if
+  if is_intrinsic_path(words, expr_idx, "u64", "to_text"):
+    let gcfv_u_open = next_index(next_index(next_index(next_index(next_index(expr_idx, expr_line_end), expr_line_end), expr_line_end), expr_line_end), expr_line_end)
+    let gcfv_u_close = matching_close(words, gcfv_u_open, expr_line_end)
+    let gcfv_u_arg = next_index(gcfv_u_open, expr_line_end)
+    if U64.equal(next_index(gcfv_u_arg, gcfv_u_close), gcfv_u_close):
+      if U64.less_than(binding_parameter_index(words, name_idx, word_at(words, gcfv_u_arg)), parameter_count):
+        return gw_intrinsic_call_packed(words, src, name_idx, expr_idx, expr_line_end, anchor_offset, return_expression_end(src, anchor_offset), cell_names, cell_kinds, cell_locals, parameter_count, base, "string", "sico.u64.to_text", "ssa")
+      end if
+    end if
+  end if
+  if is_intrinsic_path(words, expr_idx, "i64", "to_text"):
+    let gcfv_i_open = next_index(next_index(next_index(next_index(next_index(expr_idx, expr_line_end), expr_line_end), expr_line_end), expr_line_end), expr_line_end)
+    let gcfv_i_close = matching_close(words, gcfv_i_open, expr_line_end)
+    let gcfv_i_arg = next_index(gcfv_i_open, expr_line_end)
+    if U64.equal(next_index(gcfv_i_arg, gcfv_i_close), gcfv_i_close):
+      if U64.less_than(binding_parameter_index(words, name_idx, word_at(words, gcfv_i_arg)), parameter_count):
+        return gw_intrinsic_call_packed(words, src, name_idx, expr_idx, expr_line_end, anchor_offset, return_expression_end(src, anchor_offset), cell_names, cell_kinds, cell_locals, parameter_count, base, "string", "sico.i64.to_text", "ssa")
+      end if
+    end if
+  end if
+  return fixed_literal_or_delegated_packed(words, src, name_idx, expr_idx, expr_line_end, expr_idx, anchor_offset, base, cell_names, cell_kinds, cell_locals, parameter_count)
+end function
+
+function guard_chain_function_ir(words: List[Text], src: Bytes, name_idx: U64, body_from: U64, body_end: U64, fn_start: U64, function_ordinal: U64, return_kind: Text, parameter_count: U64) returns Text:
+  let gcf_body = body_from
+  if is_word(word_at(words, body_from), "("):
+    set gcf_body = next_index(line_end(words, body_from), body_end)
+    while U64.less_than(gcf_body, body_end):
+      if is_word(word_at(words, gcf_body), "<nl>"):
+        set gcf_body = next_index(gcf_body, body_end)
+      else:
+        break
+      end if
+    end while
+  end if
+  let gcf_scan = gcf_body
+  while U64.less_than(gcf_scan, body_end):
+    if is_word(word_at(words, gcf_scan), "while"):
+      return ""
+    end if
+    if is_word(word_at(words, gcf_scan), "match"):
+      return ""
+    end if
+    if is_word(word_at(words, gcf_scan), "else"):
+      return ""
+    end if
+    set gcf_scan = next_index(gcf_scan, body_end)
+  end while
+  let gcf_names = sico.text.split_lines("")
+  let gcf_kinds = sico.text.split_lines("")
+  let gcf_locals = sico.list.empty[U64]()
+  let gcf_cond_json = sico.text.split_lines("")
+  let gcf_cond_val = sico.list.empty[U64]()
+  let gcf_then_json = sico.text.split_lines("")
+  let gcf_then_val = sico.list.empty[U64]()
+  let gcf_if_s = sico.list.empty[U64]()
+  let gcf_if_e = sico.list.empty[U64]()
+  let gcf_n = U64.literal(0)
+  let gcf_next = parameter_count
+  let gcf_cursor = fn_start
+  let gcf_idx = gcf_body
+  let gcf_final_json = ""
+  let gcf_final_val = U64.literal(0)
+  let gcf_final_ok = I64.literal(0)
+  let gcf_pre_instr = ""
+  let gcf_mid_json = sico.text.split_lines("")
+  let gcf_entry_instr = ""
+  let gcf_tail_seen = I64.literal(0)
+  let gcf_let_seen = I64.literal(0)
+  let gcf_locals_json = ""
+  while U64.less_than(gcf_idx, body_end):
+    if is_word(word_at(words, gcf_idx), "<nl>"):
+      set gcf_idx = next_index(gcf_idx, body_end)
+      continue
+    end if
+    if is_word(word_at(words, gcf_idx), "return"):
+      let gcf_ret_line = line_end(words, gcf_idx)
+      let gcf_ret_off = find_keyword_skip_end(src, "return", gcf_cursor)
+      let gcf_ret_expr = next_index(gcf_idx, gcf_ret_line)
+      let gcf_ret_start = word_span_offset(words, src, gcf_ret_off, gcf_idx, gcf_ret_expr)
+      let gcf_final_pack = gcf_value_packed(words, src, name_idx, gcf_ret_expr, gcf_ret_line, gcf_ret_start, gcf_next, gcf_names, gcf_kinds, gcf_locals, parameter_count)
+      if sico.text.starts_with(gcf_final_pack, "ERR:"):
+        return ""
+      end if
+      let gcf_final_parts = sico.text.split_lines(gcf_final_pack)
+      let gcf_final_count = gw_decimal_value(word_at(gcf_final_parts, U64.literal(0)))
+      set gcf_final_val = gw_decimal_value(word_at(gcf_final_parts, U64.literal(1)))
+      set gcf_final_json = word_at(gcf_final_parts, U64.literal(3))
+      if is_word(gcf_final_json, "-"):
+        set gcf_final_json = ""
+      end if
+      match U64.checked_add(gcf_next, gcf_final_count):
+        case ok(gcf_final_after):
+          set gcf_next = gcf_final_after
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      set gcf_idx = next_index(gcf_ret_line, body_end)
+      while U64.less_than(gcf_idx, body_end):
+        if is_word(word_at(words, gcf_idx), "<nl>"):
+          set gcf_idx = next_index(gcf_idx, body_end)
+        else:
+          break
+        end if
+      end while
+      if U64.less_than(gcf_idx, body_end):
+        if is_word(word_at(words, gcf_idx), "end"):
+          let gcf_tail_ok = I64.literal(1)
+        else:
+          return ""
+        end if
+      end if
+      set gcf_final_ok = I64.literal(1)
+      break
+    end if
+    if is_word(word_at(words, gcf_idx), "if"):
+      if U64.equal(gcf_n, U64.literal(0)):
+        set gcf_mid_json = sico.list.append(gcf_mid_json, "")
+      else:
+        set gcf_mid_json = sico.list.append(gcf_mid_json, gcf_pre_instr)
+        set gcf_pre_instr = ""
+      end if
+      let gcf_if_line = line_end(words, gcf_idx)
+      let gcf_if_off = find_keyword_skip_end(src, "if", gcf_cursor)
+      let gcf_if_end = return_expression_end(src, gcf_if_off)
+      let gcf_cond_idx = next_index(gcf_idx, gcf_if_line)
+      let gcf_cond_start = word_span_offset(words, src, gcf_if_off, gcf_idx, gcf_cond_idx)
+      let gcf_cond_pack = gw_condition_packed(words, src, name_idx, gcf_cond_idx, gcf_if_line, gcf_cond_start, gcf_names, gcf_kinds, gcf_locals, parameter_count, gcf_next)
+      if sico.text.starts_with(gcf_cond_pack, "ERR:"):
+        return ""
+      end if
+      if is_word(gcf_cond_pack, "SKIP"):
+        return ""
+      end if
+      let gcf_cond_parts = sico.text.split_lines(gcf_cond_pack)
+      let gcf_cond_value = gw_decimal_value(word_at(gcf_cond_parts, U64.literal(0)))
+      set gcf_next = gw_cond_next(gcf_cond_parts, gcf_cond_value)
+      let gcf_body_idx = next_index(gcf_if_line, body_end)
+      while U64.less_than(gcf_body_idx, body_end):
+        if is_word(word_at(words, gcf_body_idx), "<nl>"):
+          set gcf_body_idx = next_index(gcf_body_idx, body_end)
+        else:
+          break
+        end if
+      end while
+      if is_word(word_at(words, gcf_body_idx), "return"):
+        let gcf_body_ok = I64.literal(1)
+      else:
+        return ""
+      end if
+      let gcf_body_line = line_end(words, gcf_body_idx)
+      let gcf_body_off = find_keyword_skip_end(src, "return", gcf_if_end)
+      let gcf_body_expr = next_index(gcf_body_idx, gcf_body_line)
+      let gcf_body_start = word_span_offset(words, src, gcf_body_off, gcf_body_idx, gcf_body_expr)
+      let gcf_then_pack = gcf_value_packed(words, src, name_idx, gcf_body_expr, gcf_body_line, gcf_body_start, gcf_next, gcf_names, gcf_kinds, gcf_locals, parameter_count)
+      if sico.text.starts_with(gcf_then_pack, "ERR:"):
+        return ""
+      end if
+      let gcf_then_parts = sico.text.split_lines(gcf_then_pack)
+      let gcf_then_count = gw_decimal_value(word_at(gcf_then_parts, U64.literal(0)))
+      let gcf_then_value = gw_decimal_value(word_at(gcf_then_parts, U64.literal(1)))
+      let gcf_then_instr = word_at(gcf_then_parts, U64.literal(3))
+      match U64.checked_add(gcf_next, gcf_then_count):
+        case ok(gcf_then_after):
+          set gcf_next = gcf_then_after
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      let gcf_end_idx = next_index(gcf_body_line, body_end)
+      while U64.less_than(gcf_end_idx, body_end):
+        if is_word(word_at(words, gcf_end_idx), "<nl>"):
+          set gcf_end_idx = next_index(gcf_end_idx, body_end)
+        else:
+          break
+        end if
+      end while
+      if is_word(word_at(words, gcf_end_idx), "end"):
+        let gcf_end_ok = I64.literal(1)
+      else:
+        return ""
+      end if
+      let gcf_if_kw = next_index(gcf_end_idx, body_end)
+      if is_word(word_at(words, gcf_if_kw), "if"):
+        let gcf_endif_ok = I64.literal(1)
+      else:
+        return ""
+      end if
+      set gcf_cond_json = sico.list.append(gcf_cond_json, word_at(gcf_cond_parts, U64.literal(2)))
+      set gcf_cond_val = sico.list.append[U64](gcf_cond_val, gcf_cond_value)
+      if is_word(gcf_then_instr, "-"):
+        set gcf_then_json = sico.list.append(gcf_then_json, "")
+      else:
+        set gcf_then_json = sico.list.append(gcf_then_json, gcf_then_instr)
+      end if
+      set gcf_then_val = sico.list.append[U64](gcf_then_val, gcf_then_value)
+      set gcf_if_s = sico.list.append[U64](gcf_if_s, gcf_if_off)
+      set gcf_if_e = sico.list.append[U64](gcf_if_e, gcf_if_end)
+      set gcf_cursor = return_expression_end(src, find_text_from(src, "end if", gcf_if_end))
+      set gcf_idx = next_index(gcf_if_kw, body_end)
+      set gcf_n = next_index(gcf_n, gcf_n)
+      continue
+    end if
+    if is_word(word_at(words, gcf_idx), "let"):
+      let gcf_let_line = line_end(words, gcf_idx)
+      let gcf_let_binding_idx = next_index(gcf_idx, gcf_let_line)
+      let gcf_let_receiver_idx = next_index(gcf_let_binding_idx, gcf_let_line)
+      let gcf_let_binding = word_at(words, gcf_let_binding_idx)
+      let gcf_let_kw_off = find_keyword_skip_end(src, "let ", gcf_cursor)
+      let gcf_let_binding_off = word_span_offset(words, src, gcf_let_kw_off, gcf_idx, gcf_let_binding_idx)
+      let gcf_let_binding_end = gcf_let_binding_off
+      match U64.checked_add(gcf_let_binding_off, sico.bytes.length(sico.text.encode(gcf_let_binding))):
+        case ok(gcf_let_after_binding):
+          set gcf_let_binding_end = gcf_let_after_binding
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      let gcf_let_receiver_off = word_span_offset(words, src, gcf_let_kw_off, gcf_idx, gcf_let_receiver_idx)
+      let gcf_let_expr_end = return_expression_end(src, gcf_let_receiver_off)
+      let gcf_let_cell = sico.list.length(gcf_names)
+      let gcf_let_pack = gw_rhs_packed(words, src, name_idx, gcf_let_receiver_idx, gcf_let_line, gcf_let_receiver_off, gcf_let_expr_end, gcf_names, gcf_kinds, gcf_locals, parameter_count, gcf_next)
+      if sico.text.starts_with(gcf_let_pack, "ERR:"):
+        return ""
+      end if
+      let gcf_let_parts = sico.text.split_lines(gcf_let_pack)
+      let gcf_let_count = gw_decimal_value(word_at(gcf_let_parts, U64.literal(0)))
+      let gcf_let_value = gw_decimal_value(word_at(gcf_let_parts, U64.literal(1)))
+      let gcf_let_kind = word_at(gcf_let_parts, U64.literal(2))
+      let gcf_let_pieces = word_at(gcf_let_parts, U64.literal(3))
+      if is_word(gcf_let_pieces, "-"):
+        set gcf_let_pieces = ""
+      end if
+      let gcf_let_result = gcf_next
+      match U64.checked_add(gcf_next, gcf_let_count):
+        case ok(gcf_let_write_slot):
+          set gcf_let_result = gcf_let_write_slot
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      let gcf_let_write = write_local_instruction_json(gcf_let_result, gcf_let_cell, gcf_let_value, gcf_let_kw_off, gcf_let_expr_end)
+      if U64.equal(gcf_n, U64.literal(0)):
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_let_pieces)):
+          if U64.less_than(U64.literal(0), sico.text.length(gcf_entry_instr)):
+            set gcf_entry_instr = sico.text.concat(gcf_entry_instr, ",")
+          end if
+          set gcf_entry_instr = sico.text.concat(gcf_entry_instr, gcf_let_pieces)
+        end if
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_entry_instr)):
+          set gcf_entry_instr = sico.text.concat(gcf_entry_instr, ",")
+        end if
+        set gcf_entry_instr = sico.text.concat(gcf_entry_instr, gcf_let_write)
+      else:
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_let_pieces)):
+          if U64.less_than(U64.literal(0), sico.text.length(gcf_pre_instr)):
+            set gcf_pre_instr = sico.text.concat(gcf_pre_instr, ",")
+          end if
+          set gcf_pre_instr = sico.text.concat(gcf_pre_instr, gcf_let_pieces)
+        end if
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_pre_instr)):
+          set gcf_pre_instr = sico.text.concat(gcf_pre_instr, ",")
+        end if
+        set gcf_pre_instr = sico.text.concat(gcf_pre_instr, gcf_let_write)
+        set gcf_tail_seen = I64.literal(1)
+      end if
+      set gcf_next = next_index(gcf_let_result, gcf_let_result)
+      set gcf_names = sico.list.append(gcf_names, gcf_let_binding)
+      set gcf_kinds = sico.list.append(gcf_kinds, gcf_let_kind)
+      set gcf_locals = sico.list.append[U64](gcf_locals, gcf_let_cell)
+      if U64.less_than(U64.literal(0), sico.text.length(gcf_locals_json)):
+        set gcf_locals_json = sico.text.concat(gcf_locals_json, ",")
+      end if
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, "{\"name\":\"")
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, gcf_let_binding)
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, "\",\"ty\":")
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, type_json(gcf_let_kind))
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, ",\"range\":{\"start\":")
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, sico.u64.to_text(gcf_let_binding_off))
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, ",\"end\":")
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, sico.u64.to_text(gcf_let_binding_end))
+      set gcf_locals_json = sico.text.concat(gcf_locals_json, "}}")
+      set gcf_let_seen = I64.literal(1)
+      set gcf_cursor = gcf_let_expr_end
+      set gcf_idx = next_index(gcf_let_line, body_end)
+      while U64.less_than(gcf_idx, body_end):
+        if is_word(word_at(words, gcf_idx), "<nl>"):
+          set gcf_idx = next_index(gcf_idx, body_end)
+        else:
+          break
+        end if
+      end while
+      continue
+    end if
+    if is_word(word_at(words, gcf_idx), "set"):
+      let gcf_set_line = line_end(words, gcf_idx)
+      let gcf_set_binding_idx = next_index(gcf_idx, gcf_set_line)
+      let gcf_set_receiver_idx = next_index(gcf_set_binding_idx, gcf_set_line)
+      let gcf_set_binding = word_at(words, gcf_set_binding_idx)
+      let gcf_set_kw_off = find_keyword_skip_end(src, "set ", gcf_cursor)
+      let gcf_set_receiver_off = word_span_offset(words, src, gcf_set_kw_off, gcf_idx, gcf_set_receiver_idx)
+      let gcf_set_expr_end = return_expression_end(src, gcf_set_receiver_off)
+      let gcf_set_found = sico.list.length(gcf_names)
+      let gcf_set_scan2 = U64.literal(0)
+      while U64.less_than(gcf_set_scan2, sico.list.length(gcf_names)):
+        if is_word(word_at(gcf_names, gcf_set_scan2), gcf_set_binding):
+          set gcf_set_found = gcf_set_scan2
+        end if
+        set gcf_set_scan2 = next_index(gcf_set_scan2, gcf_set_scan2)
+      end while
+      if U64.equal(gcf_set_found, sico.list.length(gcf_names)):
+        return ""
+      end if
+      let gcf_set_pack = gw_rhs_packed(words, src, name_idx, gcf_set_receiver_idx, gcf_set_line, gcf_set_receiver_off, gcf_set_expr_end, gcf_names, gcf_kinds, gcf_locals, parameter_count, gcf_next)
+      if sico.text.starts_with(gcf_set_pack, "ERR:"):
+        return ""
+      end if
+      let gcf_set_parts = sico.text.split_lines(gcf_set_pack)
+      let gcf_set_count = gw_decimal_value(word_at(gcf_set_parts, U64.literal(0)))
+      let gcf_set_value = gw_decimal_value(word_at(gcf_set_parts, U64.literal(1)))
+      let gcf_set_pieces = word_at(gcf_set_parts, U64.literal(3))
+      if is_word(gcf_set_pieces, "-"):
+        set gcf_set_pieces = ""
+      end if
+      let gcf_set_result = gcf_next
+      match U64.checked_add(gcf_next, gcf_set_count):
+        case ok(gcf_set_write_slot):
+          set gcf_set_result = gcf_set_write_slot
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      let gcf_set_write = write_local_instruction_json(gcf_set_result, gcf_set_found, gcf_set_value, gcf_set_kw_off, gcf_set_expr_end)
+      if U64.equal(gcf_n, U64.literal(0)):
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_set_pieces)):
+          if U64.less_than(U64.literal(0), sico.text.length(gcf_entry_instr)):
+            set gcf_entry_instr = sico.text.concat(gcf_entry_instr, ",")
+          end if
+          set gcf_entry_instr = sico.text.concat(gcf_entry_instr, gcf_set_pieces)
+        end if
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_entry_instr)):
+          set gcf_entry_instr = sico.text.concat(gcf_entry_instr, ",")
+        end if
+        set gcf_entry_instr = sico.text.concat(gcf_entry_instr, gcf_set_write)
+      else:
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_set_pieces)):
+          if U64.less_than(U64.literal(0), sico.text.length(gcf_pre_instr)):
+            set gcf_pre_instr = sico.text.concat(gcf_pre_instr, ",")
+          end if
+          set gcf_pre_instr = sico.text.concat(gcf_pre_instr, gcf_set_pieces)
+        end if
+        if U64.less_than(U64.literal(0), sico.text.length(gcf_pre_instr)):
+          set gcf_pre_instr = sico.text.concat(gcf_pre_instr, ",")
+        end if
+        set gcf_pre_instr = sico.text.concat(gcf_pre_instr, gcf_set_write)
+        set gcf_tail_seen = I64.literal(1)
+      end if
+      set gcf_next = next_index(gcf_set_result, gcf_set_result)
+      set gcf_let_seen = I64.literal(1)
+      set gcf_cursor = gcf_set_expr_end
+      set gcf_idx = next_index(gcf_set_line, body_end)
+      while U64.less_than(gcf_idx, body_end):
+        if is_word(word_at(words, gcf_idx), "<nl>"):
+          set gcf_idx = next_index(gcf_idx, body_end)
+        else:
+          break
+        end if
+      end while
+      continue
+    end if
+    return ""
+  end while
+  if U64.equal(gcf_n, U64.literal(0)):
+    return ""
+  end if
+  if I64.equal(gcf_final_ok, I64.literal(0)):
+    return ""
+  end if
+  let gcf_fn_end_offset = gw_find_code_text(src, "end function", fn_start)
+  let gcf_fn_end = fn_start
+  match U64.checked_add(gcf_fn_end_offset, U64.literal(13)):
+    case ok(gcf_after_end):
+      set gcf_fn_end = gcf_after_end
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  if U64.less_than(sico.bytes.length(src), gcf_fn_end):
+    set gcf_fn_end = sico.bytes.length(src)
+  end if
+  let gcf_2n = U64.literal(0)
+  let gcf_double = U64.literal(0)
+  while U64.less_than(gcf_double, gcf_n):
+    set gcf_2n = next_index(next_index(gcf_2n, gcf_2n), gcf_2n)
+    set gcf_double = next_index(gcf_double, gcf_double)
+  end while
+  let gcf_last = U64.literal(0)
+  let gcf_last_walk = U64.literal(1)
+  while U64.less_than(gcf_last_walk, gcf_n):
+    set gcf_last = next_index(gcf_last, gcf_last)
+    set gcf_last_walk = next_index(gcf_last_walk, gcf_last_walk)
+  end while
+  let gcf_else_id = next_index(gcf_2n, gcf_2n)
+  let gcf_else_cur = gcf_else_id
+  let gcf_prev_s = fn_start
+  let gcf_prev_e = gcf_fn_end
+  let gcf_blocks = ""
+  let gcf_i = U64.literal(0)
+  let gcf_two_i = U64.literal(0)
+  while U64.less_than(gcf_i, gcf_n):
+    let gcf_s = u64_list_at(gcf_if_s, gcf_i, U64.literal(0))
+    let gcf_e = u64_list_at(gcf_if_e, gcf_i, U64.literal(0))
+    let gcf_then_id = next_index(gcf_two_i, gcf_two_i)
+    let gcf_join_id = next_index(gcf_then_id, gcf_then_id)
+    let gcf_blk = sico.text.concat("{\"id\":", sico.u64.to_text(gcf_two_i))
+    set gcf_blk = sico.text.concat(gcf_blk, ",\"instructions\":[")
+    if U64.equal(gcf_i, U64.literal(0)):
+      if U64.less_than(U64.literal(0), sico.text.length(gcf_entry_instr)):
+        set gcf_blk = sico.text.concat(gcf_blk, gcf_entry_instr)
+        set gcf_blk = sico.text.concat(gcf_blk, ",")
+      end if
+    end if
+    if U64.less_than(U64.literal(0), gcf_i):
+      let gcf_mid_instr = word_at(gcf_mid_json, gcf_i)
+      if U64.less_than(U64.literal(0), sico.text.length(gcf_mid_instr)):
+        set gcf_blk = sico.text.concat(gcf_blk, gcf_mid_instr)
+        set gcf_blk = sico.text.concat(gcf_blk, ",")
+      end if
+    end if
+    set gcf_blk = sico.text.concat(gcf_blk, word_at(gcf_cond_json, gcf_i))
+    set gcf_blk = sico.text.concat(gcf_blk, "],\"terminator\":{\"kind\":\"branch\",\"data\":{\"condition\":")
+    set gcf_blk = sico.text.concat(gcf_blk, sico.u64.to_text(u64_list_at(gcf_cond_val, gcf_i, U64.literal(0))))
+    set gcf_blk = sico.text.concat(gcf_blk, ",\"then_block\":")
+    set gcf_blk = sico.text.concat(gcf_blk, sico.u64.to_text(gcf_then_id))
+    set gcf_blk = sico.text.concat(gcf_blk, ",\"else_block\":")
+    set gcf_blk = sico.text.concat(gcf_blk, sico.u64.to_text(gcf_else_cur))
+    set gcf_blk = sico.text.concat(gcf_blk, "}},\"range\":{\"start\":")
+    if U64.equal(gcf_i, U64.literal(0)):
+      set gcf_blk = sico.text.concat(gcf_blk, sico.u64.to_text(fn_start))
+      set gcf_blk = sico.text.concat(gcf_blk, ",\"end\":")
+      set gcf_blk = sico.text.concat(gcf_blk, sico.u64.to_text(gcf_fn_end))
+    else:
+      set gcf_blk = sico.text.concat(gcf_blk, sico.u64.to_text(gcf_prev_s))
+      set gcf_blk = sico.text.concat(gcf_blk, ",\"end\":")
+      set gcf_blk = sico.text.concat(gcf_blk, sico.u64.to_text(gcf_prev_e))
+    end if
+    set gcf_blk = sico.text.concat(gcf_blk, "}}")
+    if U64.less_than(U64.literal(0), sico.text.length(gcf_blocks)):
+      set gcf_blocks = sico.text.concat(gcf_blocks, ",")
+    end if
+    set gcf_blocks = sico.text.concat(gcf_blocks, gcf_blk)
+    let gcf_tblk = sico.text.concat("{\"id\":", sico.u64.to_text(gcf_then_id))
+    set gcf_tblk = sico.text.concat(gcf_tblk, ",\"instructions\":[")
+    set gcf_tblk = sico.text.concat(gcf_tblk, word_at(gcf_then_json, gcf_i))
+    set gcf_tblk = sico.text.concat(gcf_tblk, "],\"terminator\":{\"kind\":\"return\",\"data\":")
+    set gcf_tblk = sico.text.concat(gcf_tblk, sico.u64.to_text(u64_list_at(gcf_then_val, gcf_i, U64.literal(0))))
+    set gcf_tblk = sico.text.concat(gcf_tblk, "},\"range\":{\"start\":")
+    set gcf_tblk = sico.text.concat(gcf_tblk, sico.u64.to_text(gcf_s))
+    set gcf_tblk = sico.text.concat(gcf_tblk, ",\"end\":")
+    set gcf_tblk = sico.text.concat(gcf_tblk, sico.u64.to_text(gcf_e))
+    set gcf_tblk = sico.text.concat(gcf_tblk, "}}")
+    set gcf_blocks = sico.text.concat(gcf_blocks, ",")
+    set gcf_blocks = sico.text.concat(gcf_blocks, gcf_tblk)
+    set gcf_prev_s = gcf_s
+    set gcf_prev_e = gcf_e
+    set gcf_else_cur = next_index(gcf_else_cur, gcf_else_cur)
+    set gcf_two_i = gcf_join_id
+    set gcf_i = next_index(gcf_i, gcf_i)
+  end while
+  let gcf_last_s = u64_list_at(gcf_if_s, gcf_last, U64.literal(0))
+  let gcf_last_e = u64_list_at(gcf_if_e, gcf_last, U64.literal(0))
+  let gcf_fblk = sico.text.concat("{\"id\":", sico.u64.to_text(gcf_2n))
+  set gcf_fblk = sico.text.concat(gcf_fblk, ",\"instructions\":[")
+  if U64.less_than(U64.literal(0), sico.text.length(gcf_pre_instr)):
+    set gcf_fblk = sico.text.concat(gcf_fblk, gcf_pre_instr)
+    if U64.less_than(U64.literal(0), sico.text.length(gcf_final_json)):
+      set gcf_fblk = sico.text.concat(gcf_fblk, ",")
+    end if
+  end if
+  set gcf_fblk = sico.text.concat(gcf_fblk, gcf_final_json)
+  set gcf_fblk = sico.text.concat(gcf_fblk, "],\"terminator\":{\"kind\":\"return\",\"data\":")
+  set gcf_fblk = sico.text.concat(gcf_fblk, sico.u64.to_text(gcf_final_val))
+  set gcf_fblk = sico.text.concat(gcf_fblk, "},\"range\":{\"start\":")
+  set gcf_fblk = sico.text.concat(gcf_fblk, sico.u64.to_text(gcf_last_s))
+  set gcf_fblk = sico.text.concat(gcf_fblk, ",\"end\":")
+  set gcf_fblk = sico.text.concat(gcf_fblk, sico.u64.to_text(gcf_last_e))
+  set gcf_fblk = sico.text.concat(gcf_fblk, "}}")
+  set gcf_blocks = sico.text.concat(gcf_blocks, ",")
+  set gcf_blocks = sico.text.concat(gcf_blocks, gcf_fblk)
+  let gcf_j = U64.literal(0)
+  let gcf_two_j = U64.literal(2)
+  let gcf_else_j = gcf_else_id
+  while U64.less_than(gcf_j, gcf_n):
+    let gcf_js = u64_list_at(gcf_if_s, gcf_j, U64.literal(0))
+    let gcf_je = u64_list_at(gcf_if_e, gcf_j, U64.literal(0))
+    let gcf_eblk = sico.text.concat("{\"id\":", sico.u64.to_text(gcf_else_j))
+    set gcf_eblk = sico.text.concat(gcf_eblk, ",\"instructions\":[],\"terminator\":{\"kind\":\"jump\",\"data\":")
+    set gcf_eblk = sico.text.concat(gcf_eblk, sico.u64.to_text(gcf_two_j))
+    set gcf_eblk = sico.text.concat(gcf_eblk, "},\"range\":{\"start\":")
+    set gcf_eblk = sico.text.concat(gcf_eblk, sico.u64.to_text(gcf_js))
+    set gcf_eblk = sico.text.concat(gcf_eblk, ",\"end\":")
+    set gcf_eblk = sico.text.concat(gcf_eblk, sico.u64.to_text(gcf_je))
+    set gcf_eblk = sico.text.concat(gcf_eblk, "}}")
+    set gcf_blocks = sico.text.concat(gcf_blocks, ",")
+    set gcf_blocks = sico.text.concat(gcf_blocks, gcf_eblk)
+    set gcf_else_j = next_index(gcf_else_j, gcf_else_j)
+    set gcf_two_j = next_index(next_index(gcf_two_j, gcf_two_j), gcf_two_j)
+    set gcf_j = next_index(gcf_j, gcf_j)
+  end while
+  let gcf_params = parameters_ir(words, name_idx, src, fn_start)
+  if sico.text.starts_with(gcf_params, "ERR:"):
+    return gcf_params
+  end if
+  let gcf_json = sico.text.concat("{\"id\":", sico.u64.to_text(function_ordinal))
+  set gcf_json = sico.text.concat(gcf_json, ",\"name\":\"")
+  set gcf_json = sico.text.concat(gcf_json, word_at(words, name_idx))
+  set gcf_json = sico.text.concat(gcf_json, "\",\"parameters\":")
+  set gcf_json = sico.text.concat(gcf_json, gcf_params)
+  set gcf_json = sico.text.concat(gcf_json, ",\"return_type\":")
+  set gcf_json = sico.text.concat(gcf_json, type_json(return_kind))
+  set gcf_json = sico.text.concat(gcf_json, ",\"effects\":[]")
+  if U64.less_than(U64.literal(0), sico.text.length(gcf_locals_json)):
+    set gcf_json = sico.text.concat(gcf_json, ",\"locals\":[")
+    set gcf_json = sico.text.concat(gcf_json, gcf_locals_json)
+    set gcf_json = sico.text.concat(gcf_json, "]")
+  end if
+  set gcf_json = sico.text.concat(gcf_json, ",\"entry\":0,\"blocks\":[")
+  set gcf_json = sico.text.concat(gcf_json, gcf_blocks)
+  set gcf_json = sico.text.concat(gcf_json, "],\"range\":{\"start\":")
+  set gcf_json = sico.text.concat(gcf_json, sico.u64.to_text(fn_start))
+  set gcf_json = sico.text.concat(gcf_json, ",\"end\":")
+  set gcf_json = sico.text.concat(gcf_json, sico.u64.to_text(gcf_fn_end))
+  set gcf_json = sico.text.concat(gcf_json, "}}")
+  return gcf_json
+end function
+
 function control_if_function_ir(words: List[Text], src: Bytes, name_idx: U64, body_from: U64, body_end: U64, fn_start: U64, function_ordinal: U64, return_kind: Text, parameter_count: U64) returns Text:
   let sif_words_len = sico.list.length(words)
   let sif_cell_names = sico.text.split_lines("")
@@ -16099,16 +17313,17 @@ function control_if_function_ir(words: List[Text], src: Bytes, name_idx: U64, bo
         return "ERR:E-SH-IR-RANGE"
       end if
       if swr_multi:
-        let swr_literal = fixed_literal_const_instruction(words, src, swr_value_idx, swr_line_end, swr_value_idx, swr_start, sif_next)
-        if sico.text.starts_with(swr_literal, "ERR:"):
-          return swr_literal
+        let swr_general = fixed_literal_or_delegated_packed(words, src, name_idx, swr_value_idx, swr_line_end, swr_value_idx, swr_start, sif_next, sif_cell_names, sif_cell_kinds, sif_cell_locals, parameter_count)
+        if sico.text.starts_with(swr_general, "ERR:"):
+          return swr_general
         end if
-        set swr_json = swr_literal
-        set swr_count = U64.literal(1)
-        if is_word(word_at(words, swr_value_idx), "I64"):
-          set swr_kind = "i64"
-        else:
-          set swr_kind = "u64"
+        let swr_general_parts = sico.text.split_lines(swr_general)
+        set swr_count = gw_decimal_value(word_at(swr_general_parts, U64.literal(0)))
+        set swr_value = gw_decimal_value(word_at(swr_general_parts, U64.literal(1)))
+        set swr_kind = word_at(swr_general_parts, U64.literal(2))
+        set swr_json = word_at(swr_general_parts, U64.literal(3))
+        if is_word(swr_json, "-"):
+          set swr_json = ""
         end if
       else:
         let swr_name = word_at(words, swr_value_idx)
@@ -16194,7 +17409,12 @@ function control_if_function_ir(words: List[Text], src: Bytes, name_idx: U64, bo
             set sif_em3 = next_index(sif_em3, sif_em3)
           end if
         end if
-        set sif_next = next_index(sif_next, sif_next)
+        match U64.checked_add(sif_next, swr_count):
+          case ok(sif_next_after):
+            set sif_next = sif_next_after
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
       end if
       if U64.equal(sif_target, U64.literal(1)):
         set sif_ret1_done = true
@@ -18549,7 +19769,7 @@ function gw_call_chain_packed(words: List[Text], src: Bytes, name_idx: U64, expr
       return gcc_out
     end if
   end if
-  return "ERR:E-SH-IR-CALL-ARGUMENT"
+  return gw_chain_field_argument_packed(words, src, name_idx, expr_idx, bound_idx, expr_start, expr_end, parameter_count, base)
 end function
 
 function gw_checked_add_subject_packed(words: List[Text], src: Bytes, name_idx: U64, subject_idx: U64, line_end_idx: U64, subject_start: U64, subject_end: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
@@ -19624,10 +20844,20 @@ function gw_slice_subject_packed(words: List[Text], src: Bytes, name_idx: U64, s
   else:
     return "ERR:E-SH-IR-CALL-SHAPE"
   end if
+  let gss_a1_is_call = false
+  let gss_a1_is_lit = false
   if U64.equal(next_index(gss_a1, gss_len), gss_c2):
-    let gss_a1_ok = I64.literal(1)
+    let gss_a1_atom_ok = I64.literal(1)
   else:
-    return "ERR:E-SH-IR-CALL-SHAPE"
+    if is_word(word_at(words, gss_a1), "U64"):
+      set gss_a1_is_lit = true
+    else:
+      if is_word(word_at(words, gss_a1), "I64"):
+        set gss_a1_is_lit = true
+      else:
+        set gss_a1_is_call = true
+      end if
+    end if
   end if
   let gss_fn = gss_a2
   let gss_arg3_call = I64.literal(1)
@@ -19736,6 +20966,100 @@ function gw_slice_subject_packed(words: List[Text], src: Bytes, name_idx: U64, s
     end if
   end if
   let gss_v1 = gss_next
+  if gss_a1_is_lit:
+    let gss_a1l_off = word_span_offset(words, src, subject_start, subject_idx, gss_a1)
+    let gss_a1l_json = fixed_literal_const_instruction(words, src, gss_a1, gss_c2, gss_a1, gss_a1l_off, gss_next)
+    if sico.text.starts_with(gss_a1l_json, "ERR:"):
+      return gss_a1l_json
+    end if
+    if U64.less_than(U64.literal(0), sico.text.length(gss_pieces)):
+      set gss_pieces = sico.text.concat(gss_pieces, ",")
+    end if
+    set gss_pieces = sico.text.concat(gss_pieces, gss_a1l_json)
+    set gss_v1 = gss_next
+    set gss_count = next_index(gss_count, gss_count)
+    set gss_next = next_index(gss_next, gss_next)
+  else:
+  if gss_a1_is_call:
+    let gss_a1c_idx = function_declaration_index(words, word_at(words, gss_a1))
+    if U64.equal(gss_a1c_idx, gss_len):
+      return "ERR:E-SH-IR-CALL-TARGET"
+    end if
+    let gss_a1c_ret = declared_return_kind(words, next_index(gss_a1c_idx, gss_len))
+    if is_word(gss_a1c_ret, "u64"):
+      let gss_a1c_ret_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+    let gss_a1c_open = next_index(gss_a1, gss_len)
+    if is_word(word_at(words, gss_a1c_open), "("):
+      let gss_a1c_open_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-SHAPE"
+    end if
+    let gss_a1c_close = matching_close(words, gss_a1c_open, gss_c2)
+    let gss_a1c_arg = next_index(gss_a1c_open, gss_len)
+    if U64.equal(next_index(gss_a1c_arg, gss_len), gss_a1c_close):
+      let gss_a1c_arity_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-SHAPE"
+    end if
+    let gss_a1c_argw = word_at(words, gss_a1c_arg)
+    let gss_a1c_va = gss_next
+    let gss_a1c_arg_param = binding_parameter_index(words, name_idx, gss_a1c_argw)
+    if U64.less_than(gss_a1c_arg_param, parameter_count):
+      set gss_a1c_va = gss_a1c_arg_param
+    else:
+      let gss_a1c_cell = local_binding_index(cell_names, gss_a1c_argw)
+      if U64.less_than(gss_a1c_cell, sico.list.length(cell_names)):
+        let gss_a1c_arg_off = word_span_offset(words, src, subject_start, subject_idx, gss_a1c_arg)
+        let gss_a1c_arg_end = gss_a1c_arg_off
+        match U64.checked_add(gss_a1c_arg_off, sico.bytes.length(sico.text.encode(gss_a1c_argw))):
+          case ok(gss_a1c_arg_after):
+            set gss_a1c_arg_end = gss_a1c_arg_after
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        if U64.less_than(U64.literal(0), sico.text.length(gss_pieces)):
+          set gss_pieces = sico.text.concat(gss_pieces, ",")
+        end if
+        set gss_pieces = sico.text.concat(gss_pieces, read_local_instruction_json(gss_next, word_at(cell_kinds, gss_a1c_cell), u64_list_at(cell_locals, gss_a1c_cell, U64.literal(0)), gss_a1c_arg_off, gss_a1c_arg_end))
+        set gss_a1c_va = gss_next
+        set gss_count = next_index(gss_count, gss_count)
+        set gss_next = next_index(gss_next, gss_next)
+      else:
+        return "ERR:E-SH-IR-CALL-ARGUMENT"
+      end if
+    end if
+    let gss_a1c_off = word_span_offset(words, src, subject_start, subject_idx, gss_a1)
+    let gss_a1c_close_off = word_span_offset(words, src, subject_start, subject_idx, gss_a1c_close)
+    let gss_a1c_end = gss_a1c_close_off
+    match U64.checked_add(gss_a1c_close_off, U64.literal(1)):
+      case ok(gss_a1c_after):
+        set gss_a1c_end = gss_a1c_after
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let gss_a1c_ordinal = function_declaration_ordinal(words, gss_a1c_idx)
+    let gss_a1c_json = "{\"result\":"
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, sico.u64.to_text(gss_next))
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, ",\"ty\":{\"kind\":\"u64\"},\"operation\":{\"op\":\"call\",\"data\":{\"function\":")
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, sico.u64.to_text(gss_a1c_ordinal))
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, ",\"arguments\":[")
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, sico.u64.to_text(gss_a1c_va))
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, "]}},\"range\":{\"start\":")
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, sico.u64.to_text(gss_a1c_off))
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, ",\"end\":")
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, sico.u64.to_text(gss_a1c_end))
+    set gss_a1c_json = sico.text.concat(gss_a1c_json, "}}")
+    if U64.less_than(U64.literal(0), sico.text.length(gss_pieces)):
+      set gss_pieces = sico.text.concat(gss_pieces, ",")
+    end if
+    set gss_pieces = sico.text.concat(gss_pieces, gss_a1c_json)
+    set gss_v1 = gss_next
+    set gss_count = next_index(gss_count, gss_count)
+    set gss_next = next_index(gss_next, gss_next)
+  else:
   let gss_a1w = word_at(words, gss_a1)
   let gss_a1_param = binding_parameter_index(words, name_idx, gss_a1w)
   if U64.less_than(gss_a1_param, parameter_count):
@@ -19763,6 +21087,8 @@ function gw_slice_subject_packed(words: List[Text], src: Bytes, name_idx: U64, s
     else:
       return "ERR:E-SH-IR-CALL-ARGUMENT"
     end if
+  end if
+  end if
   end if
   let gss_v2 = gss_next
   if I64.equal(gss_arg3_call, I64.literal(1)):
@@ -20125,6 +21451,32 @@ function match_subject_is_boolean(words: List[Text], subject_idx: U64, words_len
   return false
 end function
 
+// A single-token Bool parameter or Bool cell is a match subject in its own
+// right: its condition packs to the value itself with no instructions. It is
+// not a checked-arithmetic subject and not a comparison-call boolean match,
+// but the same `B` match-record lowering handles both once dispatched here.
+function match_subject_is_bool_value(words: List[Text], name_idx: U64, subject_idx: U64, line_end: U64, cell_names: List[Text], cell_kinds: List[Text], parameter_count: U64) returns Bool:
+  let msb_colon = next_index(subject_idx, line_end)
+  if is_word(word_at(words, msb_colon), ":"):
+    if U64.equal(next_index(msb_colon, line_end), line_end):
+      let msb_atom = word_at(words, subject_idx)
+      let msb_param = binding_parameter_index(words, name_idx, msb_atom)
+      if U64.less_than(msb_param, parameter_count):
+        if is_word(parameter_type_word(words, name_idx, msb_param), "Bool"):
+          return true
+        end if
+      end if
+      let msb_cell = local_binding_index(cell_names, msb_atom)
+      if U64.less_than(msb_cell, sico.list.length(cell_names)):
+        if is_word(word_at(cell_kinds, msb_cell), "bool"):
+          return true
+        end if
+      end if
+    end if
+  end if
+  return false
+end function
+
 function match_subject_is_record_bool_field(words: List[Text], name_idx: U64, subject_idx: U64, line_end: U64, cell_names: List[Text], cell_kinds: List[Text], parameter_count: U64) returns Bool:
   let msr_second = next_index(subject_idx, line_end)
   let msr_third = next_index(msr_second, line_end)
@@ -20438,6 +21790,9 @@ function gw_match_open_pack(words: List[Text], src: Bytes, name_idx: U64, gi: U6
                 end if
               end if
             end if
+          end if
+          if match_subject_is_bool_value(words, name_idx, gmo_subject, gmo_line, cell_names, cell_kinds, parameter_count):
+            return gw_bool_match_open_pack(words, src, name_idx, gi, gcursor, gnext, cell_names, cell_kinds, cell_locals, parameter_count, cur_instrs, cur_blk, body_end)
           end if
           if match_subject_is_boolean(words, gmo_subject, gmo_n):
             return gw_bool_match_open_pack(words, src, name_idx, gi, gcursor, gnext, cell_names, cell_kinds, cell_locals, parameter_count, cur_instrs, cur_blk, body_end)
@@ -21268,7 +22623,7 @@ function gw_stream_close_condition_packed(words: List[Text], src: Bytes, name_id
 end function
 
 function gw_condition_packed(words: List[Text], src: Bytes, name_idx: U64, cond_idx: U64, line_end: U64, cond_start: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
-  let gwc_stream_close = gw_stream_close_condition_packed(words, src, name_idx, cond_idx, line_end, cond_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
+  let gwc_stream_close = gw_condition_early_arm_packed(words, src, name_idx, cond_idx, line_end, cond_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
   if U64.less_than(U64.literal(0), sico.text.length(gwc_stream_close)):
     return gwc_stream_close
   end if
@@ -21535,16 +22890,28 @@ function gw_condition_packed(words: List[Text], src: Bytes, name_idx: U64, cond_
     return "ERR:E-SH-IR-CALL-SHAPE"
   end if
   let gcc_argument = next_index(gcc_open, gcc_close)
+  let gcc_arity = count_params(words, gcc_callee_idx)
   if is_intrinsic_path(words, gcc_argument, "bytes", "at"):
-    if U64.equal(count_params(words, gcc_callee_idx), U64.literal(1)):
+    if U64.equal(gcc_arity, U64.literal(1)):
       let gcc_arity_ok = I64.literal(1)
     else:
-      return "ERR:E-SH-IR-CALL-ARITY"
+      if U64.equal(gcc_arity, U64.literal(2)):
+        let gcc_arity_pair_ok = I64.literal(1)
+      else:
+        return "ERR:E-SH-IR-CALL-ARITY"
+      end if
     end if
     if is_word(parameter_kind_by_id(words, gcc_callee_idx, U64.literal(0)), "i64"):
       let gcc_parameter_ok = I64.literal(1)
     else:
       return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+    if U64.equal(gcc_arity, U64.literal(2)):
+      if is_word(parameter_kind_by_id(words, gcc_callee_idx, U64.literal(1)), "i64"):
+        let gcc_parameter_second_ok = I64.literal(1)
+      else:
+        return "ERR:E-SH-IR-CALL-TYPE"
+      end if
     end if
     let gcc_intrinsic_ok = I64.literal(1)
   else:
@@ -21603,6 +22970,99 @@ function gw_condition_packed(words: List[Text], src: Bytes, name_idx: U64, cond_
     return "ERR:E-SH-IR-CALL-SHAPE"
   end if
   let gcc_inner_close = matching_close(words, gcc_inner_open, gcc_close)
+  if U64.equal(gcc_arity, U64.literal(2)):
+    let gcc_pair_comma = next_index(gcc_inner_close, gcc_close)
+    if is_word(word_at(words, gcc_pair_comma), ","):
+      let gcc_pair_comma_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-ARITY"
+    end if
+    let gcc_pair_lit = next_index(gcc_pair_comma, gcc_close)
+    let gcc_pair_lit_close = next_index(next_index(next_index(next_index(next_index(gcc_pair_lit, gcc_close), gcc_close), gcc_close), gcc_close), gcc_close)
+    if U64.equal(next_index(gcc_pair_lit_close, gcc_close), gcc_close):
+      let gcc_pair_lit_tail_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-ARITY"
+    end if
+    let gcc_pair_intrinsic_start = word_span_offset(words, src, cond_start, cond_idx, gcc_argument)
+    let gcc_pair_inner_close_offset = word_span_offset(words, src, gcc_pair_intrinsic_start, gcc_argument, gcc_inner_close)
+    let gcc_pair_intrinsic_end = gcc_pair_inner_close_offset
+    match U64.checked_add(gcc_pair_inner_close_offset, U64.literal(1)):
+      case ok(gcc_pair_after_inner):
+        set gcc_pair_intrinsic_end = gcc_pair_after_inner
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let gcc_pair_inner_end = next_index(gcc_inner_close, line_end)
+    let gcc_pair_pack = gw_condition_at_pack(words, src, name_idx, gcc_argument, gcc_pair_inner_end, gcc_pair_intrinsic_start, gcc_pair_intrinsic_end, cell_names, cell_kinds, cell_locals, parameter_count, base)
+    if sico.text.starts_with(gcc_pair_pack, "ERR:"):
+      return gcc_pair_pack
+    end if
+    let gcc_pair_parts = sico.text.split_lines(gcc_pair_pack)
+    if is_word(word_at(gcc_pair_parts, U64.literal(0)), "i64"):
+      let gcc_pair_kind_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+    let gcc_pair_inner_json = word_at(gcc_pair_parts, U64.literal(3))
+    let gcc_pair_inner_value = gw_decimal_value(word_at(gcc_pair_parts, U64.literal(1)))
+    let gcc_pair_inner_count = gw_decimal_value(word_at(gcc_pair_parts, U64.literal(2)))
+    let gcc_pair_lit_id = base
+    match U64.checked_add(base, gcc_pair_inner_count):
+      case ok(gcc_pair_after_at):
+        set gcc_pair_lit_id = gcc_pair_after_at
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let gcc_pair_lit_offset = word_span_offset(words, src, cond_start, cond_idx, gcc_pair_lit)
+    let gcc_pair_lit_json = fixed_literal_const_instruction(words, src, gcc_pair_lit, gcc_close, gcc_pair_lit, gcc_pair_lit_offset, gcc_pair_lit_id)
+    if sico.text.starts_with(gcc_pair_lit_json, "ERR:"):
+      return gcc_pair_lit_json
+    end if
+    let gcc_pair_result = gcc_pair_lit_id
+    match U64.checked_add(gcc_pair_lit_id, U64.literal(1)):
+      case ok(gcc_pair_call_result):
+        set gcc_pair_result = gcc_pair_call_result
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let gcc_pair_close_offset = word_span_offset(words, src, cond_start, cond_idx, gcc_close)
+    let gcc_pair_expr_end = gcc_pair_close_offset
+    match U64.checked_add(gcc_pair_close_offset, U64.literal(1)):
+      case ok(gcc_pair_after_close):
+        set gcc_pair_expr_end = gcc_pair_after_close
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let gcc_pair_arguments = sico.text.concat("[", sico.u64.to_text(gcc_pair_inner_value))
+    set gcc_pair_arguments = sico.text.concat(gcc_pair_arguments, ",")
+    set gcc_pair_arguments = sico.text.concat(gcc_pair_arguments, sico.u64.to_text(gcc_pair_lit_id))
+    set gcc_pair_arguments = sico.text.concat(gcc_pair_arguments, "]")
+    let gcc_pair_call = call_instruction_json(gcc_pair_result, "bool", function_declaration_ordinal(words, gcc_callee_idx), gcc_pair_arguments, cond_start, gcc_pair_expr_end)
+    let gcc_pair_json = sico.text.concat(gcc_pair_inner_json, ",")
+    set gcc_pair_json = sico.text.concat(gcc_pair_json, gcc_pair_lit_json)
+    set gcc_pair_json = sico.text.concat(gcc_pair_json, ",")
+    set gcc_pair_json = sico.text.concat(gcc_pair_json, gcc_pair_call)
+    let gcc_pair_total = gcc_pair_result
+    match U64.checked_add(gcc_pair_total, U64.literal(1)):
+      case ok(gcc_pair_total_ok):
+        set gcc_pair_total = gcc_pair_total_ok
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let gcc_pair_total_count = gcc_pair_total
+    match U64.checked_sub(gcc_pair_total, base):
+      case ok(gcc_pair_span):
+        set gcc_pair_total_count = gcc_pair_span
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let __flat21 = sico.text.concat(sico.u64.to_text(gcc_pair_result), "\n")
+    set __flat21 = sico.text.concat(__flat21, sico.u64.to_text(gcc_pair_total_count))
+    set __flat21 = sico.text.concat(__flat21, "\n")
+    set __flat21 = sico.text.concat(__flat21, gcc_pair_json)
+    return __flat21
+  end if
   if U64.equal(next_index(gcc_inner_close, gcc_close), gcc_close):
     let gcc_single_argument = I64.literal(1)
   else:
@@ -21618,7 +23078,7 @@ function gw_condition_packed(words: List[Text], src: Bytes, name_idx: U64, cond_
       return "ERR:E-SH-IR-RANGE"
   end match
   let gcc_inner_end = next_index(gcc_inner_close, line_end)
-  let gcc_pack = while_bytes_at_rhs_packed(words, src, name_idx, gcc_argument, gcc_inner_end, gcc_intrinsic_start, gcc_intrinsic_end, cell_names, cell_kinds, cell_locals, parameter_count, base)
+  let gcc_pack = gw_condition_at_pack(words, src, name_idx, gcc_argument, gcc_inner_end, gcc_intrinsic_start, gcc_intrinsic_end, cell_names, cell_kinds, cell_locals, parameter_count, base)
   if sico.text.starts_with(gcc_pack, "ERR:"):
     return gcc_pack
   end if
@@ -24316,6 +25776,19 @@ function straight_environment_call_arguments_packed(words: List[Text], src: Byte
     if is_word(secap_instr, "-"):
       set secap_instr = ""
     end if
+    if is_word(word_at(words, next_index(secap_seg_start, sico.list.length(words))), "."):
+      if is_word(parameter_type_word(words, caller_name_idx, binding_parameter_index(words, caller_name_idx, word_at(words, secap_seg_start))), "ScriptInput"):
+        let secap_proj_pack = gw_chain_field_argument_packed(words, src, caller_name_idx, secap_seg_start, secap_seg_end, anchor_offset, anchor_offset, parameter_count, secap_next)
+        if sico.text.starts_with(secap_proj_pack, "ERR:"):
+          return secap_proj_pack
+        end if
+        let secap_proj_parts = sico.text.split_lines(secap_proj_pack)
+        set secap_value = secap_next
+        set secap_kind = word_at(secap_proj_parts, U64.literal(2))
+        set secap_operand_count = U64.literal(1)
+        set secap_instr = word_at(secap_proj_parts, U64.literal(3))
+      end if
+    end if
     if is_word(secap_kind, parameter_kind_by_id(words, callee_name_idx, secap_position)):
       let secap_kind_ok = I64.literal(1)
     else:
@@ -25878,6 +27351,56 @@ function nested_intrinsic_return_ir(words: List[Text], src: Bytes, name_idx: U64
   set out = sico.text.concat(out, sico.u64.to_text(nir_fn_end))
   set out = sico.text.concat(out, "}}")
   return out
+end function
+
+// True when the `match` at `match_idx` is `match sico.list.get...(...)` — the
+// only subject shape the whole-function list lowering below claims.
+//
+// The dispatch in `scalar_ir` used to key on the `sico` receiver alone, so a
+// lone `match sico.bytes.slice(...)` in a function body was handed to the list
+// lowering, which then reported `CALL-TARGET` (or `MATCH-SHAPE`, depending on
+// where its token arithmetic happened to land) for a subject it never claimed.
+// Classifying by operation keeps the fall-through to the general path honest.
+function list_get_match_subject_present(words: List[Text], match_idx: U64) returns Bool:
+  let n = sico.list.length(words)
+  let lgmsp_receiver = next_index(match_idx, n)
+  let lgmsp_dot1 = next_index(lgmsp_receiver, n)
+  let lgmsp_list_seg = next_index(lgmsp_dot1, n)
+  let lgmsp_dot2 = next_index(lgmsp_list_seg, n)
+  let lgmsp_get_seg = next_index(lgmsp_dot2, n)
+  let lgmsp_open = next_index(lgmsp_get_seg, n)
+  if is_word(word_at(words, lgmsp_receiver), "sico"):
+    let lgmsp_receiver_ok = true
+  else:
+    return false
+  end if
+  if is_word(word_at(words, lgmsp_dot1), "."):
+    let lgmsp_dot1_ok = true
+  else:
+    return false
+  end if
+  if is_word(word_at(words, lgmsp_list_seg), "list"):
+    let lgmsp_list_ok = true
+  else:
+    return false
+  end if
+  if is_word(word_at(words, lgmsp_dot2), "."):
+    let lgmsp_dot2_ok = true
+  else:
+    return false
+  end if
+  if is_word(word_at(words, lgmsp_get_seg), "get"):
+    let lgmsp_get_ok = true
+  else:
+    return false
+  end if
+  if is_word(word_at(words, lgmsp_open), "("):
+    return true
+  end if
+  if is_word(word_at(words, lgmsp_open), "["):
+    return true
+  end if
+  return false
 end function
 
 function list_get_match_ir(words: List[Text], src: Bytes, name_idx: U64, body_from: U64, body_end: U64, fn_start: U64, function_ordinal: U64, return_kind: Text, parameter_count: U64) returns Text:
@@ -29437,6 +30960,12 @@ function scalar_ir(words: List[Text], src: Bytes) returns Text:
         end if
         let guard_chain_json = fixed_guard_chain_ir(words, src, name_idx, fn_start, function_ordinal)
         if sico.text.starts_with(guard_chain_json, "SKIP"):
+          set guard_chain_json = guard_chain_function_ir(words, src, name_idx, body_from, body_end_word, fn_start, function_ordinal, return_type_kind, parameter_count)
+          if U64.equal(sico.text.length(guard_chain_json), U64.literal(0)):
+            set guard_chain_json = "SKIP:NO-GUARD-CHAIN"
+          end if
+        end if
+        if sico.text.starts_with(guard_chain_json, "SKIP"):
           let no_guard_chain = I64.literal(1)
         else:
           if sico.text.starts_with(guard_chain_json, "ERR:"):
@@ -29725,7 +31254,9 @@ function scalar_ir(words: List[Text], src: Bytes) returns Text:
           if U64.less_than(lgm_route_probe, body_end_word):
             let lgm_subject = word_at(words, next_index(lgm_route_probe, n))
             if is_word(lgm_subject, "sico"):
-              set lgm_match_json = list_get_match_ir(words, src, name_idx, body_from, body_end_word, fn_start, function_ordinal, return_type_kind, parameter_count)
+              if list_get_match_subject_present(words, lgm_route_probe):
+                set lgm_match_json = list_get_match_ir(words, src, name_idx, body_from, body_end_word, fn_start, function_ordinal, return_type_kind, parameter_count)
+              end if
             else:
               let lgm_subject_id = binding_parameter_index(words, name_idx, lgm_subject)
               if U64.less_than(lgm_subject_id, parameter_count):
@@ -29744,6 +31275,7 @@ function scalar_ir(words: List[Text], src: Bytes) returns Text:
           if sico.text.starts_with(lgm_match_json, "ERR:"):
             return lgm_match_json
           end if
+          if U64.less_than(U64.literal(0), sico.text.length(lgm_match_json)):
           set function_chunks = sico.arena.push_chunk(function_chunks, lgm_match_json)
           let checked_match_end_function_offset = gw_find_code_text(src, "end function", fn_start)
           let checked_match_fn_end = fn_start
@@ -29760,6 +31292,7 @@ function scalar_ir(words: List[Text], src: Bytes) returns Text:
           set i = body_end_word
           set prev = "function"
           continue
+          end if
         end if
         let nested_intrinsic_json = nested_intrinsic_return_ir(words, src, name_idx, body_from, body_end_word, fn_start, function_ordinal, parameter_count)
         if is_word(nested_intrinsic_json, "SKIP"):
@@ -31376,4 +32909,714 @@ function lex_words(src: Bytes) returns List[Text]:
     end match
   end if
   return words
+end function
+
+function gw_condition_early_arm_packed(words: List[Text], src: Bytes, name_idx: U64, cond_idx: U64, line_end: U64, cond_start: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
+  let gea_stream = gw_stream_close_condition_packed(words, src, name_idx, cond_idx, line_end, cond_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
+  if U64.less_than(U64.literal(0), sico.text.length(gea_stream)):
+    return gea_stream
+  end if
+  if is_intrinsic_path(words, cond_idx, "bytes", "equal"):
+    if gw_bytes_equal_starts_with_encode(words, cond_idx):
+      return gw_bytes_equal_encode_first_packed(words, src, name_idx, cond_idx, line_end, cond_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
+    end if
+    if gw_bytes_equal_atom_pair_present(words, cond_idx):
+      return gw_bytes_equal_value_pair_packed(words, src, name_idx, cond_idx, line_end, cond_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
+    end if
+    return gw_bytes_equal_condition_packed(words, src, name_idx, cond_idx, line_end, cond_start, cell_names, cell_kinds, cell_locals, parameter_count, base)
+  end if
+  return ""
+end function
+
+// STEP-0702: one `sico.text.encode(<atom>)` operand of a `sico.bytes.equal`
+// guard condition, packed as `count \n value \n pieces`. The pack's `value` is
+// the *argument* id; the caller places the encode call itself at
+// `id_base + count`, so two operands can be laid out back to back.
+// Only a `Text` parameter or a `Text` cell is accepted as the argument: a
+// nested call keeps the typed CALL-ARGUMENT refusal instead of guessing.
+function gw_encode_operand_packed(words: List[Text], src: Bytes, name_idx: U64, cond_start: U64, cond_idx: U64, call_idx: U64, call_close: U64, id_base: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64) returns Text:
+  let gop_n = sico.list.length(words)
+  let gop_src_len = sico.bytes.length(src)
+  let gop_open = next_index(next_index(next_index(next_index(next_index(call_idx, gop_n), gop_n), gop_n), gop_n), gop_n)
+  if is_word(word_at(words, gop_open), "("):
+    let gop_open_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gop_arg = next_index(gop_open, gop_n)
+  if U64.equal(next_index(gop_arg, gop_n), call_close):
+    let gop_arity_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-ARITY"
+  end if
+  let gop_atom = word_at(words, gop_arg)
+  let gop_count = U64.literal(0)
+  let gop_value = id_base
+  let gop_pieces = "-"
+  let gop_param = binding_parameter_index(words, name_idx, gop_atom)
+  if U64.less_than(gop_param, parameter_count):
+    if is_word(binding_parameter_kind(words, name_idx, gop_atom), "string"):
+      set gop_value = gop_param
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+  else:
+    let gop_cell = local_binding_index(cell_names, gop_atom)
+    if U64.less_than(gop_cell, sico.list.length(cell_names)):
+      if is_word(word_at(cell_kinds, gop_cell), "string"):
+        let gop_start = word_span_offset(words, src, cond_start, cond_idx, gop_arg)
+        let gop_end = gop_start
+        match U64.checked_add(gop_start, sico.bytes.length(sico.text.encode(gop_atom))):
+          case ok(gop_after_atom):
+            set gop_end = gop_after_atom
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        set gop_pieces = read_local_instruction_json(id_base, "string", u64_list_at(cell_locals, gop_cell, U64.literal(0)), gop_start, gop_end)
+        set gop_count = U64.literal(1)
+        set gop_value = id_base
+      else:
+        return "ERR:E-SH-IR-CALL-TYPE"
+      end if
+    else:
+      return "ERR:E-SH-IR-CALL-ARGUMENT"
+    end if
+  end if
+  let gop_out = sico.text.concat(sico.u64.to_text(gop_count), "\n")
+  set gop_out = sico.text.concat(gop_out, sico.u64.to_text(gop_value))
+  set gop_out = sico.text.concat(gop_out, "\n")
+  set gop_out = sico.text.concat(gop_out, gop_pieces)
+  return gop_out
+end function
+
+// STEP-0702: the mirrored operand order of the same guard condition --
+// `sico.bytes.equal(sico.text.encode(x), y)` and
+// `sico.bytes.equal(sico.text.encode(x), sico.text.encode(y))`.
+// `gw_bytes_equal_condition_packed` requires the *left* operand to be a
+// `Bytes` parameter and the right one to be the encode call, so
+// `cgj_ident_text` (`sico.bytes.equal(sico.text.encode(cgjit_text), …)`, both
+// operands locals) stopped at CALL-SHAPE. Either operand may be an atom
+// (`Bytes`/`Text` parameter or cell) or a `sico.text.encode` call; the right
+// one may also be a `Bytes` cell, which costs one `read_local`.
+function gw_bytes_equal_encode_first_packed(words: List[Text], src: Bytes, name_idx: U64, cond_idx: U64, line_end: U64, cond_start: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
+  let gbef_n = sico.list.length(words)
+  let gbef_src_len = sico.bytes.length(src)
+  let gbef_open = next_index(next_index(next_index(next_index(next_index(cond_idx, gbef_n), gbef_n), gbef_n), gbef_n), gbef_n)
+  if is_word(word_at(words, gbef_open), "("):
+    let gbef_open_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbef_close = matching_close(words, gbef_open, line_end)
+  let gbef_left = next_index(gbef_open, gbef_n)
+  let gbef_left_open = next_index(next_index(next_index(next_index(next_index(gbef_left, gbef_n), gbef_n), gbef_n), gbef_n), gbef_n)
+  let gbef_left_close = matching_close(words, gbef_left_open, gbef_close)
+  let gbef_comma = next_index(gbef_left_close, gbef_n)
+  if is_word(word_at(words, gbef_comma), ","):
+    let gbef_comma_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbef_right = next_index(gbef_comma, gbef_n)
+  let gbef_right_close = gbef_right
+  let gbef_right_is_encode = false
+  if is_intrinsic_path(words, gbef_right, "text", "encode"):
+    set gbef_right_is_encode = true
+    let gbef_right_open = next_index(next_index(next_index(next_index(next_index(gbef_right, gbef_n), gbef_n), gbef_n), gbef_n), gbef_n)
+    set gbef_right_close = matching_close(words, gbef_right_open, gbef_close)
+  end if
+  if U64.equal(next_index(gbef_right_close, gbef_n), gbef_close):
+    let gbef_arity_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-ARITY"
+  end if
+  let gbef_left_pack = gw_encode_operand_packed(words, src, name_idx, cond_start, cond_idx, gbef_left, gbef_left_close, base, cell_names, cell_kinds, cell_locals, parameter_count)
+  if sico.text.starts_with(gbef_left_pack, "ERR:"):
+    return gbef_left_pack
+  end if
+  let gbef_left_parts = sico.text.split_lines(gbef_left_pack)
+  let gbef_left_count = gw_decimal_value(word_at(gbef_left_parts, U64.literal(0)))
+  let gbef_left_value = gw_decimal_value(word_at(gbef_left_parts, U64.literal(1)))
+  let gbef_pieces = word_at(gbef_left_parts, U64.literal(2))
+  if is_word(gbef_pieces, "-"):
+    set gbef_pieces = ""
+  end if
+  let gbef_encode_id = base
+  match U64.checked_add(base, gbef_left_count):
+    case ok(gbef_after_left):
+      set gbef_encode_id = gbef_after_left
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbef_cursor = next_index(gbef_encode_id, gbef_encode_id)
+  if U64.equal(gbef_encode_id, gbef_cursor):
+    return "ERR:E-SH-IR-RANGE"
+  end if
+  let gbef_left_start = word_span_offset(words, src, cond_start, cond_idx, gbef_left)
+  let gbef_left_close_offset = word_span_offset(words, src, cond_start, cond_idx, gbef_left_close)
+  let gbef_left_end = next_index(gbef_left_close_offset, gbef_src_len)
+  if U64.less_than(U64.literal(0), sico.text.length(gbef_pieces)):
+    set gbef_pieces = sico.text.concat(gbef_pieces, ",")
+  end if
+  let gbef_left_args = sico.text.concat("[", sico.u64.to_text(gbef_left_value))
+  set gbef_left_args = sico.text.concat(gbef_left_args, "]")
+  set gbef_pieces = sico.text.concat(gbef_pieces, intrinsic_instruction_json(gbef_encode_id, "bytes", "sico.text.encode", gbef_left_args, gbef_left_start, gbef_left_end))
+  let gbef_right_count = U64.literal(0)
+  let gbef_right_value = gbef_right
+  if gbef_right_is_encode:
+    let gbef_right_pack = gw_encode_operand_packed(words, src, name_idx, cond_start, cond_idx, gbef_right, gbef_right_close, gbef_cursor, cell_names, cell_kinds, cell_locals, parameter_count)
+    if sico.text.starts_with(gbef_right_pack, "ERR:"):
+      return gbef_right_pack
+    end if
+    let gbef_right_parts = sico.text.split_lines(gbef_right_pack)
+    let gbef_right_inner_count = gw_decimal_value(word_at(gbef_right_parts, U64.literal(0)))
+    let gbef_right_inner_value = gw_decimal_value(word_at(gbef_right_parts, U64.literal(1)))
+    let gbef_right_inner_pieces = word_at(gbef_right_parts, U64.literal(2))
+    let gbef_right_encode_id = gbef_cursor
+    match U64.checked_add(gbef_cursor, gbef_right_inner_count):
+      case ok(gbef_after_right_arg):
+        set gbef_right_encode_id = gbef_after_right_arg
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    if U64.less_than(U64.literal(0), sico.text.length(gbef_right_inner_pieces)):
+      if is_word(gbef_right_inner_pieces, "-"):
+        let gbef_right_no_pieces = I64.literal(1)
+      else:
+        set gbef_pieces = sico.text.concat(gbef_pieces, ",")
+        set gbef_pieces = sico.text.concat(gbef_pieces, gbef_right_inner_pieces)
+      end if
+    end if
+    let gbef_right_start = word_span_offset(words, src, cond_start, cond_idx, gbef_right)
+    let gbef_right_close_offset = word_span_offset(words, src, cond_start, cond_idx, gbef_right_close)
+    let gbef_right_end = next_index(gbef_right_close_offset, gbef_src_len)
+    let gbef_right_args = sico.text.concat("[", sico.u64.to_text(gbef_right_inner_value))
+    set gbef_right_args = sico.text.concat(gbef_right_args, "]")
+    set gbef_pieces = sico.text.concat(gbef_pieces, ",")
+    set gbef_pieces = sico.text.concat(gbef_pieces, intrinsic_instruction_json(gbef_right_encode_id, "bytes", "sico.text.encode", gbef_right_args, gbef_right_start, gbef_right_end))
+    set gbef_right_count = next_index(gbef_right_inner_count, gbef_right_inner_count)
+    set gbef_right_value = gbef_right_encode_id
+  else:
+    let gbef_right_atom = word_at(words, gbef_right)
+    let gbef_right_param = binding_parameter_index(words, name_idx, gbef_right_atom)
+    if U64.less_than(gbef_right_param, parameter_count):
+      if is_word(binding_parameter_kind(words, name_idx, gbef_right_atom), "bytes"):
+        set gbef_right_value = gbef_right_param
+      else:
+        return "ERR:E-SH-IR-CALL-TYPE"
+      end if
+    else:
+      let gbef_right_cell = local_binding_index(cell_names, gbef_right_atom)
+      if U64.less_than(gbef_right_cell, sico.list.length(cell_names)):
+        if is_word(word_at(cell_kinds, gbef_right_cell), "bytes"):
+          let gbef_rcell_start = word_span_offset(words, src, cond_start, cond_idx, gbef_right)
+          let gbef_rcell_end = gbef_rcell_start
+          match U64.checked_add(gbef_rcell_start, sico.bytes.length(sico.text.encode(gbef_right_atom))):
+            case ok(gbef_rcell_after):
+              set gbef_rcell_end = gbef_rcell_after
+            case error(_):
+              return "ERR:E-SH-IR-RANGE"
+          end match
+          set gbef_pieces = sico.text.concat(gbef_pieces, ",")
+          set gbef_pieces = sico.text.concat(gbef_pieces, read_local_instruction_json(gbef_cursor, "bytes", u64_list_at(cell_locals, gbef_right_cell, U64.literal(0)), gbef_rcell_start, gbef_rcell_end))
+          set gbef_right_count = U64.literal(1)
+          set gbef_right_value = gbef_cursor
+        else:
+          return "ERR:E-SH-IR-CALL-TYPE"
+        end if
+      else:
+        return "ERR:E-SH-IR-CALL-ARGUMENT"
+      end if
+    end if
+  end if
+  let gbef_equal_id = gbef_cursor
+  match U64.checked_add(gbef_cursor, gbef_right_count):
+    case ok(gbef_after_right):
+      set gbef_equal_id = gbef_after_right
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbef_total = gbef_equal_id
+  match U64.checked_add(gbef_equal_id, U64.literal(1)):
+    case ok(gbef_total_next):
+      set gbef_total = gbef_total_next
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbef_total_count = gbef_total
+  match U64.checked_sub(gbef_total, base):
+    case ok(gbef_total_span):
+      set gbef_total_count = gbef_total_span
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbef_close_offset = word_span_offset(words, src, cond_start, cond_idx, gbef_close)
+  let gbef_cond_end = next_index(gbef_close_offset, gbef_src_len)
+  let gbef_equal_args = sico.text.concat("[", sico.u64.to_text(gbef_encode_id))
+  set gbef_equal_args = sico.text.concat(gbef_equal_args, ",")
+  set gbef_equal_args = sico.text.concat(gbef_equal_args, sico.u64.to_text(gbef_right_value))
+  set gbef_equal_args = sico.text.concat(gbef_equal_args, "]")
+  set gbef_pieces = sico.text.concat(gbef_pieces, ",")
+  set gbef_pieces = sico.text.concat(gbef_pieces, intrinsic_instruction_json(gbef_equal_id, "bool", "sico.bytes.equal", gbef_equal_args, cond_start, gbef_cond_end))
+  let gbef_out = sico.text.concat(sico.u64.to_text(gbef_equal_id), "\n")
+  set gbef_out = sico.text.concat(gbef_out, sico.u64.to_text(gbef_total_count))
+  set gbef_out = sico.text.concat(gbef_out, "\n")
+  set gbef_out = sico.text.concat(gbef_out, gbef_pieces)
+  return gbef_out
+end function
+
+// `sico.bytes.equal(<atom>, <atom>)` with neither operand an encode call:
+// `cgj_member` (codegen.sico:1224) compares the slice it just matched against
+// the key bytes it encoded earlier, so both sides are plain `Bytes` values.
+// `gw_bytes_equal_condition_packed` only accepts the encode form on the right
+// and `gw_bytes_equal_encode_first_packed` only the encode form on the left,
+// so this shape used to stop at CALL-TARGET.
+//
+// Each operand is a `Bytes` parameter (its id, no instruction) or a `Bytes`
+// cell (one `read_local` whose range covers the whole atom). Anything else
+// keeps the typed refusal: CALL-TYPE for a non-`Bytes` binding, CALL-ARGUMENT
+// for a name that is neither parameter nor cell.
+function gw_bytes_equal_value_pair_packed(words: List[Text], src: Bytes, name_idx: U64, cond_idx: U64, line_end: U64, cond_start: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
+  let gbev_n = sico.list.length(words)
+  let gbev_src_len = sico.bytes.length(src)
+  let gbev_open = next_index(next_index(next_index(next_index(next_index(cond_idx, gbev_n), gbev_n), gbev_n), gbev_n), gbev_n)
+  if is_word(word_at(words, gbev_open), "("):
+    let gbev_open_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbev_close = matching_close(words, gbev_open, line_end)
+  let gbev_left = next_index(gbev_open, gbev_n)
+  let gbev_comma = next_index(gbev_left, gbev_n)
+  if is_word(word_at(words, gbev_comma), ","):
+    let gbev_comma_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbev_right = next_index(gbev_comma, gbev_n)
+  if U64.equal(next_index(gbev_right, gbev_n), gbev_close):
+    let gbev_arity_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbev_pieces = ""
+  let gbev_count = U64.literal(0)
+  let gbev_cursor = base
+  let gbev_left_atom = word_at(words, gbev_left)
+  let gbev_left_value = gbev_cursor
+  let gbev_left_param = binding_parameter_index(words, name_idx, gbev_left_atom)
+  if U64.less_than(gbev_left_param, parameter_count):
+    if is_word(binding_parameter_kind(words, name_idx, gbev_left_atom), "bytes"):
+      set gbev_left_value = gbev_left_param
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+  else:
+    let gbev_left_cell = local_binding_index(cell_names, gbev_left_atom)
+    if U64.less_than(gbev_left_cell, sico.list.length(cell_names)):
+      if is_word(word_at(cell_kinds, gbev_left_cell), "bytes"):
+        let gbev_left_start = word_span_offset(words, src, cond_start, cond_idx, gbev_left)
+        let gbev_left_end = gbev_left_start
+        match U64.checked_add(gbev_left_start, sico.bytes.length(sico.text.encode(gbev_left_atom))):
+          case ok(gbev_left_after):
+            set gbev_left_end = gbev_left_after
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        set gbev_pieces = sico.text.concat(gbev_pieces, read_local_instruction_json(gbev_cursor, "bytes", u64_list_at(cell_locals, gbev_left_cell, U64.literal(0)), gbev_left_start, gbev_left_end))
+        set gbev_left_value = gbev_cursor
+        set gbev_count = next_index(gbev_count, gbev_count)
+        set gbev_cursor = next_index(gbev_cursor, gbev_cursor)
+      else:
+        return "ERR:E-SH-IR-CALL-TYPE"
+      end if
+    else:
+      return "ERR:E-SH-IR-CALL-ARGUMENT"
+    end if
+  end if
+  let gbev_right_atom = word_at(words, gbev_right)
+  let gbev_right_value = gbev_cursor
+  let gbev_right_param = binding_parameter_index(words, name_idx, gbev_right_atom)
+  if U64.less_than(gbev_right_param, parameter_count):
+    if is_word(binding_parameter_kind(words, name_idx, gbev_right_atom), "bytes"):
+      set gbev_right_value = gbev_right_param
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+  else:
+    let gbev_right_cell = local_binding_index(cell_names, gbev_right_atom)
+    if U64.less_than(gbev_right_cell, sico.list.length(cell_names)):
+      if is_word(word_at(cell_kinds, gbev_right_cell), "bytes"):
+        let gbev_right_start = word_span_offset(words, src, cond_start, cond_idx, gbev_right)
+        let gbev_right_end = gbev_right_start
+        match U64.checked_add(gbev_right_start, sico.bytes.length(sico.text.encode(gbev_right_atom))):
+          case ok(gbev_right_after):
+            set gbev_right_end = gbev_right_after
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        if U64.less_than(U64.literal(0), sico.text.length(gbev_pieces)):
+          set gbev_pieces = sico.text.concat(gbev_pieces, ",")
+        end if
+        set gbev_pieces = sico.text.concat(gbev_pieces, read_local_instruction_json(gbev_cursor, "bytes", u64_list_at(cell_locals, gbev_right_cell, U64.literal(0)), gbev_right_start, gbev_right_end))
+        set gbev_right_value = gbev_cursor
+        set gbev_count = next_index(gbev_count, gbev_count)
+        set gbev_cursor = next_index(gbev_cursor, gbev_cursor)
+      else:
+        return "ERR:E-SH-IR-CALL-TYPE"
+      end if
+    else:
+      return "ERR:E-SH-IR-CALL-ARGUMENT"
+    end if
+  end if
+  let gbev_equal_id = gbev_cursor
+  let gbev_total = gbev_equal_id
+  match U64.checked_add(gbev_equal_id, U64.literal(1)):
+    case ok(gbev_total_next):
+      set gbev_total = gbev_total_next
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbev_total_count = gbev_total
+  match U64.checked_sub(gbev_total, base):
+    case ok(gbev_total_span):
+      set gbev_total_count = gbev_total_span
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbev_close_offset = word_span_offset(words, src, cond_start, cond_idx, gbev_close)
+  let gbev_cond_end = next_index(gbev_close_offset, gbev_src_len)
+  let gbev_equal_args = sico.text.concat("[", sico.u64.to_text(gbev_left_value))
+  set gbev_equal_args = sico.text.concat(gbev_equal_args, ",")
+  set gbev_equal_args = sico.text.concat(gbev_equal_args, sico.u64.to_text(gbev_right_value))
+  set gbev_equal_args = sico.text.concat(gbev_equal_args, "]")
+  if U64.less_than(U64.literal(0), sico.text.length(gbev_pieces)):
+    set gbev_pieces = sico.text.concat(gbev_pieces, ",")
+  end if
+  set gbev_pieces = sico.text.concat(gbev_pieces, intrinsic_instruction_json(gbev_equal_id, "bool", "sico.bytes.equal", gbev_equal_args, cond_start, gbev_cond_end))
+  let gbev_out = sico.text.concat(sico.u64.to_text(gbev_equal_id), "\n")
+  set gbev_out = sico.text.concat(gbev_out, sico.u64.to_text(gbev_count))
+  set gbev_out = sico.text.concat(gbev_out, "\n")
+  set gbev_out = sico.text.concat(gbev_out, gbev_pieces)
+  return gbev_out
+end function
+
+// True when both `sico.bytes.equal` operands are single tokens — the shape
+// `gw_bytes_equal_value_pair_packed` claims. Kept separate from that packer so
+// the dispatch can stay a list of shape predicates, as with the encode-first
+// one above.
+function gw_bytes_equal_atom_pair_present(words: List[Text], cond_idx: U64) returns Bool:
+  let gbeap_n = sico.list.length(words)
+  let gbeap_open = next_index(next_index(next_index(next_index(next_index(cond_idx, gbeap_n), gbeap_n), gbeap_n), gbeap_n), gbeap_n)
+  let gbeap_present = false
+  if is_word(word_at(words, gbeap_open), "("):
+    let gbeap_left = next_index(gbeap_open, gbeap_n)
+    let gbeap_comma = next_index(gbeap_left, gbeap_n)
+    if is_word(word_at(words, gbeap_comma), ","):
+      let gbeap_right = next_index(gbeap_comma, gbeap_n)
+      let gbeap_close = next_index(gbeap_right, gbeap_n)
+      if is_word(word_at(words, gbeap_close), ")"):
+        set gbeap_present = true
+      end if
+    end if
+  end if
+  return gbeap_present
+end function
+
+// `sico.bytes.equal(` with `sico.text.encode(` as its first argument.
+function gw_bytes_equal_starts_with_encode(words: List[Text], cond_idx: U64) returns Bool:
+  let gbse_n = sico.list.length(words)
+  let gbse_open = next_index(next_index(next_index(next_index(next_index(cond_idx, gbse_n), gbse_n), gbse_n), gbse_n), gbse_n)
+  let gbse_left = next_index(gbse_open, gbse_n)
+  return is_intrinsic_path(words, gbse_left, "text", "encode")
+end function
+
+function gw_bytes_equal_condition_packed(words: List[Text], src: Bytes, name_idx: U64, cond_idx: U64, line_end: U64, cond_start: U64, cell_names: List[Text], cell_kinds: List[Text], cell_locals: List[U64], parameter_count: U64, base: U64) returns Text:
+  let gbe_n = sico.list.length(words)
+  let gbe_src_len = sico.bytes.length(src)
+  let gbe_open = next_index(next_index(next_index(next_index(next_index(cond_idx, gbe_n), gbe_n), gbe_n), gbe_n), gbe_n)
+  if is_word(word_at(words, gbe_open), "("):
+    let gbe_open_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbe_close = matching_close(words, gbe_open, line_end)
+  let gbe_left = next_index(gbe_open, gbe_n)
+  if is_word(word_at(words, next_index(gbe_left, gbe_n)), ","):
+    let gbe_comma_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbe_right = next_index(gbe_left, gbe_n)
+  set gbe_right = next_index(gbe_right, gbe_n)
+  if is_intrinsic_path(words, gbe_right, "text", "encode"):
+    let gbe_right_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-TARGET"
+  end if
+  let gbe_right_open = next_index(next_index(next_index(next_index(next_index(gbe_right, gbe_n), gbe_n), gbe_n), gbe_n), gbe_n)
+  if is_word(word_at(words, gbe_right_open), "("):
+    let gbe_right_open_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-SHAPE"
+  end if
+  let gbe_right_close = matching_close(words, gbe_right_open, gbe_close)
+  let gbe_arg = next_index(gbe_right_open, gbe_n)
+  let gbe_arg_open = next_index(gbe_arg, gbe_n)
+  let gbe_is_user_call = false
+  if is_word(word_at(words, gbe_arg_open), "("):
+    set gbe_is_user_call = true
+  end if
+  let gbe_arg_close = gbe_arg
+  if gbe_is_user_call:
+    set gbe_arg_close = matching_close(words, gbe_arg_open, gbe_right_close)
+  end if
+  if U64.equal(next_index(gbe_arg_close, gbe_n), gbe_right_close):
+    let gbe_right_arity_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-ARITY"
+  end if
+  if U64.equal(next_index(gbe_right_close, gbe_n), gbe_close):
+    let gbe_outer_arity_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-ARITY"
+  end if
+  let gbe_left_value = base
+  let gbe_left_count = U64.literal(0)
+  let gbe_left_json = ""
+  let gbe_left_param = binding_parameter_index(words, name_idx, word_at(words, gbe_left))
+  if U64.less_than(gbe_left_param, parameter_count):
+    if is_word(binding_parameter_kind(words, name_idx, word_at(words, gbe_left)), "bytes"):
+      let gbe_left_kind_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+    set gbe_left_value = gbe_left_param
+  else:
+    let gbe_left_cell = local_binding_index(cell_names, word_at(words, gbe_left))
+    if U64.less_than(gbe_left_cell, sico.list.length(cell_names)):
+      if is_word(word_at(cell_kinds, gbe_left_cell), "bytes"):
+        let gbe_left_start_offset = word_span_offset(words, src, cond_start, cond_idx, gbe_left)
+        let gbe_left_end_offset = gbe_left_start_offset
+        match U64.checked_add(gbe_left_start_offset, sico.bytes.length(sico.text.encode(word_at(words, gbe_left)))):
+          case ok(gbe_after_left):
+            set gbe_left_end_offset = gbe_after_left
+          case error(_):
+            return "ERR:E-SH-IR-RANGE"
+        end match
+        set gbe_left_json = read_local_instruction_json(base, "bytes", u64_list_at(cell_locals, gbe_left_cell, U64.literal(0)), gbe_left_start_offset, gbe_left_end_offset)
+        set gbe_left_count = U64.literal(1)
+        set gbe_left_value = base
+      else:
+        return "ERR:E-SH-IR-CALL-TYPE"
+      end if
+    else:
+      return "ERR:E-SH-IR-CALL-ARGUMENT"
+    end if
+  end if
+  let gbe_right_start_offset = word_span_offset(words, src, cond_start, cond_idx, gbe_right)
+  let gbe_right_close_offset = word_span_offset(words, src, cond_start, cond_idx, gbe_right_close)
+  let gbe_right_end_offset = next_index(gbe_right_close_offset, gbe_src_len)
+  let gbe_nested_count = U64.literal(0)
+  let gbe_nested_value = U64.literal(0)
+  let gbe_nested_pieces = ""
+  let gbe_nested_base = base
+  match U64.checked_add(gbe_nested_base, gbe_left_count):
+    case ok(gbe_after_left_nested):
+      set gbe_nested_base = gbe_after_left_nested
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  if gbe_is_user_call:
+    let gbe_nested = nested_text_call_packed(words, src, name_idx, gbe_right_start_offset, gbe_right, gbe_arg, gbe_right_close, parameter_count, gbe_nested_base, "string", cell_names, cell_kinds, cell_locals)
+    if sico.text.starts_with(gbe_nested, "ERR:"):
+      return gbe_nested
+    end if
+    if U64.equal(sico.text.length(gbe_nested), U64.literal(0)):
+      return "ERR:E-SH-IR-CALL-TARGET"
+    end if
+    let gbe_parts = sico.text.split_lines(gbe_nested)
+    if is_word(word_at(gbe_parts, U64.literal(2)), "string"):
+      let gbe_nested_kind_ok = I64.literal(1)
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+    set gbe_nested_count = gw_decimal_value(word_at(gbe_parts, U64.literal(0)))
+    set gbe_nested_value = gw_decimal_value(word_at(gbe_parts, U64.literal(1)))
+    set gbe_nested_pieces = word_at(gbe_parts, U64.literal(3))
+  else:
+    if is_string_token(word_at(words, gbe_arg)):
+      let gbe_lit_start_offset = word_span_offset(words, src, cond_start, cond_idx, gbe_arg)
+      let gbe_lit_end_offset = gbe_lit_start_offset
+      match U64.checked_add(gbe_lit_start_offset, sico.bytes.length(sico.text.encode(word_at(words, gbe_arg)))):
+        case ok(gbe_after_arg):
+          set gbe_lit_end_offset = gbe_after_arg
+        case error(_):
+          return "ERR:E-SH-IR-RANGE"
+      end match
+      set gbe_nested_pieces = scalar_const_instruction_json(gbe_nested_base, "string", json_string_token(word_at(words, gbe_arg)), gbe_lit_start_offset, gbe_lit_end_offset)
+      set gbe_nested_count = U64.literal(1)
+      set gbe_nested_value = gbe_nested_base
+    else:
+      let gbe_arg_param = binding_parameter_index(words, name_idx, word_at(words, gbe_arg))
+      if U64.less_than(gbe_arg_param, parameter_count):
+        if is_word(binding_parameter_kind(words, name_idx, word_at(words, gbe_arg)), "string"):
+          set gbe_nested_value = gbe_arg_param
+        else:
+          return "ERR:E-SH-IR-CALL-TYPE"
+        end if
+      else:
+        let gbe_arg_cell = local_binding_index(cell_names, word_at(words, gbe_arg))
+        if U64.less_than(gbe_arg_cell, sico.list.length(cell_names)):
+          if is_word(word_at(cell_kinds, gbe_arg_cell), "string"):
+            let gbe_arg_start_offset = word_span_offset(words, src, cond_start, cond_idx, gbe_arg)
+            let gbe_arg_end_offset = next_index(gbe_arg_start_offset, gbe_src_len)
+            set gbe_nested_pieces = read_local_instruction_json(gbe_nested_base, "string", u64_list_at(cell_locals, gbe_arg_cell, U64.literal(0)), gbe_arg_start_offset, gbe_arg_end_offset)
+            set gbe_nested_count = U64.literal(1)
+            set gbe_nested_value = gbe_nested_base
+          else:
+            return "ERR:E-SH-IR-CALL-TYPE"
+          end if
+        else:
+          return "ERR:E-SH-IR-CALL-ARGUMENT"
+        end if
+      end if
+    end if
+  end if
+  let gbe_encode_id = base
+  match U64.checked_add(gbe_encode_id, gbe_left_count):
+    case ok(gbe_after_left):
+      set gbe_encode_id = gbe_after_left
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbe_remaining = gbe_nested_count
+  while U64.less_than(U64.literal(0), gbe_remaining):
+    let gbe_before_encode = gbe_encode_id
+    set gbe_encode_id = next_index(gbe_encode_id, gbe_encode_id)
+    if U64.equal(gbe_before_encode, gbe_encode_id):
+      return "ERR:E-SH-IR-RANGE"
+    end if
+    match U64.checked_sub(gbe_remaining, U64.literal(1)):
+      case ok(gbe_remaining_next):
+        set gbe_remaining = gbe_remaining_next
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+  end while
+  let gbe_equal_id = next_index(gbe_encode_id, gbe_encode_id)
+  if U64.equal(gbe_encode_id, gbe_equal_id):
+    return "ERR:E-SH-IR-RANGE"
+  end if
+  let gbe_total_base = gbe_nested_count
+  match U64.checked_add(gbe_total_base, gbe_left_count):
+    case ok(gbe_total_after_left):
+      set gbe_total_base = gbe_total_after_left
+    case error(_):
+      return "ERR:E-SH-IR-RANGE"
+  end match
+  let gbe_total = next_index(gbe_total_base, gbe_total_base)
+  if U64.equal(gbe_total, gbe_total_base):
+    return "ERR:E-SH-IR-RANGE"
+  end if
+  set gbe_total = next_index(gbe_total, gbe_total)
+  if U64.equal(gbe_total, gbe_nested_count):
+    return "ERR:E-SH-IR-RANGE"
+  end if
+  let gbe_json = gbe_left_json
+  let gbe_nested_json = gbe_nested_pieces
+  if is_word(gbe_nested_json, "-"):
+    set gbe_nested_json = ""
+  end if
+  if U64.less_than(U64.literal(0), sico.text.length(gbe_nested_json)):
+    if U64.less_than(U64.literal(0), sico.text.length(gbe_json)):
+      set gbe_json = sico.text.concat(gbe_json, ",")
+    end if
+    set gbe_json = sico.text.concat(gbe_json, gbe_nested_json)
+  end if
+  if U64.less_than(U64.literal(0), sico.text.length(gbe_json)):
+    set gbe_json = sico.text.concat(gbe_json, ",")
+  end if
+  let gbe_encode_args = sico.text.concat("[", sico.u64.to_text(gbe_nested_value))
+  set gbe_encode_args = sico.text.concat(gbe_encode_args, "]")
+  set gbe_json = sico.text.concat(gbe_json, intrinsic_instruction_json(gbe_encode_id, "bytes", "sico.text.encode", gbe_encode_args, gbe_right_start_offset, gbe_right_end_offset))
+  set gbe_json = sico.text.concat(gbe_json, ",")
+  let gbe_equal_args = sico.text.concat("[", sico.u64.to_text(gbe_left_value))
+  set gbe_equal_args = sico.text.concat(gbe_equal_args, ",")
+  set gbe_equal_args = sico.text.concat(gbe_equal_args, sico.u64.to_text(gbe_encode_id))
+  set gbe_equal_args = sico.text.concat(gbe_equal_args, "]")
+  let gbe_close_offset = word_span_offset(words, src, cond_start, cond_idx, gbe_close)
+  let gbe_cond_end = next_index(gbe_close_offset, gbe_src_len)
+  set gbe_json = sico.text.concat(gbe_json, intrinsic_instruction_json(gbe_equal_id, "bool", "sico.bytes.equal", gbe_equal_args, cond_start, gbe_cond_end))
+  let gbe_out = sico.u64.to_text(gbe_equal_id)
+  set gbe_out = sico.text.concat(gbe_out, "\n")
+  set gbe_out = sico.text.concat(gbe_out, sico.u64.to_text(gbe_total))
+  set gbe_out = sico.text.concat(gbe_out, "\n")
+  set gbe_out = sico.text.concat(gbe_out, gbe_json)
+  return gbe_out
+end function
+
+// W5-2b: a chain intrinsic whose single argument is a declared-parameter
+// field projection (`input.stdin` / `input.arguments`). The chain walker has
+// no `(` to descend into here, so the region resolves as a `project`
+// instruction against the declared parameter. Every other shape keeps the
+// typed CALL-ARGUMENT refusal; a non-`ScriptInput` parameter or an unknown
+// field is refused as CALL-TYPE.
+function gw_chain_field_argument_packed(words: List[Text], src: Bytes, name_idx: U64, expr_idx: U64, bound_idx: U64, expr_start: U64, expr_end: U64, parameter_count: U64, base: U64) returns Text:
+  let gcfa_words_len = sico.list.length(words)
+  let gcfa_dot = next_index(expr_idx, gcfa_words_len)
+  if is_word(word_at(words, gcfa_dot), "."):
+    let gcfa_dot_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-ARGUMENT"
+  end if
+  let gcfa_field = next_index(gcfa_dot, gcfa_words_len)
+  if U64.equal(next_index(gcfa_field, gcfa_words_len), bound_idx):
+    let gcfa_span_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-ARGUMENT"
+  end if
+  let gcfa_param = binding_parameter_index(words, name_idx, word_at(words, expr_idx))
+  if U64.less_than(gcfa_param, parameter_count):
+    let gcfa_param_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-ARGUMENT"
+  end if
+  if is_word(parameter_type_word(words, name_idx, gcfa_param), "ScriptInput"):
+    let gcfa_type_ok = I64.literal(1)
+  else:
+    return "ERR:E-SH-IR-CALL-TYPE"
+  end if
+  let gcfa_kind = ""
+  if is_word(word_at(words, gcfa_field), "stdin"):
+    set gcfa_kind = "bytes"
+  else:
+    if is_word(word_at(words, gcfa_field), "arguments"):
+      set gcfa_kind = "{\"kind\":\"list\",\"data\":{\"kind\":\"string\"}}"
+    else:
+      return "ERR:E-SH-IR-CALL-TYPE"
+    end if
+  end if
+  let gcfa_dot_start = word_span_offset(words, src, expr_start, expr_idx, gcfa_dot)
+  let gcfa_field_end = word_end_offset(words, src, expr_start, expr_idx, gcfa_field)
+  let gcfa_project = "{\"result\":"
+  set gcfa_project = sico.text.concat(gcfa_project, sico.u64.to_text(base))
+  set gcfa_project = sico.text.concat(gcfa_project, ",\"ty\":")
+  set gcfa_project = sico.text.concat(gcfa_project, type_json(gcfa_kind))
+  set gcfa_project = sico.text.concat(gcfa_project, ",\"operation\":{\"op\":\"project\",\"data\":{\"base\":")
+  set gcfa_project = sico.text.concat(gcfa_project, sico.u64.to_text(gcfa_param))
+  set gcfa_project = sico.text.concat(gcfa_project, ",\"field\":\"")
+  set gcfa_project = sico.text.concat(gcfa_project, word_at(words, gcfa_field))
+  set gcfa_project = sico.text.concat(gcfa_project, "\"}},\"range\":{\"start\":")
+  set gcfa_project = sico.text.concat(gcfa_project, sico.u64.to_text(gcfa_dot_start))
+  set gcfa_project = sico.text.concat(gcfa_project, ",\"end\":")
+  set gcfa_project = sico.text.concat(gcfa_project, sico.u64.to_text(gcfa_field_end))
+  set gcfa_project = sico.text.concat(gcfa_project, "}}")
+  let gcfa_pack = "1\n"
+  set gcfa_pack = sico.text.concat(gcfa_pack, sico.u64.to_text(base))
+  set gcfa_pack = sico.text.concat(gcfa_pack, "\n")
+  set gcfa_pack = sico.text.concat(gcfa_pack, gcfa_kind)
+  set gcfa_pack = sico.text.concat(gcfa_pack, "\n")
+  set gcfa_pack = sico.text.concat(gcfa_pack, gcfa_project)
+  return gcfa_pack
 end function

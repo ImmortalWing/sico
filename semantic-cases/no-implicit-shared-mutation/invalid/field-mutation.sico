@@ -1,0 +1,12 @@
+// case: SHARE-101
+// expect: reject(FIELD_IMMUTABLE)
+// semantics: SEM-051
+
+record Score:
+  field value: Int
+end record
+
+function bad(score: Score) returns Score:
+  set score.value = 1
+  return score
+end function

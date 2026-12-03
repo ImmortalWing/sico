@@ -1,0 +1,64 @@
+// case: STAT-001
+// expect: accept
+// semantics: SEM-111
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum Ticket:
+  case Open
+  case Review(owner: I64)
+  case Done(owner: I64)
+end enum
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let t1 = match Ticket.Open:
+    case Ticket.Open:
+      Ticket.Review(I64.literal(7))
+    case Ticket.Review(current):
+      Ticket.Done(current)
+    case Ticket.Done(current):
+      Ticket.Done(current)
+  end match
+  let t2 = match t1:
+    case Ticket.Open:
+      Ticket.Review(I64.literal(7))
+    case Ticket.Review(current):
+      Ticket.Done(current)
+    case Ticket.Done(current):
+      Ticket.Done(current)
+  end match
+  match t2:
+    case Ticket.Done(owner):
+      match I64.equal(owner, I64.literal(7)):
+        case true:
+          return ok(ScriptOutput(stdout: sico.text.encode("closed"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+        case false:
+          return error(ScriptError(code: ScriptErrorCode.DomainError, message: "owner drifted"))
+      end match
+    case Ticket.Open:
+      return error(ScriptError(code: ScriptErrorCode.DomainError, message: "not advanced"))
+    case Ticket.Review(current):
+      return error(ScriptError(code: ScriptErrorCode.DomainError, message: "not closed"))
+  end match
+end function

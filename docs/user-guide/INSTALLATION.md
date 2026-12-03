@@ -1,6 +1,6 @@
 # 安装与构建
 
-当前开发线 `0.1.0` 提供 Windows SDK 的终端安装脚本，但尚未提供图形安装器或包管理器发布。发布标签 `v0.0.1` 保留旧的一体化 CLI；本页描述 `main` 的模块化命令。
+当前开发线提供 Windows SDK 的终端安装脚本，但尚未提供图形安装器或包管理器发布。当前版本以 workspace 清单 [`Cargo.toml`](../../Cargo.toml) 的 `[workspace.package] version` 为唯一来源，运行时以 `sico --version` 为准，本页不复写版本号；发布标签 `v0.0.1` 保留旧的一体化 CLI，本页描述 `main` 的模块化命令。<!-- sico-version-single-source: authoritative=Cargo.toml [workspace.package] version; runtime=sico --version; do not hardcode the current version here -->
 
 ## 当前受验证环境
 
