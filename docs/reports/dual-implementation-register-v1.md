@@ -1,0 +1,61 @@
+# Dual-implementation register v1 (v1.0 audit snapshot)
+
+> - status: **current**（v1.0 审计时点快照；M25 §3 出口门 5 的承载制品）
+> - date: 2026-12-03
+> - phase: M25 release v1.0
+> - owner: STEP-0697
+> - 纪律：本 register **只登记事实与既有裁决**，不新增裁决。表中任何 `NO-GO` 不得被读作 `GO`，缺失行不得读作成功（M25 计划 §2 末句）。
+
+## 1. Rust oracle 行
+
+| 项 | 事实 | 证据 |
+|---|---|---|
+| 权威实现 | `crates/*` Rust 编译器（lexer / parser / checker / IR lower / wasm codegen），**唯一权威**；self-host 不替代它 | AGENTS.md §4/§6；M22 计划 §6 non-goals |
+| 语言 v1 冻结语料 | `corpus-v0.json` 冻结 215 条（batch 3 后新增文件按 RFC-0047 先例排除，不回溯改写） | STEP-0328/0329 register entry；[M23 计划 §9](../plans/M23-language-v1-batch-3.md) |
+| 构建/执行语料 | `script-build-corpus-v1.json` **235 条 / 42 accepted / 193 refused**；42 accepted 双构建字节一致，`wasmparser 0.253.0` 接受 | STEP-0660 |
+| 矩阵 | `tests/language-matrix/application-profile-v0.json` **34 executable / 31 refused**；两条短名行 append-only 加 `superseded_by`，行数不变 | STEP-0668 §14.3 #3 |
+| 诊断目录 | `catalog_version = 0`、**51** 码 | STEP-0668 §4 数值复核 |
+| 语义规则 | `SEMANTICS.md` **73 标题 = 52【确认】/ 21【草案】**；桶 C 16 组 oracle 语料已建（28 case） | STEP-0668 §14.1；STEP-0679 |
+
+## 2. Self-host 行
+
+`selfhost/` 共 8 个 `.sico` 文件。整文件判定（`runner/sico-runner/tests/selfhost_compiler.rs`）：
+
+| 文件 | 大小 | 状态 | 证据 / 前沿 |
+|---|---:|---|---|
+| `formatter.sico` | 22,639 B | **byte-exact** | `sico_compiler_lowers_full_formatter_byte_exactly`；整组件逐字节等同（STEP-0626） |
+| `compiler_lexer.sico` | 11,395 B | **byte-exact（122,623 B）** | STEP-0694 |
+| `compiler.sico` | 40,582 B | typed refusal | `ERR:E-SH-IR-CALL-TARGET`（编号 P012 = `construct_user_call_parts:14158`，限定名模块调用，属 G1 链接单元） |
+| `compiler_semantics.sico` | 50,971 B | typed refusal | `CALL-TARGET`（`count_byte:195-206`） |
+| `checker.sico` | 1,317 B | typed refusal | `CALL-TARGET`（`main:28-42`） |
+| `compiler_parser.sico` | 20,540 B | typed refusal | `EXPRESSION`（`lossless_tokens:5-8`） |
+| `codegen.sico` | 483,675 B | typed refusal | `EXPRESSION`（`cg_stream_alias_entry_hex:259-271`：用户调用条件守卫 + `let` + 最终 return 三重叠加） |
+| `parser_driver.sico` | 1,387 B | typed refusal | `GWPACK-OTHER`（`main:33-49`） |
+| `parser.sico` | 1,512,641 B | 按函数覆盖（无整文件 pin） | 匹配账本 **511 站 / 129 组**（`LEDGER_CURRENT`，STEP-0696） |
+
+### 2.1 M22 里程碑行
+
+| 门 | 状态 | 依据 |
+|---|---|---|
+| 门 1 / 门 5 | GO | STEP-0535 / `validate-m22-s5.ps1` |
+| 门 2 | PARTIAL | W4 对账轴已收口（162 exact / 0 structural / 0 zero），不等于门 2 GO |
+| 门 3（`B == C` 不动点 + `.sapp` 信任链） | **NO-GO** | 未达成 |
+| 门 4（预算实测） | 不沿用 GO | `B(S)` 实测前不成立 |
+| 门 6 / 门 7 | **NO-GO** | — |
+| **overall** | **NO-GO** | STATUS §0 |
+
+**R3 stop-loss 条件（预注册，route replan §4）**：连续 4 个 STEP 零 canary 增长 **且** 拒绝前沿不动。实测反例：STEP-0692→0696 每一片都把整文件前沿前移（`CALL-TYPE`→`CALL-TARGET`，`CALL-ARGUMENT`→`EXPRESSION`）⇒ **该预注册条件当前未满足**。是否由 owner 例外宣布 stop-loss，见 STEP-0697 §5 的 M25-O1；本 register 不代裁。
+
+## 3. AI workflow protocol 行
+
+| 项 | 状态 |
+|---|---|
+| AI 生成噪声降低主张 | M23 项 3 已由 owner 复审并 GO（STEP-0498 / STEP-0500）；`blocked-external-evidence` 标签保留给未凭据化的主张 |
+| live-model 主张 | 仅来自 owner 凭据运行（M13 `0.9095` 为历史凭据运行）；本 register 不含新的 live-model 主张 |
+| 离线测量 | 一律标 `internal-fixture`，与 `clean-room-consumer` / `production` 不可互换 |
+
+## 4. 本 register 不主张什么
+
+- 不主张 self-host GO；M22 overall 仍 NO-GO，`selfhost/` 2/8 文件 byte-exact 不构成不动点。
+- 不主张 Rust oracle 可退役（AGENTS.md §6；M22 计划 §6）。
+- 不把 M22 行当作 M25 §2 入口门已满足：入口门要求 **S7 GO 或 R3 stop-loss 已宣布 + Route-B 重基线已登记**，两者当前都不成立（见 §2.1）。

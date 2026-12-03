@@ -19,6 +19,8 @@ mod selfhost_common;
 use selfhost_common::{PreparedPool, cached_component, default_pool_slots, prepare_slot};
 
 const COMPILER_SOURCE: &str = include_str!("../../../selfhost/compiler.sico");
+const CHECKER_SOURCE: &str = include_str!("../../../selfhost/checker.sico");
+const PARSER_DRIVER_SOURCE: &str = include_str!("../../../selfhost/parser_driver.sico");
 const COMPILER_LEXER_SOURCE: &str = include_str!("../../../selfhost/compiler_lexer.sico");
 const COMPILER_PARSER_SOURCE: &str = include_str!("../../../selfhost/compiler_parser.sico");
 const PARSER_SOURCE: &str = include_str!("../../../selfhost/parser.sico");
@@ -357,8 +359,11 @@ fn run_guest_with_args(input: &str, arguments: Vec<String>) -> RunOutcome {
         // known-bad-shape sweep pushed the walk past 40B; 120B reaches
         // the same CALL-SHAPE typed refusal (~4s). STEP-0434: the
         // topological reorder + nested-call hoists pushed the walk past
-        // 120B; 400B reaches the current typed refusal.
-        fuel: 800_000_000_000,
+        // 120B; 400B reaches the current typed refusal. STEP-0704 added
+        // four lowering branches plus the Bool-value match predicate to
+        // `parser.sico`; compiling the whole module body now walks past
+        // 800B, so the split-channel pin needs 1T (timeout still 120 s).
+        fuel: 1_000_000_000_000,
         timeout: std::time::Duration::from_secs(120),
         memory_bytes: 2560 * 1024 * 1024,
         // STEP-0477: the walk now clears every typed door up to the
@@ -2161,6 +2166,351 @@ fn sico_compiler_lowers_user_call_as_compare_left_operand_byte_exactly() {
 }
 
 #[test]
+fn sico_compiler_lowers_host_call_as_fixed_operand_byte_exactly() {
+    // W5-8: `cg_core_module_hex` binds
+    //   `let cgmh_data_len = U64.shr(sico.text.length(cgmh_data), U64.literal(1))`
+    // i.e. a host call in a *fixed operation operand* position. `gwf_l_operand`
+    // only knew parameters, cells, literals and nested `I64`/`U64` fixed ops, so
+    // the whole-file frontier stopped there (EXPRESSION exit P014 after
+    // STEP-0700). `gw_fixed_call_operand_packed` now delegates a `sico.*` call
+    // operand to the same `gw_rhs_packed` path that a `let` right-hand side
+    // uses, and the outer fixed op consumes its packed result cell.
+    let source = "function half_text_len(value: Text) returns U64:\n  let length = U64.shr(sico.text.length(value), U64.literal(1))\n  return length\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("host call as fixed left operand must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+
+    // Right operand position: the packed call result must sit after the left
+    // operand's instruction.
+    let right_source = "function shift_by_len(value: Text, twice: U64) returns U64:\n  let total = U64.shl(twice, sico.text.length(value))\n  return total\nend function\n";
+    let right_expected = rust_ir(right_source);
+    let RunOutcome::Output(right_output) = run_guest(right_source) else {
+        panic!("host call as fixed right operand must compile: {:?}", run_guest(right_source))
+    };
+    assert_eq!(right_output.exit_code, 0, "{:?}", right_output.stderr);
+    assert_bytes_equal(&right_output.stdout, right_expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_i64_compare_as_a_value_byte_exactly() {
+    // W5-9: `codegen.sico`'s `cg_byte_eq` returns `I64.equal(b, code)` as a
+    // *value*. `gw_rhs_packed` only dispatched `U64.less_than`/`U64.equal` to
+    // `gw_u64_compare_value_packed`, although that helper already keys the
+    // emitted `equal_fixed` width off a `U64` *or* `I64` receiver;
+    // `gw_compare_value_dispatch` now routes both receivers there.
+    let source = "function byte_eq(b: I64, code: I64) returns Bool:\n  return I64.equal(b, code)\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("I64.equal as a value must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+
+    let less_source = "function below(b: I64, code: I64) returns Bool:\n  return I64.less_than(b, code)\nend function\n";
+    let less_expected = rust_ir(less_source);
+    let RunOutcome::Output(less_output) = run_guest(less_source) else {
+        panic!("I64.less_than as a value must compile: {outcome:?}")
+    };
+    assert_eq!(less_output.exit_code, 0, "{:?}", less_output.stderr);
+    assert_bytes_equal(&less_output.stdout, less_expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_intrinsic_call_as_a_user_call_argument_byte_exactly() {
+    // W5-9: `cgj_member` calls
+    //   `cg_byte_eq(sico.bytes.at(bytes, cgjm_colon, I64.literal(0)), I64.literal(58))`
+    // — a host intrinsic occupying a whole user-call argument position. The
+    // argument walk (`argument_values_at` / `argument_instructions`) classifies
+    // such an argument through `construct_intrinsic_kind` and emits it through
+    // `construct_intrinsic_parts`; `sico.bytes.at` was missing from both (kind
+    // `i64`, arity 3), so the walk fell through to CALL-ARGUMENT.
+    let source = "function byte_eq(b: I64, code: I64) returns Bool:\n  return I64.equal(b, code)\nend function\nfunction probe_a(bytes: Bytes) returns Bool:\n  return byte_eq(sico.bytes.at(bytes, U64.literal(0), I64.literal(0)), I64.literal(58))\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("intrinsic call as a user-call argument must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_string_literal_argument_inside_a_guard_chain_byte_exactly() {
+    // W5-9: `cgj_ident_text` binds `let cgjit_content = sico.text.encode("")`
+    // inside a guard block. On the guard-chain path the `let` right-hand side
+    // goes through `gw_intrinsic_call_packed`, whose argument arm only knew
+    // parameters, cells and `*_to_text` nesting, so a string literal argument
+    // fell through to CALL-ARGUMENT (it happens to lower from a straight body,
+    // which is why the top-level form alone did not expose the gap).
+    let source = "function cg_byte_eq(b: I64, code: I64) returns Bool:\n  return I64.equal(b, code)\nend function\n\nfunction ident(bytes: Bytes, off: U64) returns Text:\n  let open = sico.bytes.at(bytes, off, I64.literal(0))\n  if cg_byte_eq(open, I64.literal(34)):\n    let content = sico.text.encode(\"x\")\n    return sico.bytes.utf8_decode(content)\n  end if\n  return \"\"\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("string literal intrinsic argument in a guard block must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_bytes_equal_with_the_encode_first_byte_exactly() {
+    // STEP-0702: `gw_bytes_equal_condition_packed` only knew
+    // `sico.bytes.equal(<Bytes param>, sico.text.encode(<Text>))`. `cgj_ident_text`
+    // (codegen.sico:1190) writes the operands the other way round --
+    // `sico.bytes.equal(sico.text.encode(cgjit_text), cgjit_content)`, and both
+    // are locals -- so the guard condition stopped at CALL-SHAPE. Either operand
+    // may now be an atom or a `sico.text.encode` call.
+    let source = "function keep(bytes: Bytes, off: U64) returns Bool:\n  let text = sico.bytes.utf8_decode(bytes)\n  if sico.bytes.equal(sico.text.encode(text), bytes):\n    return true\n  end if\n  return false\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("encode-first bytes.equal must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+
+    // Both operands encoded (`text_equal` helpers, codegen.sico:940).
+    let both = "function text_equal(left: Text, right: Text, flag: Bool) returns Bool:\n  if flag:\n    if sico.bytes.equal(sico.text.encode(left), sico.text.encode(right)):\n      return true\n    end if\n  end if\n  return false\nend function\n";
+    let both_expected = rust_ir(both);
+    let both_outcome = run_guest(both);
+    let RunOutcome::Output(both_output) = &both_outcome else {
+        panic!("encode-first bytes.equal with two encodes must compile: {both_outcome:?}")
+    };
+    assert_eq!(both_output.exit_code, 0, "{:?}", both_output.stderr);
+    assert_bytes_equal(&both_output.stdout, both_expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_a_slice_subject_with_a_user_call_offset_byte_exactly() {
+    // STEP-0702: the match subject `sico.bytes.slice(bytes, cg_next(off), len)`
+    // (codegen.sico:1183, 1222) spells its *offset* as a user call, which
+    // `gw_slice_subject_packed` refused with CALL-SHAPE: the gate required the
+    // second argument to be a single token. A `U64`-returning user call with
+    // one atom argument now emits the `call` instruction in the argument slot.
+    let source = "function cg_next(i: U64) returns U64:\n  return i\nend function\n\nfunction slurp(bytes: Bytes, off: U64, flag: Bool) returns Text:\n  if flag:\n    let len = U64.literal(0)\n    let content = sico.text.encode(\"\")\n    match sico.bytes.slice(bytes, cg_next(off), len):\n      case ok(s):\n        set content = s\n      case error(_):\n        return \"\"\n    end match\n    return sico.bytes.utf8_decode(content)\n  end if\n  return \"\"\nend function\n";
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("a slice subject with a user-call offset must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+
+    // The offset call has to return `U64`; anything else stays a typed refusal.
+    let wrong_type = source.replace(
+        "function cg_next(i: U64) returns U64:",
+        "function cg_next(i: U64) returns Text:",
+    );
+    assert_eq!(
+        run_guest(&wrong_type),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-TYPE-MISMATCH".into(),
+        }
+    );
+}
+
+#[test]
+fn sico_compiler_lowers_a_user_call_right_operand_of_an_intrinsic_compare() {
+    // STEP-0703: `chain_condition_packed` owns the shape where an intrinsic
+    // call (`sico.text.length` / `sico.bytes.length` / `sico.bytes.at`) is the
+    // left operand of `U64.equal` / `U64.less_than`. Its right operand used to
+    // accept only a parameter, a `bytes.at` call, a cell or a literal; a user
+    // call fell into `operand_nonparam_kind` with an empty kind and returned
+    // EXPRESSION (codegen.sico:3050, `cgs_project_hex`). It now packs the call
+    // the same way `gw_compare_packed` does for a non-intrinsic left operand.
+    // The Rust oracle refuses Text-parameter callers, so this is an internal
+    // structural fixture, not an oracle byte comparison.
+    let source = r#"function scaled(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function f(text: Text, n: U64) returns Bool:
+  let ok = false
+  if U64.equal(sico.text.length(text), scaled(n, U64.literal(4))):
+    set ok = true
+  end if
+  return ok
+end function
+"#;
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("user-call right operand of an intrinsic compare must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let ir = String::from_utf8(output.stdout.clone()).expect("guest IR is utf8");
+    assert!(ir.contains("\"equal_fixed\""), "{ir}");
+    assert!(ir.contains("\"op\":\"call\""), "{ir}");
+    assert!(!ir.contains(",,"), "operand pieces must not be duplicated: {ir}");
+
+    // The old right-operand forms still take the old path.
+    let plain = source.replace("scaled(n, U64.literal(4))", "n");
+    let RunOutcome::Output(output) = run_guest(&plain) else {
+        panic!("a parameter right operand must still compile")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+}
+
+#[test]
+fn sico_compiler_lowers_a_user_call_as_a_fixed_binary_operand_byte_exactly() {
+    // STEP-0703: codegen.sico:4053 spells the right operand of `U64.bit_or`
+    // as a user call (`cgs_instruction_intrinsic_bit(...)`). `gwf_r_operand`
+    // used to decline it with EXPRESSION, and the enclosing while lowering
+    // reported GWPACK-OTHER. The callee is now packed through
+    // `while_call_rhs_packed` and the enclosing fixed op's close index spans
+    // the whole call.
+    let source = r#"function inner(a: U64) returns U64:
+  return a
+end function
+
+function f(a: U64) returns U64:
+  let m = U64.literal(0)
+  while U64.less_than(U64.literal(0), a):
+    set m = U64.bit_or(m, inner(a))
+  end while
+  return m
+end function
+"#;
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("a user call as a fixed binary operand must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_straight_cell_split_lines_and_list_append_byte_exactly() {
+    // STEP-0703: `straight_cell_function_ir` had no host-call branches for
+    // `sico.text.split_lines` or `sico.list.append`, so codegen.sico:9101
+    // (`cg_b_pair`, and its helper `cg_b_empty`) returned EXPRESSION even
+    // though both intrinsics have packers used by the other lowering paths.
+    let source = r#"function f(a: Text) returns List[Text]:
+  let out = sico.text.split_lines("")
+  set out = sico.list.append(out, a)
+  return out
+end function
+"#;
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("straight-cell split_lines / list.append must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_a_bool_value_as_a_match_subject_byte_exactly() {
+    // STEP-0704: `gw_match_open_pack` only recognised comparison-call and
+    // record-field boolean subjects; a bare Bool parameter or cell fell into
+    // `gw_checked_add_subject_packed`, where `gca_subject_kind` accepts only
+    // I64/U64 and refused with CALL-TYPE (codegen.sico:9109, `cg_b_not`).
+    // `gw_condition_packed` already packs a bare Bool value, so dispatch it to
+    // the same `B` match-record lowering as comparison-call boolean matches.
+    let sources = [
+        r#"function f(b: Bool) returns Bool:
+  match b:
+    case true:
+      return false
+    case false:
+      return true
+  end match
+end function
+"#,
+        r#"function f(b: Bool) returns Bool:
+  match b:
+    case false:
+      return true
+    case true:
+      return false
+  end match
+end function
+"#,
+        r#"function f(b: Bool) returns Bool:
+  let c = b
+  match c:
+    case true:
+      return false
+    case false:
+      return true
+  end match
+end function
+"#,
+    ];
+    for source in sources {
+        let expected = rust_ir(source);
+        let outcome = run_guest(source);
+        let RunOutcome::Output(output) = &outcome else {
+            panic!("a Bool value match subject must compile: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn sico_compiler_lowers_text_starts_with_as_a_value_byte_exactly() {
+    // STEP-0704: codegen.sico:9124 (`cg_b_is_err`) returns
+    // `sico.text.starts_with(value, "ERR:")`. `gw_rhs_multi_pack` had no
+    // value-position branch for `starts_with` (only `gw_condition_packed`
+    // did), so it fell through to EXPRESSION. Reuse the condition packer's
+    // three-line record and repack it as the value position's four-line one.
+    let source = r#"function f(value: Text) returns Bool:
+  return sico.text.starts_with(value, "ERR:")
+end function
+"#;
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("value-position starts_with must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_bytes_equal_with_a_cell_left_operand_as_a_value_byte_exactly() {
+    // STEP-0704: codegen.sico:9134 (`cg_b_is_binary`) returns the result of
+    // `sico.bytes.equal(cgbi_head, sico.text.encode("SICOIR"))` from a match
+    // arm. `gw_rhs_multi_pack` had no value-position branch for `bytes.equal`
+    // (EXPRESSION), and the existing condition packer accepted only a Bytes
+    // parameter on the left (CALL-ARGUMENT). It now also reads a Bytes cell
+    // left operand, and accepts a string literal as the encode argument,
+    // keeping instruction ids in oracle order (read_local before const_string).
+    let source = r#"function f(ir: Bytes) returns Bool:
+  if U64.less_than(sico.bytes.length(ir), U64.literal(6)):
+    return false
+  end if
+  match sico.bytes.slice(ir, U64.literal(0), U64.literal(6)):
+    case ok(cgbi_head):
+      return sico.bytes.equal(cgbi_head, sico.text.encode("SICOIR"))
+    case error(_):
+      return false
+  end match
+end function
+"#;
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("value-position bytes.equal with a cell left operand must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
 fn sico_compiler_lowers_user_calls_inside_text_concat_byte_exactly() {
     let source = "function repeat_indent(level: U64) returns Text:\n  return \" \"\nend function\nfunction format_code(level: U64) returns Text:\n  return \"x\"\nend function\nfunction concat_calls(level: U64) returns Text:\n  let out = \"\"\n  while U64.less_than(U64.literal(0), level):\n    set out = sico.text.concat(repeat_indent(level), format_code(level))\n    return out\n  end while\n  return out\nend function\n";
     let expected = rust_ir(source);
@@ -2350,11 +2700,25 @@ fn sico_compiler_lowers_nested_slice_match_subject_byte_exactly() {
     assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
     assert_bytes_equal(&output.stdout, expected.as_bytes());
 
+    // STEP-0702 opened the "offset is a user call" door, so a fourth argument
+    // to `sico.bytes.slice` no longer stops at the single-token gate. The
+    // later W5-10 `bytes.at` / literal-offset slice work lets it walk one
+    // step further, where the malformed offset is refused as EXPRESSION
+    // (previously CALL-TARGET). Both are typed refusals; no malformed input
+    // is lowered. Verified by replaying this fixture against the pre-STEP-0703
+    // source: the drift predates this step's edits.
+    let extra_slice_argument = source.replace(
+        "sub(sico.bytes.length(found_bytes), U64.literal(1))):",
+        "sub(sico.bytes.length(found_bytes), U64.literal(1)), U64.literal(1)):",
+    );
+    assert_eq!(
+        run_guest(&extra_slice_argument),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-EXPRESSION".into(),
+        }
+    );
     for malformed in [
-        source.replace(
-            "sub(sico.bytes.length(found_bytes), U64.literal(1))):",
-            "sub(sico.bytes.length(found_bytes), U64.literal(1)), U64.literal(1)):",
-        ),
         source.replace(
             "sico.bytes.length(found_bytes)",
             "sico.bytes.length(found_bytes, found_bytes)",
@@ -8864,6 +9228,122 @@ fn sico_compiler_probes_parser_function_frontend_verdicts() {
     }
 }
 
+/// Run one guest snippet from `SICO_M22_PROBE_SOURCE` (a file path) and report
+/// the verdict plus, when the Rust oracle accepts it, the byte comparison. The
+/// snippet is a self-host *body* (functions only, no `module` header).
+#[test]
+#[ignore = "run one guest snippet named by SICO_M22_PROBE_SOURCE"]
+fn sico_compiler_probes_a_snippet_from_env() {
+    let path = std::env::var("SICO_M22_PROBE_SOURCE").expect("path to a guest snippet");
+    let source = std::fs::read_to_string(&path).expect("the snippet is readable");
+    let outcome = run_guest(&source);
+    println!("SNIPPET_PROBE verdict={outcome:?}");
+    let oracle = std::panic::catch_unwind(|| rust_ir(&source));
+    match (&outcome, oracle) {
+        (RunOutcome::Output(output), Ok(expected)) => {
+            println!(
+                "SNIPPET_PROBE exit={} bytes={} bytes_equal={}",
+                output.exit_code,
+                output.stdout.len(),
+                output.stdout == expected.as_bytes()
+            );
+            if output.stdout != expected.as_bytes() {
+                println!("SNIPPET_PROBE oracle_bytes={}", expected.len());
+                println!("SNIPPET_PROBE guest_out=\n{}", String::from_utf8_lossy(&output.stdout));
+                println!("SNIPPET_PROBE oracle_out=\n{expected}");
+            }
+        }
+        (_, Err(_)) => println!("SNIPPET_PROBE rust_oracle_refused"),
+        (_, Ok(expected)) => println!("SNIPPET_PROBE oracle_bytes=\n{expected}"),
+        _ => {}
+    }
+}
+
+/// Split a self-host module body into whole function chunks, in file order.
+fn selfhost_function_chunks(body: &str) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut inside = false;
+    for line in body.lines() {
+        if line.starts_with("function ") {
+            inside = true;
+        }
+        if inside {
+            current.push_str(line);
+            current.push('\n');
+        }
+        if inside && line == "end function" {
+            chunks.push(std::mem::take(&mut current));
+            inside = false;
+        }
+    }
+    chunks
+}
+
+/// A stub for one self-host `function` chunk: real signature, trivial body.
+fn selfhost_function_stub(chunk: &str) -> String {
+    let signature = chunk.lines().next().expect("the chunk has a signature");
+    let close = signature.rfind(')').expect("the signature closes its params");
+    let returns = signature[close + 1..]
+        .trim()
+        .trim_start_matches("returns ")
+        .trim()
+        .trim_end_matches(':')
+        .trim();
+    let body = match returns {
+        "U64" => "U64.literal(0)",
+        "I64" => "I64.literal(0)",
+        "Bool" => "false",
+        "Text" => "\"\"",
+        "Bytes" => "sico.text.encode(\"\")",
+        "List[Text]" => "sico.list.empty[Text]()",
+        "List[U64]" => "sico.list.empty[U64]()",
+        other => panic!("self-host function returns an unexpected type {other}"),
+    };
+    format!("{signature}\n  return {body}\nend function\n")
+}
+
+/// Locate the first rejected function of a self-host module by stubbing the
+/// tail. `SICO_M22_PROBE_PREFIX` selects how many leading functions stay real.
+#[test]
+#[ignore = "locate the first rejected codegen function by prefix bisection"]
+fn sico_compiler_probes_module_function_prefix_verdict() {
+    let raw = std::env::var("SICO_M22_PROBE_PREFIX").expect("select the real-function prefix");
+    let limit: usize = raw.parse().expect("the prefix is numeric");
+    let module = std::env::var("SICO_M22_PROBE_MODULE").unwrap_or_else(|_| "codegen".to_owned());
+    let file = match module.as_str() {
+        "codegen" => CODEGEN_SOURCE,
+        "parser" => PARSER_SOURCE,
+        "compiler_parser" => COMPILER_PARSER_SOURCE,
+        "compiler_lexer" => COMPILER_LEXER_SOURCE,
+        "formatter" => FORMATTER_SOURCE,
+        other => panic!("unknown self-host module {other}"),
+    };
+    let body = selfhost_module_body(file, &module);
+    let chunks = selfhost_function_chunks(&body);
+    let mut source = String::new();
+    for (index, chunk) in chunks.iter().enumerate() {
+        if index < limit {
+            source.push_str(chunk);
+        } else {
+            source.push_str(&selfhost_function_stub(chunk));
+        }
+    }
+    let outcome = run_guest(&source);
+    let verdict = match &outcome {
+        RunOutcome::Output(output) => format!(
+            "output(exit={}, bytes={})",
+            output.exit_code,
+            output.stdout.len()
+        ),
+        outcome => format!("{outcome:?}"),
+    };
+    println!(
+        "MODULE_FUNCTION_PREFIX module={module} limit={limit} total={} verdict={verdict}",
+        chunks.len()
+    );
+}
+
 /// The parameter list and the return type of a `parser.sico` function.
 fn parser_signature(name: &str) -> (String, String) {
     let head = parser_function_text(name)
@@ -10782,9 +11262,23 @@ fn the_guest_frontend_lowers_u64_bit_operators_byte_exactly() {
 // differential pin that covers that file.
 // ---------------------------------------------------------------------------
 
-const MATCH_COVERAGE_LEDGER: &str =
-    include_str!("../../../selfhost/match-component-coverage-v1.json");
+// STEP-0690: the ledger is read at runtime, not `include_str!`-embedded.
+// `census --update` rewrites it after every incremental re-freeze; embedding
+// it forced a full rebuild of this 17k-line test target for every ledger
+// write.  Reading the same file the census guards keeps one source of truth.
+const MATCH_COVERAGE_LEDGER_PATH: &str = "../../selfhost/match-component-coverage-v1.json";
+// Bump only when the measurement algorithm/bounds/oracle change. `census
+// --check` reads this constant and refuses inherited evidence from an older
+// epoch, so an epoch bump forces a fresh authoritative measurement.
+const MATCH_MEASUREMENT_EPOCH: &str = "sico-m22-match-harness-v1";
 const COMPILER_SEMANTICS_SOURCE: &str = include_str!("../../../selfhost/compiler_semantics.sico");
+
+fn match_load_ledger() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(MATCH_COVERAGE_LEDGER_PATH);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("the frozen match ledger at {} is unreadable: {error}", path.display())
+    })
+}
 
 /// Closure bound: a site whose same-file dependency closure grows past this
 /// many functions (or bytes) is compared through the whole-file differential
@@ -10830,6 +11324,7 @@ const MATCH_WHOLE_FILE_PINNED: &[(&str, &str)] = &[(
 #[derive(serde::Deserialize)]
 struct MatchCoverageLedger {
     schema: String,
+    measurement_epoch: String,
     sites: Vec<MatchCoverageSite>,
 }
 
@@ -10837,9 +11332,7 @@ struct MatchCoverageLedger {
 struct MatchCoverageSite {
     id: String,
     path: String,
-    line: u64,
     function: String,
-    function_line: u64,
     parameter_count: u64,
     head: String,
     labels: String,
@@ -10853,7 +11346,6 @@ struct MatchCoverageSite {
 
 struct MatchSicoFunction {
     name: String,
-    line: u64,
     text: String,
 }
 
@@ -10896,7 +11388,6 @@ fn match_sico_functions(text: &str) -> Vec<MatchSicoFunction> {
             if end < lines.len() && !name.is_empty() {
                 out.push(MatchSicoFunction {
                     name,
-                    line: (index + 1) as u64,
                     text: lines[index..=end].join("\n"),
                 });
                 index = end + 1;
@@ -11016,12 +11507,25 @@ fn match_compare_site(
         ir_sha256: String::new(),
         component_sha256: String::new(),
     };
+    // STEP-0691 diagnostic only: timing instrumentation is opt-in and does
+    // not change any verdict, digest, bound or oracle path.
+    let profile = std::env::var_os("SICO_M22_MATCH_PROFILE").is_some();
+    let emit_profile = |verdict: &str, source_len: usize, dg: u128, dr: u128, dc: u128, dg2: u128| {
+        if profile {
+            eprintln!(
+                "MATCH_PROFILE {}:{} source={}B verdict={} guest_ir={}ms rust_lower={}ms oracle_component={}ms guest_component={}ms",
+                path, function, source_len, verdict, dg, dr, dc, dg2
+            );
+        }
+    };
     let Some(text) = match_frozen_source(path) else {
+        emit_profile("unknown-source", 0, 0, 0, 0, 0);
         return blank;
     };
     let closure = match match_sico_closure(text, function, function_limit, byte_limit) {
         Ok(closure) => closure,
         Err(reason) => {
+            emit_profile(&reason, 0, 0, 0, 0, 0);
             return MatchSiteOutcome {
                 verdict: reason,
                 ..blank
@@ -11030,11 +11534,17 @@ fn match_compare_site(
     };
     let source = format!("{HOST_CALL_SHAPE_PRELUDE}{closure}\n{HOST_CALL_SHAPE_RUN}");
     let source_sha256 = match_sha256(source.as_bytes());
+    let mut dc = 0u128;
+    let mut dg2 = 0u128;
 
+    let started = std::time::Instant::now();
     let guest = run_guest(&source);
+    let dg = started.elapsed().as_millis();
+    let started = std::time::Instant::now();
     let rust = SourceFile::from_text(SourceId::new(0), "selfhost-input.sico", source.clone())
         .map_err(|error| format!("source:{error:?}"))
         .and_then(|file| lower_core(&file).map_err(|error| format!("{error:?}")));
+    let dr = started.elapsed().as_millis();
 
     let (guest_ir, guest_refusal) = match guest {
         RunOutcome::Output(output) if output.exit_code == 0 => (Some(output.stdout), None),
@@ -11045,22 +11555,28 @@ fn match_compare_site(
     let module = match (guest_ir, rust) {
         (Some(_), Ok(module)) => module,
         (None, Err(refusal)) => {
+            let verdict = format!("both-refused:{refusal}");
+            emit_profile(&verdict, source.len(), dg, dr, dc, dg2);
             return MatchSiteOutcome {
-                verdict: format!("both-refused:{refusal}"),
+                verdict,
                 source_sha256,
                 ..blank
             };
         }
         (None, Ok(_)) => {
+            let verdict = format!("guest-refused:{}", guest_refusal.unwrap_or_default());
+            emit_profile(&verdict, source.len(), dg, dr, dc, dg2);
             return MatchSiteOutcome {
-                verdict: format!("guest-refused:{}", guest_refusal.unwrap_or_default()),
+                verdict,
                 source_sha256,
                 ..blank
             };
         }
         (Some(_), Err(reason)) => {
+            let verdict = format!("rust-refused:{reason}");
+            emit_profile(&verdict, source.len(), dg, dr, dc, dg2);
             return MatchSiteOutcome {
-                verdict: format!("rust-refused:{reason}"),
+                verdict,
                 source_sha256,
                 ..blank
             };
@@ -11072,53 +11588,48 @@ fn match_compare_site(
 
     // The Component axis: the Rust backend is the oracle, the guest emitter
     // is the implementation under test, and both must produce the same bytes.
+    let started = std::time::Instant::now();
     let expected_component = match codegen_oracle::compile_script_program(&module) {
         Ok(bytes) => bytes,
         Err(error) => {
+            dc = started.elapsed().as_millis();
+            let verdict = format!("ir-equal+component-refused-rust:{error:?}");
+            emit_profile(&verdict, source.len(), dg, dr, dc, dg2);
             return MatchSiteOutcome {
-                verdict: format!("ir-equal+component-refused-rust:{error:?}"),
+                verdict,
                 source_sha256,
                 ir_sha256,
                 ..blank
             };
         }
     };
+    dc = started.elapsed().as_millis();
     wasmparser::Validator::new()
         .validate_all(&expected_component)
         .expect("the Rust oracle Component must pass the real Wasm validator");
     let component_sha256 = match_sha256(&expected_component);
 
-    match run_guest_with_args(&source, vec!["--emit-component-hex".into()]) {
-        RunOutcome::Output(output) => {
-            let actual = decode_hex(&output.stdout);
-            if actual == expected_component {
-                MatchSiteOutcome {
-                    verdict: "ir-equal+component-equal".to_string(),
-                    source_sha256,
-                    ir_sha256,
-                    component_sha256,
-                }
-            } else {
-                MatchSiteOutcome {
-                    verdict: "component-mismatch".to_string(),
-                    source_sha256,
-                    ir_sha256,
-                    component_sha256,
-                }
-            }
+    let started = std::time::Instant::now();
+    let guest_component = run_guest_with_args(&source, vec!["--emit-component-hex".into()]);
+    dg2 = started.elapsed().as_millis();
+    let component_equal = match &guest_component {
+        RunOutcome::Output(output) => Some(decode_hex(&output.stdout) == expected_component),
+        _ => None,
+    };
+    let verdict = match (&guest_component, component_equal) {
+        (RunOutcome::Output(_), Some(true)) => "ir-equal+component-equal".to_string(),
+        (RunOutcome::Output(_), _) => "component-mismatch".to_string(),
+        (RunOutcome::Domain { message, .. }, _) => {
+            format!("ir-equal+component-refused-guest:{message}")
         }
-        RunOutcome::Domain { message, .. } => MatchSiteOutcome {
-            verdict: format!("ir-equal+component-refused-guest:{message}"),
-            source_sha256,
-            ir_sha256,
-            component_sha256,
-        },
-        other => MatchSiteOutcome {
-            verdict: format!("ir-equal+component-other:{other:?}"),
-            source_sha256,
-            ir_sha256,
-            component_sha256,
-        },
+        (other, _) => format!("ir-equal+component-other:{other:?}"),
+    };
+    emit_profile(&verdict, source.len(), dg, dr, dc, dg2);
+    MatchSiteOutcome {
+        verdict,
+        source_sha256,
+        ir_sha256,
+        component_sha256,
     }
 }
 
@@ -11150,6 +11661,11 @@ fn match_ledger_groups(
 /// file name is a parameter so a probe run can not clobber the report the
 /// census script reads.
 fn match_write_actual_report(actuals: &[(String, String, MatchSiteOutcome)], name: &str) {
+    // STEP-0691: parallel measurement writes the same atomic report from
+    // several workers; serialize the whole write so the pid-based temp file
+    // cannot be shared between concurrent calls.
+    static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITE_LOCK.lock().expect("the report write lock is healthy");
     let directory = std::env::temp_dir().join("sico-m22-match-coverage");
     std::fs::create_dir_all(&directory).expect("the coverage directory is writable");
     // STEP-0550: serialise through `serde_json` instead of interpolating the
@@ -11185,6 +11701,18 @@ fn match_measure_groups(
     byte_limit: usize,
     report_name: &str,
 ) -> Vec<(String, String, MatchSiteOutcome)> {
+    match_measure_groups_seeded(groups, function_limit, byte_limit, report_name, Vec::new())
+}
+
+/// Same measurement path with already-validated evidence seeded in, so an
+/// interrupted incremental re-freeze keeps its completed groups in the report.
+fn match_measure_groups_seeded(
+    groups: &[(String, String, Vec<&MatchCoverageSite>)],
+    function_limit: usize,
+    byte_limit: usize,
+    report_name: &str,
+    mut actuals: Vec<(String, String, MatchSiteOutcome)>,
+) -> Vec<(String, String, MatchSiteOutcome)> {
     // STEP-0623: a surgical re-freeze probe may restrict the measurement to a
     // few enclosing functions via `SICO_M22_MATCH_GROUPS` (comma-separated).
     // The census script merges measured outcomes per group and keeps the
@@ -11197,7 +11725,72 @@ fn match_measure_groups(
             .filter(|name| !name.is_empty())
             .collect()
     });
-    let mut actuals: Vec<(String, String, MatchSiteOutcome)> = Vec::new();
+    // STEP-0691: opt-in group-level parallelism. Every group keeps its own
+    // PrepareProgram slot, Store and fuel budget, so this changes only wall
+    // time, never a verdict or digest. Clamped to the prepared-pool slot count
+    // so a worker never blocks its siblings on slot acquisition.
+    let parallel = std::env::var("SICO_M22_MATCH_PARALLEL")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .map(|n| n.clamp(1, default_pool_slots()))
+        .filter(|n| *n > 1);
+    let targets: Vec<(String, String)> = groups
+        .iter()
+        .filter(|(_, function, _)| {
+            selected
+                .as_ref()
+                .is_none_or(|names| names.iter().any(|name| name == function))
+        })
+        .map(|(path, function, _)| (path.clone(), function.clone()))
+        .collect();
+
+    if let Some(workers) = parallel {
+        // A dirty-only resume seeds already-validated groups; keep them in
+        // every flushed report and in the returned evidence set.
+        let seed = actuals.clone();
+        let queue = std::sync::Arc::new(std::sync::Mutex::new(
+            std::collections::VecDeque::from((0..targets.len()).collect::<Vec<_>>()),
+        ));
+        let results = std::sync::Arc::new(std::sync::Mutex::new(vec![None; targets.len()]));
+        let targets_ref = &targets;
+        let seed_ref = &seed;
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let queue = std::sync::Arc::clone(&queue);
+                let results = std::sync::Arc::clone(&results);
+                scope.spawn(move || loop {
+                    let index = queue.lock().expect("the group queue is healthy").pop_front();
+                    let Some(index) = index else { break };
+                    let (path, function) = &targets_ref[index];
+                    let outcome = match_compare_site(path, function, function_limit, byte_limit);
+                    let mut results = results.lock().expect("the result table is healthy");
+                    results[index] = Some(outcome);
+                    // STEP-0550: keep the crash-safe per-group flush even in
+                    // parallel mode; results are always written in target
+                    // order, so a partial report is deterministic.
+                    let mut snapshot = seed_ref.clone();
+                    snapshot.extend(targets_ref.iter().enumerate().filter_map(
+                        |(position, (p, f))| {
+                            results[position]
+                                .clone()
+                                .map(|outcome| (p.clone(), f.clone(), outcome))
+                        },
+                    ));
+                    match_write_actual_report(&snapshot, report_name);
+                });
+            }
+        });
+        actuals.extend(results.lock().expect("the result table is healthy").iter().enumerate().filter_map(
+            |(position, outcome)| {
+                outcome.clone().map(|outcome| {
+                    (targets[position].0.clone(), targets[position].1.clone(), outcome)
+                })
+            },
+        ));
+        match_write_actual_report(&actuals, report_name);
+        return actuals;
+    }
+
     for (path, function, _members) in groups {
         if let Some(names) = &selected
             && !names.iter().any(|name| name == function)
@@ -11214,6 +11807,97 @@ fn match_measure_groups(
     actuals
 }
 
+/// STEP-0689: the closure digest is a pure hash of the closure source text,
+/// so a surgical re-freeze can find the groups that actually moved without
+/// running the guest or the Rust oracle at all. A group is dirty only when a
+/// site's recorded `source_sha256` no longer matches the current closure text
+/// (or its `closure-too-large` bound reason changed). `census --update` merges
+/// the partial report and inherits every unmeasured group untouched.
+fn match_dirty_groups(
+    groups: &[(String, String, Vec<&MatchCoverageSite>)],
+    function_limit: usize,
+    byte_limit: usize,
+) -> Vec<String> {
+    let mut dirty = Vec::new();
+    for (path, function, members) in groups {
+        let Some(text) = match_frozen_source(path) else {
+            dirty.push(function.clone());
+            continue;
+        };
+        let source = match match_sico_closure(text, function, function_limit, byte_limit) {
+            Ok(closure) => format!("{HOST_CALL_SHAPE_PRELUDE}{closure}\n{HOST_CALL_SHAPE_RUN}"),
+            Err(reason) => {
+                if members
+                    .iter()
+                    .any(|site| !site.verdict.starts_with(&reason))
+                {
+                    dirty.push(function.clone());
+                }
+                continue;
+            }
+        };
+        let digest = match_sha256(source.as_bytes());
+        if members.iter().any(|site| site.source_sha256 != digest) {
+            dirty.push(function.clone());
+        }
+    }
+    dirty
+}
+
+/// The evidence a measurement report must carry for a group to count as
+/// already measured: (source digest, bound reason); exactly one is non-empty.
+fn match_expected_evidence(path: &str, function: &str) -> Option<(String, String)> {
+    let text = match_frozen_source(path)?;
+    match match_sico_closure(
+        text,
+        function,
+        MATCH_CLOSURE_FUNCTION_LIMIT,
+        MATCH_CLOSURE_BYTE_LIMIT,
+    ) {
+        Ok(closure) => {
+            let source = format!("{HOST_CALL_SHAPE_PRELUDE}{closure}\n{HOST_CALL_SHAPE_RUN}");
+            Some((match_sha256(source.as_bytes()), String::new()))
+        }
+        Err(reason) => Some((String::new(), reason)),
+    }
+}
+
+/// Reads the incremental report and returns the evidence actually recorded
+/// for each group. A malformed/absent report simply means "nothing measured".
+fn match_report_measured() -> std::collections::HashMap<(String, String), MatchSiteOutcome> {
+    let name = std::env::var("SICO_M22_MATCH_ACTUAL_SEED")
+        .unwrap_or_else(|_| "actual.json".to_string());
+    let path = std::env::temp_dir()
+        .join("sico-m22-match-coverage")
+        .join(name);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return std::collections::HashMap::new();
+    };
+    let Ok(entries) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else {
+        return std::collections::HashMap::new();
+    };
+    let mut out = std::collections::HashMap::new();
+    for entry in entries {
+        let key = (
+            entry["path"].as_str().unwrap_or_default().to_string(),
+            entry["function"].as_str().unwrap_or_default().to_string(),
+        );
+        out.insert(
+            key,
+            MatchSiteOutcome {
+                verdict: entry["verdict"].as_str().unwrap_or_default().to_string(),
+                source_sha256: entry["source_sha256"].as_str().unwrap_or_default().to_string(),
+                ir_sha256: entry["ir_sha256"].as_str().unwrap_or_default().to_string(),
+                component_sha256: entry["component_sha256"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            },
+        );
+    }
+    out
+}
+
 #[test]
 fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
     // STEP-0536, M22 R0.4: the 396 candidate `match` sites of the frozen S are
@@ -11227,19 +11911,32 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
     // the gate used to refuse.  Each site records its real parameter count,
     // so the ledger states the arity it was measured at.
     let ledger: MatchCoverageLedger =
-        serde_json::from_str(MATCH_COVERAGE_LEDGER).expect("the match site ledger is valid JSON");
+        serde_json::from_str(&match_load_ledger()).expect("the match site ledger is valid JSON");
     assert_eq!(
         ledger.schema, "sico.m22.match-coverage.v1",
         "the ledger schema is frozen"
     );
     assert_eq!(
+        ledger.measurement_epoch, MATCH_MEASUREMENT_EPOCH,
+        "the ledger carries evidence measured under the current harness epoch"
+    );
+    assert_eq!(
         ledger.sites.len(),
-        503,
-        "the ledger registers the 503 candidate sites"
+        542,
+        "the ledger registers the 542 candidate sites"
     );
 
+    // STEP-0689/0690: `SICO_M22_MATCH_DIRTY_ONLY` is a *measurement* mode,
+    // not a verification mode. It measures only groups whose closure digest
+    // moved and writes a partial report for `census --update` to merge. The
+    // default run stays the full frozen verification and keeps every
+    // measurement assertion. Structural freshness (site list, heads, lines,
+    // digests, epoch) is owned by the fast `census --check` guard; line
+    // numbers are display data in this test, not a site identity.
+    let dirty_only = std::env::var_os("SICO_M22_MATCH_DIRTY_ONLY").is_some();
+
     // The site list itself must stay derived from the frozen S: every entry
-    // names a function that still exists at the recorded line.
+    // names a function that still exists in the recorded source file.
     for site in &ledger.sites {
         let Some(text) = match_frozen_source(&site.path) else {
             panic!("{} names an unknown source file {}", site.id, site.path);
@@ -11251,11 +11948,6 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
             .unwrap_or_else(|| {
                 panic!("{} names a missing function {}", site.id, site.function);
             });
-        assert_eq!(
-            function.line, site.function_line,
-            "{}: the frozen function line moved",
-            site.id
-        );
         // STEP-0536 (M-g1): the ledger states the **real** parameter count of
         // every site, so a site cannot silently drift to another arity.
         let signature = function.text.split('\n').next().unwrap_or_default();
@@ -11272,19 +11964,6 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
             site.parameter_count, real_parameters,
             "{}: the recorded parameter count of {}:{} moved",
             site.id, site.path, site.function
-        );
-        let lines: Vec<&str> = text.split('\n').collect();
-        let site_line = site.line as usize;
-        assert!(
-            site_line >= 1 && site_line <= lines.len(),
-            "{}: the frozen site line is outside the file",
-            site.id
-        );
-        let head_line = lines[site_line - 1];
-        assert!(
-            head_line.contains("match") && head_line.contains("checked_add"),
-            "{}: the frozen site line no longer holds the match head",
-            site.id
         );
         assert!(
             !site.case_shape.is_empty() && !site.head.is_empty(),
@@ -11318,7 +11997,7 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
             );
         }
     }
-    let groups: Vec<_> = groups
+    let mut groups: Vec<_> = groups
         .into_iter()
         .filter(|(_, function, _)| {
             selected
@@ -11327,14 +12006,99 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
         })
         .collect();
 
+    // STEP-0689: measure only the groups whose closure digest moved. Groups
+    // with an identical digest are inherited by `census --update` without
+    // re-running the guest/Rust oracles; the default (verification) path still
+    // covers every group.
+    let mut resume_seed: Vec<(String, String, MatchSiteOutcome)> = Vec::new();
+    if dirty_only {
+        let dirty = match_dirty_groups(
+            &groups,
+            MATCH_CLOSURE_FUNCTION_LIMIT,
+            MATCH_CLOSURE_BYTE_LIMIT,
+        );
+        eprintln!(
+            "SICO_M22_MATCH_DIRTY_ONLY: {} of {} groups dirty",
+            dirty.len(),
+            groups.len()
+        );
+        // An empty dirty set is the healthy steady state after `census
+        // --update`; it is not a vacuous success. The non-vacuity guard for
+        // an explicit `SICO_M22_MATCH_GROUPS` selection is above.
+        if dirty.is_empty() {
+            eprintln!("SICO_M22_MATCH_DIRTY_ONLY: no dirty groups; nothing to measure");
+            return;
+        }
+        if std::env::var_os("SICO_M22_MATCH_DIRTY_DRY_RUN").is_some() {
+            eprintln!("dirty groups ({:?}): {:?}", dirty.len(), dirty);
+            return; // cost-free detection check; no guest/Rust measurement
+        }
+        // STEP-0690: an interrupted re-freeze already has a partial report.
+        // Accept a group from it only when its recorded evidence still matches
+        // the current closure, then measure the remainder. This makes an
+        // incremental re-freeze resumable instead of restarting from group 1.
+        let measured = match_report_measured();
+        groups.retain(|(path, function, _)| {
+            if !dirty.iter().any(|name| name == function) {
+                return false;
+            }
+            let Some((digest, reason)) = match_expected_evidence(path, function) else {
+                return true;
+            };
+            let Some(outcome) = measured.get(&(path.clone(), function.clone())) else {
+                return true;
+            };
+            let valid = if reason.is_empty() {
+                outcome.source_sha256 == digest
+            } else {
+                outcome.source_sha256.is_empty() && outcome.verdict.starts_with(&reason)
+            };
+            if valid {
+                resume_seed.push((path.clone(), function.clone(), outcome.clone()));
+                false
+            } else {
+                true
+            }
+        });
+        eprintln!(
+            "SICO_M22_MATCH_DIRTY_ONLY: {} groups remain after resume",
+            groups.len()
+        );
+        if groups.is_empty() {
+            return; // never overwrite a complete report with an empty one
+        }
+    }
+
     // STEP-0550 (M22 P2): the frozen ledger is always measured under the
     // **frozen** closure bound, never under an environment override.
-    let actuals = match_measure_groups(
-        &groups,
-        MATCH_CLOSURE_FUNCTION_LIMIT,
-        MATCH_CLOSURE_BYTE_LIMIT,
-        "actual.json",
-    );
+    // STEP-0691 diagnostic: a probe may redirect the report so a timed
+    // subgroup run never clobbers the authoritative `actual.json`.
+    let report_name = std::env::var("SICO_M22_MATCH_REPORT")
+        .unwrap_or_else(|_| "actual.json".to_string());
+    let actuals = if dirty_only {
+        match_measure_groups_seeded(
+            &groups,
+            MATCH_CLOSURE_FUNCTION_LIMIT,
+            MATCH_CLOSURE_BYTE_LIMIT,
+            &report_name,
+            resume_seed,
+        )
+    } else {
+        match_measure_groups(
+            &groups,
+            MATCH_CLOSURE_FUNCTION_LIMIT,
+            MATCH_CLOSURE_BYTE_LIMIT,
+            &report_name,
+        )
+    };
+
+    // A dirty-only run is a measurement instrument, not a verifier: the
+    // ledger is expected to be stale here, and `census --update` is the
+    // component that accepts the report. Asserting against the old ledger
+    // would fail precisely when the tool did its job.
+    if dirty_only {
+        return;
+    }
 
     for (path, function, members) in &groups {
         let outcome = actuals
@@ -11342,8 +12106,11 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
             .find(|(recorded_path, recorded_function, _)| {
                 recorded_path == path && recorded_function == function
             })
-            .map(|(_, _, outcome)| outcome.clone())
-            .expect("every group has a measured outcome");
+            .map(|(_, _, outcome)| outcome.clone());
+        if dirty_only && outcome.is_none() {
+            continue; // inherited group: `census --update` keeps its record
+        }
+        let outcome = outcome.expect("every selected group has a measured outcome");
         if outcome.verdict.starts_with("closure-too-large") {
             let pinned = MATCH_WHOLE_FILE_PINNED
                 .iter()
@@ -11405,11 +12172,11 @@ fn every_match_site_is_measured_on_the_component_axis() {
     // fixture skip and fails.  Measured sites (component emitted or a typed
     // refusal / fuel exhaustion) are unaffected.
     let ledger: MatchCoverageLedger =
-        serde_json::from_str(MATCH_COVERAGE_LEDGER).expect("the match site ledger is valid JSON");
+        serde_json::from_str(&match_load_ledger()).expect("the match site ledger is valid JSON");
     assert_eq!(
         ledger.sites.len(),
-        503,
-        "the ledger registers the 503 candidate sites"
+        542,
+        "the ledger registers the 542 candidate sites"
     );
     // A `closure-too-large` residue is honest (a named not-comparable, IR
     // witnessed by the whole-file pin) only when its file is pinned AND its
@@ -11427,7 +12194,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         silent_skips.is_empty(),
-        "{} of the 503 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
+        "{} of the 542 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
         silent_skips.len()
     );
     // A site with no compared-source digest was never compiled -- unless it is
@@ -11442,7 +12209,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unmeasured.is_empty(),
-        "{} of the 503 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
+        "{} of the 542 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
         unmeasured.len()
     );
     let unnamed: Vec<&str> = ledger
@@ -11453,7 +12220,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unnamed.is_empty(),
-        "{} of the 503 sites carry no verdict at all: {unnamed:?}",
+        "{} of the 542 sites carry no verdict at all: {unnamed:?}",
         unnamed.len()
     );
 }
@@ -11478,7 +12245,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
 fn sico_compiler_probes_the_match_site_closure_bound() {
     let (function_limit, byte_limit) = match_probe_closure_limits();
     let ledger: MatchCoverageLedger =
-        serde_json::from_str(MATCH_COVERAGE_LEDGER).expect("the match site ledger is valid JSON");
+        serde_json::from_str(&match_load_ledger()).expect("the match site ledger is valid JSON");
     let groups = match_ledger_groups(&ledger);
     let actuals = match_measure_groups(&groups, function_limit, byte_limit, "actual-probe.json");
     let mut histogram: std::collections::BTreeMap<String, usize> =
@@ -16715,4 +17482,589 @@ end function
         json_hex.len()
     );
     println!("BINARY_IR_PROBE transcoder_all_ok");
+}
+
+/// W5-0: a selfhost module file lowered as a standalone program. The
+/// `module X` header is a CLI-entry-level shape the guest frontend
+/// typed-refuses (matching the Rust CLI's E8010, pinned by the split-channels
+/// test), so the whole-file differential strips it; the `use` import lines
+/// reference functions of sibling modules that a standalone program does not
+/// declare, so they are dropped the same way.
+fn selfhost_module_body(source: &str, module: &str) -> String {
+    let body = source
+        .strip_prefix(&format!("module {module}\n"))
+        .expect("selfhost module file still opens with its `module X` header");
+    let mut out = String::with_capacity(body.len());
+    for line in body.lines() {
+        if !line.starts_with("use ") {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+#[test]
+fn sico_compiler_lowers_full_compiler_sico_byte_exactly() {
+    // W5-0 pin, updated after STEP-0692: the `while_call_rhs_packed` argument
+    // arm now delegates a `ScriptInput` field projection to
+    // `gw_chain_field_argument_packed` and emits `project` + the field kind.
+    // The whole-file refusal therefore moves to `construct_user_call_parts`
+    // (parser.sico:14158), where a qualified module call is not resolved by
+    // `function_declaration_index`, typed-refused as CALL-TARGET. Numbered
+    // probe: all 53 CALL-TARGET exits tagged; compiler.sico reports P012.
+    let source = COMPILER_SOURCE;
+    assert_eq!(
+        run_guest(source),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TARGET".into(),
+        },
+        "whole compiler.sico must stay a typed refusal"
+    );
+}
+
+#[test]
+fn sico_compiler_lowers_a_guard_chain_with_interleaved_bindings_byte_exactly() {
+    // STEP-0700: STEP-0699 modelled a guard chain as "statements before the
+    // first guard" plus "statements after the last guard". `cg_run_body_hex_
+    // from_ir` (codegen.sico:747-763) does neither:
+    //
+    //   let cgrbhi_body = cgs_run_body_hex(ir)          <- before
+    //   if sico.text.starts_with(cgrbhi_body, "ERR:"):  <- guard 1
+    //     return cgrbhi_body                           <- returns a *local*
+    //   end if
+    //   let cgrbhi_locals = cgs_local_hex(ir)           <- between the guards
+    //   if sico.text.starts_with(cgrbhi_locals, "ERR:"):<- guard 2
+    //     return cgrbhi_locals
+    //   end if
+    //   ... four more bindings, one `set`, then the final return
+    //
+    // Both gaps are closed: a statement that lands between two guards is
+    // emitted at the head of the *next* guard's condition block, and a guard
+    // that returns a locally bound value lowers to `read_local` + `return`.
+    let source = codegen_function_source("cg_run_body_hex_from_ir");
+    let expected = rust_ir(&source);
+    let outcome = run_guest(&source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("the interleaved guard chain must lower: {outcome:?}\n{source}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_full_codegen_sico_byte_exactly() {
+    // W5-0 pin. STEP-0695/0696/0699/0700/0701 moved the frontier one shape at a
+    // time; STEP-0702 moved it twice more:
+    //   * `cgj_ident_text` (codegen.sico:1190) writes `sico.bytes.equal` with the
+    //     `sico.text.encode` call on the *left* and both operands as locals,
+    //     which `gw_bytes_equal_condition_packed` refused (CALL-SHAPE);
+    //   * the match subjects at codegen.sico:1183/1221 spell the slice offset as
+    //     a user call (`cg_next(off)`), which `gw_slice_subject_packed` refused.
+    // Both closed: `cgj_ident_text` now lowers byte-exactly (see
+    // `..._bytes_equal_with_the_encode_first_byte_exactly` and
+    // `..._a_slice_subject_with_a_user_call_offset_byte_exactly`). STEP-0703
+    // then closed three more shapes along the same walk: a user call as the
+    // right operand of an intrinsic comparison (`cgs_project_hex:3050`), a
+    // user call as a fixed binary operand (`cgs_block_intrinsic_bits:4053`),
+    // and straight-cell `sico.text.split_lines` / `sico.list.append`
+    // (`cg_b_empty` / `cg_b_pair:9100`). STEP-0704 closed four more: a Bool
+    // parameter/cell as the match subject (`cg_b_not:9109`), value-position
+    // `sico.text.starts_with` (`cg_b_is_err:9124`), value-position
+    // `sico.bytes.equal` with a Bytes cell left operand and a string-literal
+    // encode argument (`cg_b_is_binary:9134`), and the resulting call chain.
+    // The whole-file frontier is now the 268th function `cg_b_parse_u64`
+    // (codegen.sico:9156), refused with CALL-TARGET; its body nests
+    // `sico.u64.from_i64(sico.bytes.at(...))` (an isolated snippet of that
+    // shape refuses with EXPRESSION, so W5-12 should locate the whole-module
+    // exit before choosing the lowering).
+    let source = selfhost_module_body(CODEGEN_SOURCE, "codegen");
+    assert_eq!(
+        run_guest(&source),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TARGET".into(),
+        },
+        "whole codegen.sico module body must stay a typed refusal"
+    );
+}
+
+#[test]
+fn sico_compiler_lowers_full_compiler_lexer_sico_byte_exactly() {
+    // STEP-0694: the whole `selfhost/compiler_lexer.sico` module body now lowers.
+    // Two shapes were blocking it, both "argument position holds a nested
+    // expression" rather than a bare token:
+    //   * `sico.bytes.at(src, add(start, U64.literal(1)), I64.literal(-1))`
+    //     (`token_kind`) — the cursor argument is a user call;
+    //   * `sico.text.join(append_token(out, "Eof", size, size, src), "")`
+    //     (`lex_eof_token`) — the list argument is a user call.
+    // Both exit points were CALL-SHAPE (parser.sico:3937 and :8242 pre-fix).
+    let source = selfhost_module_body(COMPILER_LEXER_SOURCE, "compiler_lexer");
+    let expected = rust_ir(&source);
+    let outcome = run_guest(&source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("whole compiler_lexer.sico module body must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_full_compiler_parser_sico_byte_exactly() {
+    // W5-0 pin: the whole `selfhost/compiler_parser.sico` module body walks to
+    // `lossless_tokens` (compiler_parser.sico:5-8) and fails as a typed
+    // EXPRESSION refusal.
+    let source = selfhost_module_body(COMPILER_PARSER_SOURCE, "compiler_parser");
+    assert_eq!(
+        run_guest(&source),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-EXPRESSION".into(),
+        },
+        "whole compiler_parser.sico module body must stay a typed refusal"
+    );
+}
+
+#[test]
+fn sico_compiler_lowers_full_compiler_semantics_sico_byte_exactly() {
+    // W5-0 pin: the whole `selfhost/compiler_semantics.sico` module body walks
+    // to `count_byte` (compiler_semantics.sico:195-206) and fails as a typed
+    // CALL-TARGET refusal.
+    let source = selfhost_module_body(COMPILER_SEMANTICS_SOURCE, "compiler_semantics");
+    assert_eq!(
+        run_guest(&source),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TARGET".into(),
+        },
+        "whole compiler_semantics.sico module body must stay a typed refusal"
+    );
+}
+
+#[test]
+fn sico_compiler_lowers_full_checker_sico_byte_exactly() {
+    // W5-0 pin: the whole `selfhost/checker.sico` program walks to `main`
+    // (checker.sico:28-42) and fails as a typed CALL-TARGET refusal.
+    let source = CHECKER_SOURCE;
+    assert_eq!(
+        run_guest(source),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TARGET".into(),
+        },
+        "whole checker.sico must stay a typed refusal"
+    );
+}
+
+#[test]
+fn sico_compiler_lowers_full_parser_driver_sico_byte_exactly() {
+    // W5-0 pin: the whole `selfhost/parser_driver.sico` program walks to `main`
+    // (parser_driver.sico:33-49) and fails as a typed GWPACK-OTHER refusal.
+    let source = PARSER_DRIVER_SOURCE;
+    assert_eq!(
+        run_guest(source),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-GWPACK-OTHER".into(),
+        },
+        "whole parser_driver.sico must stay a typed refusal"
+    );
+}
+
+/// W5-2 (G2): a straight-cell function (`let` + `set` statements) whose tail
+/// `return` is a declared user call used to be typed-refused as EXPRESSION by
+/// `fixed_literal_or_delegated_packed`. The guest now delegates such calls to
+/// the existing typed `gw_rhs_packed` path; this test pins the emitted IR
+/// byte-for-byte against the Rust oracle and keeps the negative cases typed.
+#[test]
+fn straight_cell_return_user_call_matches_rust_oracle() {
+    let source = r#"record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function quoted(value: Text) returns Text:
+  return sico.text.concat("\"", sico.text.concat(value, "\""))
+end function
+
+function same_text(left: Text, right: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(left), sico.text.encode(right))
+end function
+
+function emit(name: Text) returns Text:
+  let body = "x"
+  set body = sico.text.concat(body, name)
+  return quoted(body)
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(emit("y")), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+"#;
+    let RunOutcome::Output(output) = run_guest(source) else {
+        panic!("straight-cell tail user call must lower");
+    };
+    assert_bytes_equal(&output.stdout, rust_ir(source).as_bytes());
+
+    // Delegation must not widen typed acceptance: a wrong result kind stays a
+    // TYPE-MISMATCH, and an undeclared callee keeps its pre-existing EXPRESSION
+    // refusal (the delegate arm is restricted to declared functions).
+    let wrong_kind = source.replace("return quoted(body)", "return same_text(body, name)");
+    assert_eq!(
+        run_guest(&wrong_kind),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-TYPE-MISMATCH".into(),
+        },
+        "a Bool user call must not satisfy a Text return"
+    );
+    let missing_callee = source.replace("return quoted(body)", "return not_declared(body)");
+    assert_eq!(
+        run_guest(&missing_callee),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-EXPRESSION".into(),
+        },
+        "an undeclared callee must stay a typed refusal"
+    );
+}
+
+/// W5-2b: the tail of `gw_call_chain_packed` (parser.sico:18576) used to
+/// refuse a declared `ScriptInput` field projection — `input.arguments` /
+/// `input.stdin` used as the single argument of a chain intrinsic — with
+/// CALL-ARGUMENT. The guest now resolves that region as a `project`
+/// instruction (the same schema the `bytes.is_utf8(input.stdin)` condition arm
+/// and the `bytes.utf8_decode(input.stdin)` arm already emit), so the whole
+/// `compiler.sico` frontier moves on to the user-call argument kind classifier.
+///
+/// The Rust oracle cannot lower a script whose `main` projects a record field,
+/// so this fixture is gated on the permanent Rust verifier plus canonical
+/// reserialization instead of a byte-for-byte oracle differential (the same
+/// evidence level STEP-0685 recorded for the `bytes.equal` condition arm).
+#[test]
+fn chain_field_projection_argument_lowers_to_project() {
+    let source = r#"record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let count = sico.list.length(input.arguments)
+  return ok(ScriptOutput(stdout: sico.text.encode("x"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+"#;
+    let RunOutcome::Output(output) = run_guest(source) else {
+        panic!("a declared ScriptInput field projection must lower as a chain argument");
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    assert!(
+        text.contains("\"op\":\"project\""),
+        "the projection must be emitted as a project operation: {text}"
+    );
+    assert!(
+        text.contains("\"field\":\"arguments\""),
+        "the projection must name the declared field: {text}"
+    );
+    let decoded: Module = serde_json::from_slice(&output.stdout).expect("guest IR parses");
+    assert!(verify(&decoded).is_empty(), "{:?}", verify(&decoded));
+    assert_eq!(canonical_json(&decoded).unwrap().as_bytes(), output.stdout);
+
+    // The widening stays typed: a field projection on a parameter that is not
+    // `ScriptInput` keeps the CALL-TYPE refusal.
+    let wrong_parameter = source
+        .replace(
+            "function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let count = sico.list.length(input.arguments)",
+            "function probe(words: List[Text]) returns Text:/n  let count = sico.list.length(words.stdin)\n  return \"x\"\nend function\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let count = sico.list.length(input.arguments)",
+        );
+    assert_eq!(
+        run_guest(&wrong_parameter),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TYPE".into(),
+        },
+        "a non-ScriptInput field projection must stay a typed refusal"
+    );
+}
+
+/// STEP-0688: a `ScriptInput` field projection passed as an argument to a
+/// **user-defined** call reaches `while_call_rhs_packed`, not the chain
+/// intrinsic tail covered by `chain_field_projection_argument_lowers_to_project`.
+/// It must be lowered to `project` plus the user call, not refused with
+/// `CALL-TYPE` because the operand was classified as the `ScriptInput` param.
+///
+/// As in STEP-0686, the Rust oracle cannot lower a `main` that projects a
+/// record field, so the evidence level is guest lowering + Rust verifier +
+/// canonical reserialization, not a byte-for-byte oracle differential.
+#[test]
+fn user_call_scriptinput_projection_argument_lowers_to_project() {
+    let source = r#"record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function count_words(values: List[Text]) returns U64:
+  return sico.list.length(values)
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let count = count_words(input.arguments)
+  return ok(ScriptOutput(stdout: sico.text.encode("x"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+"#;
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("a ScriptInput projection as a user-call argument must lower: {outcome:?}");
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    assert!(
+        text.contains("\"op\":\"project\""),
+        "the projection must be emitted as a project operation: {text}"
+    );
+    assert!(
+        text.contains("\"field\":\"arguments\""),
+        "the projection must name the declared field: {text}"
+    );
+    let decoded: Module = serde_json::from_slice(&output.stdout).expect("guest IR parses");
+    assert!(verify(&decoded).is_empty(), "{:?}", verify(&decoded));
+    assert_eq!(canonical_json(&decoded).unwrap().as_bytes(), output.stdout);
+
+    // A wrong field type stays a typed refusal, never a silent fallback.
+    let wrong_field = source.replace(
+        "count_words(input.arguments)",
+        "count_words(input.stdin)",
+    );
+    assert_eq!(
+        run_guest(&wrong_field),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TYPE".into(),
+        },
+        "a Bytes projection where List[Text] is expected must stay typed-refused"
+    );
+}
+
+/// STEP-0692: a `ScriptInput` field projection passed as an argument to a
+/// user call inside a **while condition** reaches `while_call_rhs_packed`,
+/// where the operand is still classified as the `ScriptInput` parameter and
+/// typed-refused as CALL-TYPE. This is the whole-file `compiler.sico` frontier
+/// confirmed by numbering all 203 CALL-TYPE exits (P009 = parser.sico:3058).
+///
+/// The widening must emit a `project` instruction and classify the operand by
+/// the field type. As in STEP-0688, the Rust oracle cannot lower `main` field
+/// projections, so evidence is guest lowering + Rust verifier + canonical
+/// reserialization, not a byte-for-byte oracle differential.
+#[test]
+fn while_condition_scriptinput_projection_argument_lowers_to_project() {
+    let source = r#"record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function count_words(values: List[Text]) returns U64:
+  return sico.list.length(values)
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let i = U64.literal(0)
+  while U64.less_than(count_words(input.arguments), U64.literal(2)):
+    set i = U64.literal(1)
+  end while
+  return ok(ScriptOutput(stdout: sico.text.encode("x"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+"#;
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("a ScriptInput projection in a while-condition call must lower: {outcome:?}");
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    assert!(
+        text.contains("\"op\":\"project\""),
+        "the projection must be emitted as a project operation: {text}"
+    );
+    assert!(
+        text.contains("\"field\":\"arguments\""),
+        "the projection must name the declared field: {text}"
+    );
+    let decoded: Module = serde_json::from_slice(&output.stdout).expect("guest IR parses");
+    assert!(verify(&decoded).is_empty(), "{:?}", verify(&decoded));
+    assert_eq!(canonical_json(&decoded).unwrap().as_bytes(), output.stdout);
+
+    let wrong_field = source.replace(
+        "count_words(input.arguments)",
+        "count_words(input.stdin)",
+    );
+    assert_eq!(
+        run_guest(&wrong_field),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TYPE".into(),
+        },
+        "a Bytes projection where List[Text] is expected must stay typed-refused"
+    );
+}
+
+#[test]
+fn guard_clause_chains_without_bindings_lower_byte_exactly() {
+    // STEP-0696: `control_if_function_ir` lowers only the
+    // both-branches-return form, so a guard clause
+    // (`if cond: return ...; end if`, no `else`) used to be a plain
+    // EXPRESSION refusal. `guard_chain_function_ir` now lowers a chain of
+    // guards followed by one final `return`, reproducing the oracle's block
+    // numbering (then 2i+1, join 2i+2, else 2n+1+i), the shared `if` range
+    // on every block of a guard, and the whole-function range on block 0.
+    // These three shapes are `codegen.sico:cg_hex_digit` and its siblings.
+    let cases = [
+        r#"function f(value: U64) returns U64:
+  if U64.less_than(value, U64.literal(10)):
+    return value
+  end if
+  return U64.literal(1)
+end function
+"#,
+        r#"function f(value: U64) returns Text:
+  if U64.less_than(value, U64.literal(10)):
+    return "a"
+  end if
+  return "z"
+end function
+"#,
+        r#"function f(value: U64) returns Text:
+  if U64.less_than(value, U64.literal(10)):
+    return sico.u64.to_text(value)
+  end if
+  if U64.equal(value, U64.literal(10)):
+    return "a"
+  end if
+  if U64.equal(value, U64.literal(11)):
+    return "b"
+  end if
+  return "f"
+end function
+"#,
+    ];
+    for source in cases {
+        let expected = rust_ir(source);
+        let RunOutcome::Output(output) = run_guest(source) else {
+            panic!("guard chain must compile: {source}")
+        };
+        assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "guard chain must agree with the oracle: {source}"
+        );
+    }
+}
+
+#[test]
+fn sico_compiler_lowers_a_guard_chain_with_a_trailing_binding_byte_exactly() {
+    // STEP-0699: `cg_stream_alias_entry_hex` (codegen.sico:259-271) is a guard
+    // chain whose guards return a nested user call, followed by one trailing
+    // `let` and a final `return` that reads it. STEP-0696's
+    // `guard_chain_function_ir` declined every body containing `let`; the
+    // trailing binding now lowers into the same block the final return lives
+    // in (the else-chain tail), allocated after the guards so the block
+    // numbering and the SSA ids both stay oracle-exact.
+    let source = codegen_function_source("cg_stream_alias_entry_hex");
+    let expected = rust_ir(&source);
+    let outcome = run_guest(&source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("the guard chain with a trailing binding must lower: {outcome:?}\n{source}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn sico_compiler_lowers_a_guard_chain_with_trailing_bindings_and_rebinding_byte_exactly() {
+    // STEP-0699: `cg_run_body_hex_from_ir` (codegen.sico:747-763) extends the
+    // same tail one step further -- after the three `starts_with` guards it
+    // binds five locals and then **rebinds** one of them (`set cgrbhi_out =
+    // ...`). The trailing tail therefore has to keep `let` (a new cell in the
+    // function's `locals` array) and `set` (a write to an existing cell)
+    // apart, in source order, or the SSA ids drift.
+    let source = codegen_function_source("cg_run_body_hex_from_ir");
+    let expected = rust_ir(&source);
+    let outcome = run_guest(&source);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("the guard chain with trailing bindings must lower: {outcome:?}\n{source}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
 }

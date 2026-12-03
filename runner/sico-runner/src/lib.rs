@@ -1339,6 +1339,21 @@ pub struct Runner {
     stream_factory: Arc<dyn StreamTransportFactory>,
 }
 
+/// Capability a component declares through the versioned UI host-provider
+/// import. The executable host inspects this before linking so an unsupported
+/// version or an ungranted declaration is a typed/diagnostic failure, never a
+/// run that silently omits the window.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum UiImport {
+    /// The component imports no `sico:script/ui@*` surface.
+    Absent,
+    /// The component imports exactly the supported `sico:script/ui@1.0.0`.
+    Supported,
+    /// The component declares another UI version/instance; the name is kept
+    /// verbatim for the host's typed refusal.
+    Unsupported(String),
+}
+
 type ComponentCache = Arc<std::sync::Mutex<Vec<([u8; 32], Component)>>>;
 
 /// Compiled Component and linked Host providers reusable across executions.
@@ -1485,6 +1500,52 @@ impl Runner {
     ) -> Self {
         self.picker = crate::picker::PickerHost::with_backend(grants, backend);
         self
+    }
+
+    /// Returns a runner with the host UI capability wired to the production
+    /// native renderer backend (ADR-0018 Direct2D + real OS window shell) for
+    /// `grants`. This is the executable host's wiring entry; the authority
+    /// decision stays explicit in `grants` and is never assumed here.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::ui::UiError::NoWindow`] when this host cannot provide a UI
+    /// backend — including every non-Windows host, where ADR-0018 leaves v0
+    /// unimplemented. No renderer is faked and no error is swallowed.
+    pub fn with_native_ui_backend(
+        self,
+        grants: crate::ui::UiGrants,
+    ) -> Result<Self, crate::ui::UiError> {
+        let backend = std::sync::Arc::new(crate::ui::D2dUiRenderer::new()?);
+        Ok(self.with_ui_backend(grants, backend))
+    }
+
+    /// Reports which versioned UI host-provider surface the component imports.
+    ///
+    /// A component that cannot be compiled reports [`UiImport::Absent`] and is
+    /// rejected later by the normal typed launch path; this inspection never
+    /// turns a broken component into a successful run.
+    #[must_use]
+    pub fn component_ui_import(&self, component: &[u8]) -> UiImport {
+        let Ok(component) = self.compile_cached(component) else {
+            return UiImport::Absent;
+        };
+        let component_type = component.component_type();
+        let mut unsupported = None;
+        let mut supported = false;
+        for (name, _) in component_type.imports(&self.engine) {
+            if name == crate::ui::UI_INTERFACE {
+                supported = true;
+            } else if name.starts_with("sico:script/ui@") {
+                unsupported = Some(name);
+                break;
+            }
+        }
+        match unsupported {
+            Some(name) => UiImport::Unsupported(name.to_owned()),
+            None if supported => UiImport::Supported,
+            None => UiImport::Absent,
+        }
     }
 
     /// Returns a runner with the host picker capability wired to the native

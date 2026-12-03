@@ -1,0 +1,16 @@
+// case: STAT-101
+// expect: reject(NON_EXHAUSTIVE_MATCH)
+// semantics: SEM-111
+
+enum Ticket:
+  case Open
+  case Review(owner: Int)
+  case Done(owner: Int)
+end enum
+
+function bad(t: Ticket) returns Ticket:
+  match t:
+    case Ticket.Open:
+      return Ticket.Review(owner: 1)
+  end match
+end function

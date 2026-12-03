@@ -21,10 +21,14 @@
 //!
 //! Guests are hand-built minimal core modules (wasm-encoder) wrapped in the
 //! frozen Program Component shell. The frozen fixture budget's memory ceiling
-//! was re-baselined to the Script memory floor (2,214,592,512 B) by RFC-0051
-//! Amendment A2 C2-a, so the memory-narrowing outcome is exercised with an
-//! explicit sub-ceiling budget (a Script package's budget can never narrow
-//! below the floor; the floor is the admissible lower edge).
+//! sits at the Script memory floor, so the memory-narrowing outcome is
+//! exercised with an explicit sub-ceiling budget (a Script package's budget can
+//! never narrow below the floor; the floor is the admissible lower edge). That
+//! floor moved from 2,214,592,512 B (33,792 pages, `minimum == maximum`) to
+//! 4,194,304 B (64 pages, grown on demand) with the RFC-0029 amendment of
+//! 2026-11-28 (`sico-codegen-wasm::canonical::INITIAL_MEMORY_PAGES`); the
+//! fixture was re-baselined with it in `bf08614`, and this test pins the pair
+//! together rather than a stale literal.
 //!
 //! Evidence level: `internal-fixture` (frozen fixture + hand-built guests, no
 //! clean-room consumer, no external pilot).
@@ -35,7 +39,7 @@ use sico_package::provenance::{Budgets, ProvenanceManifest};
 use sico_runner::{CancelToken, FsGrants, RunOutcome, Runner, RunnerLimits, ScriptInput};
 
 /// The frozen provenance manifest of the 256-byte fixture model (budget at the
-/// Script memory floor, 2,214,592,512 B / 5000 ms / 100000 per-hostcall fuel),
+/// Script memory floor, 4,194,304 B / 5000 ms / 100000 per-hostcall fuel),
 /// committed in `sico-package`.
 const MODEL_MANIFEST: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -185,7 +189,11 @@ fn narrowed_by_maps_the_frozen_budget_and_never_widens() {
     // the existing limit kinds and the result can only be ≤ the base limits.
     let budgets = fixture_budgets();
     let narrowed = limits().narrowed_by(&budgets);
-    assert_eq!(narrowed.memory_bytes, 2_214_592_512);
+    assert_eq!(
+        narrowed.memory_bytes,
+        sico_codegen_wasm::SCRIPT_MEMORY_BYTES as usize,
+        "the frozen fixture budget must sit exactly at the Script memory floor"
+    );
     assert_eq!(narrowed.timeout, Duration::from_millis(5_000));
     assert_eq!(narrowed.hostcall_fuel, 100_000);
     // RFC-0051-A2 (ACCEPTED, owner 2026-11-19): `budgets.max_hostcalls` is a

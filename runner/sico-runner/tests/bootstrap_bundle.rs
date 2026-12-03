@@ -176,14 +176,30 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
         .collect();
     // The record fixtures (RFC-0047) were re-frozen into the 235-entry
     // corpus by the dev-line STEP-0279-0283 batch, so `declared` already
-    // names them. Only the M23 language v1 batch 3 fixtures (STEP-0328/0329)
-    // landed after that freeze: they are covered by language_batch3.rs and
-    // must be accounted for explicitly so an unrelated source addition
-    // cannot silently widen this frozen bundle.
+    // names them. Every later batch is registered here explicitly, by its
+    // owning STEP, so an unrelated source addition cannot silently widen
+    // this frozen bundle.
     let mut expected_discovered = declared.clone();
+    // M23 language v1 batch 3 (STEP-0328/0329), covered by language_batch3.rs.
     expected_discovered.extend(
         ["infix-comparisons.sico", "let-bind.sico"].map(|file| format!("tests/end-to-end/{file}")),
     );
+    // Language v1 batch 4 (STEP-0630): enum payload match e2e source, paired
+    // with `tests/end-to-end/enum-payload-match.test.json`.
+    expected_discovered.push("tests/end-to-end/enum-payload-match.sico".to_string());
+    // M24 native UI library e2e sources (STEP-0577/0581), exercised by
+    // `ui_source.rs`.
+    expected_discovered.extend(
+        ["script-picker-open.sico", "script-ui-window.sico"]
+            .map(|file| format!("tests/end-to-end/{file}")),
+    );
+    // M25 bucket-C semantic oracle corpus (STEP-0679): 16 groups / 28 cases,
+    // carried under the `draft_bucket_c_groups` key of
+    // `semantic-cases/manifest.json` and deliberately NOT merged into the
+    // frozen 235-entry bundle (merging would require 56 B/C mirrors plus
+    // relaxing `validate-m2-exit.ps1`). Listed explicitly so the bundle
+    // boundary stays auditable.
+    expected_discovered.extend(POST_FREEZE_BUCKET_C_SOURCES.iter().map(|path| path.to_string()));
     expected_discovered.sort();
     assert_eq!(
         expected_discovered, discovered,
@@ -223,8 +239,41 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
     );
 }
 
-fn collect_sico(root: &std::path::Path, repository: &std::path::Path, output: &mut Vec<String>) {
-    for entry in std::fs::read_dir(root).unwrap() {
+/// Sources added after the 235-entry M22 freeze that belong to the M25
+/// bucket-C oracle corpus (STEP-0679). Kept data-only so the frozen bundle
+/// boundary is a single auditable list.
+const POST_FREEZE_BUCKET_C_SOURCES: &[&str] = &[
+    "semantic-cases/cancel-not-domain-error/valid/stream-cancel-path.sico",
+    "semantic-cases/capability-denial-sanitized/valid/fs-denial-message.sico",
+    "semantic-cases/collections-deterministic/invalid/non-fixed-width-map-value.sico",
+    "semantic-cases/collections-deterministic/valid/map-set-traversal.sico",
+    "semantic-cases/contract-violation-is-defect/invalid/invariant-violation.sico",
+    "semantic-cases/contract-violation-is-defect/valid/range-invariant.sico",
+    "semantic-cases/evaluation-order-deterministic/invalid/swap-form-non-atom-operand.sico",
+    "semantic-cases/evaluation-order-deterministic/valid/ordered-comparison.sico",
+    "semantic-cases/generic-param-preserved/invalid/element-type-confusion.sico",
+    "semantic-cases/generic-param-preserved/valid/list-of-i64.sico",
+    "semantic-cases/init-no-hidden-execution/invalid/top-level-statement.sico",
+    "semantic-cases/init-no-hidden-execution/valid/explicit-lets.sico",
+    "semantic-cases/lexical-scope/invalid/escaped-loop-name.sico",
+    "semantic-cases/lexical-scope/valid/nested-binding.sico",
+    "semantic-cases/loop-analyzable-exit/invalid/non-iterable-loop-subject.sico",
+    "semantic-cases/loop-analyzable-exit/valid/bounded-countdown.sico",
+    "semantic-cases/memory-unobservable/valid/copy-value-no-alias.sico",
+    "semantic-cases/no-implicit-shared-mutation/invalid/field-mutation.sico",
+    "semantic-cases/no-implicit-shared-mutation/valid/replace-record.sico",
+    "semantic-cases/no-implicit-subtyping/invalid/structural-confusion.sico",
+    "semantic-cases/no-implicit-subtyping/valid/distinct-nominals.sico",
+    "semantic-cases/non-unit-tail-total/valid/total-return-paths.sico",
+    "semantic-cases/state-machine-pure/invalid/missing-transition.sico",
+    "semantic-cases/state-machine-pure/valid/enum-transition.sico",
+    "semantic-cases/text-boundaries-explicit/invalid/text-as-bytes.sico",
+    "semantic-cases/text-boundaries-explicit/valid/utf8-roundtrip.sico",
+    "semantic-cases/value-equality-vs-identity/invalid/record-equality.sico",
+    "semantic-cases/value-equality-vs-identity/valid/field-wise-equality.sico",
+];
+
+fn collect_sico(root: &std::path::Path, repository: &std::path::Path, output: &mut Vec<String>) {    for entry in std::fs::read_dir(root).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect_sico(&path, repository, output);

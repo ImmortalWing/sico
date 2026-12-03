@@ -1,0 +1,14 @@
+// case: EVAL-101
+// expect: reject(INFIX_SWAP_OPERAND_NOT_ATOM)
+// semantics: SEM-004
+
+function bump(n: Int) returns Int:
+  return n + 1
+end function
+
+function bad(a: Int, b: Int) returns Int:
+  if bump(a) > b:
+    return 1
+  end if
+  return 0
+end function

@@ -16,5 +16,30 @@
     {"id": "stream", "prefix": "STREAM", "valid": 2, "invalid": 2},
     {"id": "component-call", "prefix": "COMP", "valid": 2, "invalid": 2},
     {"id": "revision", "prefix": "REV", "valid": 2, "invalid": 2}
-  ]
+  ],
+  "draft_bucket_c_groups": {
+    "source": "docs/reports/semantics-draft-bucketing-v0.md §3.2",
+    "note": "16 【草案】规则桶 C（零正反例但判定为落在可执行面）的 oracle 语料登记。刻意**不**并入 groups：tools/validate-semantic-cases.ps1 要求 groups 内每组在 syntax-candidates/b 与 /c 都有镜像（第 125-151 行），且 tools/validate-m2-exit.ps1:50 把 case_count/valid_count/invalid_count 钉在 58/25/33；并入 groups 需要新增 28 个 B 镜像 + 28 个 C 镜像并突破 M2 冻结门，均不在本次范围内。本段是纯新增字段，两个校验器都不读取它。每个组实测：sico check 全 accept（16/16），正例 sico build --profile script-v0 + sico run 全绿（16/16，capability-denial-sanitized 的预期结果是 run 通道 exit 122 的去敏错误），反例全部在 check 通道命中登记的诊断键（12/12）。四个 invalid: 0 的组在各自 README 的「证据缺口」小节登记原因。",
+    "groups": [
+      {"id": "loop-analyzable-exit", "prefix": "LOOP", "rule": "SEM-066", "valid": 1, "invalid": 1},
+      {"id": "collections-deterministic", "prefix": "COLL", "rule": "SEM-035", "valid": 1, "invalid": 1},
+      {"id": "state-machine-pure", "prefix": "STAT", "rule": "SEM-111", "valid": 1, "invalid": 1},
+      {"id": "evaluation-order-deterministic", "prefix": "EVAL", "rule": "SEM-004", "valid": 1, "invalid": 1},
+      {"id": "lexical-scope", "prefix": "SCOPE", "rule": "SEM-010", "valid": 1, "invalid": 1},
+      {"id": "init-no-hidden-execution", "prefix": "INIT", "rule": "SEM-013", "valid": 1, "invalid": 1},
+      {"id": "text-boundaries-explicit", "prefix": "TEXT", "rule": "SEM-023", "valid": 1, "invalid": 1},
+      {"id": "non-unit-tail-total", "prefix": "TAIL", "rule": "SEM-065", "valid": 1, "invalid": 0},
+      {"id": "no-implicit-shared-mutation", "prefix": "SHARE", "rule": "SEM-051", "valid": 1, "invalid": 1},
+      {"id": "memory-unobservable", "prefix": "MEM", "rule": "SEM-052", "valid": 1, "invalid": 0},
+      {"id": "no-implicit-subtyping", "prefix": "NOMIN", "rule": "SEM-040", "valid": 1, "invalid": 1},
+      {"id": "generic-param-preserved", "prefix": "GEN", "rule": "SEM-041", "valid": 1, "invalid": 1},
+      {"id": "value-equality-vs-identity", "prefix": "EQID", "rule": "SEM-043", "valid": 1, "invalid": 1},
+      {"id": "cancel-not-domain-error", "prefix": "CANCEL", "rule": "SEM-072", "valid": 1, "invalid": 0},
+      {"id": "contract-violation-is-defect", "prefix": "CONTRACT", "rule": "SEM-075", "valid": 1, "invalid": 1},
+      {"id": "capability-denial-sanitized", "prefix": "DENIAL", "rule": "SEM-084", "valid": 1, "invalid": 0}
+    ],
+    "case_count": 28,
+    "valid_count": 16,
+    "invalid_count": 12
+  }
 }

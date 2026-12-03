@@ -1,0 +1,35 @@
+// case: DENIAL-001
+// expect: accept
+// semantics: SEM-084
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.fs.write("state.json", sico.text.encode("{}")):
+    case ok(written):
+      return ok(ScriptOutput(stdout: sico.text.encode("written"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(reason):
+      return error(ScriptError(code: ScriptErrorCode.ResourceLimit, message: reason))
+  end match
+end function

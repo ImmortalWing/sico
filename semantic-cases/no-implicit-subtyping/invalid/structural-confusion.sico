@@ -1,0 +1,21 @@
+// case: NOMIN-101
+// expect: reject(TYPE_MISMATCH)
+// semantics: SEM-040
+
+record Size:
+  field w: Int
+  field h: Int
+end record
+
+record Span:
+  field w: Int
+  field h: Int
+end record
+
+function take_size(s: Size) returns Int:
+  return s.w + s.h
+end function
+
+function bad() returns Int:
+  return take_size(Span(w: 2, h: 3))
+end function

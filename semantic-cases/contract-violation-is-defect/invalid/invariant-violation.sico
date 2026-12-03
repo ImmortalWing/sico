@@ -1,0 +1,14 @@
+// case: CONTRACT-101
+// expect: reject(INVARIANT_VIOLATION)
+// semantics: SEM-075
+
+record Range:
+  field low: Int
+  field high: Int
+  invariant low <= high
+end record
+
+function bad() returns Int:
+  let r = Range(low: 200, high: 100)
+  return r.high
+end function

@@ -1,0 +1,11 @@
+// case: LOOP-101
+// expect: reject(TYPE_MISMATCH)
+// semantics: SEM-066
+
+function bad() returns Int:
+  let n = 0
+  for ch in "hello":
+    set n = n + 1
+  end for
+  return n
+end function

@@ -1,0 +1,37 @@
+// case: CANCEL-001
+// expect: accept
+// semantics: SEM-072
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let stream = sico.stream.stdin()
+  let chunk = sico.stream.read(stream, U64.literal(16))
+  match chunk:
+    case ok(bytes):
+      return ok(ScriptOutput(stdout: bytes, stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(reason):
+      return error(ScriptError(code: ScriptErrorCode.Cancelled, message: reason))
+  end match
+end function

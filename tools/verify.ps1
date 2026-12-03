@@ -11,6 +11,7 @@ printed to stdout unless -VerboseOutput is set.
 .PARAMETER Scope
 Verification scope:
   - docs   : validate-step-0124.ps1 + git diff --check
+  - match  : census-m22-match-sites.py --check (offline closure-digest freshness)
   - ui     : M24 runner UI e2e tests (ui_guest_visible, ui_frame_determinism,
              ui_click_routing, ui_authority, ui_source, g6_converter_pilot)
   - runner : full runner/sico-runner workspace tests
@@ -28,7 +29,7 @@ Stream raw command output directly to stdout in addition to the log file.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('docs', 'ui', 'runner', 'core')]
+    [ValidateSet('docs', 'match', 'ui', 'runner', 'core')]
     [string]$Scope,
 
     [string]$Filter = '',
@@ -103,7 +104,7 @@ function Invoke-LoggedStep {
         exit $exitCode
     }
 
-    $summaryLines = @($lines | Where-Object { $_ -match '^test result:|STEP_0124_OK|MODULE_BOUNDARIES|OK' })
+    $summaryLines = @($lines | Where-Object { $_ -match '^test result:|STEP_0124_OK|MODULE_BOUNDARIES|LEDGER_CURRENT|OK' })
     Write-Output ("[PASS] $Label (${elapsed}s)")
     if (-not $VerboseOutput -and $summaryLines.Count -gt 0) {
         $summaryLines | Select-Object -Last 10 | ForEach-Object { Write-Output ("  " + $_) }
@@ -119,6 +120,11 @@ try {
             }
             Invoke-LoggedStep -Label 'git diff --check' -Action {
                 & git diff --check
+            }
+        }
+        'match' {
+            Invoke-LoggedStep -Label 'match ledger freshness (offline)' -Action {
+                & python (Join-Path $repoRoot 'tools\census-m22-match-sites.py') --check
             }
         }
         'ui' {

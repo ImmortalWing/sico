@@ -1,0 +1,12 @@
+// case: COLL-101
+// expect: reject(UNRESOLVED_CALL_TARGET)
+// semantics: SEM-035
+
+function bad(m: Map[Text,Bool]) returns Int:
+  match sico.map.get[Text,Bool](m, "flag"):
+    case ok(v):
+      return 1
+    case error(reason):
+      return 0
+  end match
+end function

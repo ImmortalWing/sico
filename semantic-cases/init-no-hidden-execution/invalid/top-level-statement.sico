@@ -1,0 +1,5 @@
+// case: INIT-101
+// expect: reject(SYNTAX_UNEXPECTED_TOP_LEVEL)
+// semantics: SEM-013
+
+let x = 1

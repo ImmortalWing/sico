@@ -1,0 +1,7 @@
+// case: TEXT-101
+// expect: reject(TYPE_MISMATCH)
+// semantics: SEM-023
+
+function bad(t: Text) returns Bytes:
+  return t
+end function
