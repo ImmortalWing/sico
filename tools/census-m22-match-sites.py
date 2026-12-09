@@ -249,7 +249,11 @@ def validate_actual(entry: dict[str, str], expected: tuple[str, str] | None) -> 
 # `cg_b_const_bytes`).  Its JSON-string escaper deliberately increments through
 # the existing `cg_next` helper rather than inlining a `match U64.checked_add`
 # so it contributes no site of its own.  The candidate set is now 511.
-EXPECTED_SITES = 542
+# The STEP-0710 `sico.*` result-subject route adds `gw_char_at_subject_packed`
+# to `parser.sico`, whose four checked_add guards (the two operand end
+# offsets, the close-offset end and the `base + count` value slot) raise the
+# candidate set to 546.
+EXPECTED_SITES = 546
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -500,7 +504,7 @@ def main() -> int:
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 511 candidate sites of the frozen S (the 396 of "
+            "count -- the 546 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
             "the 2 added by the STEP-0623 variant-construct leading-let scan, "
             "the 1 added by the STEP-0627 no-while general-route gate, "
@@ -531,7 +535,10 @@ def main() -> int:
             "replacing the two older sites with four compare guards there, and "
             "the STEP-0674 binary IR v1 transcoder adds five guards in "
             "`codegen.sico` (`cg_b_uleb`, `cg_b_sleb`, `cg_b_u16` and two in "
-            "`cg_b_const_bytes`))"
+            "`cg_b_const_bytes`)), and the STEP-0710 `sico.*` result-subject "
+            "route adds four guards in `parser.sico` "
+            "(`gw_char_at_subject_packed`: the two operand end offsets, the "
+            "close-offset end and the `base + count` value slot))"
         ),
         "sites": records,
     }

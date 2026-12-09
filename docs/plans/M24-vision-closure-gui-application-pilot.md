@@ -109,6 +109,12 @@ application pilot.
    `clean-room-consumer` 不可互换；后者现由 `real_backend` 两测单独承担。
    **结论：G1–G6 达成、G4 部分、G3 诚实降级，门 3（M17 显式审计）与门 6/7 未满足
    ⇒ 本门仍 NO-GO（owner 2026-11-29 裁决：只登记、不翻转），未翻转。**
+
+   **2026-12-03 owner 裁决（STEP-0706 O3，不改写上文历史登记）**：门 5 的 G4 以门文本原文
+   「receives a click routed to a node handle」为准，click 已达成；`select` 作为 `ui@1` 的
+   v1.1 合同扩展，RFC-0052 Amendment A3 草案保留但不进入 v1.0。M25 §3 门 3 所称
+   「native UI library mechanism」指 G1–G6 机制面，不受 M24 整体（门 3 roster / 门 6/7）
+   NO-GO 牵连。v1.0 release notes 必须显式写出 `select` 在 v1.0 不产生。
 6. Evidence labels stay distinct: `internal-fixture` for M17 corpora
    and refusal fixtures, `clean-room-consumer` for the pilot
    application; any external observation stays owner-gated and is not
