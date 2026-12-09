@@ -2511,6 +2511,101 @@ end function
 }
 
 #[test]
+fn sico_compiler_lowers_u64_from_i64_with_a_nested_bytes_at_byte_exactly() {
+    // STEP-0705: codegen.sico:9162 (`cg_b_parse_u64`) reads one byte with
+    // `sico.u64.from_i64(sico.bytes.at(s, i, I64.literal(0)))`. The guest
+    // compiler had no `from_i64` arm at all: the outer call exited CALL-TARGET
+    // in the whole-call-chain path and EXPRESSION in `gw_rhs_packed`. It now
+    // dispatches to the existing single-argument intrinsic packer, whose
+    // nested-call case accepts the I64-returning `bytes.at` argument. The
+    // nested case must not fall back to `gw_ut_chain_packed`, which re-enters
+    // the call chain and loops until StackLimit.
+    // STEP-0705 noted the `let` position (straight-cell machine, `sef`) as the
+    // next whole-file frontier, but STEP-0709 disproved that in the
+    // whole-module context: `cg_b_parse_u64`'s `let b_u =
+    // ...from_i64(bytes.at(...))` lowers, and the live frontier was the infix
+    // `<` at `cg_b_uleb` (closed by STEP-0709).
+    let sources = [r#"function f(s: Bytes, i: U64) returns U64:
+  return sico.u64.from_i64(sico.bytes.at(s, i, I64.literal(0)))
+end function
+"#];
+    for source in sources {
+        let expected = rust_ir(source);
+        let outcome = run_guest(source);
+        let RunOutcome::Output(output) = &outcome else {
+            panic!("nested from_i64 must compile: {outcome:?}")
+        };
+        assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+        assert_bytes_equal(&output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn sico_compiler_lowers_char_at_match_subject_byte_exactly() {
+    // STEP-0710: codegen.sico:10586 (`cg_b_json_quote`) matches on
+    // `sico.text.char_at(text, cbq_index)`, a `sico.*` intrinsic that returns
+    // `Result[char]` (IR: `Result{ok: string, error: NumericError}`).
+    // `gw_match_open_pack` only recognised scalar `checked_*`, bool, map/slice/
+    // list-get subjects, so the `sico.*` subject fell through to
+    // `gca_subject_kind` and exited CALL-TYPE (parser.sico:19350 pre-fix).
+    // STEP-0710 adds `gmo_is_char_at` + `gw_char_at_subject_packed` (operands
+    // as param/cell/literal, result type `Result{ok:string}`) and sets the
+    // match prologue's ok payload kind to `string`. This fixture is a
+    // self-contained replica of `cg_b_json_quote` (real `cg_next`, a stub
+    // `cg_b_ctrl_escape`) and must match the Rust oracle byte for byte.
+    let source = r#"function cg_next(i: U64) returns U64:
+  match U64.checked_add(i, U64.literal(1)):
+    case ok(cgn_next):
+      return cgn_next
+    case error(_):
+      return i
+  end match
+end function
+
+function cg_b_ctrl_escape(byte: I64) returns Text:
+  return "\\u0000"
+end function
+
+function cg_b_json_quote(text: Text) returns Text:
+  let cbq_len = sico.text.length(text)
+  let cbq_out = "\""
+  let cbq_index = U64.literal(0)
+  while U64.less_than(cbq_index, cbq_len):
+    match sico.text.char_at(text, cbq_index):
+      case ok(cbq_char):
+        let cbq_bytes = sico.text.encode(cbq_char)
+        let cbq_byte = sico.bytes.at(cbq_bytes, U64.literal(0), I64.literal(0))
+        if I64.equal(cbq_byte, I64.literal(92)):
+          set cbq_out = sico.text.concat(cbq_out, "\\\\")
+        else:
+          if I64.equal(cbq_byte, I64.literal(34)):
+            set cbq_out = sico.text.concat(cbq_out, "\\\"")
+          else:
+            if I64.less_than(cbq_byte, I64.literal(32)):
+              set cbq_out = sico.text.concat(cbq_out, cg_b_ctrl_escape(cbq_byte))
+            else:
+              set cbq_out = sico.text.concat(cbq_out, cbq_char)
+            end if
+          end if
+        end if
+      case error(_):
+        set cbq_index = cbq_len
+      end match
+    set cbq_index = cg_next(cbq_index)
+  end while
+  return sico.text.concat(cbq_out, "\"")
+end function
+"#;
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("char_at match subject must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
 fn sico_compiler_lowers_user_calls_inside_text_concat_byte_exactly() {
     let source = "function repeat_indent(level: U64) returns Text:\n  return \" \"\nend function\nfunction format_code(level: U64) returns Text:\n  return \"x\"\nend function\nfunction concat_calls(level: U64) returns Text:\n  let out = \"\"\n  while U64.less_than(U64.literal(0), level):\n    set out = sico.text.concat(repeat_indent(level), format_code(level))\n    return out\n  end while\n  return out\nend function\n";
     let expected = rust_ir(source);
@@ -5288,8 +5383,8 @@ fn sico_compiler_emits_the_whole_formatter_component_byte_exactly() {
     std::fs::remove_dir_all(directory).unwrap();
     assert_eq!(
         expected.len(),
-        29091,
-        "pinned Rust oracle formatter component size"
+        29419,
+        "pinned Rust oracle formatter component size (STEP-0708: while/for block indentation)"
     );
 
     let RunOutcome::Output(output) =
@@ -11922,8 +12017,8 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
     );
     assert_eq!(
         ledger.sites.len(),
-        542,
-        "the ledger registers the 542 candidate sites"
+        546,
+        "the ledger registers the 546 candidate sites"
     );
 
     // STEP-0689/0690: `SICO_M22_MATCH_DIRTY_ONLY` is a *measurement* mode,
@@ -12175,8 +12270,8 @@ fn every_match_site_is_measured_on_the_component_axis() {
         serde_json::from_str(&match_load_ledger()).expect("the match site ledger is valid JSON");
     assert_eq!(
         ledger.sites.len(),
-        542,
-        "the ledger registers the 542 candidate sites"
+        546,
+        "the ledger registers the 546 candidate sites"
     );
     // A `closure-too-large` residue is honest (a named not-comparable, IR
     // witnessed by the whole-file pin) only when its file is pinned AND its
@@ -12194,7 +12289,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         silent_skips.is_empty(),
-        "{} of the 542 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
+        "{} of the 546 sites are skipped by the closure bound without a whole-file IR pin to witness the IR: {silent_skips:?}",
         silent_skips.len()
     );
     // A site with no compared-source digest was never compiled -- unless it is
@@ -12209,7 +12304,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unmeasured.is_empty(),
-        "{} of the 542 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
+        "{} of the 546 sites carry no compared-source digest, so they were never compiled: {unmeasured:?}",
         unmeasured.len()
     );
     let unnamed: Vec<&str> = ledger
@@ -12220,7 +12315,7 @@ fn every_match_site_is_measured_on_the_component_axis() {
         .collect();
     assert!(
         unnamed.is_empty(),
-        "{} of the 542 sites carry no verdict at all: {unnamed:?}",
+        "{} of the 546 sites carry no verdict at all: {unnamed:?}",
         unnamed.len()
     );
 }
@@ -17574,17 +17669,39 @@ fn sico_compiler_lowers_full_codegen_sico_byte_exactly() {
     // `sico.text.starts_with` (`cg_b_is_err:9124`), value-position
     // `sico.bytes.equal` with a Bytes cell left operand and a string-literal
     // encode argument (`cg_b_is_binary:9134`), and the resulting call chain.
-    // The whole-file frontier is now the 268th function `cg_b_parse_u64`
-    // (codegen.sico:9156), refused with CALL-TARGET; its body nests
-    // `sico.u64.from_i64(sico.bytes.at(...))` (an isolated snippet of that
-    // shape refuses with EXPRESSION, so W5-12 should locate the whole-module
-    // exit before choosing the lowering).
+    // STEP-0705 closed the CALL-TARGET exit (`gw_call_chain_packed`,
+    // parser.sico:19645 pre-fix) by lowering `sico.u64.from_i64`; the whole
+    // module then advanced past `cg_b_parse_u64` and `cg_b_uleb` to a typed
+    // EXPRESSION refusal. STEP-0709 first numbered that EXPRESSION exit
+    // (parser.sico:26292 pre-fix, the sef dot/parenthesis shape gate) and
+    // found it was NOT the live blocker: the real frontier was the infix
+    // comparison `if U64.literal(1) < b` (`cg_b_uleb`, codegen.sico:9207),
+    // which the parser's lexer silently dropped (`is_punct_byte` had no byte
+    // 60), so `gw_infix_equality_packed` never saw the `<` and the fallback
+    // `gw_compare_packed` mis-read the shape (EXPRESSION, parser.sico:3299).
+    // STEP-0709 tokenized `<` (`is_punct_byte`) and generalized
+    // `gw_infix_equality_packed` to emit `less_fixed`; the module advanced
+    // past `cg_b_uleb` and `cg_b_json_quote`'s neighbours to a new typed
+    // CALL-TYPE refusal.
+    // STEP-0710 closed that CALL-TYPE: the `sico.text.char_at` match subject
+    // (`cg_b_json_quote`, codegen.sico:10586) now lowers byte-exactly via
+    // `gmo_is_char_at` + `gw_char_at_subject_packed`, and the module advances
+    // past `cg_b_json_quote` to a `ERR:E-SH-IR-RANGE` — the
+    // `return_expression_start(src, gcursor) == source_len` guard in
+    // `general_while_function_ir`'s return arm (parser.sico:24893), a
+    // pre-existing latent parser bug that the char_at refusal had masked. The
+    // line that fires is source-length-fragile (the RANGE check compares
+    // against the whole-source length, so the exact line shifts with the
+    // parser's own size), but the error *type* is stable and the trigger is
+    // the return-expression scan of the function after `cg_b_json_quote`.
+    // `..._char_at_match_subject_byte_exactly` proves the char_at match itself
+    // lowers byte-exactly; the RANGE is a distinct, pre-existing gap.
     let source = selfhost_module_body(CODEGEN_SOURCE, "codegen");
     assert_eq!(
         run_guest(&source),
         RunOutcome::Domain {
             code: "invalid-input".into(),
-            message: "ERR:E-SH-IR-CALL-TARGET".into(),
+            message: "ERR:E-SH-IR-RANGE".into(),
         },
         "whole codegen.sico module body must stay a typed refusal"
     );

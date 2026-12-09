@@ -44,7 +44,9 @@
 | 门 6 / 门 7 | **NO-GO** | — |
 | **overall** | **NO-GO** | STATUS §0 |
 
-**R3 stop-loss 条件（预注册，route replan §4）**：连续 4 个 STEP 零 canary 增长 **且** 拒绝前沿不动。实测反例：STEP-0692→0696 每一片都把整文件前沿前移（`CALL-TYPE`→`CALL-TARGET`，`CALL-ARGUMENT`→`EXPRESSION`）⇒ **该预注册条件当前未满足**。是否由 owner 例外宣布 stop-loss，见 STEP-0697 §5 的 M25-O1；本 register 不代裁。
+**R3 stop-loss 条件（预注册，route replan §4）**：连续 4 个 STEP 零 canary 增长 **且** 拒绝前沿不动。实测反例：STEP-0692→0696 每一片都把整文件前沿前移（`CALL-TYPE`→`CALL-TARGET`，`CALL-ARGUMENT`→`EXPRESSION`），STEP-0705 又从 `CALL-TARGET` 推进到 `EXPRESSION` ⇒ **该预注册条件从未满足**。
+
+**2026-12-03 owner 例外裁决（[STEP-0706](./../steps/STEP-0706-m25-owner-decisions-o1-o6.md) O1）**：owner 以 override 形式宣布 M22 进入 **stop-loss**，并登记 **Route-B 重基线**。该结论固定为「M22 未闭合自举」，M22 overall 永久保持 NO-GO，不得被描述为 self-host GO，也不得把本次例外重写成 R3 条件已满足。M25 §2 的 M22 行据此形式上成立（owner 裁决已显式给出），但 M25 其余门仍需独立满足。
 
 ## 3. AI workflow protocol 行
 
@@ -58,4 +60,4 @@
 
 - 不主张 self-host GO；M22 overall 仍 NO-GO，`selfhost/` 2/8 文件 byte-exact 不构成不动点。
 - 不主张 Rust oracle 可退役（AGENTS.md §6；M22 计划 §6）。
-- 不把 M22 行当作 M25 §2 入口门已满足：入口门要求 **S7 GO 或 R3 stop-loss 已宣布 + Route-B 重基线已登记**，两者当前都不成立（见 §2.1）。
+- M25 §2 的 M22 行由 2026-12-03 owner 例外裁决（stop-loss + Route-B 重基线）形式上满足；这不代表 M22 self-host GO，也不代表 M25 其余门已满足（见 §2.1）。

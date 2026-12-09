@@ -7,3 +7,11 @@ linker = "rust-lld"
 # 注意：若设置了 RUSTFLAGS 环境变量，本行的 rustflags 会被忽略（env 优先）。
 [build]
 rustflags = ["--cfg", "sha2_backend=\"soft\""]
+
+# M25 §3 gate 3 (2026-12-03/04, STEP-0707): without a fixed epoch the PE COFF
+# timestamp is the build time, so two clean `cargo build --release` runs of
+# sico-cli / sico-app-cli produce different bytes (measured: A/B/C hashes all
+# differed). With the same epoch they are byte-identical. Cargo `[env]` makes
+# this hold for every build on a fresh host without hand-exported variables.
+[env]
+SOURCE_DATE_EPOCH = "1700000000"

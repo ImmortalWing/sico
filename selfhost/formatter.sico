@@ -634,6 +634,12 @@ function close_code(kind: Text) returns U64:
   if same(kind, "Task"):
     return U64.literal(9)
   end if
+  if same(kind, "While"):
+    return U64.literal(11)
+  end if
+  if same(kind, "For"):
+    return U64.literal(12)
+  end if
   if same(kind, "Function"):
     return U64.literal(10)
   end if
@@ -667,6 +673,12 @@ function direct_close(first: Text) returns U64:
   end if
   if same(first, "Task"):
     return U64.literal(9)
+  end if
+  if same(first, "While"):
+    return U64.literal(11)
+  end if
+  if same(first, "For"):
+    return U64.literal(12)
   end if
   return U64.literal(0)
 end function

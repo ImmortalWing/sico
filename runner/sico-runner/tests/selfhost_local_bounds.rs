@@ -88,6 +88,18 @@ fn selfhost_link_unit_stays_inside_ir_verifier_limits() {
     // cannot re-read stale frame slots; the floor moves 11 -> 8. gw widenings
     // beyond this must extract helpers (the STEP-0249 pattern) rather than
     // grow the walk function further.
+    // STEP-0711: scalar_ir (252 -> 245) and general_while_function_ir
+    // (252 -> 245) both overflowed the <=248 frontier and were brought back
+    // under the STEP-0249 extract-helper pattern. The general-CFG lowering
+    // makes every non-`#` `let` a mutable local cell (crates/sico-ir/src/
+    // lower/stmt.rs), so extracting a helper only removes a cell when the
+    // call is inlined at its consumption point — an intermediate
+    // `let X = helper(...)` merely re-creates the cell. `scalar_general_route_count`
+    // therefore relocates the route scan and is called inline at its two
+    // use sites, and the single-use pure `gw_find_code_text` / `next_index`
+    // bindings are inlined at their single use sites. The guard floor stays
+    // at 8; busiest is now 248 (control_while_function_ir, already 248 at
+    // baseline), with scalar_ir and general_while_function_ir at 245.
     assert!(
         busiest + 8 <= sico_ir::MAX_LOCALS_PER_FUNCTION,
         "busiest function holds {busiest} locals; frontier work needs headroom"

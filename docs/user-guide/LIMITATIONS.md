@@ -21,6 +21,8 @@
 - `sico watch` 只接受单文件与 buffered empty stdin，streaming stdin 不可重放；
 - source-level debugging 已实现 minimal DAP v0 子集（12 个支持的请求、20 个 typed 拒绝、6 个事件，Windows runtime-verified）；没有已发布的编辑器扩展，需要手工配置，见[编辑器与 LSP](./EDITOR.md)；
 - `sico-app` 只接收 Component 或 `.sapp`，不会隐式编译源码；
+- **v1.0 语言冻结范围（2026-12-03 owner 裁决）**：v1.0 只冻结 `SEMANTICS.md` 的 52 条【确认】规则；21 条【草案】列为 v1.1 冻结候选，其 16 组 oracle 语料保留在 `semantic-cases/manifest.json` 的 `draft_bucket_c_groups` 独立键，不并入 v1.0 正式 `groups`；
+- **`ui@1` 的 `select` 事件（2026-12-03 owner 裁决）**：v1.0 不产生 `select` 事件；M24 门 5 的 G4 按门文本 click 口径判达成，`select` 为 v1.1 合同扩展（RFC-0052 Amendment A3 草案保留）。
 - 本地源码执行使用 `sico run`；persistent 单文件重编译使用 `sico watch`。
 
 ## 工具限制

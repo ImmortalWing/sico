@@ -41,6 +41,10 @@ AGENT_GOAL §13. A completed audit is not itself either GO verdict:
 - M22 dual-implementation row explicit: S7 GO or an R3 stop-loss NO-GO
   with Route-B re-baseline registered. The latter may enter this audit but
   must never be described as self-host GO.
+  > Owner 2026-12-03 (STEP-0706 O1): the second branch is now explicit by
+  > owner override — R3's pre-registered condition was **not** met; M22 is
+  > declared stop-loss with Route-B re-baseline, and stays NO-GO forever in
+  > the register. This satisfies the row formally, not the self-host goal.
 - M19 CI/release engineering green and current (run-ci green on the
   release candidate).
 - Owner inputs for production/external items either provided or
