@@ -69,7 +69,7 @@
 - **指标缺陷**：「前沿 = 整文件首个 typed 拒绝的行号/函数位置」这一进度指标把「第一个拒绝越靠后」等同于「越接近完成」。实测反例：STEP-0705 §3 预测下一阻塞为 `let` 位置 `from_i64(...)`（parser.sico:26292），STEP-0709 §1 反证**该预测不成立**（整模块上下文中通过，真实前沿是 infix `<`）。更关键的是，前沿连续三次前移（`CALL-TARGET`→`EXPRESSION`→`CALL-TYPE`→`RANGE`）后**三次暴露中两次落在预存缺陷或词法 bug**——STEP-0705 暴露的 `EXPRESSION` 实为 `<` 词法 bug（`is_punct_byte` 缺字节 60）、STEP-0710 暴露的 `RANGE` 是被 `char_at` 掩盖的预存 bug（STEP-0710 §3 诚实判读）；**一次是真实未实现的语言面**——STEP-0709 暴露的 `sico.text.char_at`（返回 `Result[char]`）match 主体，由 STEP-0710 以真实新 lowering 关闭。故不能概称「前沿前移只暴露预存缺陷」——STEP-0710 确为语言面收窄；但「前沿前移」仍可被误读为进度，实际是「发现下一个隐藏缺口」。
 - **建议**：若 M22 重启，改用「**函数级 byte-exact 计数**」或「**每个文件的前沿拒绝类别稳定性**」作为主指标，辅以「暴露的预存缺陷数」；并优先做 G1（一次拍平可解 4 个文件）而非继续逐函数加宽（一次只解一个文件的下一步拒绝）。
 
-### MINOR-1 — subject packer 结构重复（6 个同签名近重复函数，151 行拷贝）
+### MINOR-1 — subject packer 结构重复（6 个同签名近重复函数，150 行拷贝）
 
 - **证据**：`parser.sico` 有 6 个**完全相同 12 参数签名**的 `gw_*_subject_packed`：`gw_list_get_subject_packed`（:19031）、`gw_checked_add_subject_packed`（:19788）、`gw_map_get_subject_packed`（:20277）、`gw_slice_sub_length_subject_packed`（:20475）、`gw_slice_subject_packed`（:20807）、`gw_char_at_subject_packed`（:22048，STEP-0710 新增）。整体骨架一致：点分调用解析 → `(`/`)` 定位 → 实参 a0/a1（参数/cell/字面量）→ `read_local`/`const` 发射 → `checked_add(base,count)-1` 值槽 → `value\ncount\npieces` 返回。
 - **具体拷贝痕迹（`gw_char_at_subject_packed` 内）**：① `:22168` 硬编码 200+ 字符 result 类型 JSON 串（`{"kind":"result",..."NumericError"}`）；② 临时变量 `__h_cap`（:22093）与 `__h_cap2`（:22118/:22128/:22147/:22174）被跨用途复用（list.length 结果、text.length 结果、pieces 长度检查），命名暗示手生成；③ 逗号拼接惯用法（`sico.text.length(pieces)` + `concat(",")`）在 :22128-22131、:22147-22150、:22174-22177 **重复 3 次**，未抽 helper。
