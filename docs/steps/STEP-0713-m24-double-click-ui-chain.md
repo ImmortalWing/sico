@@ -24,10 +24,10 @@
 
 | 文件 | 变更 |
 |---|---|
-| `crates/sico-package/src/lib.rs` | `SCRIPT_UI_INTERFACE_V1` / `SCRIPT_UI_CAPABILITY` 常量；`capabilities_for_imports` 增加精确 `sico:script/ui@1.0.0` 映射；`is_supported_capability` / v1 manifest 允许列表（`args\|stdio\|ui`）；`build_script_v1` 改为从 `component_imports` 推导能力集与 `source_effects` |
+| `crates/sico-package/src/lib.rs` | `SCRIPT_UI_INTERFACE_V1` / `SCRIPT_UI_CAPABILITY` 常量；`capabilities_for_imports` 增加精确 `sico:script/ui@1.0.0` 映射；`is_supported_capability` / v1 manifest 允许列表（`args\|stdio\|ui`）；`build_script_v1` 改为从 `component_imports` 推导能力集与 `source_effects`；`authorize` 增加**闭包闸门**：v1 script 包的 `imported` 必须含 `script.args`，否则 `ImportManifestMismatch`（非 command 组件可被 pack，但永不成为合法 script 包） |
 | `crates/sico-runtime/src/lib.rs` | `SCRIPT_UI_CAPABILITY` 引入；`PackageRuntimeError::RunnerUnavailable(String)` / `UnsupportedRunnerCapability(Vec<String>)` + `Display`；`run_authorized_package_with_arguments`（ui/wasmtime 分流、guest 实参转发、runner 退出码分类）；`requires_ui_runner` / `resolve_ui_runner` / `runner_executable_name` / `sibling_ui_runner` / `ui_runner_command` / `classify_runner_fault`；抽出 `wasmtime_command`（字节不变） |
-| `crates/sico-app-cli/src/lib.rs` | `run_package` 读 `arguments`（仅非 script 入口拒绝实参）；UI 包先 `resolve_ui_runner()`；改调 `run_authorized_package_with_arguments`；抽出 `finish_package_run` 助手（退出码映射 + `Script runner` / `Runtime` 前缀诊断） |
-| `crates/sico-desktop-host/src/lib.rs` | `open_command` 改调 `run_authorized_package_with_arguments(..., &[])`；`prepare_open` 对 UI 包走 `resolve_ui_runner()`（不解析 Wasmtime）；新增 `open_with_persisted_decisions` / `persisted_decisions` / `full_request_opened` |
+| `crates/sico-app-cli/src/lib.rs` | `run_package` 读 `arguments`；**实参拒绝改为 `!ui_runner && !arguments.is_empty()`**——非 script 入口（`main()`）与非 UI script 包（Wasmtime 路径无 `args` 形参）都类型化拒绝，只有 runner 路径转发；UI 包先 `resolve_ui_runner()`；改调 `run_authorized_package_with_arguments`；抽出 `finish_package_run` 助手（退出码映射 + `Script runner` / `Runtime` 前缀诊断） |
+| `crates/sico-desktop-host/src/lib.rs` | `open_command` 改调 `run_authorized_package_with_arguments(..., &[])`；`prepare_open` 对 UI 包走 `resolve_ui_runner()`（不解析 Wasmtime）；新增 `open_with_persisted_decisions` / `persisted_decisions` / `full_request_opened`；`prepare_open` 对 `--permission deny` **立即失败关闭**（持久化 allow-persistent 决策不可覆盖显式拒绝） |
 | `crates/sico-runtime/tests/ui_runner.rs`（新增） | `requires_ui_runner` 判据 + `UnsupportedRunnerCapability` 类型化拒绝 |
 | `crates/sico-app-cli/tests/cli.rs` | 新增 `run_grants_script_ui_to_the_in_process_runner`（拉起子进程注入 `SICO_RUNNER` 假 runner，断言 `--grant-ui` / `--fuel` / `--cancel-after-ms` / component 路径 / `--` 之后的 guest 实参） |
 | `crates/sico-desktop-host/tests/ui_runner_open.rs`（新增） | 首次 `open --grant …` 路由到 runner 并记录 allow-persistent；随后**裸双击**（无 `--grant`）复用持久化决策再次路由到 runner |
@@ -48,7 +48,12 @@
 
 - **`cargo test -p sico-desktop-host` 整包未跑绿**：`windows_host.rs::bare_open_without_flags_does_not_usage_exit` 在本机（交互式 Windows 桌面）会阻塞在**原生权限对话框**上（约 80s 后 `native permission dialog failed` 断言失败）。**这是预存问题、非本轮引入**——把 `crates/sico-desktop-host/src/lib.rs` 恢复为 HEAD（`20e3f95`）版本后直跑同一条测试，行为完全相同（同样挂起、同样失败）。无头环境（CI）下该对话框无法阻塞，故本机会挂起。本轮未「顺路」修它，也未改测试。
 - **持久化回退依赖 store 布局**：`full_request_opened` 直接按 `apps/<app_identity>/revisions/<revision_digest>/app.sapp` 读取（与 `sico-host-core` 的 `revision_path` 一致）。若 host-core 改写该布局，此处会静默失去持久化回退（裸双击退回 `HostDenied` 拒绝，仍 fail closed，但不再是「用持久化决策打开」）。
-- **runner 限额只透传两项**：UI 路径把 `--fuel` 与 `--cancel-after-ms`（effective limits，已含 provenance 收窄）传给 runner；内存 / 表 / 实例等上限**不**传给 runner，由 runner 自身的 `RunnerLimits` 兜底——两侧上限并不逐字段对齐。
+- **runner 限额只透传两项，同一包在两条路径的生效上限并不一致**：UI 路径把 `--fuel` 与 `--cancel-after-ms`（effective limits，已含 provenance 收窄）传给 runner；内存 / 表 / 实例 / hostcall 等上限**不**传给 runner，由 runner 自身的 `RunnerLimits` 兜底。以标准 Script profile 包（`script_profile_limits()`，`sico-package`）为例，两条路径的生效上限为：
+  - **内存**：Wasmtime 路径 `min(64 MiB 包声明, 2560 MiB host)` = **64 MiB**；runner 路径是 runner 自身默认 `RunnerLimits::default().memory_bytes` = **2560 MiB**（`runner/sico-runner/src/limits.rs`），**约 40x 放宽**。
+  - **hostcall fuel**：Wasmtime 路径 `min(100 000, 1 000 000)` = **100 000**；runner 路径是 runner 自身默认 `hostcall_fuel` = **`128 << 20`（134 217 728）**，**约 1342x 放宽**。
+  - **fuel / 取消窗口**：两条路径一致（`--fuel 1 000 000`、`--cancel-after-ms 5000`）。
+  provenance 收窄只作用于透传字段，UI 路径上未透传字段由 runner 默认兜底。这是 tower 已接受的 **v0 边界**；runner 侧 `limits` CLI 对齐（把 `memory`/`hostcall` 等作为可传参数、或按包预算收敛，使两条路径的生效上限逐字段一致）登记为**后续 STEP 待办**。
+- **UI 应用的 5 秒取消窗口与 1M fuel（v0 边界）**：CLI 打包的 UI 应用生效 `--fuel 1 000 000` 与 `--cancel-after-ms 5000`。runner 中 `--cancel-after-ms` 在计时线程里 `token.request(CancellationSource::Timer)`（`runner/sico-runner/src/main.rs`），运行结果映射为 **`Cancelled` → 退出码 123**（`RunOutcome` 到退出码映射，`lib.rs`；**不是** `Timeout` 124——尽管 `classify_runner_fault` 确实把 124 映射为 `Timeout`）。因此一个 UI 应用运行超过 **5 秒**即被取消（退出 123，`fault = Cancelled`），或在此之前先耗尽 **1M fuel**——两者都在长时间交互前触发，UI 应用暂不能作为长驻前台进程运行。延长窗口 / 按应用配置取消时限登记为后续 STEP。
 - **`UnsupportedRunnerCapability` 目前只能构造性触发**：v1 manifest 的允许列表本身只放 `{args,stdio,ui}`，storage/network 等无法出现在真实 v1 包上，所以该守卫是对未来放开允许列表的防御（测试用直接构造 `granted_capabilities` 触发）。
 - **门 5（真双击证据）仍欠**：本轮以假 runner（`.cmd` 写 `%*`）验证命令行契约，尚未在真实 `sico-runner` + 真实 UI 包 + 真实双击下取证。
 

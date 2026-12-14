@@ -191,21 +191,15 @@ fn pack_script_builds_a_strict_v1_package_with_verified_closure() {
         &mut stderr,
     );
     let _ = (exit, stdout, stderr);
-    // pack itself succeeds structurally; the derived capabilities now reflect
-    // the scalar component's (empty) import closure, so authorizing it with
-    // script grants exposes none of them — the scalar cannot carry script
-    // capabilities.
+    // pack itself succeeds structurally (closure is an authorize-time gate);
+    // authorization must fail instead.
     let verified = verify(&fs::read(&scalar_package).unwrap());
     if let Ok(verified) = verified {
         let trusted = sico_package::TrustedPackage {
             package: verified,
             trust: sico_package::TrustStatus::UnsignedDevelopment,
         };
-        let authorized = sico_package::authorize(trusted, &grants).unwrap();
-        assert!(
-            authorized.granted_capabilities.is_empty(),
-            "a scalar component must not gain script capabilities"
-        );
+        assert!(sico_package::authorize(trusted, &grants).is_err());
     }
     fs::remove_file(command).unwrap();
     fs::remove_file(package).unwrap();
@@ -347,6 +341,84 @@ fn run_executes_a_script_package_end_to_end() {
 
     fs::remove_file(command).unwrap();
     fs::remove_file(package).unwrap();
+}
+
+/// P1-1: a non-`script.ui` Script package (the Wasmtime path) has no typed
+/// `args` seam, so `sico-app run -- <args>` is a typed refusal instead of a
+/// silent drop. The refusal happens before any runtime launch, so a fake
+/// `--runtime` is never invoked.
+#[test]
+fn run_refuses_arguments_on_the_wasmtime_script_path() {
+    let program = echo_program();
+    let adapter = sico_app_cli::compose::script_adapter_component();
+    let composed = sico_app_cli::compose::compose_script_command(&program, &adapter);
+    let command = temp("non-ui.command.wasm");
+    let package = temp("non-ui.sapp");
+    fs::write(&command, &composed).unwrap();
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let exit = sico_app_cli::run(
+        [
+            "sico-app",
+            "pack",
+            "--script",
+            "--output",
+            path(&package),
+            path(&command),
+        ],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(exit, EXIT_SUCCESS, "{}", String::from_utf8_lossy(&stderr));
+
+    let fake = temp("fake-runtime.cmd");
+    let capture = temp("fake-runtime-args.txt");
+    fs::write(
+        &fake,
+        "@echo off\r\necho %* > \"%FAKE_RUNTIME_CAPTURE%\"\r\nexit /b 0\r\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_sico-app"))
+        .args([
+            "run",
+            "--allow-unsigned-dev",
+            "--runtime",
+            path(&fake),
+            "--grant",
+            "script.args",
+            "--grant",
+            "script.stdio",
+            path(&package),
+            "--",
+            "hello",
+            "--world",
+        ])
+        .env("FAKE_RUNTIME_CAPTURE", &capture)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("sico-app launches");
+    assert_eq!(
+        output.status.code(),
+        Some(EXIT_TOOL_ERROR),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("does not accept application arguments"),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !capture.exists(),
+        "the runtime must not be launched when arguments are refused"
+    );
+
+    fs::remove_file(command).unwrap();
+    fs::remove_file(package).unwrap();
+    fs::remove_file(fake).unwrap();
+    let _ = fs::remove_file(capture);
 }
 
 const DEV_SEED_HEX: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
@@ -712,6 +784,45 @@ fn run_grants_script_ui_to_the_in_process_runner() {
     fs::remove_file(package).unwrap();
     fs::remove_file(fake).unwrap();
     let _ = fs::remove_file(capture);
+}
+
+/// P2-7: a granted `script.ui` package with no resolvable runner is a typed
+/// refusal (fail-closed), never a silent Wasmtime fallback.
+#[test]
+fn run_refuses_when_the_ui_runner_is_missing() {
+    let package = temp("ui-missing-runner.sapp");
+    fs::write(&package, ui_script_package()).unwrap();
+    let missing = temp("missing-sico-runner.cmd");
+    let output = Command::new(env!("CARGO_BIN_EXE_sico-app"))
+        .args([
+            "run",
+            "--allow-unsigned-dev",
+            "--grant",
+            "script.args",
+            "--grant",
+            "script.stdio",
+            "--grant",
+            "script.ui",
+            path(&package),
+        ])
+        .env("SICO_RUNNER", &missing)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("sico-app launches");
+    assert_eq!(
+        output.status.code(),
+        Some(EXIT_TOOL_ERROR),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Script UI runner unavailable"),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_file(package).unwrap();
 }
 
 /// A Script v1 package whose Component imports the WASI CLI world plus
