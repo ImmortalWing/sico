@@ -5,7 +5,7 @@
 pub mod canonical;
 
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
     io::Write,
     path::{Component as PathComponent, Path, PathBuf},
@@ -15,7 +15,7 @@ use std::{
 
 use sico_package::{
     AuthorizedPackage, PackageError, SCRIPT_ARGS_CAPABILITY, SCRIPT_MEMORY_BYTES,
-    SCRIPT_STDIO_CAPABILITY, TrustStatus, provenance::Budgets, sha256_hex,
+    SCRIPT_STDIO_CAPABILITY, SCRIPT_UI_CAPABILITY, TrustStatus, provenance::Budgets, sha256_hex,
 };
 
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -129,6 +129,17 @@ pub enum PackageRuntimeError {
     /// successful `verify`; kept fail-closed). The run is refused before any
     /// guest execution.
     Provenance(PackageError),
+    /// The in-process Script runner executable could not be resolved or
+    /// launched for a `script.ui` package. Resolved via `SICO_RUNNER`, a
+    /// sibling `bin/sico-runner(.exe)`, or `PATH`; a missing runner is a
+    /// typed refusal, never a silent wasmtime fallback (STEP-0713).
+    RunnerUnavailable(String),
+    /// The granted capabilities exceed what the Script runner path can serve
+    /// in v0. The runner serves exactly `script.args` / `script.stdio` /
+    /// `script.ui`; app-scoped storage, network, clock, random and log have
+    /// no runner-side grant on this path, so the run is refused rather than
+    /// silently degraded (STEP-0713 v0 combination boundary).
+    UnsupportedRunnerCapability(Vec<String>),
 }
 
 impl std::fmt::Display for PackageRuntimeError {
@@ -147,6 +158,14 @@ impl std::fmt::Display for PackageRuntimeError {
                 "Runtime memory ceiling {effective_bytes} is below the declared guest memory {declared_bytes}"
             ),
             Self::Provenance(error) => write!(formatter, "Runtime provenance budget: {error}"),
+            Self::RunnerUnavailable(message) => {
+                write!(formatter, "Script UI runner unavailable: {message}")
+            }
+            Self::UnsupportedRunnerCapability(capabilities) => write!(
+                formatter,
+                "Script runner path cannot serve granted capabilities: {}",
+                capabilities.join(", ")
+            ),
         }
     }
 }
@@ -444,11 +463,16 @@ fn narrow_by_budget(limits: &EffectiveLimits, budgets: &Budgets) -> EffectiveLim
     }
 }
 
-/// Executes an authorized package under explicit Wasmtime/WASI ceilings.
+/// Executes an authorized package under the explicit Wasmtime/WASI ceilings,
+/// or — for a granted `script.ui` package — under the in-process Script runner
+/// (`sico-runner --grant-ui`), since Wasmtime cannot serve the
+/// `sico:script/ui@1.0.0` host imports (STEP-0713).
 ///
 /// # Errors
 ///
-/// Returns only host-fatal setup/launch/storage errors. Guest timeout, fuel,
+/// Returns only host-fatal setup/launch/storage errors, plus the typed runner
+/// refusals of [`PackageRuntimeError::RunnerUnavailable`] and
+/// [`PackageRuntimeError::UnsupportedRunnerCapability`]. Guest timeout, fuel,
 /// resource-limit and ordinary traps are returned as classified output.
 pub fn run_authorized_package(
     runtime: &OsStr,
@@ -456,10 +480,34 @@ pub fn run_authorized_package(
     storage: Option<&AppStorage>,
     host_limits: &HostLimits,
 ) -> Result<PackageRuntimeOutput, PackageRuntimeError> {
+    run_authorized_package_with_arguments(runtime, package, storage, host_limits, &[])
+}
+
+/// Executes an authorized package, forwarding `guest_arguments` to a Script
+/// entry.
+///
+/// A package with a granted `script.ui` capability runs under the in-process
+/// Script runner (`sico-runner --grant-ui`): Wasmtime cannot serve the
+/// `sico:script/ui@1.0.0` host imports (STEP-0713). Every other package keeps
+/// the Wasmtime path unchanged.
+///
+/// # Errors
+///
+/// Returns only host-fatal setup/launch/storage errors, plus the typed
+/// runner refusals of [`PackageRuntimeError::RunnerUnavailable`] and
+/// [`PackageRuntimeError::UnsupportedRunnerCapability`].
+pub fn run_authorized_package_with_arguments(
+    runtime: &OsStr,
+    package: &AuthorizedPackage,
+    storage: Option<&AppStorage>,
+    host_limits: &HostLimits,
+    guest_arguments: &[OsString],
+) -> Result<PackageRuntimeOutput, PackageRuntimeError> {
     let limits = effective_memory_limits(package, host_limits)?;
     if let Some(storage) = storage {
         storage.audit().map_err(PackageRuntimeError::Storage)?;
     }
+    let ui = requires_ui_runner(package);
     let path = temporary_path();
     let mut file = OpenOptions::new()
         .create_new(true)
@@ -475,6 +523,103 @@ pub fn run_authorized_package(
     }
     drop(file);
 
+    let (result, ui_path) = if ui {
+        let mut command = ui_runner_command(&path, package, &limits, guest_arguments)?;
+        (
+            command
+                .output()
+                .map_err(|error| PackageRuntimeError::RunnerUnavailable(error.to_string())),
+            true,
+        )
+    } else {
+        let mut command = wasmtime_command(runtime, &path, package, storage, &limits)?;
+        (command.output().map_err(PackageRuntimeError::Launch), false)
+    };
+    let _ = fs::remove_file(path);
+    let output = result?;
+    if let Some(storage) = storage {
+        storage.audit().map_err(PackageRuntimeError::Storage)?;
+    }
+    let fault = if ui_path {
+        classify_runner_fault(output.status.success(), output.status.code())
+    } else {
+        classify_fault(output.status.success(), &output.stderr)
+    };
+    Ok(PackageRuntimeOutput {
+        status: output.status,
+        stdout: output.stdout,
+        stderr: output.stderr,
+        fault,
+        limits,
+    })
+}
+
+/// A granted `script.ui` capability requires the in-process Script runner:
+/// Wasmtime has no `sico:script/ui@1.0.0` host provider, so it cannot serve
+/// the UI imports at all (STEP-0713).
+#[must_use]
+pub fn requires_ui_runner(package: &AuthorizedPackage) -> bool {
+    package.granted_capabilities.contains(SCRIPT_UI_CAPABILITY)
+}
+
+/// Resolves the Script runner executable for a `script.ui` package: the
+/// `SICO_RUNNER` override, then `sico-runner(.exe)` next to this executable,
+/// in its install root, and under `<install root>/runner/`, then `PATH`.
+///
+/// # Errors
+///
+/// Returns [`PackageRuntimeError::RunnerUnavailable`] when no runner can be
+/// resolved. A missing runner is never replaced by a silent wasmtime
+/// fallback (STEP-0713).
+pub fn resolve_ui_runner() -> Result<OsString, PackageRuntimeError> {
+    if let Some(runner) = std::env::var_os("SICO_RUNNER") {
+        return if Path::new(&runner).is_file() {
+            Ok(runner)
+        } else {
+            Err(PackageRuntimeError::RunnerUnavailable(format!(
+                "SICO_RUNNER points to a missing executable: {}",
+                runner.to_string_lossy()
+            )))
+        };
+    }
+    if let Some(sibling) = sibling_ui_runner() {
+        return Ok(sibling);
+    }
+    Ok(OsString::from(runner_executable_name()))
+}
+
+fn runner_executable_name() -> &'static str {
+    if cfg!(windows) {
+        "sico-runner.exe"
+    } else {
+        "sico-runner"
+    }
+}
+
+fn sibling_ui_runner() -> Option<OsString> {
+    let executable = std::env::current_exe().ok()?;
+    let bin = executable.parent()?;
+    let install_root = bin.parent()?;
+    let name = runner_executable_name();
+    for candidate in [
+        bin.join(name),
+        install_root.join(name),
+        install_root.join("runner").join(name),
+    ] {
+        if candidate.is_file() {
+            return Some(candidate.into_os_string());
+        }
+    }
+    None
+}
+
+fn wasmtime_command(
+    runtime: &OsStr,
+    path: &Path,
+    package: &AuthorizedPackage,
+    storage: Option<&AppStorage>,
+    limits: &EffectiveLimits,
+) -> Result<Command, PackageRuntimeError> {
     let mut command = Command::new(runtime);
     command
         .arg("run")
@@ -519,21 +664,53 @@ pub fn run_authorized_package(
     } else {
         command.arg("--invoke").arg("main()");
     }
-    command.arg(&path);
-    let result = command.output().map_err(PackageRuntimeError::Launch);
-    let _ = fs::remove_file(path);
-    let output = result?;
-    if let Some(storage) = storage {
-        storage.audit().map_err(PackageRuntimeError::Storage)?;
+    command.arg(path);
+    Ok(command)
+}
+
+fn ui_runner_command(
+    path: &Path,
+    package: &AuthorizedPackage,
+    limits: &EffectiveLimits,
+    guest_arguments: &[OsString],
+) -> Result<Command, PackageRuntimeError> {
+    // The v0 runner path serves exactly the script capability trio. Anything
+    // else (app-scoped storage, network, clock, random, log) has no runner
+    // grant on this path, so the run is refused rather than silently
+    // degraded or routed to a Wasmtime launch that cannot serve the UI
+    // imports (STEP-0713 v0 combination boundary).
+    let unsupported: Vec<_> = package
+        .granted_capabilities
+        .iter()
+        .filter(|capability| {
+            !matches!(
+                capability.as_str(),
+                SCRIPT_ARGS_CAPABILITY | SCRIPT_STDIO_CAPABILITY | SCRIPT_UI_CAPABILITY
+            )
+        })
+        .cloned()
+        .collect();
+    if !unsupported.is_empty() {
+        return Err(PackageRuntimeError::UnsupportedRunnerCapability(
+            unsupported,
+        ));
     }
-    let fault = classify_fault(output.status.success(), &output.stderr);
-    Ok(PackageRuntimeOutput {
-        status: output.status,
-        stdout: output.stdout,
-        stderr: output.stderr,
-        fault,
-        limits,
-    })
+    let mut command = Command::new(resolve_ui_runner()?);
+    command
+        .arg("--grant-ui")
+        .arg("--fuel")
+        .arg(limits.fuel.to_string())
+        .arg("--cancel-after-ms")
+        .arg(limits.timeout_ms.to_string())
+        .stdin(Stdio::inherit());
+    command.arg(path);
+    if !guest_arguments.is_empty() {
+        command.arg("--");
+        for argument in guest_arguments {
+            command.arg(argument);
+        }
+    }
+    Ok(command)
 }
 
 fn classify_fault(success: bool, stderr: &[u8]) -> Option<FaultClass> {
@@ -552,6 +729,25 @@ fn classify_fault(success: bool, stderr: &[u8]) -> Option<FaultClass> {
         Some(FaultClass::ResourceLimit)
     } else {
         Some(FaultClass::Trap)
+    }
+}
+
+/// Classifies a Script runner process result by its RFC-0029 exit code.
+///
+/// Exit codes 0–119 are the guest's own mapped Script result (a non-zero
+/// guest exit is the guest's output, not a host fault); 121 is a runner
+/// CLI/IO failure and 122–127 are host-side outcome classes.
+fn classify_runner_fault(success: bool, code: Option<i32>) -> Option<FaultClass> {
+    if success {
+        return None;
+    }
+    match code {
+        Some(exit) if (0..=119).contains(&exit) => None,
+        Some(122) => Some(FaultClass::DomainError),
+        Some(123) => Some(FaultClass::Cancelled),
+        Some(124) => Some(FaultClass::Timeout),
+        Some(125) => Some(FaultClass::ResourceLimit),
+        _ => Some(FaultClass::HostFatal),
     }
 }
 

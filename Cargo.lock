@@ -563,6 +563,7 @@ dependencies = [
  "sico-package",
  "sico-runtime",
  "sico-source",
+ "wasm-encoder",
  "wasmparser",
 ]
 
@@ -632,6 +633,7 @@ dependencies = [
  "sico-package",
  "sico-runtime",
  "sico-source",
+ "wasm-encoder",
 ]
 
 [[package]]

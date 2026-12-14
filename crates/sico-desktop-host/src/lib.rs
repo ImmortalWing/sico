@@ -15,11 +15,15 @@ use std::{
 use clap::{Arg, ArgAction, ArgMatches, Command as ClapCommand};
 use serde::Serialize;
 use sico_host_core::{
-    HostStore, InstallOptions, PermissionChoice, PermissionOutcome, PermissionPrompt,
-    PermissionSession, PermissionStore, RenderPlan, UiModel, capability_fingerprint,
+    HostError, HostStore, InstallOptions, InstalledRevision, OpenedPackage, PermissionChoice,
+    PermissionOutcome, PermissionPrompt, PermissionSession, PermissionStore, RenderPlan, UiModel,
+    capability_fingerprint,
 };
-use sico_package::{TrustPolicy, TrustStatus, sha256_hex, verify_trusted};
-use sico_runtime::{HostLimits, prepare_storage, run_authorized_package};
+use sico_package::{PackageError, TrustPolicy, TrustStatus, authorize, sha256_hex, verify_trusted};
+use sico_runtime::{
+    HostLimits, prepare_storage, requires_ui_runner, resolve_ui_runner,
+    run_authorized_package_with_arguments,
+};
 
 mod platform;
 pub use platform::{
@@ -162,11 +166,16 @@ fn install_command(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dy
 fn open_command(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {
     match prepare_open(matches) {
         Ok((opened, storage, runtime)) => {
-            let output = run_authorized_package(
+            // A granted `script.ui` capability runs under the in-process Script
+            // runner (`sico-runner --grant-ui`); Wasmtime cannot serve the
+            // `sico:script/ui@1.0.0` host imports, and a missing runner stays a
+            // typed refusal rather than a silent wasmtime fallback.
+            let output = run_authorized_package_with_arguments(
                 &runtime,
                 &opened.package,
                 storage.as_ref(),
                 &HostLimits::default(),
+                &[],
             );
             match output {
                 Ok(output) => {
@@ -196,6 +205,12 @@ type PreparedOpen = (
 );
 
 fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error::Error>> {
+    // `--permission deny` is an explicit denial that no persisted
+    // allow-persistent decision may override: fail closed before any
+    // install/open or persisted-decision fallback runs.
+    if matches.get_one::<String>("permission").map(String::as_str) == Some("deny") {
+        return Err("permission denied".into());
+    }
     let store = HostStore::open(&resolve_store(matches))?;
     let keys = resolve_trust(matches)?;
     let installed = store.install_path(
@@ -209,12 +224,7 @@ fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error
         .flatten()
         .cloned()
         .collect();
-    let opened = store.open_installed(
-        &installed.app_identity,
-        &installed.revision_digest,
-        &keys,
-        &grants,
-    )?;
+    let opened = open_with_persisted_decisions(&store, &installed, &keys, &grants)?;
     apply_permissions(matches, &store, &opened)?;
     let limits = HostLimits::default();
     let storage = if opened
@@ -230,7 +240,98 @@ fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error
     } else {
         None
     };
-    Ok((opened, storage, resolve_runtime(matches)?))
+    // A `script.ui` package runs under the in-process Script runner; the
+    // Wasmtime runtime is never resolved for it, so a machine without
+    // Wasmtime can still open a UI application (STEP-0713).
+    let runtime = if requires_ui_runner(&opened.package) {
+        resolve_ui_runner()?
+    } else {
+        resolve_runtime(matches)?
+    };
+    Ok((opened, storage, runtime))
+}
+
+/// Opens the installed revision with the explicit `--grant` set, falling back
+/// to the app's persisted allow-persistent decisions when those grants do not
+/// cover the package's requested capabilities.
+///
+/// The persisted fallback is what lets an already-authorized UI application
+/// open from a bare double-click (no `--grant` flags) without an implicit
+/// auto-grant: the decision was made by the user in a previous run and is
+/// bound to the package's capability fingerprint.
+fn open_with_persisted_decisions(
+    store: &HostStore,
+    installed: &InstalledRevision,
+    keys: &BTreeSet<[u8; 32]>,
+    grants: &BTreeSet<String>,
+) -> Result<OpenedPackage, Box<dyn std::error::Error>> {
+    match store.open_installed(
+        &installed.app_identity,
+        &installed.revision_digest,
+        keys,
+        grants,
+    ) {
+        Ok(opened) => Ok(opened),
+        Err(HostError::Package(PackageError::HostDenied(_))) => {
+            let persisted = persisted_decisions(store, installed, keys)?;
+            let mut merged = grants.clone();
+            merged.extend(persisted);
+            store
+                .open_installed(
+                    &installed.app_identity,
+                    &installed.revision_digest,
+                    keys,
+                    &merged,
+                )
+                .map_err(Into::into)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Reads the app's persisted allow-persistent capability decisions.
+fn persisted_decisions(
+    store: &HostStore,
+    installed: &InstalledRevision,
+    keys: &BTreeSet<[u8; 32]>,
+) -> Result<BTreeSet<String>, Box<dyn std::error::Error>> {
+    let permissions = PermissionStore::open(store.root())?;
+    let opened = full_request_opened(store, installed, keys)?;
+    match permissions.resolve(&opened, &PermissionSession::default())? {
+        PermissionOutcome::Granted(granted) => Ok(granted),
+        PermissionOutcome::Denied(_) | PermissionOutcome::PromptRequired(_) => Ok(BTreeSet::new()),
+    }
+}
+
+/// Builds the authorized package for the app's full requested capability set,
+/// which is what the persisted permission record is bound to.
+fn full_request_opened(
+    store: &HostStore,
+    installed: &InstalledRevision,
+    keys: &BTreeSet<[u8; 32]>,
+) -> Result<OpenedPackage, Box<dyn std::error::Error>> {
+    let package_path = store
+        .root()
+        .join("apps")
+        .join(&installed.app_identity)
+        .join("revisions")
+        .join(&installed.revision_digest)
+        .join("app.sapp");
+    let bytes = fs::read(&package_path)?;
+    let trusted = verify_trusted(&bytes, &TrustPolicy::RequireDevelopment(keys.clone()))?;
+    let requested: BTreeSet<String> = trusted
+        .package
+        .manifest
+        .capabilities
+        .iter()
+        .cloned()
+        .collect();
+    let package = authorize(trusted, &requested)?;
+    Ok(OpenedPackage {
+        metadata: installed.clone(),
+        package_path,
+        package,
+    })
 }
 
 /// Resolves the on-disk host store, defaulting to a per-user location so a

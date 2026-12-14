@@ -87,6 +87,10 @@ pub const SCRIPT_WIT_PACKAGE_V0: &str = "sico:script@0.1.0";
 pub const SCRIPT_ADAPTER_ID_V0: &str = "sico:script/adapter@0.1.0";
 pub const SCRIPT_ARGS_CAPABILITY: &str = "script.args";
 pub const SCRIPT_STDIO_CAPABILITY: &str = "script.stdio";
+/// Exact versioned host-provider UI interface (RFC-0052 A1, STEP-0628).
+pub const SCRIPT_UI_INTERFACE_V1: &str = "sico:script/ui@1.0.0";
+/// Stable M4 capability for the `sico:script/ui@1.0.0` import (STEP-0713).
+pub const SCRIPT_UI_CAPABILITY: &str = "script.ui";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -446,14 +450,16 @@ pub fn build_script_v1(input: BuildScriptInput) -> Result<Vec<u8>, PackageError>
     if input.component.len() > MAX_COMPONENT_BYTES {
         return Err(PackageError::TooLarge("Component"));
     }
-    component_imports(&input.component)?;
+    let imports = component_imports(&input.component)?;
     validate_digest(&input.wit_sha256)?;
     validate_digest(&input.adapter_sha256)?;
     let (resource_artifacts, resource_entries) = prepare_resources(input.resources)?;
-    let capabilities = vec![
-        SCRIPT_ARGS_CAPABILITY.to_owned(),
-        SCRIPT_STDIO_CAPABILITY.to_owned(),
-    ];
+    // The declared capabilities are derived from the Component's own import
+    // closure, so a Script package can neither hide an imported capability
+    // nor declare one it does not import (`sico:script/ui@1.0.0` ⇒
+    // `script.ui`, STEP-0713). A non-command Component simply derives an
+    // empty set; the authorize-time closure gate still refuses a mismatch.
+    let capabilities: Vec<_> = capabilities_for_imports(&imports)?.into_iter().collect();
     let manifest = Manifest {
         schema: MANIFEST_SCHEMA_V1.to_owned(),
         format_version: FORMAT_VERSION,
@@ -720,7 +726,8 @@ pub fn verify_trusted(bytes: &[u8], policy: &TrustPolicy) -> Result<TrustedPacka
 ///
 /// # Errors
 ///
-/// Rejects unknown imports/grants, closure mismatches, and missing host grants.
+/// Rejects unknown imports/grants, closure mismatches, non-command Script
+/// components, and missing host grants.
 pub fn authorize(
     trusted: TrustedPackage,
     host_grants: &BTreeSet<String>,
@@ -742,6 +749,14 @@ pub fn authorize(
         .cloned()
         .collect();
     if imported != requested {
+        return Err(PackageError::ImportManifestMismatch);
+    }
+    // A v1 Script package must be an actual command: a non-command (scalar or
+    // UI-only) Component derives an import closure that cannot receive guest
+    // arguments, so a Script identity must still carry the args capability.
+    // This is an authorize-time gate — a non-command Component can be packed
+    // structurally, but it is never a legal Script package.
+    if trusted.package.manifest.script.is_some() && !imported.contains(SCRIPT_ARGS_CAPABILITY) {
         return Err(PackageError::ImportManifestMismatch);
     }
     let missing: Vec<_> = requested.difference(host_grants).cloned().collect();
@@ -795,6 +810,8 @@ pub fn capabilities_for_imports(imports: &[String]) -> Result<BTreeSet<String>, 
             } else if import == "sico:script/types@0.1.0" || import == "wasi:io/error@0.2.12" {
                 // Types-only instances carry no authority.
                 continue;
+            } else if import == SCRIPT_UI_INTERFACE_V1 {
+                SCRIPT_UI_CAPABILITY
             } else {
                 return Err(PackageError::UnknownCapability(import.clone()));
             };
@@ -815,6 +832,7 @@ fn is_supported_capability(capability: &str) -> bool {
             | "log.write"
             | SCRIPT_ARGS_CAPABILITY
             | SCRIPT_STDIO_CAPABILITY
+            | SCRIPT_UI_CAPABILITY
     )
 }
 
@@ -861,7 +879,7 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), PackageError> {
         for capability in manifest.capabilities.iter().chain(&manifest.source_effects) {
             if !matches!(
                 capability.as_str(),
-                SCRIPT_ARGS_CAPABILITY | SCRIPT_STDIO_CAPABILITY
+                SCRIPT_ARGS_CAPABILITY | SCRIPT_STDIO_CAPABILITY | SCRIPT_UI_CAPABILITY
             ) {
                 return Err(PackageError::UnknownCapability(capability.clone()));
             }
