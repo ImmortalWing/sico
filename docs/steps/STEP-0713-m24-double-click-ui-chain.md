@@ -29,19 +29,23 @@
 | `crates/sico-app-cli/src/lib.rs` | `run_package` 读 `arguments`；**实参拒绝改为 `!ui_runner && !arguments.is_empty()`**——非 script 入口（`main()`）与非 UI script 包（Wasmtime 路径无 `args` 形参）都类型化拒绝，只有 runner 路径转发；UI 包先 `resolve_ui_runner()`；改调 `run_authorized_package_with_arguments`；抽出 `finish_package_run` 助手（退出码映射 + `Script runner` / `Runtime` 前缀诊断） |
 | `crates/sico-desktop-host/src/lib.rs` | `open_command` 改调 `run_authorized_package_with_arguments(..., &[])`；`prepare_open` 对 UI 包走 `resolve_ui_runner()`（不解析 Wasmtime）；新增 `open_with_persisted_decisions` / `persisted_decisions` / `full_request_opened`；`prepare_open` 对 `--permission deny` **立即失败关闭**（持久化 allow-persistent 决策不可覆盖显式拒绝） |
 | `crates/sico-runtime/tests/ui_runner.rs`（新增） | `requires_ui_runner` 判据 + `UnsupportedRunnerCapability` 类型化拒绝 |
-| `crates/sico-app-cli/tests/cli.rs` | 新增 `run_grants_script_ui_to_the_in_process_runner`（拉起子进程注入 `SICO_RUNNER` 假 runner，断言 `--grant-ui` / `--fuel` / `--cancel-after-ms` / component 路径 / `--` 之后的 guest 实参） |
-| `crates/sico-desktop-host/tests/ui_runner_open.rs`（新增） | 首次 `open --grant …` 路由到 runner 并记录 allow-persistent；随后**裸双击**（无 `--grant`）复用持久化决策再次路由到 runner |
+| `crates/sico-app-cli/tests/cli.rs` | 新增 `run_grants_script_ui_to_the_in_process_runner`（拉起子进程注入 `SICO_RUNNER` 假 runner，断言 `--grant-ui` / `--fuel` / `--cancel-after-ms` / component 路径 / `--` 之后的 guest 实参）；round-2 新增 `run_refuses_arguments_on_the_wasmtime_script_path`（非 ui script 包 `--` 实参类型化拒绝、runner 未启动）与 `run_refuses_when_the_ui_runner_is_missing`（`SICO_RUNNER` 缺失 → `EXIT_TOOL_ERROR` + "Script UI runner unavailable"） |
+| `crates/sico-desktop-host/tests/ui_runner_open.rs`（新增） | 首次 `open --grant …` 路由到 runner 并记录 allow-persistent；随后**裸双击**（无 `--grant`）复用持久化决策再次路由到 runner；round-2 增加第三次 `open --permission deny`（持久化 allow-persistent 不可覆盖显式拒绝，runner 未启动） |
 | `crates/sico-app-cli/Cargo.toml`、`crates/sico-desktop-host/Cargo.toml` | dev-deps 增加 `wasm-encoder`（测试构造带 UI import 的 component） |
+| `Cargo.lock` | 同步提交两条 `wasm-encoder` dev-dep 依赖边（`sico-app-cli`、`sico-desktop-host`），闭合 `--locked` 构建 |
 | `crates/sico-package/tests/package.rs` | `script_input()` 换用 `composed_command()`；新增 `importing_components` 与 3 条能力推导/拒绝测试；roundtrip 与精确映射测试同步更新 |
+
+> 注：`Cargo.lock` 不在 mission 作用域内，但 manifest 依赖变更（`wasm-encoder` dev-deps）要求同步提交锁文件，否则 `--locked` 构建（CI/release）失败——这是合并必需的提交。
 
 ## 3. 验证
 
 均在 worktree `wt-2` 内、`RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-gnu`、`$USERPROFILE/.cargo/bin/cargo.exe`、`--offline`：
 
-- `cargo test -p sico-package -p sico-runtime -p sico-app-cli --offline` → **全绿，85 passed / 0 failed**（含新增 `ui_runner` 3 条、`cli.rs` 7 条）。
+- `cargo test -p sico-package -p sico-runtime -p sico-app-cli --offline` → **全绿，87 passed / 0 failed**（含新增 `ui_runner` 3 条、`cli.rs` 9 条）。
 - `cargo test -p sico-desktop-host --test ui_runner_open --test platform_parity --offline` → **4 passed / 0 failed**（`ui_runner_open` 1、`platform_parity` 3）。
 - `cargo fmt --all -- --check` → **OK**。
 - `cargo clippy -p sico-package -p sico-runtime -p sico-app-cli -p sico-desktop-host --offline --all-targets -- -D warnings` → **OK**（修掉 `index as u32` 截断、`.ends_with(".wasm")` 大小写比较、`run_package` 过长）。
+- 干净 `git archive`（提交后 tip）上 `cargo metadata --format-version 1 --locked --offline` → **exit 0**（闭合 P1-2；此前 exit 101）。
 - `tools/verify.ps1 -Scope ui` → **`VERIFY_OK`**（219.5s；runner UI e2e：`test result: ok. 3 passed` + `8 passed`，含 `real_backend::a_source_compiled_guest_builds_a_real_os_window` 与 `..._terminates_on_the_host_close_event`）。日志：`target/verify-logs/verify-ui-20261214-135010.log`。
 
 ## 4. 诚实收窄与残留
@@ -61,4 +65,4 @@
 
 - 证据等级：**A（可执行证据）** 于 §3 所列命令；门 5 证据等级仍为 **设计+夹具**（假 runner）。
 - 未翻任何 gate；未改 `docs/STATUS.md` / `docs/ROADMAP.md`；未 commit/push 到 `dev`。
-- 变更文件即 §2 清单（共 10 个作用域内文件 + 本 STEP 文档）。
+- 变更文件即 §2 清单（**11 个作用域内文件** + `Cargo.lock`——后者为作用域外但合并必需的提交，因 `wasm-encoder` dev-deps 需同步更新锁文件）；最终 `git diff --name-only dev...HEAD` = **12 文件**，`.tmp/` 计数为 0。
