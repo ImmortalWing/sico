@@ -22,7 +22,8 @@ ADR 记录工程与架构决定，例如 Component Runtime 引擎、`.sapp` 物�
 | [ADR-0016](./ADR-0016-selfhost-soa-compilation-unit-v0.md) | accepted | M22 SOA 前端与 compilation-unit 边界：共享 lowering 模块、显式 entry/module 角色、canonical LF 身份与 fail-closed 对齐约束 |
 | [ADR-0017](./ADR-0017-selfhost-data-model-architecture-v0.md) | accepted (Option A; STEP-0269 owner direction, synchronized STEP-0279) | M22 自举数据模型架构 R0 决议：records RFC 先行，SOA 不变式在 re-baseline 前持续强制；Option B 仅为 revisit fallback |
 | [ADR-0018](./ADR-0018-native-renderer-fluent-subset-v0.md) | **accepted**（owner directive 2026-09-30 STEP-0323；2026-11-29 owner 复裁确认，两线登记不一致已收口） | M24 原生 renderer 架构：Direct2D+DirectWrite 自绘 Fluent token 子集（非 WinUI3/XAML 运行时），最小隔离 adapter crate 承载平台 unsafe，帧=UI 状态纯函数，UI 能力 default-deny 且不含 capture/input/剪贴板 |
+| [ADR-0019](./ADR-0019-prism-v1-token-set.md) | **accepted by tower sign-off**（delegated from owner 2026-12-14 direction, pending owner ratification；取代 ADR-0018 §2 令牌表） | M24 Prism v1 令牌集：取代 fluent-subset-v0，色板/字阶/几何变更、重冻结授权与证据主机规则（渲染器架构、绘制栈、确定性合同、授权模型仍归 ADR-0018 §1/§3/§4） |
 
-下一可用编号：`ADR-0019`。
+下一可用编号：`ADR-0020`。
 
 创建时使用 [`ADR template`](../templates/ADR.md)，并在本页登记状态和替代关系。
