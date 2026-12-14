@@ -1,4 +1,4 @@
-//! The frozen layout + hit-test corpus (STEP-0592).
+//! The frozen layout + hit-test corpus (STEP-0716, Sico Prism v1).
 //!
 //! Every digest below is the SHA-256 of one computed layout (the per-node
 //! rectangles) and of the hit results for a fixed probe list, in the canonical
@@ -10,14 +10,31 @@
 //!
 //! The scenes and probe points come from [`layout::corpus`], the single source
 //! of truth shared with `examples/layout_digest.rs` (the regeneration tool),
-//! so the two can never drift. The shapes mirror the frozen frame corpus
-//! scenes (`frame_corpus.rs`) so the layout corpus and the frame corpus stay
-//! aligned.
+//! so the two can never drift. The node *shapes* mirror the frozen frame
+//! corpus scenes (`frame_corpus.rs`): each scene builds the same set of node
+//! kinds (window → column → text/button/dropdown/progress/image, or window →
+//! row → button/button). The **text strings** are the frame corpus's own: the
+//! layout corpus `text` scene still uses `Fluent-subset renderer` (a
+//! token-independent measurement input that `layout.rs::corpus` owns), while
+//! the frame corpus uses `Sico Prism renderer`; the layout digest is a pure
+//! function of the tokens and the tree structure, not of the exact string
+//! width, so the two corpora stay consistent without sharing the string.
 //!
 //! The corpus is platform-neutral: the layout and hit-testing are pure
 //! computation with no Win32 dependency, so these assertions run everywhere.
 //! A digest change means the layout rules, the token table or the corpus
 //! scenes changed, and re-freezing is a deliberate, audited act.
+//!
+//! # Re-frozen for `prism-v1` (2026-12-14, STEP-0716, owner-authorized)
+//!
+//! The token set changed from `fluent-subset-v0` to `prism-v1`
+//! (`crates/sico-ui-renderer-d2d/src/tokens.rs`): `WINDOW_PADDING` 16→24,
+//! `SPACING` 8→12, `MIN_BUTTON_WIDTH` 64→80 and the Prism type ramp
+//! (`BODY_SIZE` 14 stays, `TITLE_SIZE` 20→24, `SUBTITLE_SIZE` 16→18, plus the
+//! raised `BODY_LINE_HEIGHT` 20→22). `empty` is unchanged (a bare window has
+//! no padded/measured content); the `text`, `controls` and `row` layouts and
+//! hit digests changed. The new values were produced by `examples/layout_digest.rs`
+//! and are platform-neutral, so they hold on every host.
 
 // The casts below are bounded (client side ≤ 16 384) and behaviour-neutral.
 #![allow(
@@ -43,22 +60,22 @@ const CORPUS: [(&str, u32, u32, &str, &str); 4] = [
         "text",
         320,
         160,
-        "97a1ffb47e765b02c7f640d46882d7ff63df533a8fe8f18cec99f54caab7d816",
-        "42585f1da3dd1ba3942602499a1d6f9a6eec19f4dcd1acc4e7ef7616d7d7e63c",
+        "3f19222b7b71172d8d0db9f822d0e46fac33b4ad390cef374e07f840ffbcccb0",
+        "758d4ca3d9ad4d4e6ab62689fbea7c319599e4c010695efeba5e1a563a2b41fb",
     ),
     (
         "controls",
         360,
         280,
-        "27fe362d88a8242e53105f49ae007c93df06fbabe9766b751276fb9cb9eb6500",
-        "87be33ba52be676ae6bcd1435e185ab94ff3a383794e73a0d2b23ea26f4bd4a0",
+        "e01baf2926dca62ead5f6a7134954489bd78d319372d77ca12f01a10c09cd132",
+        "463c63041b98dfb7e9c13a2ea5a16efc06dec8baf5755b94971129c70e003df0",
     ),
     (
         "row",
         320,
         120,
-        "9da940cb69d5bdb55d43a909a9773621290eeb438ac020b7588bb6dcc2512274",
-        "133db61be41ff487736da7f09eb9fa58181405c48458ea9ee933ef5350c60532",
+        "bc038321e6d6e5d7d4cbdd82a8f49f4d778fb2385779334a142c78b528733382",
+        "81b98b30069d95097fdea59d22444b1cb30ca659f2d9c77990ebb245d121e382",
     ),
 ];
 

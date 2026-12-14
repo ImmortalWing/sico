@@ -1,4 +1,4 @@
-﻿//! Prints the frame digests of the frozen corpus.
+//! Prints the frame digests of the frozen corpus and writes the raw frames.
 //!
 //! Run it after a deliberate token change to see the new digests, then
 //! update `tests/frame_corpus.rs` and the published evidence file:
@@ -6,6 +6,14 @@
 //! ```text
 //! cargo run -p sico-ui-renderer-d2d --example frame_digest
 //! ```
+//!
+//! Each scene is also written as a raw premultiplied BGRA8 file under
+//! `target/prism-v1/`, named `<scene>-<width>x<height>.bgra`. Those files are
+//! temporary evidence artefacts (they live under `target/`, never in the repo);
+//! the reference PNGs reviewed by a human are produced from them in
+//! `D:/SorftWare/Sico Prism/reference/` and are not written by this example.
+
+use std::{fs, path::PathBuf};
 
 use sico_ui_renderer_d2d::{D2dUiBackend, UiBackendError};
 
@@ -21,7 +29,7 @@ fn scene_text(backend: &D2dUiBackend) -> Result<(), UiBackendError> {
     let root = backend.window("Text", 320, 160)?;
     let column = backend.column(root)?;
     backend.text(column, "Sico")?;
-    backend.text(column, "Fluent-subset renderer")?;
+    backend.text(column, "Sico Prism renderer")?;
     Ok(())
 }
 
@@ -60,6 +68,9 @@ fn main() {
         ("controls", scene_controls),
         ("row", scene_row),
     ];
+    let output_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/prism-v1");
+    fs::create_dir_all(&output_dir).expect("create frame output directory");
+
     for (name, build) in scenes {
         let backend = D2dUiBackend::new().expect("backend");
         build(&backend).expect("scene");
@@ -70,5 +81,7 @@ fn main() {
             frame.height(),
             frame.sha256()
         );
+        let path = output_dir.join(format!("{name}-{}x{}.bgra", frame.width(), frame.height()));
+        fs::write(path, frame.pixels()).expect("write BGRA frame");
     }
 }

@@ -1,21 +1,46 @@
 {
-  "schema": "sico.m24.ui-frame-corpus.v0",
-  "step": "STEP-0338",
+  "schema": "sico.m24.ui-frame-corpus.v1",
+  "step": "STEP-0716",
   "renderer": "sico-ui-renderer-d2d",
-  "token-set": "fluent-subset-v0",
-  "platform": "windows x86_64 (1.98.0-x86_64-pc-windows-gnu)",
+  "token-set": "prism-v1",
+  "contract": "ADR-0019 (supersedes ADR-0018 §2 fluent-subset-v0)",
+  "platform": "windows x86_64 (1.100.0-x86_64-pc-windows-gnu)",
+  "host": {
+    "machine": "sun-office",
+    "os": "Windows 10.0.26200 (build 26200.10251)",
+    "note": "The evidence host for this freeze. Frame digests are DirectWrite-glyph-rasteriser local (ADR-0018 §3 / ADR-0019 §4): a different Windows build must re-freeze and register its own values (see re-freeze.evidence-host-change)."
+  },
   "renderer-stack": "Direct2D + DirectWrite custom rendering; no WinUI 3 / Windows App SDK runtime (ADR-0018 §2)",
   "client-size": "per scene, fixed; 96-DPI logical pixels; no timers, no animation, no environment-derived value",
   "determinism": "same tree + same token set => identical BGRA8 pixels; verified in-process and across two separate processes",
   "evidence-class": "internal-fixture / runtime-verified renderer-frame (not a guest-level or pilot-level feature claim)",
   "digest": "sha256 over the BGRA8 pixel payload of the frame",
   "re-freeze": {
-    "date": "2026-11-18",
-    "audit-item": "D2",
-    "reason": "the renderer now consumes crates/sico-ui-renderer-d2d/src/layout.rs::compute (the same deterministic token-proxy layout the runner hit-tests a click with) instead of its own DirectWrite-glyph-measured layout; control positions shifted to the token-proxy widths, so the controls and row scenes changed (empty and text are unchanged). Owner-authorized; per ADR-0018 §3 a digest change means a new renderer version.",
+    "date": "2026-12-14",
+    "step": "STEP-0716",
+    "token-set": "prism-v1",
+    "contract": "ADR-0019",
+    "reason": "the frozen token table changed from fluent-subset-v0 to prism-v1 (crates/sico-ui-renderer-d2d/src/tokens.rs), carrying the Sico Prism DESIGN.md §3-§5 values: Prism teal accent ramp (#007C83/#006A70/#00585E/#18B7B0), warm-grey background (#F5F4F0), surface-subtle (#ECEBE6), the space/radius/border geometry set (space.3=12, space.6=24, radius.control=4, radius.panel=6, border.focus=2, control.min-button-width=80) and the Prism type ramp (display 28/36, title 24/32, section 18/26, body 14/22, label 13/20, caption 12/18, code 13/20). The text scene string also changed to 'Sico Prism renderer' in the digest tool and the corpus test. Owner-authorized via the 2026-12-14 direction and recorded as ADR-0019; per ADR-0018 §3 a digest change means a new renderer version.",
+    "evidence-host-change": "the 2026-11-20 freeze (STEP-0678, owner-approved option B) had pinned the controls digest to the CI windows-2025 host and accepted a local mismatch (a797c72f...). This re-freeze moves the evidence host back to the local machine for all four scenes. This host change is accepted by tower sign-off (delegated from the owner 2026-12-14 direction), pending owner ratification (ADR-0019 status). Consequence: the CI windows-2025 host must re-freeze and register its own values on its next run, otherwise tools/run-ci.ps1 goes red there.",
     "old": {
-      "controls": "f407bcd035ae600ba65d0e0c9db37fb2777ba6745f176b5999aa1bbf8bbbed12",
-      "row": "9e28e6aa06d9995b46e87c57639fc128be3be04a57d7f65b2ba613402e6464b7"
+      "empty": {
+        "sha256": "039b877a6cfe7bc6bf44253430aa452f71865b0ce47e2f4d5e15ba7bfc95d503",
+        "host": "this evidence host (sun-office, Windows 10.0.26200)"
+      },
+      "text": {
+        "sha256": "0bd324c87c0f4e41c3f61d62d7a10bd8f3b2bc15b7443a791b234673ef592868",
+        "host": "this evidence host (sun-office, Windows 10.0.26200)"
+      },
+      "controls": {
+        "sha256": "1ec38463383daf82d627a7e8b899d029cf338d761c9072a8450dbd996881fa85",
+        "host": "CI windows-2025 (frozen 2026-11-20, STEP-0678 option B)",
+        "local-pre-change": "a797c72fa884bff8bee6ad53292eea84791c31597f130c20851bca60a4d0c8c0",
+        "local-pre-change-host": "this evidence host (sun-office, Windows 10.0.26200)"
+      },
+      "row": {
+        "sha256": "03a089b7726bd5c8c2f99d7c50fc208b31cf0a011da5cee7cf8ff3bce8224b45",
+        "host": "this evidence host (sun-office, Windows 10.0.26200)"
+      }
     }
   },
   "cases": [
@@ -23,25 +48,25 @@
       "name": "empty",
       "width": 200,
       "height": 120,
-      "sha256": "039b877a6cfe7bc6bf44253430aa452f71865b0ce47e2f4d5e15ba7bfc95d503"
+      "sha256": "604e0eac9abaef11e2d5679e190ea2da91641735292946e03683fdf8a64e7412"
     },
     {
       "name": "text",
       "width": 320,
       "height": 160,
-      "sha256": "0bd324c87c0f4e41c3f61d62d7a10bd8f3b2bc15b7443a791b234673ef592868"
+      "sha256": "e5d8e0a41518b4a1c6d1a3007b7be7120ef82d237e6600cef38feb961d627678"
     },
     {
       "name": "controls",
       "width": 360,
       "height": 280,
-      "sha256": "a797c72fa884bff8bee6ad53292eea84791c31597f130c20851bca60a4d0c8c0"
+      "sha256": "2794ab5632f37d676d2c76fd7d51cbcf372ed609f7cc85a406605255e2bfef52"
     },
     {
       "name": "row",
       "width": 320,
       "height": 120,
-      "sha256": "03a089b7726bd5c8c2f99d7c50fc208b31cf0a011da5cee7cf8ff3bce8224b45"
+      "sha256": "783fe944a58464590cf8651faa494da468d64e71bd09833c4f91461c12ffb0a3"
     }
   ],
   "refusals": [
