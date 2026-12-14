@@ -1,0 +1,138 @@
+# M27 execution plan: Harness-AI script and orchestration profile
+
+> - status: `planned` (registered 2026-12-14 per owner directive: "做计划写入里程碑，让它成为harness-ai第一语言选择")
+> - scope: core language/runtime/host capability track (not an external `PRJ-xxxx` app; does **not** block M25 v1.0 release gate)
+> - step reservation: **no STEP numbers reserved** (allocated only when entry gates and accepted RFC/ADR contracts are satisfied)
+> - evidence discipline: every capability claim must be backed by real `sico` + `sico-runner` execution on named platforms; `contract-verified` is never equated with runtime support, and live-model benchmarks remain owner-credential-gated
+
+---
+
+## 1. Mission and target positioning
+
+Make Sico the **first-choice language for AI-authored and AI-operated harnesses** (build/test orchestration, repository static auditing, deterministic data/log pipelines, tool plugins, and bounded agent execution loops), replacing ad-hoc PowerShell (`.ps1`), Python (`.py`), and Node.js (`.mjs`) glue scripts where safety, determinism, and low AI repair cost matter.
+
+Sico already outperforms general scripting languages on **default-deny authority**, **fuel/timeout/memory ceilings**, **typed exit-code mapping**, and **structured JSON diagnostics** (M8–M12). What prevents Sico from replacing `.ps1`/`.py`/`.mjs` in real harnesses today is a concrete, bounded set of missing host capabilities and script-ergonomics primitives:
+
+1. **Directory and filesystem traversal** (`fs-read`/`fs-write` currently support single-file `read`/`exists`/`write` with an 8 MiB cap only).
+2. **Scoped, shell-free subprocess orchestration** (no `process` host interface to run `cargo`, `git`, `wasmtime`, or test binaries with captured outputs and exit codes).
+3. **Explicit environment-variable / clock / working-directory contracts** (no scoped read/pass-through for toolchains such as `RUSTUP_TOOLCHAIN` or `SOURCE_DATE_EPOCH`).
+4. **Harness standard-library ergonomics** (structured JSON query/emit, path/glob utilities, linear-time regex subset, streaming large files, diff/digest helpers) and **low-friction single-command source execution**.
+
+---
+
+## 2. Entry gate
+
+Implementation work in M27 may start only when the following entry conditions hold:
+
+| # | Condition | Current status |
+|---|---|---|
+| 1 | M8/M9 Script Profile (`sico:script@0.1.0`, streams, `sico-runner`) GO | **satisfied** (STEP-0084 / STEP-0094) |
+| 2 | M10/M11 observability, cancellation tree, and bounded structured concurrency GO | **satisfied** (STEP-0102 / STEP-0110) |
+| 3 | M12 secure HTTP provider (`http@0.2.0`, opaque secrets, exact endpoint grants) GO | **satisfied** (STEP-0127) |
+| 4 | M14/M21/M23 application-ready language & DX baseline GO | **satisfied** (STEP-0141 / STEP-0177 / STEP-0500) |
+| 5 | M27 threat model ADR and per-interface WIT RFCs accepted by owner before corresponding implementation | **pending** (Phase H0) |
+| 6 | Non-interference invariant: M27 does not delay or alter M25 v1.0 release gates (M23 + M24 native UI mechanism) | **active policy** |
+
+Planning, threat-model drafting, and RFC authoring (Phase H0) may proceed in parallel with M24/M25 without blocking v1.0 release.
+
+---
+
+## 3. Architectural boundaries and security invariants
+
+All M27 deliverables must obey the repository layering rules (`tools/validate-module-boundaries.ps1`):
+
+1. **Pure compiler core**: `sico-lexer`, `sico-parser`, `sico-semantics`, `sico-ir`, `sico-codegen-wasm`, and `sico-cli` must never depend on OS process spawning, filesystem traversal, or host policy crates. They only know versioned WIT imports, types, effects, and capabilities.
+2. **Isolated host provider**: Process execution, directory traversal, and environment mediation live in `runner/sico-runner` (or a dedicated host provider crate) behind default-deny grants.
+3. **No ambient shell escape hatch**: Subprocess execution **forbids** implicit shell invocation (`cmd /c`, `powershell -Command`, `sh -c`). Every executable must be explicitly allowlisted (`--allow-exec <alias>=<canonical-path>` or digest-pinned binary), invoked via typed `argv: list<string>`, with an explicit `cwd` inside a granted root and an explicit allowlisted environment map.
+4. **Bounded everything (fail-closed)**:
+   - Directory walks enforce max entries, max depth, and symlink-escape rejection.
+   - Subprocesses enforce wall-clock timeout, unified M10/M11 cancellation-token propagation, max stdout/stderr byte budgets, and process-group/job-object teardown (no orphan child processes on Windows or Linux).
+   - Secrets remain host-owned opaque handles (extending M12 `HttpPolicy` / secret redaction) and never leak into guest memory, logs, or subprocess diagnostics.
+5. **Stdlib narrows, never widens**: Harness standard-library helpers are pure Sico packages or thin typed wrappers over granted WIT capabilities; they can never mint authority.
+
+---
+
+## 4. Phased work breakdown
+
+### Phase H0: Threat model ADR and WIT/stdlib RFC freeze
+
+- **Deliverables**:
+  - `ADR` — *Harness-AI Host Isolation, Process-Group Containment, and Default-Deny Policy*: threat model covering symlink escape, command injection, argument smuggling, environment/secret leakage, orphan processes, fork bombs, and ReDoS.
+  - `RFC` — `sico:script/fs-dir@1`: scoped directory listing, `stat`, `mkdir-all`, `remove-file`, `rename`, bounded recursive walk, and streaming file open (reusing M9 `streams` to lift the 8 MiB single-buffer ceiling without unbounded guest RAM).
+  - `RFC` — `sico:script/process@1`: allowlisted executable aliases, typed `argv`, scoped `cwd`, explicit `env` allowlist, bounded capture + streaming stdio, exit-status record, timeout, and cancellation-tree wiring.
+  - `RFC` — `sico:script/env@1`: read-only access to explicitly allowlisted environment variables (`--allow-env KEY`), canonical host platform/arch tag (deterministic, no implicit locale/timezone leakage), and monotonic/explicit clock contract.
+  - `RFC` — *Harness Standard Library Batch*: JSON parse/query/format, path normalization + glob matching, linear-time regex subset (NFA, guaranteed $O(n \cdot m)$), SHA-256/content digest, and line-diff / report-summary helpers.
+- **Exit evidence**: All contracts reviewed and accepted; negative/limit+1 refusal matrices frozen before code.
+
+### Phase H1: Scoped directory & streaming filesystem (`fs-dir@1`)
+
+- **Deliverables**:
+  - Host implementation in `runner/sico-runner` extending `FsGrants` with explicit read/write root checks, canonical path containment, symlink-escape refusal, and bounded entry/depth limits.
+  - Streaming file read/write handles wired to M9 `streams` so large logs/artifacts (> 8 MiB) process under bounded RSS.
+  - Compiler/WIT binding and guest-visible end-to-end tests (`fs_dir_authority`, `fs_dir_traversal`, `fs_dir_streaming`).
+- **Exit evidence**: Positive + hostile corpus (path traversal `..`, symlink escape, `limit+1` entry count, denied write root, > 8 MiB streaming under bounded RSS) green on real runner.
+
+### Phase H2: Allowlisted subprocess & environment mediation (`process@1`, `env@1`)
+
+- **Deliverables**:
+  - CLI/runner flags: `--allow-exec <alias>=<path>` (optional `--exec-sha256`), `--allow-env <KEY>`, `--max-child-procs <N>`, `--child-timeout-ms <MS>`.
+  - Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and Unix process-group containment so cancelling or timing out a guest run cleanly terminates the entire child tree.
+  - Structured observability events (M10) recording alias, argv count, exit code, wall time, and byte counts with mandatory secret redaction.
+  - Negative/security corpus: ungranted executable refused, shell metacharacters treated strictly as literal argv bytes, ungranted `cwd` refused, ungranted `env` key absent, timeout/cancel kills nested child processes with zero leaked handles.
+- **Exit evidence**: Real subprocess orchestration tests (invoking real host binaries such as `git`, `cargo`, and fixture helper binaries) passing with zero orphan processes and deterministic JSON diagnostics.
+
+### Phase H3: Harness standard library and single-command AI DX
+
+- **Deliverables**:
+  - Versioned pure-Sico harness packages:
+    - `sico/json`: typed parse, pointer/path lookup, canonical emit;
+    - `sico/path-glob`: cross-platform normalized relative paths and deterministic glob matching;
+    - `sico/regex-lite`: linear-time NFA regex subset with explicit complexity/state budget (typed refusal on unsupported backtracking constructs);
+    - `sico/digest-diff`: SHA-256 verification and structured text diff/summary.
+  - Ergonomic single-command execution: `sico run --profile harness <script.sico> [-- ARGS...]` with content-addressed compile cache (target warm rerun latency <= 50 ms) and machine-readable `--json` execution summary for AI agents.
+  - Compiler/LSP/MCP integration: `sico-mcp-server` exposes harness-profile check/run with explicit grant declarations so AI agents can author, check, dry-run, and execute harness scripts in one loop.
+- **Exit evidence**: Package consumer tests (zero compiler/runtime patches), ReDoS adversarial corpus rejected/bounded, warm-cache latency budget measured, MCP tool end-to-end test green.
+
+### Phase H4: Repository dogfooding — real replacement of `tools/` scripts
+
+Prove harness viability on **this repository's own scripts** (dual-run parity against existing `.py`/`.ps1` before any deprecation):
+
+1. **Python static-audit replacement**: Port `tools/validate-selfhost-comment-discipline.py` (or equivalent multi-file static scanner) to Sico using `fs-dir@1`; verify exact parity on positive and injected-violation corpora.
+2. **PowerShell doc-contract replacement**: Port `tools/validate-step-0124.ps1` and `tools/validate-v1-version-single-source.ps1` to Sico; verify exact parity including `-SelfTest` negative-mutation cases.
+3. **PowerShell multi-tool orchestrator replacement**: Implement a Sico harness driver covering `tools/verify.ps1 -Scope docs` and `-Scope core` (orchestrating `cargo fmt`, `cargo clippy`, `cargo test`, `git diff --check`) via `process@1`; verify structured JSON report, exit-code mapping, and cancellation cleanup.
+
+- **Exit evidence**: Side-by-side parity report (`internal-fixture` + `clean-room-consumer` evidence) recording identical verdicts, wall time, peak RSS, and zero shell-injection surface.
+
+### Phase H5: Harness-AI comparative benchmark and exit audit
+
+- **Deliverables**:
+  - Offline, reproducible Harness-AI task suite (12–20 tasks across file-tree auditing, subprocess orchestration, log/JSON extraction, HTTP+JSON checks, and authority-boundary negative tasks) with deterministic graders.
+  - Comparative evaluation protocol measuring Sico vs PowerShell vs Python on: first-pass compile/run rate, repair rounds, unauthorized-action block rate, and cross-run determinism.
+  - Live-model evaluation (owner-credential-gated; offline grader + fixture runs delivered independently without fabricating model scores).
+  - M27 exit audit report and updated support matrix (Windows x64 required; Linux x64 / macOS claimed only with native runner evidence).
+
+---
+
+## 5. Non-goals
+
+M27 explicitly does **not** include:
+
+- Unrestricted interactive shell execution (`cmd.exe`, `powershell.exe`, `/bin/sh` arbitrary command strings) or ambient full-filesystem / full-environment inheritance.
+- Replacing heterogeneous cross-engine verification scripts whose purpose is specifically to test non-Wasmtime engines (e.g., `tools/validate-core-wasm-runtime.mjs` running on Node/V8).
+- General-purpose data-science / ML ecosystems (NumPy/PyTorch equivalents) or full POSIX terminal/PTY emulation.
+- Browser/DOM scripting replacement (covered by M15) or GUI automation (covered by M16/M24).
+- Blocking or modifying M25 v1.0 release criteria.
+
+---
+
+## 6. Exit gates
+
+M27 may be declared **GO** only when every gate below has recorded, reproducible evidence:
+
+1. **Contract gate**: Threat model ADR and `fs-dir@1` / `process@1` / `env@1` / harness-stdlib RFCs accepted and frozen.
+2. **Filesystem & streaming gate**: `fs-dir@1` positive + hostile security corpus (path escape, symlink escape, `limit+1`, > 8 MiB streaming RSS) passing on real `sico-runner`.
+3. **Subprocess & containment gate**: `process@1` and `env@1` passing positive + hostile security corpus (ungranted binary, shell metacharacters as literal argv, secret non-leak, Windows Job Object / child-tree cleanup on timeout & cancel).
+4. **Stdlib & DX gate**: `sico/json`, `sico/path-glob`, `sico/regex-lite` (ReDoS-safe), `sico/digest-diff` published/consumed cleanly; `sico run --profile harness` warm-cache budget met; `sico-mcp-server` integration verified.
+5. **Dogfood parity gate**: All three repository harness ports (Python scanner, PowerShell validator, PowerShell multi-step verifier) achieve 100% verdict parity with existing scripts, including negative/mutation self-tests.
+6. **AI harness benchmark gate**: Offline deterministic benchmark suite and grader green; live-model Sico vs PS1/Python comparative scores recorded when owner credentials are supplied (or explicitly marked `blocked-external-evidence` without inflating the verdict).
+7. **Regression & boundary gate**: `.\tools\verify.ps1 -Scope core`, `-Scope runner`, and `-Scope docs` green; compiler-core boundary validator confirms zero host/OS leakage into compiler crates; explicit M27 exit audit published.
