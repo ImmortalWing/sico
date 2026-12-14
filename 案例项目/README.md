@@ -4,9 +4,9 @@
 
 | 子目录 | 项目 |
 |---|---|
-| `gui-converter/` | GUI 格式转换器（含 `gui-format-converter/README.md`） |
+| `gui-converter/` | GUI 格式转换器 —— **已迁出**：应用本体（源码、`pkgs/`、锁文件）迁至 `D:/SorftWare/Sico Prism/apps/converter`（STEP-0718），本仓库只留指针 README |
 
 ## 开发者须知
 
 - **独立于里程碑序列**：这些项目不占用 M0–M26 的 M/STEP 编号，其进展以 `PRJ-xxxx` 记录。
-- 每个项目自带 README（如 `gui-converter/gui-format-converter/README.md`）说明其用途与开发须知。
+- 已迁出的项目（如 `gui-converter/`）在本仓库只保留**指向新位置的指针 README**，不再保存应用副本；项目 README 说明其用途与开发须知。
