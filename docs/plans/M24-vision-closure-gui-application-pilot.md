@@ -278,6 +278,37 @@ work package maps each concern to its contract home:
   guarantees (PNG outputs byte-stable for fixed input; JPEG encoder
   settings frozen by the corpus).
 
+#### 8.4.1 Repository split (STEP-0718)
+
+> The GUI project proper — the converter reference app (source, staged
+> packages, lock, README) — has **moved out of this repository** into the
+> sibling Sico Prism project at `D:/SorftWare/Sico Prism` (STEP-0718). The
+> app now lives at `D:/SorftWare/Sico Prism/apps/converter`; this repo keeps
+> no copy of the converter source (the `案例项目/gui-converter` directory is
+> reduced to a pointer README).
+
+- **Ownership split**: sico owns the language, the runner and the basic UI
+  runtime (`sico:script/ui@1`, the Direct2D renderer, the image engine).
+  The GUI project (reference apps, Prism design system, reference PNGs,
+  acceptance) lives in `D:/SorftWare/Sico Prism`.
+- **Cross-repo path contract**: the end-to-end pilot
+  (`runner/sico-runner/tests/g6_converter_pilot.rs`) and the package
+  regenerator (`crates/sico-cli/tests/generate_pilot_packages.rs`) resolve
+  the app through `SICO_PRISM_APP_DIR`, falling back to the sibling
+  `Sico Prism/apps/converter` next to the repository root; a missing app
+  directory is a **loud failure** that names the path and requires the
+  sibling Prism checkout — no silent skip. `tools/verify.ps1` exports
+  `SICO_PRISM_APP_DIR` for both the `ui` and the `runner` scopes, resolving
+  it from the **main checkout** (via `git rev-parse --git-common-dir`) so it
+  is correct from a git worktree as well.
+- **Evidence ownership**: ownership of the GUI project and its acceptance
+  (the app plus the §8.5 fail-closed corpora) is owned by the Prism project
+  from now on. This repo keeps the execution harness
+  (`runner/sico-runner/tests/g6_converter_pilot.rs`, which resolves the app
+  from the Prism path) and the evidence record
+  (`docs/evidence/m24/g6-converter-pilot.json`); it does not duplicate the
+  app, and no M24 §3 gate numbering changes.
+
 ### 8.5 Format-converter evidence contract (fail-closed corpora, enumerated once)
 
 > **Governance note (owner 2026-11-19):** this corpora contract now belongs to

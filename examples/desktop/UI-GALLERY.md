@@ -60,5 +60,5 @@ demo 在 v0 script profile 约束下编写，这些限制塑造了实现形状�
 
 - WIT 契约：[`wit/script-ui-v1/ui.wit`](../../../wit/script-ui-v1/ui.wit)
 - 事件 pin：RFC-0056 D5（`ui_event` 三分支 typed match，E2028 校验）
-- 权威同 API 参考：[`案例项目/gui-converter/converter.sico`](../../../案例项目/gui-converter/converter.sico)、[`tests/end-to-end/script-ui-window.sico`](../../tests/end-to-end/script-ui-window.sico)
+- 权威同 API 参考：[`Sico Prism apps/converter/converter.sico`](../../../Sico Prism/apps/converter/converter.sico)、[`tests/end-to-end/script-ui-window.sico`](../../tests/end-to-end/script-ui-window.sico)
 - 执行证据同构：[`runner/sico-runner/tests/ui_source.rs`](../../../runner/sico-runner/tests/ui_source.rs)
