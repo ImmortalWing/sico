@@ -32,6 +32,8 @@
 - [M24 视觉收口与 GUI 应用试点计划](./plans/M24-vision-closure-gui-application-pilot.md)
 - [M25 v1.0 发布——平台广度、完成审计与产品退出计划](./plans/M25-release-v1-completion.md)
 - [M26 PDF 文档处理计划](./plans/M26-pdf-document-processing.md)
+- [M27 Harness-AI 脚本与编排计划](./plans/M27-harness-ai-script-orchestration.md)
+- [M28 原生 UI 交互、动效与控件扩展计划](./plans/M28-native-ui-interaction-motion-controls.md)
 - [M22–M26 路线重划片 v1](./plans/M22-M26-route-replan-v1.md)
 - [M22 重启评估 v1](./plans/M22-restart-assessment-v1.md)
 - [M14–M26 里程碑路线审查（2026-09-24）](./reports/m14-m26-milestone-audit-2026-09-24.md)

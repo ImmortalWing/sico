@@ -1,5 +1,7 @@
 # Sico audited roadmap
 
+> - updated: 2026-12-14 (M28 registered per owner directive: Native UI interaction, motion engine and extended controls — non-spinning event wait, interactive window visibility, toggleable 120ms–180ms presentation-layer motion, hover/pressed/focus/disabled/roles, dropdown popup `select`, and desktop widget primitives; decoupled from M25 v1.0 release gate and strictly independent of `Sico_Prism`; no STEP numbers reserved)
+> - updated: 2026-12-14 (M27 registered per owner directive: Harness-AI script and orchestration profile — `fs-dir@1` / `process@1` / `env@1` + harness stdlib + `tools/` dogfooding, making Sico the first-choice language for AI-operated harnesses without blocking M25 v1.0 release; no STEP numbers reserved)
 > - updated: 2026-11-28 (STEP-0667：W4 拒绝对账按 owner 裁决收口——parity map 33→46 条（+13 纯插入）清零全部 structural，工具冻结基线 178→193；当前源快照双语料复测 check 162 = 162 exact / 0 structural / 0 zero、build 193 = 162 exact / 31 not-guest-reachable 且 `composition_matches_frozen=True`；收口全来自映射合同，`compiler.sico` SHA 与 STEP-0665 逐位相同。未翻门，M22 still NO-GO。)
 > - updated: 2026-11-28 (STEP-0666：guest 前端顶层单次 `List[I64]`/`List[Text]` for-loop 降低；`w3b_for_` 7/7 回归，两个真实 fixture canonical IR 全等、words Component 全等且 validator 接受；越界形状 typed 拒绝。未翻门，M22 still NO-GO。)
 > - updated: 2026-11-28 (STEP-0665：W3-b 组件面当前源快照复测 42 条 = 17 component-equal-frozen-drift + 25 guest-domain typed 拒（冻结报告 13/29 未改写）；W4 新固定快照 160 exact / 2 structural / 0 zero，0664 剩余 7 条 structural 归因为双侧拒绝对并注册 7 条映射。未翻门，M22 still NO-GO。)
@@ -434,6 +436,43 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 > 治理重分类（owner 2026-11-19）：M26 为**外部项目**（`sico案例程序/` + `PRJ-xxxx`，仓库外），不进里程碑序列；其进入仍以 M25 v1.0 release GO 为前提。
 
+## M27: Harness-AI script and orchestration profile（planned; 2026-12-14）
+
+状态：`planned / owner directive（2026-12-14「做计划写入里程碑，让它成为harness-ai第一语言选择」）；no step numbers reserved yet`
+
+核心语言/Runtime/Host 能力轨（不阻塞 M25 v1.0 发布门），目标是让 Sico 成为 **AI 编写与运行的 Harness（构建/验证编排、仓库静态审计、日志与数据管道、受控工具插件）第一语言选择**，在不破坏默认拒绝与确定性红线的前提下，替代日常 `.ps1` / `.py` / `.mjs` 胶水脚本。主要交付：
+
+- **H0 合同与威胁模型**：Harness 隔离与进程组回收 ADR，`sico:script/fs-dir@1`、`sico:script/process@1`、`sico:script/env@1` 与 Harness 标准库 RFC；
+- **H1 受限目录与大文件流式 I/O（`fs-dir@1`）**：受权根目录内 `read-dir`/`stat`/`mkdir-all`/`remove-file`/`rename`/有界递归遍历、符号链接逃逸拒绝，以及复用 M9 `streams` 的 > 8 MiB 流式文件读写；
+- **H2 无 Shell 白名单子进程与环境隔离（`process@1`、`env@1`）**：`--allow-exec <alias>=<path>` + 类型化 `argv`（严禁 `cmd /c` / `powershell -Command` / `sh -c`）+ 受权 `cwd` + 白名单 `--allow-env` + Windows Job Object / 进程组超时与取消回收；
+- **H3 Harness 标准库与一命令 AI DX**：纯计算包 `sico/json`、`sico/path-glob`、`sico/regex-lite`（线性时间防 ReDoS）、`sico/digest-diff`，`sico run --profile harness` 内容哈希缓存直跑，以及 `sico-mcp-server` 闭环集成；
+- **H4 仓库狗粮替换**：用 Sico 重写 `tools/` 三类真实脚本（Python 静态扫描、PowerShell 合同校验器、PowerShell 多步验证编排），与既有脚本逐项对拍；
+- **H5 Harness-AI 对比评测与出口审计**：离线确定性评分语料与 Sico vs PowerShell vs Python 对比协议（live-model 跑分保持 owner 凭据门控）。
+
+进入条件：M8–M12 与 M14/M21/M23 均已 GO ✓；实现前须先接受 H0 威胁模型 ADR 与对应 WIT/stdlib RFC；不得影响或推迟 M25 v1.0 发布门。
+
+退出条件：安全/越权/limit+1/ReDoS/进程树清理语料全绿；标准库与 `sico run --profile harness` 预算达标；三类 `tools/` 狗粮脚本 100% 结论对拍；离线 AI-Harness 评测套件通过；编译器核零 OS/宿主依赖泄漏；`core`/`runner`/`docs` 全量回归绿并发布 M27 出口审计。
+
+执行计划：[`M27 Harness-AI script and orchestration profile`](./plans/M27-harness-ai-script-orchestration.md)。
+
+## M28: Native UI interaction, motion engine and extended controls（planned; 2026-12-14）
+
+状态：`planned / owner directive（2026-12-14「补充里程碑文档」）；no step numbers reserved yet`
+
+核心原生 UI 机制演进轨（不阻塞 M25 v1.0 发布门；`sico` 基座保持独立，不反向依赖 `Sico_Prism`）。定位：把 M24 的最小确定性原生 UI 底座升级为具备真实桌面交互手感、可开关呈现层动效与完备基础控件的原生 UI 引擎，`Sico_Prism` 仅消费其能力并定义设计规范参数与上层应用。主要交付：
+
+- **U0 合同与架构冻结**：呈现层可开关动效与交互窗口模式 ADR，非忙等事件等待与下拉框弹出 RFC，组件显式角色/焦点/禁用态与扩展控件原语（`ui@1.1` / `ui@2`）RFC；
+- **U1 交互手感与动效 v0**：非忙等事件等待（消除空转烧 fuel/CPU）、交互窗口可见性（含 `.sapp` 双击弹出）、按钮/下拉框 hover/pressed 状态与 120ms 缓出过渡、下拉框弹出浮层与 `ui_event.select` 派发；
+- **U2 语义角色与键盘无障碍**：显式主/次按钮角色、禁用态、Tab 焦点顺序与 2px 焦点环、系统减少动态效果（`SPI_GETCLIENTAREAANIMATION`）退化；
+- **U3 高频基础控件原语**：`text_input`、`checkbox`/`toggle`、`slider`、`card`/`divider`、`scroll`、`tabs`，全部附确定性布局/命中/帧语料与 `limit+1` 负向测试；
+- **U4 预算实测与出口审计**：空等 CPU < 1%、无句柄/内存泄漏、离线确定性帧零时钟依赖、全量回归与出口审计。
+
+进入条件：M24 基座渲染器与 `verify.ps1 -Scope ui` 绿 ✓；`sico` 与 `Sico_Prism` 单向基座解耦完成 ✓；实现前须先接受 U0 ADR/RFC；不得影响或推迟 M25 v1.0 发布门。
+
+退出条件：交互/动效/无障碍/扩展控件全部通过真实 Windows x64 窗口与离线确定性语料测试，零未处理 Win32 错误与资源泄漏，模块边界与 `ui`/`runner`/`core`/`docs` 全量绿，并发布 M28 出口审计。
+
+执行计划：[`M28 Native UI interaction, motion engine and extended controls`](./plans/M28-native-ui-interaction-motion-controls.md)。
+
 ### M14–M26 dependency shape
 
 ```text
@@ -457,6 +496,10 @@ language v1 batch 4 ─────────┤  (RFC-0056 Option + variant m
 Parallel / post-v1.0 language self-host track (decoupled from M25 release gate, 2026-11-28):
 M22 compiler self-host (semantic parity + wasmparser + E2E + self-host fixed point B == C)
 
+Parallel / post-v1.0 core host-capability tracks (decoupled from M25 release gate, 2026-12-14):
+M27 Harness-AI script & orchestration profile (fs-dir@1 + process@1 + env@1 + harness stdlib + tools/ dogfooding)
+M28 Native UI interaction, motion engine & extended controls (non-spinning wait + 120ms–180ms toggleable motion + roles/focus/disabled + text_input/toggle/slider/card/scroll/tabs)
+
 External projects (PRJ-xxxx; not M25 release gates):
 M17 vision packages / M18 applications / M26 Sico Prism v1 (GUI converter) / M26 PDF tools
 ```
@@ -472,6 +515,8 @@ Core contract optimization (RFC-0029 growable memory + binary IR v1 landed, 2026
   → M23 language v1 batch 3 closure
   → M25 v1.0 release verdict (+ separate §13 completion verdict)
   → (parallel / post-v1.0) M22 compiler self-host closure over stable v1.0 + binary IR v1
+  → (parallel / post-v1.0) M27 Harness-AI script & orchestration profile (H0 contracts → H1 fs-dir → H2 process/env → H3 stdlib/DX → H4 tools/ dogfooding → H5 AI benchmark & audit)
+  → (parallel / post-v1.0) M28 Native UI interaction, motion engine & extended controls (U0 contracts → U1 wait/hover/motion/dropdown → U2 roles/focus/disabled → U3 extended controls → U4 audit)
 ```
 
 > M0–M4 历史 STEP-0001–0038 执行链已归档于 [`docs/steps/README.md`](./steps/README.md)。
