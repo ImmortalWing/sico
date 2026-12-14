@@ -1,4 +1,4 @@
-﻿//! The frozen frame corpus (STEP-0716, Sico Prism v1).
+//! The frozen frame corpus (STEP-0716, Sico Prism v1).
 //!
 //! Every digest below is the SHA-256 of the rendered BGRA8 pixels of one
 //! fixed scene. The renderer is deterministic by construction — a frozen
@@ -27,7 +27,7 @@
 //! `examples/frame_digest.rs` on the evidence host and verified identical
 //! across two separate processes. Per ADR-0018 §3 a digest change means a new
 //! renderer version; this re-freeze is deliberate and owner-authorized, and
-//! the reference PNGs under `D:/SorftWare/Sico Prism/reference/` are the
+//! the reference PNGs under `../Sico_Prism/reference/` are the
 //! reviewed visual evidence (STEP-0716).
 //!
 //! # Re-frozen for the image-preview engine (2026-12-14, STEP-0717)

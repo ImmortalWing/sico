@@ -584,10 +584,12 @@ fn the_one_megabyte_emission_scale_is_measured() {
         min_memory, DECLARED_INITIAL_MEMORY_BYTES,
         "the measured memory floor must be the declared initial linear memory"
     );
-    assert!(
-        DECLARED_INITIAL_MEMORY_BYTES < DECLARED_MAX_MEMORY_BYTES,
-        "the initial declaration must stay a grow floor, never the full arena"
-    );
+    const {
+        assert!(
+            DECLARED_INITIAL_MEMORY_BYTES < DECLARED_MAX_MEMORY_BYTES,
+            "the initial declaration must stay a grow floor, never the full arena"
+        );
+    }
 
     // --- The P0 verdict (STEP-0548, decision gate D1) -------------------
     //

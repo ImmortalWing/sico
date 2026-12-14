@@ -9389,7 +9389,6 @@ fn sico_compiler_probes_a_snippet_from_env() {
         }
         (_, Err(_)) => println!("SNIPPET_PROBE rust_oracle_refused"),
         (_, Ok(expected)) => println!("SNIPPET_PROBE oracle_bytes=\n{expected}"),
-        _ => {}
     }
 }
 

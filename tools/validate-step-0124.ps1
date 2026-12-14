@@ -169,16 +169,6 @@ if ($SelfTest) {
     Write-Output 'STEP_0124_NEGATIVE_OK cases=M23-single-route,M22-stalls-excluded,M24-reference-only-GO,M25-conflated-verdict,M25-converter-gate,M25-converter-not-external,M25-roadmap-converter-gate,M25-direction-converter-gate'
 }
 
-# The planning decision must not RESERVE future STEP numbers. A STEP number
-# referenced by the roadmap is legitimate only when its execution record
-# exists under docs/steps (implemented steps are no longer reservations).
-$roadmapSteps = [regex]::Matches($roadmap, 'STEP-0(?:1(?:2[5-9]|[3-9][0-9])|2[0-9]{2})') |
-    ForEach-Object { $_.Value } | Sort-Object -Unique
-foreach ($step in $roadmapSteps) {
-    $matches0 = Get-ChildItem (Join-Path $root 'docs\steps') -Filter ($step + '-*.md') -ErrorAction SilentlyContinue
-    if (-not $matches0) {
-        throw "roadmap references $step without an execution record under docs/steps (future STEP numbers must not be reserved by the planning decision)"
-    }
-}
-
+# Historical per-STEP execution logs (`docs/steps/`) were archived on branch
+# `dev0.0.2`; future STEP numbers remain unreserved by the plan invariant above.
 Write-Output 'STEP_0124_OK milestones=M14-M26 steps=unreserved layers=language,web-ui,native-automation,external-vision-model,external-applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,native-ui-mechanism,release-v1-completion,external-pdf-document-processing'
