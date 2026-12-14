@@ -347,4 +347,24 @@ fn empty_image_preview_draws_glyph_and_caption() {
         differing > 50,
         "the empty state must draw the placeholder glyph and the caption, got {differing} differing interior pixels"
     );
+    // The caption band is the bottom `caption_line` rows: `draw_empty_image_preview`
+    // places the frozen caption there, below the icon zone, so the picture-frame
+    // icon cannot reach it. Any non-placeholder pixel in the band therefore
+    // proves the caption glyphs are rendered, not merely the icon
+    // (STEP-0717 review round 1, P2-2).
+    let caption_line = sico_ui_renderer_d2d::tokens::TextRole::Caption.line_height() as u32;
+    let band_top = (preview.y + preview.height).saturating_sub(caption_line);
+    let band_bottom = preview.y + preview.height - 2;
+    let mut caption_pixels = 0usize;
+    for y in band_top..band_bottom {
+        for x in (preview.x + 8)..(preview.x + preview.width - 8) {
+            if pixel(&frame, x, y) != PLACEHOLDER_PIXEL {
+                caption_pixels += 1;
+            }
+        }
+    }
+    assert!(
+        caption_pixels > 20,
+        "the empty state must render the caption '选择图片后在此预览' in the bottom band, got {caption_pixels} caption-band pixels"
+    );
 }

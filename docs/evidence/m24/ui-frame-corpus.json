@@ -3,7 +3,7 @@
   "step": "STEP-0717",
   "renderer": "sico-ui-renderer-d2d",
   "token-set": "prism-v1",
-  "contract": "ADR-0018 §3 determinism contract; STEP-0717 image-preview engine semantics (Sico Prism DESIGN.md §6.5)",
+  "contract": "ADR-0018 §3 determinism contract; ADR-0019 prism-v1 token set (§4: frame digests are rasteriser-local per host); STEP-0717 image-preview engine semantics (Sico Prism DESIGN.md §6.5)",
   "platform": "windows x86_64 (1.100.0-x86_64-pc-windows-gnu)",
   "host": {
     "machine": "sun-office",

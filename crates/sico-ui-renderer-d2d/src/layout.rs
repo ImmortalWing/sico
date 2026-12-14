@@ -922,4 +922,34 @@ mod tests {
             Err(UiBackendError::UnknownHandle)
         );
     }
+
+    /// The declared box is a pixel budget: `width * height * 4` must stay
+    /// representable. An unchecked `u64` would otherwise survive to
+    /// [`natural_size`] and enter the layout as ~`1.8e19` logical pixels
+    /// (STEP-0717 review round 1, restoring the `image-preview` overflow
+    /// refusal that separating box declaration from payload dropped).
+    #[test]
+    fn set_image_box_refuses_overflowing_dimensions() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let image = tree.insert(NodeKind::ImagePreview, Some(column)).unwrap();
+        assert_eq!(
+            tree.set_image_box(image, u64::MAX, u64::MAX),
+            Err(UiBackendError::Limit {
+                which: "image-dimensions"
+            }),
+            "an overflowing box is a typed refusal, never an unchecked u64"
+        );
+        // The refusal leaves no state behind: the same node still accepts a
+        // sane declaration.
+        tree.set_image_box(image, 32, 24).unwrap();
+        let layout = compute(&tree, 320, 160).unwrap();
+        let rect = layout.rect(image).unwrap();
+        assert_eq!(
+            rect.width, 32.0,
+            "a refused declaration must not poison the box"
+        );
+        assert_eq!(rect.height, 24.0);
+    }
 }

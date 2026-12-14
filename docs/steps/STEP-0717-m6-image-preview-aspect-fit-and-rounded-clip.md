@@ -23,7 +23,7 @@
 ### 3.1 `tree.rs` — 分离「声明框」与「载荷」
 
 - `UiNode` 新增 `image_box: Option<(u64, u64)>`（声明框），`ImageData` 的 `width/height` 改为**载荷**尺寸（`ImageData` 文档同步）。
-- 新增 `UiTree::set_image_box(handle, width, height)`：只写声明框；非 image-preview 句柄 → `WrongParentKind`。
+- 新增 `UiTree::set_image_box(handle, width, height)`：只写声明框；非 image-preview 句柄 → `WrongParentKind`；`width * height * 4` 溢出 → `Limit{image-dimensions}`（复审 P2-1，防止未校验 u64 以 ~1.8e19 f32 进入布局）。
 - `UiTree::set_image`：只写载荷，**不再触碰 `image_box`**；校验改为 `expected == pixels.len()` **严格相等**（原为空载荷豁免 `w*h>0` 的双重用途已删除）。空载荷仅在退化 `w*h==0` 时合法；`draw-image` 传空载荷（非退化）→ `InvalidArgument{image-payload}`。
 
 ### 3.2 `backend.rs` — 接线
@@ -35,12 +35,13 @@
 
 - `natural_size` 的 `ImagePreview` 分支改读 `node.image_box`（回退 `(0,0)`，仅当节点被直接 `insert` 未声明框时）。
 - `corpus::controls()` 与测试 `small_tree()` 改用 `set_image_box(32, 24)`（载荷为空）。
-- 新增单元测试：`image_preview_box_is_declared_by_create_not_by_payload`（框 64×48 + 载荷 32×24 → 布局矩形仍 64×48）、`image_preview_payload_must_match_its_declared_dimensions`（7 字节与 0 字节均拒绝、64 字节接受）、`set_image_box_refuses_non_image_preview_nodes`。
+- 新增单元测试：`image_preview_box_is_declared_by_create_not_by_payload`（框 64×48 + 载荷 32×24 → 布局矩形仍 64×48）、`image_preview_payload_must_match_its_declared_dimensions`（7 字节与 0 字节均拒绝、64 字节接受）、`set_image_box_refuses_non_image_preview_nodes`；复审补 `set_image_box_refuses_overflowing_dimensions`（`(u64::MAX, u64::MAX)` → `Limit{image-dimensions}`，且拒绝不污染后续合法声明）。
 
 ### 3.4 `render/win.rs` — 绘制
 
 - `draw_tree` 增加 `factory: &ID2D1Factory` 形参（由 `D2dRenderContext::render` 传 `&self.factory`，原 `_factory` 字段因实际使用改名为 `factory`）。
 - `NodeKind::ImagePreview` → `draw_image_preview(...)`：`FillRoundedRectangle`（`PANEL_RADIUS`，`IMAGE_PLACEHOLDER`）→ 用 `factory.CreateRoundedRectangleGeometry` 建圆角几何 + `render_target.CreateLayer` + `PushLayer` 作圆角裁剪 → 有载荷画 `draw_image`，否则画 `draw_empty_image_preview` → `PopLayer` → `DrawRoundedRectangle`（`PANEL_RADIUS`，`control_border`，`BORDER_WIDTH`）。
+- `draw_image_preview` 的裁剪 mask 几何体在 `PopLayer()` 后**手工释放一次**（先 `drop(layer)`，再 `ManuallyDrop::drop(&mut parameters.geometricMask)`）：`D2D1_LAYER_PARAMETERS` 无 `Drop`，否则每帧每预览泄漏 1 个几何（复审 P1-1；行为中性，`controls` 摘要仍 `e511d36e…`，不重冻结）。
 - 新增 `aspect_fit(box_, w, h)`：`scale = min(box_w/px_w, box_h/px_h)`，双轴居中；退化尺寸返回 `box_`（不绘制）。
 - `draw_image`：目标矩形改用 `aspect_fit` 结果，插值改 `D2D1_BITMAP_INTERPOLATION_MODE_LINEAR`。
 - 新增 `draw_empty_image_preview`：占位图标（圆角小相框 `DrawRoundedRectangle` + 圆点 `FillEllipse` + 双段山线 `DrawLine`，用 `control_border`/`text_secondary`，不新增令牌）+ 底部居中 `TextRole::Caption` 文案 `选择图片后在此预览`（常量 `IMAGE_EMPTY_CAPTION`）。
@@ -52,9 +53,10 @@
 - `typed_refusals_fail_closed` 增加：空载荷（0 字节）拒绝、非 image-preview 句柄（button）拒绝。
 - 新增探针测试（非冻结、几何断言，任意 Windows 主机可比）：
   - `image_payload_is_aspect_fit_and_never_stretched`：框 32×24 + 载荷 8×2（4:1 宽）→ 框不被改写（仍 32×24），顶部/底部 letterbox 带（±4px）为 `#ECEBE6` 占位色，中心为纯红，窗口 padding 为背景色。
-  - `empty_image_preview_draws_glyph_and_caption`：空框 160×120 → 内部（去 8px 边）与占位色不同的像素数 > 50（证明图标+文案已画）。
+  - `empty_image_preview_draws_glyph_and_caption`：空框 160×120 → 内部（去 8px 边）与占位色不同的像素数 > 50（图标+文案已画）**且**底部 `caption_line` 文案带（图标区下方，图标不可达）非占位像素 > 20（复审 P2-2：证明文案确实渲染，而非只有图标）。
 - `box_of` 探针把布局 f32 坐标截断为 u32 像素索引，文件级 `#![allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]`（布局坐标非负、值为整数；同 crate `layout_corpus.rs` 同款 allow）。
 - clippy 修复（`-D warnings` 全绿所需）：COM 原始指针参数改用 `&raw const panel`/`&raw const parameters`（`borrow_as_ptr`），图标尺寸 `…min(48.0).max(12.0)` 改 `.clamp(12.0, 48.0)`（`manual_clamp`）。
+- `render/win.rs` 单元测试 `empty_caption_is_the_frozen_design_string`：`IMAGE_EMPTY_CAPTION` 与 DESIGN.md §6.5 的 `选择图片后在此预览` 逐字节一致（复审 P2-2）。
 
 ### 3.6 `runner/sico-runner/src/ui.rs` — 文档
 
@@ -102,7 +104,7 @@ G5 锚定的是冻结 `text` 场景（window→column→text→text，无 image-
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" test -p sico-ui-renderer-d2d --locked --offline
 ```
 
-结果：**全部通过** —— lib 单元 28 passed / 0 failed / 1 ignored；`event_corpus` 5 passed / 1 ignored；`frame_corpus` 7 passed（含 2 个新探针）；`layout_corpus` 6 passed；doctests 0。合计 **46 passed / 0 failed / 2 ignored**。
+结果：**全部通过** —— lib 单元 30 passed / 0 failed / 1 ignored（含复审补的 `set_image_box_refuses_overflowing_dimensions` 与 `empty_caption_is_the_frozen_design_string`）；`event_corpus` 5 passed / 1 ignored；`frame_corpus` 7 passed（含 2 个新探针，`empty_image_preview_draws_glyph_and_caption` 已加文案带断言）；`layout_corpus` 6 passed；doctests 0。合计 **48 passed / 0 failed / 2 ignored**。
 
 ```powershell
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" clippy -p sico-ui-renderer-d2d --locked --offline --all-targets -- -D warnings
@@ -128,7 +130,7 @@ $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-msvc'
 
 - **帧哈希为证据主机局部**：帧含 DirectWrite 字形栅格化与 Direct2D 圆角/线性插值合成，仅冻结主机（本机 `sun-office`，Windows 10.0.26200，`1.100.0-x86_64-pc-windows-gnu`）可比；更换 Windows 构建/栅格化环境须重新登记证据主机（ADR-0018 §3）。布局/命中语料为平台中立纯计算，任意主机可比。
 - **CI `windows-2025` 需自行重冻结**：本机值与 CI 值的字距/插值栅格化差异是既有事实（STEP-0716 已记），CI 下次运行时必须重新冻结并登记其自有值，否则 `tools/run-ci.ps1` 会红。
-- **`frame_digest` 进程退出码 2170**：既有 teardown 行为（STEP-0716 已记，非本步回归），摘要与 `.bgra` 文件有效。
+- **`frame_digest` 进程退出码：teardown 依赖会话，非本步回归**。本步复审重测（`sun-office`，本会话）：`cargo run -p sico-ui-renderer-d2d --example frame_digest` 与直接运行 `target/debug/examples/frame_digest.exe` 均一致退出 `2170`（cargo 报告 `process didn't exit successfully: ... (exit code: 2170)`，shell 观察为低 8 位 `122`），与 STEP-0716 已记行为一致；而复审方两次实测均为 `exit 0`。结论：该退出码是 DirectWrite/Direct2D teardown 时刻的**会话相关**值，不是固定属性。四场景摘要（名称/尺寸/SHA-256）与 `target/prism-v1/*.bgra` 均在 teardown 前打印/写出，无论退出码为何均有效（本步与复审方双方一致）。
 - **空状态仅几何断言，非冻结帧**：`empty_image_preview_draws_glyph_and_caption` 是像素存在性断言（任意 Windows 主机可比），不新增冻结场景；图标/文案的精确视觉属参考 PNG 目视审核（后续任务）。
 - **`set_image_box` 仅在 image-preview 上合法**：直接 `insert(ImagePreview)` 未声明框的退化节点渲染为空（框 0×0），正常 guest 路径（`image-preview`）不受影响。
 - **真实窗口测试默认忽略**：`real_window_smoke_close_present_quit` 与 `windowed::tests::real_window_lifecycle_via_windowed_backend` 为 `ignored`，本步未运行。
@@ -138,7 +140,7 @@ $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-msvc'
 
 - 本步**不构成 Prism v1 GO**：解码失败的「可读错误 + 重新选择动作」是 Sico Prism 侧（应用/设计系统）展示行为，`sico` 渲染器只保证「解码失败保留预览区域尺寸」——即 `image-preview` 框不被载荷改写、失败后仍显示空状态占位（框尺寸不变）。应用层的错误文案与重新选择动作属 Prism 转换器试点（后续）。
 - 空状态图标用现有图元（圆角相框 + 圆点 + 山线）与既有令牌（`control_border`/`text_secondary`）绘制，**未新增令牌**；图标是占位符号，不追求 WinUI 3 逐像素一致（本渲染器从不声称该一致）。
-- `PushLayer` 圆角裁剪每帧为每个含图预览创建 1 个几何 + 1 个层，有界于节点数（≤4096），帧结束释放；未做跨帧复用（确定性优先，避免缓存键复杂化）。
+- `PushLayer` 圆角裁剪每帧为每个含图预览创建 1 个几何 + 1 个层，有界于节点数（≤4096）；几何体在 `PopLayer()` 后**手工释放一次**（`D2D1_LAYER_PARAMETERS` 无 `Drop`，复审 P1-1 修复；未做跨帧复用，确定性优先）。
 - 未改 `docs/evidence/m24/ui-event-corpus.json`（事件语料与图像渲染无关）。
 
 ## 9. 收口数据
