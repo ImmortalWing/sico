@@ -115,7 +115,7 @@ function Invoke-LoggedStep {
     if ($exitCode -ne 0) {
         Write-Output ("[FAIL] $Label (exit=$exitCode, ${elapsed}s)")
         Write-Output ("  log: $logPath")
-        $tail = $lines | Select-Object -Last 30
+        $tail = @($lines | Select-Object -Last 30)
         if ($tail.Count -gt 0) {
             Write-Output '--- failure tail (last 30 lines) ---'
             $tail | ForEach-Object { Write-Output $_ }
