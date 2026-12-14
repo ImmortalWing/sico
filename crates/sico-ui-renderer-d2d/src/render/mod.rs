@@ -12,6 +12,14 @@ use crate::error::UiBackendError;
 use crate::frame::Frame;
 use crate::tree::UiTree;
 
+/// Releases the thread-local platform render context, if any.
+pub(crate) fn clear_thread_context() {
+    #[cfg(windows)]
+    {
+        win::clear_thread_context();
+    }
+}
+
 /// Renders one frame of the tree at the requested client size.
 pub(crate) fn render_frame(
     tree: &UiTree,

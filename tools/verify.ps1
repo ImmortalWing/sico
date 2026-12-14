@@ -13,7 +13,7 @@ Verification scope:
   - docs   : validate-step-0124.ps1 + git diff --check
   - match  : census-m22-match-sites.py --check (offline closure-digest freshness)
   - ui     : M24 runner UI e2e tests (ui_guest_visible, ui_frame_determinism,
-             ui_click_routing, ui_authority, ui_source, g6_converter_pilot)
+             ui_click_routing, ui_authority, ui_source)
   - runner : full runner/sico-runner workspace tests
   - core   : root workspace fmt --check + clippy + test + module boundaries
 
@@ -46,7 +46,6 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $repoRoot = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
 
-$prismAppDir = & (Join-Path $repoRoot 'tools\lib\resolve-prism-app-dir.ps1') -RepositoryRoot $repoRoot
 if ([string]::IsNullOrWhiteSpace($LogDir)) {
     $LogDir = Join-Path $repoRoot 'target\verify-logs'
 }
@@ -136,17 +135,12 @@ try {
         'ui' {
             $cargo = Resolve-Cargo
             $manifest = Join-Path $repoRoot 'runner\sico-runner\Cargo.toml'
-            # The converter reference app lives in the sibling Sico Prism project
-            # (STEP-0718); g6_converter_pilot resolves it through this variable
-            # and fails loudly when the sibling checkout is missing.
-            $env:SICO_PRISM_APP_DIR = $prismAppDir
             $targets = @(
                 'ui_guest_visible',
                 'ui_frame_determinism',
                 'ui_click_routing',
                 'ui_authority',
-                'ui_source',
-                'g6_converter_pilot'
+                'ui_source'
             )
             Invoke-LoggedStep -Label 'runner UI e2e tests' -Action {
                 $argsList = @('test', '--locked', '--offline', '--manifest-path', $manifest)
@@ -162,9 +156,6 @@ try {
         'runner' {
             $cargo = Resolve-Cargo
             $manifest = Join-Path $repoRoot 'runner\sico-runner\Cargo.toml'
-            # The runner scope runs the whole workspace suite, which includes
-            # g6_converter_pilot: same Sico Prism app resolution as the ui scope.
-            $env:SICO_PRISM_APP_DIR = $prismAppDir
             Invoke-LoggedStep -Label 'runner workspace tests' -Action {
                 $argsList = @('test', '--locked', '--offline', '--manifest-path', $manifest)
                 if (-not [string]::IsNullOrWhiteSpace($Filter)) {

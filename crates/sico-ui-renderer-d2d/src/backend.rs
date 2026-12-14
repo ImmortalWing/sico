@@ -9,6 +9,7 @@
 //! in the runner and the desktop host (ADR-0018 §4, RFC-0052 §3).
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::error::UiBackendError;
 use crate::frame::Frame;
@@ -37,9 +38,32 @@ struct State {
 /// The backend owns the UI tree and nothing else: no COM objects are stored,
 /// so it is `Send + Sync` and every frame is rebuilt from scratch, which is
 /// what keeps a frame a pure function of the tree (ADR-0018 §3).
-#[derive(Debug, Default)]
+/// Count of live [`D2dUiBackend`] instances in this process. When the last
+/// backend drops on a thread, the thread-local Direct2D render context is
+/// released before process exit so COM objects do not tear down under CRT TLS
+/// shutdown.
+static ACTIVE_BACKENDS: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Debug)]
 pub struct D2dUiBackend {
     state: Mutex<State>,
+}
+
+impl Default for D2dUiBackend {
+    fn default() -> Self {
+        ACTIVE_BACKENDS.fetch_add(1, Ordering::Relaxed);
+        Self {
+            state: Mutex::new(State::default()),
+        }
+    }
+}
+
+impl Drop for D2dUiBackend {
+    fn drop(&mut self) {
+        if ACTIVE_BACKENDS.fetch_sub(1, Ordering::AcqRel) == 1 {
+            render::clear_thread_context();
+        }
+    }
 }
 
 impl D2dUiBackend {
