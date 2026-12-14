@@ -1,4 +1,4 @@
-﻿//! The frozen frame corpus (ADR-0018 §3).
+﻿//! The frozen frame corpus (STEP-0716, Sico Prism v1).
 //!
 //! Every digest below is the SHA-256 of the rendered BGRA8 pixels of one
 //! fixed scene. The renderer is deterministic by construction — a frozen
@@ -16,37 +16,19 @@
 //! only, so the assertions are skipped elsewhere instead of pretending the
 //! frame exists.
 //!
-//! # Re-frozen under owner authorization (2026-11-18, audit item D2)
+//! # Re-frozen for `prism-v1` (2026-12-14, STEP-0716, owner-authorized)
 //!
-//! The `controls` and `row` digests were re-frozen because the D2 layout
-//! unification made the renderer consume [`sico_ui_renderer_d2d::layout::compute`]
-//! (the same deterministic token-proxy layout the runner hit-tests a click
-//! with) instead of its own DirectWrite-glyph-measured layout. Control
-//! positions shifted to the token-proxy widths, so the rendered pixels of the
-//! two scenes that contain width-dependent drawing changed; `empty` and
-//! `text` are unchanged (a vertical stack of leading-aligned text does not
-//! depend on the measured width). Per ADR-0018 §3 a digest change means a new
-//! renderer version; this re-freeze is deliberate and owner-authorized.
-//!
-//! # Re-frozen for the CI evidence host (2026-11-20, gate-7 E4, owner-approved)
-//!
-//! The `controls` digest was re-frozen (`a797c72f…` -> `1ec38463…`) to the
-//! value rendered by the independent CI (`windows-2025` runner), because the
-//! gate-7 E4 evidence is produced on that runner. The renderer source is
-//! byte-identical to the commit that froze the 2026-11-18 value, and the
-//! deterministic `layout_corpus` is green on the same CI run, so the geometry
-//! is identical and only the DirectWrite glyph rasterisation differs between
-//! the two Windows builds — exactly the evidence-host-local case scoped by
-//! ADR-0018 §3 and by this file's header. This is a re-freeze to the evidence
-//! host, not a renderer regression.
-//!
-//! Consequence (owner-approved, option A): the frozen digest now matches the
-//! CI runner, so `frame_corpus_digests_are_frozen` passes on CI but reports a
-//! digest mismatch on a host whose DirectWrite rasterises glyphs like the
-//! 2026-11-18 freeze machine. That local mismatch is the expected
-//! evidence-host-local behaviour, not a rendering change. Verification
-//! boundary: the re-freeze rests on the unchanged-source + green-layout-corpus
-//! evidence chain, not on a local per-pixel diff.
+//! The token set changed from `fluent-subset-v0` to `prism-v1`
+//! (`crates/sico-ui-renderer-d2d/src/tokens.rs`), carrying the Sico Prism
+//! DESIGN.md §3–§5 values: the Prism teal accent ramp, warm-grey background,
+//! the `space`/`radius`/`border` geometry set and the Prism type ramp. The
+//! `text` scene string also changed to `Sico Prism renderer` to match the
+//! digest tool. All four digests changed; the new values were produced by
+//! `examples/frame_digest.rs` on the evidence host and verified identical
+//! across two separate processes. Per ADR-0018 §3 a digest change means a new
+//! renderer version; this re-freeze is deliberate and owner-authorized, and
+//! the reference PNGs under `D:/SorftWare/Sico Prism/reference/` are the
+//! reviewed visual evidence (STEP-0716).
 
 use sico_ui_renderer_d2d::{D2dUiBackend, UiBackendError};
 
@@ -56,25 +38,25 @@ const CORPUS: [(&str, u32, u32, &str); 4] = [
         "empty",
         200,
         120,
-        "039b877a6cfe7bc6bf44253430aa452f71865b0ce47e2f4d5e15ba7bfc95d503",
+        "604e0eac9abaef11e2d5679e190ea2da91641735292946e03683fdf8a64e7412",
     ),
     (
         "text",
         320,
         160,
-        "0bd324c87c0f4e41c3f61d62d7a10bd8f3b2bc15b7443a791b234673ef592868",
+        "e5d8e0a41518b4a1c6d1a3007b7be7120ef82d237e6600cef38feb961d627678",
     ),
     (
         "controls",
         360,
         280,
-        "1ec38463383daf82d627a7e8b899d029cf338d761c9072a8450dbd996881fa85",
+        "2794ab5632f37d676d2c76fd7d51cbcf372ed609f7cc85a406605255e2bfef52",
     ),
     (
         "row",
         320,
         120,
-        "03a089b7726bd5c8c2f99d7c50fc208b31cf0a011da5cee7cf8ff3bce8224b45",
+        "783fe944a58464590cf8651faa494da468d64e71bd09833c4f91461c12ffb0a3",
     ),
 ];
 
@@ -87,7 +69,7 @@ fn scene_text(backend: &D2dUiBackend) -> Result<(), UiBackendError> {
     let root = backend.window("Text", 320, 160)?;
     let column = backend.column(root)?;
     backend.text(column, "Sico")?;
-    backend.text(column, "Fluent-subset renderer")?;
+    backend.text(column, "Sico Prism renderer")?;
     Ok(())
 }
 

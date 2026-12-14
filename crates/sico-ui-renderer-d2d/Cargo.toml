@@ -1,6 +1,6 @@
 [package]
 name = "sico-ui-renderer-d2d"
-description = "Native Fluent-subset Direct2D renderer adapter for the Sico native UI library (M24 / ADR-0018)"
+description = "Native Direct2D renderer adapter for the Sico native UI library (Sico Prism v1, M24 / ADR-0018 / STEP-0716)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

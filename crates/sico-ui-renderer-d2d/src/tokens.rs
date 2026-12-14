@@ -1,71 +1,89 @@
-//! The frozen Fluent-subset token table (ADR-0018 §2).
+//! The frozen Prism v1 token table (STEP-0716, Sico Prism DESIGN.md §3–§5).
 //!
-//! Every value in this module is part of the v0 renderer contract. The table
+//! Every value in this module is part of the v1 renderer contract. The table
 //! is constant: no token may be derived from the environment (system theme,
-//! DPI scale, locale, accent colour), because the frame corpus hashes the
-//! rendered output and an environment-derived token would silently change
+//! DPI scale, locale, accent colour, clock), because the frame corpus hashes
+//! the rendered output and an environment-derived token would silently change
 //! those hashes.
 //!
 //! A token change is a new renderer version — bump [`TOKEN_SET_VERSION`],
 //! re-freeze the frame corpus and publish the new digests. Pixel-perfect
-//! `WinUI 3` parity is explicitly **not** claimed; "Fluent-like subset" is
-//! the contract (ADR-0018 §2).
+//! `WinUI 3` parity is explicitly **not** claimed; this token set replaces the
+//! earlier `fluent-subset-v0` (ADR-0018 §2) with the Sico Prism design system.
 
 /// Identity of the frozen token set.
 ///
 /// Bump this on any token change; the frame corpus records it.
-pub const TOKEN_SET_VERSION: &str = "fluent-subset-v0";
+pub const TOKEN_SET_VERSION: &str = "prism-v1";
 
-/// The Fluent light-theme colour ramp plus the Windows 11 default accent.
+/// The Sico Prism core colour ramp (DESIGN.md §3).
 ///
-/// Values are `0xRRGGBB`.
+/// Values are `0xRRGGBB`; `to_color_f` decodes them for Direct2D.
 pub mod color {
-    /// Accent fill (Windows 11 default accent blue, `#0078D4`).
-    pub const ACCENT: u32 = 0x0000_78D4;
-    /// Accent border / hover stroke.
-    pub const ACCENT_BORDER: u32 = 0x0000_5FB8;
-    /// Window background.
-    pub const BACKGROUND: u32 = 0xF3_F3_F3;
-    /// Raised surface (dropdown, image placeholder surround).
+    /// Primary accent (Prism teal, `#007C83`).
+    pub const ACCENT: u32 = 0x0000_7C83;
+    /// Accent border / hover stroke (`#006A70`).
+    pub const ACCENT_BORDER: u32 = 0x0000_6A70;
+    /// Accent hover fill (`#006A70`); the explicit `accent-hover` role.
+    pub const ACCENT_HOVER: u32 = 0x0000_6A70;
+    /// Accent pressed fill (`#00585E`).
+    pub const ACCENT_PRESSED: u32 = 0x0000_585E;
+    /// Small-area brand highlight / decorative bright edge (`#18B7B0`).
+    pub const ACCENT_HIGHLIGHT: u32 = 0x0018_B7B0;
+    /// Window background (warm paper white, `#F5F4F0`).
+    pub const BACKGROUND: u32 = 0x00F5_F4F0;
+    /// Raised surface (input, preview, primary card, `#FFFFFF`).
     pub const SURFACE: u32 = 0x00FF_FFFF;
-    /// Control fill for secondary controls.
+    /// Subtle surface (grouping, track, inactive content, `#ECEBE6`).
+    pub const SURFACE_SUBTLE: u32 = 0x00EC_EBE6;
+    /// Control fill for secondary controls (`#FFFFFF`).
     pub const CONTROL_FILL: u32 = 0x00FF_FFFF;
-    /// Control border.
-    pub const CONTROL_BORDER: u32 = 0x00D1_D1D1;
-    /// Primary text.
-    pub const TEXT_PRIMARY: u32 = 0x001A_1A1A;
-    /// Secondary text.
-    pub const TEXT_SECONDARY: u32 = 0x005D_5D5D;
-    /// Text drawn on the accent fill.
+    /// Control border (`#C9CDD0`).
+    pub const CONTROL_BORDER: u32 = 0x00C9_CDD0;
+    /// Primary text (`#1D232A`).
+    pub const TEXT_PRIMARY: u32 = 0x001D_232A;
+    /// Secondary text (`#56616C`).
+    pub const TEXT_SECONDARY: u32 = 0x0056_616C;
+    /// Text drawn on the accent fill (`#FFFFFF`).
     pub const TEXT_ON_ACCENT: u32 = 0x00FF_FFFF;
-    /// Progress track (unfilled part).
-    pub const PROGRESS_TRACK: u32 = 0x00E6_E6E6;
-    /// Image-preview placeholder fill.
-    pub const IMAGE_PLACEHOLDER: u32 = 0x00E9_E9E9;
+    /// Progress track (unfilled part, `#ECEBE6`).
+    pub const PROGRESS_TRACK: u32 = 0x00EC_EBE6;
+    /// Image-preview placeholder fill (`#ECEBE6`).
+    pub const IMAGE_PLACEHOLDER: u32 = 0x00EC_EBE6;
+    /// Recoverable-warning state (`#8A4B00`).
+    pub const WARNING: u32 = 0x008A_4B00;
+    /// Failure / refusal / destructive state (`#B3261E`).
+    pub const ERROR: u32 = 0x00B3_261E;
+    /// Completed-and-confirmed state (`#237A57`).
+    pub const SUCCESS: u32 = 0x0023_7A57;
 }
 
-/// Control geometry, in 96-DPI logical pixels.
+/// Control geometry, in 96-DPI logical pixels (DESIGN.md §5.1).
 pub mod geometry {
     /// Corner radius of buttons, dropdowns and the progress bar.
     pub const CORNER_RADIUS: f32 = 4.0;
-    /// Border stroke width.
+    /// Corner radius of cards, preview areas and dialogs (`radius.panel`).
+    pub const PANEL_RADIUS: f32 = 6.0;
+    /// Border stroke width (`border.default`).
     pub const BORDER_WIDTH: f32 = 1.0;
+    /// Keyboard focus ring stroke width (`border.focus`).
+    pub const FOCUS_BORDER_WIDTH: f32 = 2.0;
     /// Height of a button or dropdown.
     pub const CONTROL_HEIGHT: f32 = 32.0;
     /// Horizontal padding inside a control.
     pub const CONTROL_PADDING_H: f32 = 12.0;
     /// Vertical padding inside a control.
     pub const CONTROL_PADDING_V: f32 = 6.0;
-    /// Gap between sibling controls.
-    pub const SPACING: f32 = 8.0;
-    /// Padding between the window edge and its content.
-    pub const WINDOW_PADDING: f32 = 16.0;
+    /// Gap between sibling controls (default spacing, `space.3`).
+    pub const SPACING: f32 = 12.0;
+    /// Padding between the window edge and its content (`space.6`).
+    pub const WINDOW_PADDING: f32 = 24.0;
     /// Height of a progress bar.
     pub const PROGRESS_HEIGHT: f32 = 4.0;
     /// Corner radius of a progress bar.
     pub const PROGRESS_RADIUS: f32 = 2.0;
     /// Minimum width of a button.
-    pub const MIN_BUTTON_WIDTH: f32 = 64.0;
+    pub const MIN_BUTTON_WIDTH: f32 = 80.0;
     /// Reserved width of the dropdown chevron.
     pub const DROPDOWN_CHEVRON_WIDTH: f32 = 20.0;
     /// Width of the dropdown chevron stroke.
@@ -74,31 +92,47 @@ pub mod geometry {
     pub const TEXT_MAX_WIDTH: f32 = 4096.0;
 }
 
-/// The Segoe UI Variable type ramp.
+/// The Segoe UI Variable type ramp (DESIGN.md §4.2).
 pub mod typography {
     /// Font family requested from DirectWrite.
     pub const FONT_FAMILY: &str = "Segoe UI Variable";
     /// Locale requested from DirectWrite.
     pub const LOCALE: &str = "en-us";
-    /// Caption size.
-    pub const CAPTION_SIZE: f32 = 12.0;
+    /// Display size (launch / about page, used sparingly).
+    pub const DISPLAY_SIZE: f32 = 28.0;
+    /// Display line height.
+    pub const DISPLAY_LINE_HEIGHT: f32 = 36.0;
+    /// Title size.
+    pub const TITLE_SIZE: f32 = 24.0;
+    /// Title line height.
+    pub const TITLE_LINE_HEIGHT: f32 = 32.0;
+    /// Section (content partition) size; `SUBTITLE_SIZE` is the section role.
+    pub const SECTION_SIZE: f32 = 18.0;
+    /// Section line height; `SUBTITLE_LINE_HEIGHT` is the section role.
+    pub const SECTION_LINE_HEIGHT: f32 = 26.0;
+    /// Subtitle size.
+    pub const SUBTITLE_SIZE: f32 = 18.0;
+    /// Subtitle line height.
+    pub const SUBTITLE_LINE_HEIGHT: f32 = 26.0;
     /// Body size.
     pub const BODY_SIZE: f32 = 14.0;
-    /// Subtitle size.
-    pub const SUBTITLE_SIZE: f32 = 16.0;
-    /// Title size.
-    pub const TITLE_SIZE: f32 = 20.0;
-    /// Caption line height.
-    pub const CAPTION_LINE_HEIGHT: f32 = 16.0;
     /// Body line height.
-    pub const BODY_LINE_HEIGHT: f32 = 20.0;
-    /// Subtitle line height.
-    pub const SUBTITLE_LINE_HEIGHT: f32 = 22.0;
-    /// Title line height.
-    pub const TITLE_LINE_HEIGHT: f32 = 28.0;
+    pub const BODY_LINE_HEIGHT: f32 = 22.0;
+    /// Label size (field / group label).
+    pub const LABEL_SIZE: f32 = 13.0;
+    /// Label line height.
+    pub const LABEL_LINE_HEIGHT: f32 = 20.0;
+    /// Caption size.
+    pub const CAPTION_SIZE: f32 = 12.0;
+    /// Caption line height.
+    pub const CAPTION_LINE_HEIGHT: f32 = 18.0;
+    /// Code / path / hash size.
+    pub const CODE_SIZE: f32 = 13.0;
+    /// Code line height.
+    pub const CODE_LINE_HEIGHT: f32 = 20.0;
 }
 
-/// The four text roles the v0 renderer draws.
+/// The four text roles the v1 renderer draws.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextRole {
     /// Small secondary text.
@@ -143,4 +177,23 @@ pub fn to_color_f(rgb: u32) -> (f32, f32, f32, f32) {
     let green = ((rgb >> 8) & 0xFF) as f32 / 255.0;
     let blue = (rgb & 0xFF) as f32 / 255.0;
     (red, green, blue, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TOKEN_SET_VERSION, color, geometry, typography};
+
+    #[test]
+    fn prism_v1_tokens_are_frozen() {
+        assert_eq!(TOKEN_SET_VERSION, "prism-v1");
+        assert_eq!(color::ACCENT, 0x0000_7C83);
+        assert_eq!(color::BACKGROUND, 0x00F5_F4F0);
+        assert_eq!(color::TEXT_PRIMARY, 0x001D_232A);
+        assert_eq!(color::TEXT_SECONDARY, 0x0056_616C);
+        assert_eq!(color::SUCCESS, 0x0023_7A57);
+        assert_eq!(geometry::WINDOW_PADDING, 24.0);
+        assert_eq!(geometry::MIN_BUTTON_WIDTH, 80.0);
+        assert_eq!(typography::TITLE_SIZE, 24.0);
+        assert_eq!(typography::BODY_LINE_HEIGHT, 22.0);
+    }
 }
