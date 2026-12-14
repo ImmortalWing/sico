@@ -293,15 +293,28 @@ fn capability_mismatch_and_unknown_import_are_default_denied() {
 }
 
 fn importing_component(name: &str) -> Vec<u8> {
+    importing_components(&[name])
+}
+
+fn importing_components(names: &[&str]) -> Vec<u8> {
     let mut imports = ComponentImportSection::new();
-    imports.import(
-        name,
-        ComponentTypeRef::Value(ComponentValType::Primitive(PrimitiveValType::Bool)),
-    );
+    for name in names {
+        imports.import(
+            *name,
+            ComponentTypeRef::Value(ComponentValType::Primitive(PrimitiveValType::Bool)),
+        );
+    }
     let mut component = Component::new();
     component.section(&imports);
     let mut exports = ComponentExportSection::new();
-    exports.export("capability-probe", ComponentExportKind::Value, 0, None);
+    for (index, _) in names.iter().enumerate() {
+        exports.export(
+            format!("capability-probe-{index}"),
+            ComponentExportKind::Value,
+            index as u32,
+            None,
+        );
+    }
     component.section(&exports);
     component.finish()
 }
@@ -327,19 +340,20 @@ fn script_v1_package_roundtrips_exact_identities() {
         vec!["script.args".to_owned(), "script.stdio".to_owned()]
     );
     assert_eq!(manifest.source_effects, manifest.capabilities);
-    // The scalar probe component has no imports, so the declared script
-    // capabilities cannot match its import closure.
+    // The composed command's import closure derives exactly the declared
+    // capabilities, so authorizing with them closes the package.
     let trusted = sico_package::TrustedPackage {
         package: verified,
         trust: sico_package::TrustStatus::UnsignedDevelopment,
     };
+    let authorized = authorize(
+        trusted,
+        &BTreeSet::from(["script.args".to_owned(), "script.stdio".to_owned()]),
+    )
+    .unwrap();
     assert_eq!(
-        authorize(
-            trusted,
-            &BTreeSet::from(["script.args".to_owned(), "script.stdio".to_owned()])
-        )
-        .unwrap_err(),
-        PackageError::ImportManifestMismatch
+        authorized.granted_capabilities,
+        BTreeSet::from(["script.args".to_owned(), "script.stdio".to_owned()])
     );
 }
 
@@ -406,6 +420,9 @@ fn script_import_mapping_is_exact_and_fails_closed() {
         "wasi:cli/environment@0.3.0".to_owned(),
         "wasi:cli/sockets@0.2.12".to_owned(),
         "sico:script/types@0.2.0".to_owned(),
+        "sico:script/ui@0.9.0".to_owned(),
+        "sico:script/ui@2.0.0".to_owned(),
+        "sico:script/ui".to_owned(),
     ] {
         assert_eq!(
             capabilities_for_imports(std::slice::from_ref(&unknown)).unwrap_err(),
@@ -414,11 +431,100 @@ fn script_import_mapping_is_exact_and_fails_closed() {
     }
 }
 
+#[test]
+fn script_v1_package_derives_the_ui_capability_from_the_component_imports() {
+    let mut input = script_input();
+    input.component = importing_components(&[
+        "sico:script/types@0.1.0",
+        "wasi:io/error@0.2.12",
+        "wasi:cli/environment@0.2.12",
+        "wasi:io/streams@0.2.12",
+        "wasi:cli/stdin@0.2.12",
+        "wasi:cli/stdout@0.2.12",
+        "wasi:cli/stderr@0.2.12",
+        "wasi:cli/exit@0.2.12",
+        "sico:script/ui@1.0.0",
+    ]);
+    let package = build_script_v1(input).unwrap();
+    let verified = verify(&package).unwrap();
+    assert_eq!(
+        verified.manifest.capabilities,
+        vec![
+            sico_package::SCRIPT_ARGS_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_STDIO_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_UI_CAPABILITY.to_owned(),
+        ]
+    );
+    assert_eq!(verified.manifest.source_effects, verified.manifest.capabilities);
+    let trusted = sico_package::TrustedPackage {
+        package: verified,
+        trust: sico_package::TrustStatus::UnsignedDevelopment,
+    };
+    let granted = BTreeSet::from([
+        sico_package::SCRIPT_ARGS_CAPABILITY.to_owned(),
+        sico_package::SCRIPT_STDIO_CAPABILITY.to_owned(),
+        sico_package::SCRIPT_UI_CAPABILITY.to_owned(),
+    ]);
+    let authorized = authorize(trusted, &granted).unwrap();
+    assert_eq!(authorized.granted_capabilities, granted);
+}
+
+#[test]
+fn script_v1_package_derives_empty_capabilities_for_a_non_command_component() {
+    // A scalar (non-command) Component derives an empty capability set; the
+    // authorize-time closure gate still refuses a grant/manifest mismatch.
+    let mut input = script_input();
+    input.component = component();
+    let verified = verify(&build_script_v1(input).unwrap()).unwrap();
+    assert_eq!(verified.manifest.capabilities, Vec::<String>::new());
+    assert_eq!(verified.manifest.source_effects, verified.manifest.capabilities);
+
+    let mut ui_only = script_input();
+    ui_only.component = importing_component("sico:script/ui@1.0.0");
+    let verified = verify(&build_script_v1(ui_only).unwrap()).unwrap();
+    assert_eq!(
+        verified.manifest.capabilities,
+        vec![sico_package::SCRIPT_UI_CAPABILITY.to_owned()]
+    );
+}
+
+#[test]
+fn granting_the_ui_capability_without_the_import_is_refused() {
+    // `script.ui` is never auto-granted: a non-UI Script package declares no
+    // UI capability, so an explicit host grant for it is not exposed — the
+    // authorized set stays exactly the component's own import closure.
+    let package = build_script_v1(script_input()).unwrap();
+    let trusted = sico_package::TrustedPackage {
+        package: verify(&package).unwrap(),
+        trust: sico_package::TrustStatus::UnsignedDevelopment,
+    };
+    let grants = BTreeSet::from([
+        "script.args".to_owned(),
+        "script.stdio".to_owned(),
+        sico_package::SCRIPT_UI_CAPABILITY.to_owned(),
+    ]);
+    let authorized = authorize(trusted, &grants).unwrap();
+    assert_eq!(
+        authorized.granted_capabilities,
+        BTreeSet::from(["script.args".to_owned(), "script.stdio".to_owned()])
+    );
+    assert!(!authorized.granted_capabilities.contains(sico_package::SCRIPT_UI_CAPABILITY));
+    // Unknown capability names stay typed refusals.
+    let trusted = sico_package::TrustedPackage {
+        package: verify(&build_script_v1(script_input()).unwrap()).unwrap(),
+        trust: sico_package::TrustStatus::UnsignedDevelopment,
+    };
+    assert_eq!(
+        authorize(trusted, &BTreeSet::from(["script.ui-v2".to_owned()])).unwrap_err(),
+        PackageError::UnknownCapability("script.ui-v2".to_owned())
+    );
+}
+
 fn script_input() -> sico_package::BuildScriptInput {
     sico_package::BuildScriptInput {
         app_id: "dev.sico.script".to_owned(),
         app_version: "0.1.0".to_owned(),
-        component: component(),
+        component: composed_command(),
         resources: Vec::new(),
         semantics: "sico.ir.v0".to_owned(),
         wit_sha256: "a".repeat(64),
@@ -428,6 +534,90 @@ fn script_input() -> sico_package::BuildScriptInput {
         // instantiate the guest memory at all.
         limits: sico_package::script_profile_limits(),
     }
+}
+
+/// A minimal `run(input) -> Result[ScriptOutput, ScriptError]` program
+/// Component, composed into a WASI command so the derived capability closure
+/// carries the script.args / script.stdio imports.
+fn composed_command() -> Vec<u8> {
+    use sico_ir::{
+        Block, BlockId, ConstructField, Function, FunctionId, Instruction, Module, Operation,
+        Parameter, SourceRange, Terminator, Type, ValueId,
+    };
+    let range = SourceRange { start: 0, end: 0 };
+    let script_result = || Type::Result {
+        ok: Box::new(Type::Named("ScriptOutput".into())),
+        error: Box::new(Type::Named("ScriptError".into())),
+    };
+    let mut module = Module::new("script-input.sico", 0);
+    module.functions.push(Function {
+        id: FunctionId(1),
+        name: "run".into(),
+        parameters: vec![Parameter {
+            id: ValueId(0),
+            name: "input".into(),
+            ty: Type::Named("ScriptInput".into()),
+            range,
+        }],
+        return_type: script_result(),
+        effects: Vec::new(),
+        locals: Vec::new(),
+        entry: BlockId(0),
+        blocks: vec![Block {
+            id: BlockId(0),
+            instructions: vec![
+                Instruction {
+                    result: ValueId(1),
+                    ty: Type::Bytes,
+                    operation: Operation::ConstBytes(Vec::new()),
+                    range,
+                },
+                Instruction {
+                    result: ValueId(2),
+                    ty: Type::I64,
+                    operation: Operation::ConstI64(0),
+                    range,
+                },
+                Instruction {
+                    result: ValueId(3),
+                    ty: Type::Named("ScriptOutput".into()),
+                    operation: Operation::Construct {
+                        name: "ScriptOutput".into(),
+                        fields: vec![
+                            ConstructField {
+                                name: "stdout".into(),
+                                value: ValueId(1),
+                            },
+                            ConstructField {
+                                name: "stderr".into(),
+                                value: ValueId(1),
+                            },
+                            ConstructField {
+                                name: "exit_code".into(),
+                                value: ValueId(2),
+                            },
+                        ],
+                    },
+                    range,
+                },
+                Instruction {
+                    result: ValueId(4),
+                    ty: script_result(),
+                    operation: Operation::Variant {
+                        name: "ok".into(),
+                        payload: vec![ValueId(3)],
+                    },
+                    range,
+                },
+            ],
+            terminator: Terminator::Return(Some(ValueId(4))),
+            range,
+        }],
+        range,
+    });
+    let program = sico_codegen_wasm::compile_script_program(&module).unwrap();
+    let adapter = sico_package::compose::script_adapter_component();
+    sico_package::compose::compose_script_command(&program, &adapter)
 }
 
 /// STEP-0497: a Script package whose memory limit is below the declared
