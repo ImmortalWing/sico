@@ -87,9 +87,9 @@ const UI_INTERFACE: &str = "sico:script/ui@1.0.0";
 /// The frozen corpus `text` scene client size.
 const CLIENT_WIDTH: u64 = 320;
 const CLIENT_HEIGHT: u64 = 160;
-/// The frozen STEP-0716 (prism-v1) digest of the corpus `text` scene
+/// The frozen prism-v1 digest of the corpus `text` scene
 /// (`frame_corpus.rs::CORPUS[1]`, `docs/evidence/m24/ui-frame-corpus.json`).
-const FROZEN_TEXT_DIGEST: &str = "e5d8e0a41518b4a1c6d1a3007b7be7120ef82d237e6600cef38feb961d627678";
+const FROZEN_TEXT_DIGEST: &str = "2988668d57c22e3bf5c2cf2f36cb5a6f0674ffa302044244a3f8aee1acbc9995";
 
 /// Boundary ①: how many independent (Store, backend, OS window) generations
 /// render the same guest tree. N ≥ 5 per the G5 clause; 6 gives margin.

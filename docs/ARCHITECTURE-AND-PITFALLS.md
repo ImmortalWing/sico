@@ -16,13 +16,13 @@
    - 单一版本真源：`Cargo.toml` `[workspace.package].version`（由 `tools/validate-v1-version-single-source.ps1` 强制）。
 2. **脚本运行器（独立 workspace：`runner/sico-runner/`）**
    - 负责 Wasmtime Store 生命周期、fuel 限额、取消令牌、`ui@1` / `picker` / `fs` / `http` 能力授权与类型化错误折叠。
-   - 通过环境变量 `SICO_PRISM_APP_DIR`（默认自动解析 `../Sico_Prism/apps/converter`）与 Prism 侧参考应用联动测试。
+   - **单向基座边界**：`sico` 语言与 runner 基座完全独立自包含，不反向依赖外部 `Sico_Prism` 仓库；`Sico_Prism` 应用直接构建并运行在 `sico` 基座之上。
 3. **设计与参考应用（同级仓库 `../Sico_Prism`）**
    - 持有视觉规范（`DESIGN.md`）、主干实施步（`STEPS.md`）、参考应用（`apps/converter/`、`apps/gallery/`）、窗口抓帧脚本（`tools/show-capture.ps1`、`close-window.ps1`）与真实渲染参考帧（`reference/`）。
 4. **统一验证入口（`tools/verify.ps1`）**
    - `-Scope docs`：规划合同（`validate-step-0124`）+ 版本单一真源 + `git diff --check`
-   - `-Scope ui`：M24 runner UI 端到端 6 个测试套件（含跨仓库 `g6_converter_pilot`）
-   - `-Scope runner`：独立 `runner/sico-runner` 全量测试
+   - `-Scope ui`：M24 基座 runner UI 端到端 5 个测试套件（`ui_guest_visible`、`ui_frame_determinism`、`ui_click_routing`、`ui_authority`、`ui_source`）
+   - `-Scope runner`：独立 `runner/sico-runner` 全量基座测试
    - `-Scope core`：根 workspace `fmt` + `clippy` + `test` + 模块边界
    - `-Scope match`：M22 匹配站点账本离线新鲜度校验
 
@@ -50,7 +50,7 @@
 - **把 `gallery` 误读成 `galaxy`**：前序执行流误将「控件集合演示（UI Gallery）」理解成「螺旋星系（Galaxy）」，生成了 1,800+ 行星系像素渲染脚本与产物。**教训**：需求词汇有歧义时必须核对已有代码（仓库里早有 `examples/desktop/ui-gallery.sico`）。
 
 ### 2. 跨仓库与环境坑
-- **硬编码个人机器路径 + 目录名空格/下划线分歧**：大量脚本与文档写死 `D:\SorftWare\Sico Prism`（带空格），但 GitHub 实际仓库目录是 `Sico_Prism`（下划线），换机器即全线失败。**教训**：统一使用相对兄弟路径 + `SICO_PRISM_APP_DIR` 环境变量覆盖，代码优先查找 `Sico_Prism` 并兼容旧名。
+- **单向依赖边界**：`sico` 作为语言与 UI 基座不得反向依赖 `Sico_Prism` 仓库（原跨仓库 `g6_converter_pilot` / `resolve-prism-app-dir.ps1` / `examples/desktop/ui-gallery.*` 已从 `sico` 剔除）；所有 Prism 侧脚本使用相对兄弟路径 `../sico` 调用基座，禁止硬编码个人机器路径。
 - **`sha2_backend="soft"` 与可复现构建**：Windows GNU 工具链构建 `sico-ecosystem` 需 `--cfg sha2_backend="soft"`；两次 clean 构建逐字节一致需固定 `SOURCE_DATE_EPOCH=1700000000`。两者现已固化在 `.cargo/config.toml`。
 - **Windows 工具链与 Python 路径**：不要假设 `python` 在 `PATH` 中（部分主机只有 `py`），脚本统一走 `tools/ensure-python.ps1`；根 workspace 固定走 `1.100.0-x86_64-pc-windows-gnu`，而 `runner/sico-runner` 是独立 Cargo workspace，修改后必须单独做 `fmt`/`clippy`/`test`。
 - **UTF-8 BOM 混入源码**：部分 Windows 编辑器写出的 Rust 源码带 UTF-8 BOM（`EF BB BF`），破坏跨平台一致性。所有源码统一 UTF-8 无 BOM + LF。
@@ -66,4 +66,4 @@
 - **函数体内禁止写 `//` 注释**：guest 词法器不跳过函数体内的 `//`，会导致语句扫描器把注释当代码。已由 `tools/validate-selfhost-comment-discipline.py` 机械拦住（注意：当前仓库 `selfhost/parser.sico` 与 `selfhost/codegen.sico` 仍有预存违规注释；因修改 `selfhost/` 会触发 546 站账本重冻且 M22 已止损，如非 M22 专项修复请勿顺手改动）。
 - **256 局部变量上限**：general-CFG 降级下每个非 `#` `let` 都占一个可变 cell，抽成 helper 但调用点仍留 `let x = helper(...)` **不会减少** cell 数，必须直接内联到消费点。
 - **单实例与计时敏感测试**：`runner` 二进制含进程级 RSS 与 20ms 热重跑预算断言，并发跑或重负载下会误报；CI 必须先串行（`--test-threads=1`）单独跑 `runner` 核心测试。
-- **Windows GNU 进程退出期 teardown 崩溃（`STATUS_ACCESS_VIOLATION` / `exit 2170`）**：在 `x86_64-pc-windows-gnu` 工具链下，部分使用 Direct2D/DirectWrite 的二进制（如 `frame_digest`）在全部断言与写盘完成后、CRT 进程清理阶段可能返回非零退出码（`2170` 或访问违例）。`run-ci.ps1` 已为此开启 `--no-fail-fast` 防止后续测试被截断，严禁通过静默忽略退出码掩盖问题。
+- **Windows GNU 进程退出期 Direct2D COM 析构崩溃（`exit 2170`）**：`thread_local!` 持有的 Direct2D COM 上下文若留到 CRT TLS teardown 阶段释放会触发 `exit 2170`。现已通过 `D2dUiBackend` 活跃实例计数归零时显式释放线程局部 D2D 上下文（`render::clear_thread_context`）彻底根治，`frame_digest` 与 `export-baseline.ps1` 均稳定返回 `exit 0`。

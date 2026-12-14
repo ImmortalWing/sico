@@ -58,9 +58,9 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory,
-    IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -188,6 +188,9 @@ impl TextFormats {
                     DWRITE_TEXT_ALIGNMENT_LEADING
                 })
                 .map_err(|error| render_error("SetTextAlignment", &error))?;
+            format
+                .SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
+                .map_err(|error| render_error("SetParagraphAlignment", &error))?;
         }
         Ok(format)
     }
@@ -214,6 +217,7 @@ struct PaletteBrushes {
     text_secondary: ID2D1SolidColorBrush,
     text_on_accent: ID2D1SolidColorBrush,
     accent: ID2D1SolidColorBrush,
+    accent_border: ID2D1SolidColorBrush,
     control_fill: ID2D1SolidColorBrush,
     control_border: ID2D1SolidColorBrush,
     image_placeholder: ID2D1SolidColorBrush,
@@ -227,6 +231,7 @@ impl PaletteBrushes {
             text_secondary: solid_brush(render_target, tokens::color::TEXT_SECONDARY)?,
             text_on_accent: solid_brush(render_target, tokens::color::TEXT_ON_ACCENT)?,
             accent: solid_brush(render_target, tokens::color::ACCENT)?,
+            accent_border: solid_brush(render_target, tokens::color::ACCENT_BORDER)?,
             control_fill: solid_brush(render_target, tokens::color::CONTROL_FILL)?,
             control_border: solid_brush(render_target, tokens::color::CONTROL_BORDER)?,
             image_placeholder: solid_brush(render_target, tokens::color::IMAGE_PLACEHOLDER)?,
@@ -472,13 +477,15 @@ impl BitmapCache {
 /// `!Send` and `!Sync` because single-threaded Direct2D factories and GDI
 /// surfaces are thread-affine.
 struct D2dRenderContext {
-    factory: ID2D1Factory,
-    formats: TextFormats,
-    dc_target: ID2D1DCRenderTarget,
-    render_target: ID2D1RenderTarget,
-    brushes: PaletteBrushes,
+    // Drop dependent resources (bitmaps, brushes, targets, GDI surface) before
+    // the Direct2D/DirectWrite factories that created them.
     bitmaps: BitmapCache,
+    brushes: PaletteBrushes,
+    render_target: ID2D1RenderTarget,
+    dc_target: ID2D1DCRenderTarget,
     surface: Option<OffscreenSurface>,
+    formats: TextFormats,
+    factory: ID2D1Factory,
     _not_send_sync: PhantomData<*mut ()>,
 }
 
@@ -597,6 +604,15 @@ thread_local! {
     static RENDER_CONTEXT: RefCell<Option<D2dRenderContext>> = const { RefCell::new(None) };
 }
 
+/// Releases the thread-local Direct2D render context before process teardown.
+pub(crate) fn clear_thread_context() {
+    let _ = RENDER_CONTEXT.try_with(|cell| {
+        if let Ok(mut slot) = cell.try_borrow_mut() {
+            *slot = None;
+        }
+    });
+}
+
 /// Renders one frame of the tree.
 pub(crate) fn render_frame(
     tree: &UiTree,
@@ -653,12 +669,16 @@ fn draw_tree(
                 );
             }
             NodeKind::Button => {
-                // SAFETY: the rounded rectangle and prebuilt brush are live for
-                // the duration of the call.
+                let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+                // SAFETY: the rounded rectangle and prebuilt brushes are live
+                // for the duration of the call.
                 unsafe {
-                    render_target.FillRoundedRectangle(
-                        &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        &brushes.accent,
+                    render_target.FillRoundedRectangle(&raw const shape, &brushes.accent);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &brushes.accent_border,
+                        tokens::geometry::BORDER_WIDTH,
+                        None::<&ID2D1StrokeStyle>,
                     );
                 }
                 draw_text(
@@ -691,10 +711,15 @@ fn draw_tree(
                     width: (box_.width - tokens::geometry::DROPDOWN_CHEVRON_WIDTH).max(0.0),
                     height: box_.height,
                 };
+                let display_text = if node.text.is_empty() {
+                    node.options.first().map_or("", String::as_str)
+                } else {
+                    node.text.as_str()
+                };
                 draw_text(
                     render_target,
                     formats,
-                    &node.text,
+                    display_text,
                     TextRole::Body,
                     text_box,
                     &brushes.text_primary,

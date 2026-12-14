@@ -57,19 +57,19 @@ const CORPUS: [(&str, u32, u32, &str); 4] = [
         "text",
         320,
         160,
-        "e5d8e0a41518b4a1c6d1a3007b7be7120ef82d237e6600cef38feb961d627678",
+        "2988668d57c22e3bf5c2cf2f36cb5a6f0674ffa302044244a3f8aee1acbc9995",
     ),
     (
         "controls",
         360,
         280,
-        "e511d36e9762793db4a2b984e7bd01cc35d52a3ee539c054624517467c1ce9fe",
+        "2550154a56a9ddbcfc330b396c2d58ff27894312a366838be35fdc26a946d33e",
     ),
     (
         "row",
         320,
         120,
-        "783fe944a58464590cf8651faa494da468d64e71bd09833c4f91461c12ffb0a3",
+        "7226d6cdc33b47a34713022dab0f55753e5bca1f490712940b5dc6a0a555b2f4",
     ),
 ];
 

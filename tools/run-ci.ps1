@@ -27,7 +27,6 @@ if (Test-Path -LiteralPath $binutils -PathType Container) {
 $env:SICO_PYTHON = & (Join-Path $repo 'tools\ensure-python.ps1')
 $pythonDir = Split-Path -Parent $env:SICO_PYTHON
 $env:Path = "$pythonDir;$env:Path"
-$env:SICO_PRISM_APP_DIR = & (Join-Path $repo 'tools\lib\resolve-prism-app-dir.ps1') -RepositoryRoot $repo
 
 $failures = New-Object System.Collections.Generic.List[string]
 $results = New-Object System.Collections.Generic.List[string]

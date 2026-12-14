@@ -20,10 +20,10 @@
     "step": "STEP-0717",
     "token-set": "prism-v1",
     "contract": "ADR-0018 §3 determinism; Sico Prism DESIGN.md §6.5",
-    "reason": "the image-preview render path changed (crates/sico-ui-renderer-d2d/src/{render/win.rs,tree.rs,layout.rs,backend.rs}): draw-image no longer rewrites the declared preview box (image-preview(w,h) decides the box once), the payload is drawn aspect-fit and centred on both axes (never stretched) with the letterbox showing the IMAGE_PLACEHOLDER surface, the preview is clipped to the 6px PANEL_RADIUS rounded rectangle with a 1px BORDER_WIDTH rounded border (no square corner remains), the empty state draws a placeholder glyph plus the frozen caption '选择图片后在此预览' in the existing Caption text role (no new token), and downscaling uses D2D1_BITMAP_INTERPOLATION_MODE_LINEAR instead of NEAREST_NEIGHBOR. Only the controls scene carries a preview, so only its digest moved; empty/text/row render no preview and are byte-identical to the STEP-0716 freeze.",
+    "reason": "Prism v1 visual polish on crates/sico-ui-renderer-d2d/src/render/win.rs (zero layout/WIT changes): (1) TextFormats sets DWRITE_PARAGRAPH_ALIGNMENT_CENTER so button, dropdown and text runs sit vertically centred in their layout boxes; (2) NodeKind::Button strokes a 1px ACCENT_BORDER (#006A70) outline per DESIGN.md §6.1; (3) NodeKind::Dropdown renders options[0] when node.text is empty so default dropdowns are never blank; (4) D2dUiBackend releases the thread-local Direct2D context when the last backend drops so frame_digest exits 0 cleanly.",
     "evidence-host": "sun-office, Windows 10.0.26200 (build 26200.10251), 1.100.0-x86_64-pc-windows-gnu",
-    "determinism-verified": "examples/frame_digest.rs run twice in two separate processes -> identical digests for all four scenes; tests/frame_corpus.rs::rendering_the_same_tree_twice_is_byte_identical passes in-process.",
-    "prior-freeze": "STEP-0716 (prism-v1 tokens) moved the evidence host from the CI windows-2025 host back to the local machine for all four scenes and accepted the local/CI glyph difference; the CI windows-2025 host must still re-freeze and register its own values on its next run, otherwise tools/run-ci.ps1 goes red there.",
+    "determinism-verified": "Sico_Prism/tools/export-baseline.ps1 ran examples/frame_digest.rs twice in two separate processes (exit=0) -> identical digests for all four scenes; all four exported PNGs visually audited.",
+    "prior-freeze": "STEP-0717 (image-preview aspect-fit + 6px rounded clip).",
     "old": {
       "empty": {
         "sha256": "604e0eac9abaef11e2d5679e190ea2da91641735292946e03683fdf8a64e7412",
@@ -34,8 +34,8 @@
         "host": "this evidence host (sun-office, Windows 10.0.26200)"
       },
       "controls": {
-        "sha256": "2794ab5632f37d676d2c76fd7d51cbcf372ed609f7cc85a406605255e2bfef52",
-        "host": "this evidence host (frozen 2026-12-14, STEP-0716)"
+        "sha256": "e511d36e9762793db4a2b984e7bd01cc35d52a3ee539c054624517467c1ce9fe",
+        "host": "this evidence host (frozen 2026-12-14, STEP-0717)"
       },
       "row": {
         "sha256": "783fe944a58464590cf8651faa494da468d64e71bd09833c4f91461c12ffb0a3",
@@ -54,19 +54,19 @@
       "name": "text",
       "width": 320,
       "height": 160,
-      "sha256": "e5d8e0a41518b4a1c6d1a3007b7be7120ef82d237e6600cef38feb961d627678"
+      "sha256": "2988668d57c22e3bf5c2cf2f36cb5a6f0674ffa302044244a3f8aee1acbc9995"
     },
     {
       "name": "controls",
       "width": 360,
       "height": 280,
-      "sha256": "e511d36e9762793db4a2b984e7bd01cc35d52a3ee539c054624517467c1ce9fe"
+      "sha256": "2550154a56a9ddbcfc330b396c2d58ff27894312a366838be35fdc26a946d33e"
     },
     {
       "name": "row",
       "width": 320,
       "height": 120,
-      "sha256": "783fe944a58464590cf8651faa494da468d64e71bd09833c4f91461c12ffb0a3"
+      "sha256": "7226d6cdc33b47a34713022dab0f55753e5bca1f490712940b5dc6a0a555b2f4"
     }
   ],
   "refusals": [
