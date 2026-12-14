@@ -130,6 +130,10 @@ try {
         'ui' {
             $cargo = Resolve-Cargo
             $manifest = Join-Path $repoRoot 'runner\sico-runner\Cargo.toml'
+            # The converter reference app lives in the sibling Sico Prism project
+            # (STEP-0718); g6_converter_pilot resolves it through this variable
+            # and fails loudly when the sibling checkout is missing.
+            $env:SICO_PRISM_APP_DIR = Join-Path (Split-Path -Parent $repoRoot) 'Sico Prism\apps\converter'
             $targets = @(
                 'ui_guest_visible',
                 'ui_frame_determinism',
