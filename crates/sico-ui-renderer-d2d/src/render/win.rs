@@ -40,18 +40,21 @@
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
+use std::mem::ManuallyDrop;
 
+use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::{HANDLE, RECT};
 use windows::Win32::Graphics::Direct2D::{
     Common::{
         D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
         D2D1_PIXEL_FORMAT,
     },
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS,
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
     D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
-    ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
+    ID2D1Geometry, ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
@@ -469,7 +472,7 @@ impl BitmapCache {
 /// `!Send` and `!Sync` because single-threaded Direct2D factories and GDI
 /// surfaces are thread-affine.
 struct D2dRenderContext {
-    _factory: ID2D1Factory,
+    factory: ID2D1Factory,
     formats: TextFormats,
     dc_target: ID2D1DCRenderTarget,
     render_target: ID2D1RenderTarget,
@@ -507,7 +510,7 @@ impl D2dRenderContext {
                 .map_err(|error| render_error("ID2D1RenderTarget cast", &error))?;
             let brushes = PaletteBrushes::new(&render_target)?;
             Ok(Self {
-                _factory: factory,
+                factory,
                 formats,
                 dc_target,
                 render_target,
@@ -565,6 +568,7 @@ impl D2dRenderContext {
             if let Err(error) = draw_tree(
                 tree,
                 &self.render_target,
+                &self.factory,
                 &boxes,
                 &self.formats,
                 &self.brushes,
@@ -624,6 +628,7 @@ pub(crate) fn render_frame(
 fn draw_tree(
     tree: &UiTree,
     render_target: &ID2D1RenderTarget,
+    factory: &ID2D1Factory,
     boxes: &Layout,
     formats: &TextFormats,
     brushes: &PaletteBrushes,
@@ -698,21 +703,15 @@ fn draw_tree(
                 draw_chevron(render_target, box_, &brushes.text_secondary);
             }
             NodeKind::ImagePreview => {
-                // SAFETY: as above.
-                unsafe {
-                    render_target.FillRectangle(&box_.to_rect(), &brushes.image_placeholder);
-                    render_target.DrawRectangle(
-                        &box_.to_rect(),
-                        &brushes.control_border,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
-                    );
-                }
-                if let Some(image) = &node.image
-                    && !image.pixels.is_empty()
-                {
-                    draw_image(render_target, bitmaps, box_, image)?;
-                }
+                draw_image_preview(
+                    render_target,
+                    factory,
+                    formats,
+                    bitmaps,
+                    box_,
+                    node,
+                    brushes,
+                )?;
             }
             NodeKind::Progress => {
                 let (done, of) = node.progress.unwrap_or((0, 1));
@@ -830,20 +829,244 @@ fn draw_chevron(render_target: &ID2D1RenderTarget, box_: LayoutBox, brush: &ID2D
     }
 }
 
+/// The frozen empty-state caption of an image preview (Sico Prism DESIGN.md
+/// §6.5). It is drawn with the existing [`TextRole::Caption`]; no new token is
+/// introduced (STEP-0717).
+const IMAGE_EMPTY_CAPTION: &str = "选择图片后在此预览";
+
+/// Draws one image-preview node: the rounded placeholder, the clipped content
+/// (the aspect-fit payload or the empty-state glyph + caption) and the 1px
+/// rounded border (STEP-0717, DESIGN.md §6.5).
+///
+/// The panel is clipped to the 6px [`tokens::geometry::PANEL_RADIUS`] rounded
+/// rectangle so no square corner of a payload that fills the box leaks outside
+/// the rounded border.
+fn draw_image_preview(
+    render_target: &ID2D1RenderTarget,
+    factory: &ID2D1Factory,
+    formats: &TextFormats,
+    bitmaps: &mut BitmapCache,
+    box_: LayoutBox,
+    node: &crate::tree::UiNode,
+    brushes: &PaletteBrushes,
+) -> Result<(), UiBackendError> {
+    let panel = rounded(box_, tokens::geometry::PANEL_RADIUS);
+    // SAFETY: the rounded rectangle and prebuilt brush are live for the
+    // duration of the call.
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const panel, &brushes.image_placeholder);
+    }
+
+    // Clip the content to the rounded panel. The mask geometry and the layer
+    // are created per preview; both are bounded by the node-count budget and
+    // dropped at the end of the frame (no persistent resource growth).
+    let (mask, layer) = unsafe {
+        // SAFETY: `factory` and `render_target` are live for this frame and the
+        // rounded rectangle is a plain value; the COM calls are documented
+        // Direct2D entry points.
+        (
+            factory
+                .CreateRoundedRectangleGeometry(&raw const panel)
+                .map_err(|error| render_error("CreateRoundedRectangleGeometry", &error))?,
+            render_target
+                .CreateLayer(None)
+                .map_err(|error| render_error("CreateLayer", &error))?,
+        )
+    };
+    let mask = mask
+        .cast::<ID2D1Geometry>()
+        .map_err(|error| render_error("geometry cast", &error))?;
+    let parameters = D2D1_LAYER_PARAMETERS {
+        contentBounds: box_.to_rect(),
+        geometricMask: ManuallyDrop::new(Some(mask)),
+        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        maskTransform: Matrix3x2 {
+            M11: 1.0,
+            M12: 0.0,
+            M21: 0.0,
+            M22: 1.0,
+            M31: 0.0,
+            M32: 0.0,
+        },
+        opacity: 1.0,
+        opacityBrush: ManuallyDrop::default(),
+        layerOptions: D2D1_LAYER_OPTIONS_NONE,
+    };
+    // SAFETY: the mask, the layer and the parameters live for the
+    // PushLayer..PopLayer span, and every draw call below uses prebuilt brushes
+    // and plain values.
+    let content: Result<(), UiBackendError> = unsafe {
+        render_target.PushLayer(&raw const parameters, &layer);
+        let result = if node
+            .image
+            .as_ref()
+            .is_some_and(|image| !image.pixels.is_empty())
+        {
+            draw_image(render_target, bitmaps, box_, node)
+        } else {
+            draw_empty_image_preview(render_target, formats, box_, brushes);
+            Ok(())
+        };
+        render_target.PopLayer();
+        result
+    };
+    // SAFETY: as above.
+    unsafe {
+        render_target.DrawRoundedRectangle(
+            &raw const panel,
+            &brushes.control_border,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    content
+}
+
+/// Draws the empty state of an image preview: a placeholder glyph plus the
+/// frozen caption `选择图片后在此预览` in the existing [`TextRole::Caption`].
+///
+/// The glyph is a small outlined picture frame with a sun and a mountain line,
+/// drawn with existing primitives and tokens (no new token); the caption sits
+/// bottom-aligned inside the box. Both are clipped to the rounded panel by the
+/// caller.
+fn draw_empty_image_preview(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+) {
+    let caption_line = TextRole::Caption.line_height();
+    let icon_zone_height = (box_.height - caption_line - 8.0).max(8.0);
+    let icon_size = icon_zone_height.min(box_.width).clamp(12.0, 48.0);
+    let center_x = box_.x + box_.width / 2.0;
+    let icon_center_y = box_.y + icon_zone_height / 2.0;
+    let frame_top = icon_center_y - icon_size * 0.36;
+    let frame_bottom = icon_center_y + icon_size * 0.36;
+    let frame_left = center_x - icon_size / 2.0;
+    let frame_right = center_x + icon_size / 2.0;
+    // SAFETY: every draw call uses a prebuilt brush and plain values.
+    unsafe {
+        render_target.DrawRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: frame_left,
+                    top: frame_top,
+                    right: frame_right,
+                    bottom: frame_bottom,
+                },
+                radiusX: 2.0,
+                radiusY: 2.0,
+            },
+            &brushes.control_border,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+        render_target.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: D2D_POINT_2F {
+                    x: frame_left + icon_size * 0.22,
+                    y: frame_top + icon_size * 0.22,
+                },
+                radiusX: icon_size * 0.07,
+                radiusY: icon_size * 0.07,
+            },
+            &brushes.text_secondary,
+        );
+        render_target.DrawLine(
+            D2D_POINT_2F {
+                x: frame_left + icon_size * 0.12,
+                y: frame_bottom - icon_size * 0.10,
+            },
+            D2D_POINT_2F {
+                x: center_x,
+                y: frame_top + icon_size * 0.24,
+            },
+            &brushes.text_secondary,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+        render_target.DrawLine(
+            D2D_POINT_2F {
+                x: center_x,
+                y: frame_top + icon_size * 0.24,
+            },
+            D2D_POINT_2F {
+                x: frame_right - icon_size * 0.12,
+                y: frame_bottom - icon_size * 0.10,
+            },
+            &brushes.text_secondary,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    let caption_box = LayoutBox {
+        x: box_.x,
+        y: box_.y + box_.height - caption_line,
+        width: box_.width,
+        height: caption_line,
+    };
+    draw_text(
+        render_target,
+        formats,
+        IMAGE_EMPTY_CAPTION,
+        TextRole::Caption,
+        caption_box,
+        &brushes.text_secondary,
+        true,
+    );
+}
+
+/// The aspect-fit destination rectangle of a payload inside its declared box.
+///
+/// The scale is the single limiting factor of the two axes, so the payload is
+/// never stretched: a wide payload fills the box width and letterboxes top and
+/// bottom, a tall one fills the height and letterboxes left and right. The
+/// result is centred on both axes (STEP-0717, DESIGN.md §6.5).
+fn aspect_fit(box_: LayoutBox, width: u64, height: u64) -> LayoutBox {
+    let payload_width = width as f32;
+    let payload_height = height as f32;
+    if payload_width <= 0.0 || payload_height <= 0.0 || box_.width <= 0.0 || box_.height <= 0.0 {
+        return box_;
+    }
+    let scale = (box_.width / payload_width).min(box_.height / payload_height);
+    let dest_width = payload_width * scale;
+    let dest_height = payload_height * scale;
+    LayoutBox {
+        x: box_.x + (box_.width - dest_width) / 2.0,
+        y: box_.y + (box_.height - dest_height) / 2.0,
+        width: dest_width,
+        height: dest_height,
+    }
+}
+
+/// Draws one payload aspect-fit inside its declared preview box.
+///
+/// The destination is centred on both axes and never stretched; the letterbox
+/// bands show the placeholder surface the caller already painted. Downscaling
+/// uses [`D2D1_BITMAP_INTERPOLATION_MODE_LINEAR`], so the same tree renders
+/// byte-identically in every process (a fixed interpolation mode, no random
+/// source, STEP-0717).
 fn draw_image(
     render_target: &ID2D1RenderTarget,
     bitmaps: &mut BitmapCache,
     box_: LayoutBox,
-    image: &crate::tree::ImageData,
+    node: &crate::tree::UiNode,
 ) -> Result<(), UiBackendError> {
+    let Some(image) = node.image.as_ref() else {
+        return Ok(());
+    };
+    if image.pixels.is_empty() {
+        return Ok(());
+    }
     let bitmap = bitmaps.get_or_create(render_target, image)?;
+    let destination = aspect_fit(box_, image.width, image.height);
     // SAFETY: `bitmap` is owned by the live render target for this frame.
     unsafe {
         render_target.DrawBitmap(
             &bitmap,
-            Some(&box_.to_rect()),
+            Some(&destination.to_rect()),
             1.0,
-            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
             None,
         );
     }
@@ -931,6 +1154,7 @@ mod tests {
         let mut tree = UiTree::default();
         let root = tree.insert(NodeKind::Root, None)?;
         let img = tree.insert(NodeKind::ImagePreview, Some(root))?;
+        tree.set_image_box(img, 2, 2)?;
 
         // Cloning the tree must share the underlying Arc<[u8]> pixel buffer
         // without copying.

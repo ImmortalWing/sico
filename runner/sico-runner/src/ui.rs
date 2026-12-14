@@ -138,7 +138,9 @@ pub trait UiRenderer: Send + Sync {
     fn button(&self, parent: u64, label: &str) -> Result<u64, UiError>;
     /// Adds a dropdown with `options` under `parent`.
     fn dropdown(&self, parent: u64, options: &[String]) -> Result<u64, UiError>;
-    /// Adds an image-preview node of `width`×`height` under `parent`.
+    /// Adds an image-preview node whose **box** is `width`×`height` under
+    /// `parent`. The box is fixed here; a later `draw_image` only supplies the
+    /// payload and never rewrites it (STEP-0717).
     fn image_preview(&self, parent: u64, width: u64, height: u64) -> Result<u64, UiError>;
     /// Adds a progress node under `parent`.
     fn progress(&self, parent: u64) -> Result<u64, UiError>;
@@ -146,7 +148,10 @@ pub trait UiRenderer: Send + Sync {
     fn set_text(&self, handle: u64, content: &str) -> Result<bool, UiError>;
     /// Sets a progress node's `done`/`of` position.
     fn set_progress(&self, handle: u64, done: u64, of: u64) -> Result<bool, UiError>;
-    /// Blits an RFC-0041 BGRA8 buffer into an image-preview node.
+    /// Blits an RFC-0041 BGRA8 buffer into an image-preview node. `width`×
+    /// `height` is the **payload** size (its byte length must equal
+    /// `width*height*4` exactly); the node's declared box is never rewritten
+    /// and the payload is drawn aspect-fit inside it (STEP-0717).
     fn draw_image(
         &self,
         handle: u64,

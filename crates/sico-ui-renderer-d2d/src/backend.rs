@@ -152,6 +152,10 @@ impl D2dUiBackend {
 
     /// Adds a fixed-size image preview.
     ///
+    /// The `(width, height)` pair decides the node box once; a later
+    /// [`D2dUiBackend::draw_image`] only supplies the payload and never
+    /// rewrites the box (STEP-0717).
+    ///
     /// # Errors
     ///
     /// Returns the tree's typed refusals: unknown handle, wrong parent kind
@@ -164,7 +168,7 @@ impl D2dUiBackend {
     ) -> Result<u64, UiBackendError> {
         let mut state = self.lock()?;
         let handle = state.tree.insert(NodeKind::ImagePreview, Some(parent))?;
-        state.tree.set_image(handle, width, height, Vec::new())?;
+        state.tree.set_image_box(handle, width, height)?;
         Ok(handle)
     }
 
@@ -204,10 +208,16 @@ impl D2dUiBackend {
 
     /// Blits a BGRA8 buffer into an image preview.
     ///
+    /// The `(width, height)` pair is the **payload** size, not the box: the
+    /// declared preview box (`image_preview`) is never rewritten, so a payload
+    /// with different dimensions is drawn aspect-fit inside the box (STEP-0717).
+    ///
     /// # Errors
     ///
     /// Returns the tree's typed refusals: unknown handle, a wrong parent kind
-    /// or a limit overrun.
+    /// or a limit overrun; the payload byte length must equal `width*height*4`
+    /// exactly (`invalid-argument:image-payload`), so a truncated or padded
+    /// buffer is never accepted.
     pub fn draw_image(
         &self,
         handle: u64,
