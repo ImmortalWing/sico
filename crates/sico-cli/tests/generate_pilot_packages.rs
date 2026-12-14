@@ -104,7 +104,7 @@ fn generate_tetris_vision_package() {
 }
 
 #[test]
-#[ignore = "explicit fixture generator: refreshes 案例项目/gui-converter artifacts"]
+#[ignore = "explicit fixture generator: refreshes Sico Prism apps/converter artifacts"]
 fn generate_image_codec_package() {
     let packages_dir = converter_app_dir().join("pkgs");
     fs::create_dir_all(&packages_dir).unwrap();
