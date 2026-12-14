@@ -2189,7 +2189,10 @@ fn sico_compiler_lowers_host_call_as_fixed_operand_byte_exactly() {
     let right_source = "function shift_by_len(value: Text, twice: U64) returns U64:\n  let total = U64.shl(twice, sico.text.length(value))\n  return total\nend function\n";
     let right_expected = rust_ir(right_source);
     let RunOutcome::Output(right_output) = run_guest(right_source) else {
-        panic!("host call as fixed right operand must compile: {:?}", run_guest(right_source))
+        panic!(
+            "host call as fixed right operand must compile: {:?}",
+            run_guest(right_source)
+        )
     };
     assert_eq!(right_output.exit_code, 0, "{:?}", right_output.stderr);
     assert_bytes_equal(&right_output.stdout, right_expected.as_bytes());
@@ -2351,7 +2354,10 @@ end function
     let ir = String::from_utf8(output.stdout.clone()).expect("guest IR is utf8");
     assert!(ir.contains("\"equal_fixed\""), "{ir}");
     assert!(ir.contains("\"op\":\"call\""), "{ir}");
-    assert!(!ir.contains(",,"), "operand pieces must not be duplicated: {ir}");
+    assert!(
+        !ir.contains(",,"),
+        "operand pieces must not be duplicated: {ir}"
+    );
 
     // The old right-operand forms still take the old path.
     let plain = source.replace("scaled(n, U64.literal(4))", "n");
@@ -9374,7 +9380,10 @@ fn sico_compiler_probes_a_snippet_from_env() {
             );
             if output.stdout != expected.as_bytes() {
                 println!("SNIPPET_PROBE oracle_bytes={}", expected.len());
-                println!("SNIPPET_PROBE guest_out=\n{}", String::from_utf8_lossy(&output.stdout));
+                println!(
+                    "SNIPPET_PROBE guest_out=\n{}",
+                    String::from_utf8_lossy(&output.stdout)
+                );
                 println!("SNIPPET_PROBE oracle_out=\n{expected}");
             }
         }
@@ -9408,7 +9417,9 @@ fn selfhost_function_chunks(body: &str) -> Vec<String> {
 /// A stub for one self-host `function` chunk: real signature, trivial body.
 fn selfhost_function_stub(chunk: &str) -> String {
     let signature = chunk.lines().next().expect("the chunk has a signature");
-    let close = signature.rfind(')').expect("the signature closes its params");
+    let close = signature
+        .rfind(')')
+        .expect("the signature closes its params");
     let returns = signature[close + 1..]
         .trim()
         .trim_start_matches("returns ")
@@ -11401,7 +11412,10 @@ const COMPILER_SEMANTICS_SOURCE: &str = include_str!("../../../selfhost/compiler
 fn match_load_ledger() -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(MATCH_COVERAGE_LEDGER_PATH);
     std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!("the frozen match ledger at {} is unreadable: {error}", path.display())
+        panic!(
+            "the frozen match ledger at {} is unreadable: {error}",
+            path.display()
+        )
     })
 }
 
@@ -11635,7 +11649,12 @@ fn match_compare_site(
     // STEP-0691 diagnostic only: timing instrumentation is opt-in and does
     // not change any verdict, digest, bound or oracle path.
     let profile = std::env::var_os("SICO_M22_MATCH_PROFILE").is_some();
-    let emit_profile = |verdict: &str, source_len: usize, dg: u128, dr: u128, dc: u128, dg2: u128| {
+    let emit_profile = |verdict: &str,
+                        source_len: usize,
+                        dg: u128,
+                        dr: u128,
+                        dc: u128,
+                        dg2: u128| {
         if profile {
             eprintln!(
                 "MATCH_PROFILE {}:{} source={}B verdict={} guest_ir={}ms rust_lower={}ms oracle_component={}ms guest_component={}ms",
@@ -11873,9 +11892,9 @@ fn match_measure_groups_seeded(
         // A dirty-only resume seeds already-validated groups; keep them in
         // every flushed report and in the returned evidence set.
         let seed = actuals.clone();
-        let queue = std::sync::Arc::new(std::sync::Mutex::new(
-            std::collections::VecDeque::from((0..targets.len()).collect::<Vec<_>>()),
-        ));
+        let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
+            (0..targets.len()).collect::<Vec<_>>(),
+        )));
         let results = std::sync::Arc::new(std::sync::Mutex::new(vec![None; targets.len()]));
         let targets_ref = &targets;
         let seed_ref = &seed;
@@ -11883,35 +11902,50 @@ fn match_measure_groups_seeded(
             for _ in 0..workers {
                 let queue = std::sync::Arc::clone(&queue);
                 let results = std::sync::Arc::clone(&results);
-                scope.spawn(move || loop {
-                    let index = queue.lock().expect("the group queue is healthy").pop_front();
-                    let Some(index) = index else { break };
-                    let (path, function) = &targets_ref[index];
-                    let outcome = match_compare_site(path, function, function_limit, byte_limit);
-                    let mut results = results.lock().expect("the result table is healthy");
-                    results[index] = Some(outcome);
-                    // STEP-0550: keep the crash-safe per-group flush even in
-                    // parallel mode; results are always written in target
-                    // order, so a partial report is deterministic.
-                    let mut snapshot = seed_ref.clone();
-                    snapshot.extend(targets_ref.iter().enumerate().filter_map(
-                        |(position, (p, f))| {
-                            results[position]
-                                .clone()
-                                .map(|outcome| (p.clone(), f.clone(), outcome))
-                        },
-                    ));
-                    match_write_actual_report(&snapshot, report_name);
+                scope.spawn(move || {
+                    loop {
+                        let index = queue
+                            .lock()
+                            .expect("the group queue is healthy")
+                            .pop_front();
+                        let Some(index) = index else { break };
+                        let (path, function) = &targets_ref[index];
+                        let outcome =
+                            match_compare_site(path, function, function_limit, byte_limit);
+                        let mut results = results.lock().expect("the result table is healthy");
+                        results[index] = Some(outcome);
+                        // STEP-0550: keep the crash-safe per-group flush even in
+                        // parallel mode; results are always written in target
+                        // order, so a partial report is deterministic.
+                        let mut snapshot = seed_ref.clone();
+                        snapshot.extend(targets_ref.iter().enumerate().filter_map(
+                            |(position, (p, f))| {
+                                results[position]
+                                    .clone()
+                                    .map(|outcome| (p.clone(), f.clone(), outcome))
+                            },
+                        ));
+                        match_write_actual_report(&snapshot, report_name);
+                    }
                 });
             }
         });
-        actuals.extend(results.lock().expect("the result table is healthy").iter().enumerate().filter_map(
-            |(position, outcome)| {
-                outcome.clone().map(|outcome| {
-                    (targets[position].0.clone(), targets[position].1.clone(), outcome)
-                })
-            },
-        ));
+        actuals.extend(
+            results
+                .lock()
+                .expect("the result table is healthy")
+                .iter()
+                .enumerate()
+                .filter_map(|(position, outcome)| {
+                    outcome.clone().map(|outcome| {
+                        (
+                            targets[position].0.clone(),
+                            targets[position].1.clone(),
+                            outcome,
+                        )
+                    })
+                }),
+        );
         match_write_actual_report(&actuals, report_name);
         return actuals;
     }
@@ -11990,8 +12024,8 @@ fn match_expected_evidence(path: &str, function: &str) -> Option<(String, String
 /// Reads the incremental report and returns the evidence actually recorded
 /// for each group. A malformed/absent report simply means "nothing measured".
 fn match_report_measured() -> std::collections::HashMap<(String, String), MatchSiteOutcome> {
-    let name = std::env::var("SICO_M22_MATCH_ACTUAL_SEED")
-        .unwrap_or_else(|_| "actual.json".to_string());
+    let name =
+        std::env::var("SICO_M22_MATCH_ACTUAL_SEED").unwrap_or_else(|_| "actual.json".to_string());
     let path = std::env::temp_dir()
         .join("sico-m22-match-coverage")
         .join(name);
@@ -12011,7 +12045,10 @@ fn match_report_measured() -> std::collections::HashMap<(String, String), MatchS
             key,
             MatchSiteOutcome {
                 verdict: entry["verdict"].as_str().unwrap_or_default().to_string(),
-                source_sha256: entry["source_sha256"].as_str().unwrap_or_default().to_string(),
+                source_sha256: entry["source_sha256"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
                 ir_sha256: entry["ir_sha256"].as_str().unwrap_or_default().to_string(),
                 component_sha256: entry["component_sha256"]
                     .as_str()
@@ -12198,8 +12235,8 @@ fn sico_compiler_reproduces_the_frozen_match_site_ledger() {
     // **frozen** closure bound, never under an environment override.
     // STEP-0691 diagnostic: a probe may redirect the report so a timed
     // subgroup run never clobbers the authoritative `actual.json`.
-    let report_name = std::env::var("SICO_M22_MATCH_REPORT")
-        .unwrap_or_else(|_| "actual.json".to_string());
+    let report_name =
+        std::env::var("SICO_M22_MATCH_REPORT").unwrap_or_else(|_| "actual.json".to_string());
     let actuals = if dirty_only {
         match_measure_groups_seeded(
             &groups,
@@ -17548,7 +17585,10 @@ end function
         // both.
         if json.len() <= 8 * 1024 * 1024 {
             let decoded = echo_run(&binary);
-            assert_eq!(decoded, json, "BINARY_IR_TRANSPORT decoded JSON differs for {name}");
+            assert_eq!(
+                decoded, json,
+                "BINARY_IR_TRANSPORT decoded JSON differs for {name}"
+            );
             println!(
                 "BINARY_IR_PROBE transcoder_ok name={name} decoded_json_bytes={}",
                 decoded.len()
@@ -17592,14 +17632,20 @@ end function
     let json = canonical_json(&module).expect("canonical IR");
     let binary = sico_ir::binary::encode_binary(&module).expect("binary IR");
     let decoded = echo_run(&binary);
-    assert_eq!(decoded, json, "BINARY_IR_TRANSPORT decoded JSON differs for the stream passthrough");
+    assert_eq!(
+        decoded, json,
+        "BINARY_IR_TRANSPORT decoded JSON differs for the stream passthrough"
+    );
     let GuestEmission::Component(json_hex) = guest_emission(&json) else {
         panic!("BINARY_IR_TRANSPORT the JSON path must emit the stream passthrough component")
     };
     let GuestEmission::Component(binary_hex) = guest_emission_bytes(&binary) else {
         panic!("BINARY_IR_TRANSPORT the binary path must emit the stream passthrough component")
     };
-    assert_eq!(json_hex, binary_hex, "BINARY_IR_TRANSPORT component hex differs for the stream passthrough");
+    assert_eq!(
+        json_hex, binary_hex,
+        "BINARY_IR_TRANSPORT component hex differs for the stream passthrough"
+    );
     println!(
         "BINARY_IR_PROBE component_ok json_bytes={} binary_bytes={} component_hex_bytes={}",
         json.len(),
@@ -18040,10 +18086,7 @@ end function
     assert_eq!(canonical_json(&decoded).unwrap().as_bytes(), output.stdout);
 
     // A wrong field type stays a typed refusal, never a silent fallback.
-    let wrong_field = source.replace(
-        "count_words(input.arguments)",
-        "count_words(input.stdin)",
-    );
+    let wrong_field = source.replace("count_words(input.arguments)", "count_words(input.stdin)");
     assert_eq!(
         run_guest(&wrong_field),
         RunOutcome::Domain {
@@ -18119,10 +18162,7 @@ end function
     assert!(verify(&decoded).is_empty(), "{:?}", verify(&decoded));
     assert_eq!(canonical_json(&decoded).unwrap().as_bytes(), output.stdout);
 
-    let wrong_field = source.replace(
-        "count_words(input.arguments)",
-        "count_words(input.stdin)",
-    );
+    let wrong_field = source.replace("count_words(input.arguments)", "count_words(input.stdin)");
     assert_eq!(
         run_guest(&wrong_field),
         RunOutcome::Domain {
