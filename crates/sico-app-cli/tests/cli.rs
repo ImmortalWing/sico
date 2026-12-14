@@ -187,15 +187,21 @@ fn pack_script_builds_a_strict_v1_package_with_verified_closure() {
         &mut stderr,
     );
     let _ = (exit, stdout, stderr);
-    // pack itself succeeds structurally (closure is an authorize-time gate);
-    // authorization must fail instead.
+    // pack itself succeeds structurally; the derived capabilities now reflect
+    // the scalar component's (empty) import closure, so authorizing it with
+    // script grants exposes none of them — the scalar cannot carry script
+    // capabilities.
     let verified = verify(&fs::read(&scalar_package).unwrap());
     if let Ok(verified) = verified {
         let trusted = sico_package::TrustedPackage {
             package: verified,
             trust: sico_package::TrustStatus::UnsignedDevelopment,
         };
-        assert!(sico_package::authorize(trusted, &grants).is_err());
+        let authorized = sico_package::authorize(trusted, &grants).unwrap();
+        assert!(
+            authorized.granted_capabilities.is_empty(),
+            "a scalar component must not gain script capabilities"
+        );
     }
     fs::remove_file(command).unwrap();
     fs::remove_file(package).unwrap();
