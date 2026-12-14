@@ -12,6 +12,32 @@ use sha2::{Digest, Sha256};
 use sico_codegen_wasm::package_builder::{csv_package, table_stats_package};
 use sico_package::{BuildInput, RuntimeLimits, build_unsigned, sign_development};
 
+/// The converter reference app moved to the Sico Prism project (STEP-0718).
+/// `SICO_PRISM_APP_DIR` overrides the location, otherwise the sibling
+/// `Sico Prism` checkout next to the repository root is used; a missing
+/// directory fails loudly rather than writing artifacts somewhere implicit.
+fn converter_app_dir() -> PathBuf {
+    let dir = match std::env::var_os("SICO_PRISM_APP_DIR") {
+        Some(value) => PathBuf::from(value),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../Sico Prism/apps/converter"),
+    };
+    let canonical = dir.canonicalize().unwrap_or_else(|_| {
+        panic!(
+            "converter fixture generator needs the Sico Prism repo: app directory not found at '{}' \
+             (set SICO_PRISM_APP_DIR to the Prism apps/converter path, or check out the \
+             sibling 'Sico Prism' repo next to the sico repository root)",
+            dir.display()
+        )
+    });
+    assert!(
+        canonical.is_dir(),
+        "converter app path '{}' is not a directory",
+        canonical.display()
+    );
+    canonical
+}
+
 #[test]
 #[ignore = "explicit fixture generator: refreshes pilots/log-analyzer artifacts"]
 fn generate_pilot_packages() {
@@ -80,8 +106,7 @@ fn generate_tetris_vision_package() {
 #[test]
 #[ignore = "explicit fixture generator: refreshes 案例项目/gui-converter artifacts"]
 fn generate_image_codec_package() {
-    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let packages_dir = repository.join("案例项目/gui-converter/pkgs");
+    let packages_dir = converter_app_dir().join("pkgs");
     fs::create_dir_all(&packages_dir).unwrap();
     let component = sico_codegen_wasm::package_builder::image_codec_package();
     let unsigned = build_unsigned(BuildInput {
@@ -100,10 +125,6 @@ fn generate_image_codec_package() {
     let lock = format!(
         "{{\n  \"schema\": \"sico:source-lock:v0\",\n  \"packages\": [\n    {{\"name\":\"image_codec\",\"version\":1,\"path\":\"pkgs/image_codec.sapp\",\"sha256\":\"{digest}\"}}\n  ]\n}}\n"
     );
-    fs::write(
-        repository.join("案例项目/gui-converter/sico-lock.json"),
-        lock,
-    )
-    .unwrap();
+    fs::write(converter_app_dir().join("sico-lock.json"), lock).unwrap();
     println!("image_codec: {} bytes sha256={digest}", signed.len());
 }

@@ -1,5 +1,6 @@
 //! M24 G6 STEP-0635: the clean-room-consumer **Sico GUI PNG converter** pilot
-//! (`案例项目/gui-converter/converter.sico`), exercised end to end.
+//! (the converter reference app, moved to `D:/SorftWare/Sico Prism/apps/converter`
+//! by STEP-0718), exercised end to end.
 //!
 //! The pilot is a pure Sico source program: it declares `interface ImageCodec
 //! version 1`, binds it with `use pkg image_codec version 1 expose ImageCodec`,
@@ -43,19 +44,53 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-const PILOT_SOURCE: &str = include_str!("../../../案例项目/gui-converter/converter.sico");
+/// The converter reference app lives outside this repo, in the Sico Prism
+/// project (STEP-0718): `SICO_PRISM_APP_DIR` overrides the location, otherwise
+/// the sibling `Sico Prism` checkout next to the repository root is used.
+/// A missing app directory is a **loud failure** — the pilot needs the sibling
+/// Prism checkout and never skips or passes silently.
+fn app_dir() -> PathBuf {
+    let dir = match std::env::var_os("SICO_PRISM_APP_DIR") {
+        Some(value) => PathBuf::from(value),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../Sico Prism/apps/converter"),
+    };
+    let canonical = dir.canonicalize().unwrap_or_else(|_| {
+        panic!(
+            "converter pilot needs the Sico Prism repo: app directory not found at '{}' \
+             (set SICO_PRISM_APP_DIR to the Prism apps/converter path, or check out the \
+             sibling 'Sico Prism' repo next to the sico repository root)",
+            dir.display()
+        )
+    });
+    assert!(
+        canonical.is_dir(),
+        "converter pilot app path '{}' is not a directory",
+        canonical.display()
+    );
+    canonical
+}
+
+/// Reads `converter.sico` from the resolved Prism app directory.
+fn pilot_source() -> String {
+    std::fs::read_to_string(app_dir().join("converter.sico"))
+        .unwrap_or_else(|error| panic!("read converter.sico from Prism app: {error}"))
+}
+
 /// The staged build artifact: the **wrapped + dev-signed** package binary
 /// (the on-disk `.sapp`), which is what `sico build` resolves the `use pkg`
 /// against via `sico-lock.json`. This differs from the raw `image_codec_package()`
 /// component passed to the runner at instantiation time.
-const IMAGE_CODEC_SAPP: &[u8] =
-    include_bytes!("../../../案例项目/gui-converter/pkgs/image_codec.sapp");
-const LOCK_JSON: &str = r#"{
-  "schema": "sico:source-lock:v0",
-  "packages": [
-    {"name":"image_codec","version":1,"path":"pkgs/image_codec.sapp","sha256":"9ba7c2f0e25e3f5e56e040f0c20dc0a35c25913c71e520820dc921eb7093156c"}
-  ]
-}"#;
+fn image_codec_sapp() -> Vec<u8> {
+    std::fs::read(app_dir().join("pkgs/image_codec.sapp"))
+        .unwrap_or_else(|error| panic!("read image_codec.sapp from Prism app: {error}"))
+}
+
+/// The staged `sico-lock.json` resolved against the Prism app directory.
+fn lock_json() -> String {
+    std::fs::read_to_string(app_dir().join("sico-lock.json"))
+        .unwrap_or_else(|error| panic!("read sico-lock.json from Prism app: {error}"))
+}
 
 /// The corpus directory holding the frozen image-codec fixtures.
 fn corpus_dir() -> PathBuf {
@@ -76,7 +111,7 @@ fn unique_temp(tag: &str) -> PathBuf {
 }
 
 /// Compiles the pilot source once (the component bytes are fixture-independent)
-/// and returns them. The `use pkg` is resolved against a staged
+/// and returns them. The `use pkg` is resolved against the staged
 /// `sico-lock.json` + `pkgs/image_codec.sapp` beside the staged source.
 fn compile_pilot() -> Vec<u8> {
     use std::sync::OnceLock;
@@ -84,11 +119,11 @@ fn compile_pilot() -> Vec<u8> {
     COMPONENT
         .get_or_init(|| {
             let directory = unique_temp("build");
-            std::fs::write(directory.join("converter.sico"), PILOT_SOURCE).unwrap();
-            std::fs::write(directory.join("sico-lock.json"), LOCK_JSON).unwrap();
+            std::fs::write(directory.join("converter.sico"), pilot_source()).unwrap();
+            std::fs::write(directory.join("sico-lock.json"), lock_json()).unwrap();
             let pkgs = directory.join("pkgs");
             std::fs::create_dir(&pkgs).unwrap();
-            std::fs::write(pkgs.join("image_codec.sapp"), IMAGE_CODEC_SAPP).unwrap();
+            std::fs::write(pkgs.join("image_codec.sapp"), image_codec_sapp()).unwrap();
             let source_path = directory.join("converter.sico");
             let component_path = directory.join("converter.component.wasm");
             let mut stdout = Vec::new();
