@@ -12,11 +12,11 @@
 //!
 //! - The guest tree is **exactly** the frozen-corpus `text` scene
 //!   (`window("Text",320,160) → column → text("Sico") →
-//!   text("Fluent-subset renderer")`, `crates/sico-ui-renderer-d2d/tests/frame_corpus.rs`).
+//!   text("Sico Prism renderer")`, `crates/sico-ui-renderer-d2d/tests/frame_corpus.rs`).
 //!   Because the present path is a pure byte copy (STEP-0577) and the renderer
 //!   is a pure function of the tree (ADR-0018 §3), every guest-triggered frame
-//!   must equal the **frozen** corpus digest `0bd324c8…` — anchoring the
-//!   guest-level claim to the authoritative STEP-0338 evidence, not only to
+//!   must equal the **frozen** corpus digest `e5d8e0a4…` — anchoring the
+//!   guest-level claim to the authoritative STEP-0716 evidence, not only to
 //!   N-frame internal consistency.
 //! - Boundary ① (cross-Store): `N = 6` fully independent
 //!   (Runner, `PreparedProgram::run` Store, [`WindowedUiBackend`], OS window)
@@ -70,7 +70,7 @@ const TITLE_LEN: u32 = 4; // "Text"
 const TEXT1_OFFSET: u32 = 2048;
 const TEXT1_LEN: u32 = 4; // "Sico"
 const TEXT2_OFFSET: u32 = 3072;
-const TEXT2_LEN: u32 = 22; // "Fluent-subset renderer"
+const TEXT2_LEN: u32 = 19; // "Sico Prism renderer"
 const EMPTY_LIST_PTR: u32 = 4096;
 const RESULT_AREA: u32 = 8192;
 const AREA_WINDOW: u32 = 16_384;
@@ -87,9 +87,9 @@ const UI_INTERFACE: &str = "sico:script/ui@1.0.0";
 /// The frozen corpus `text` scene client size.
 const CLIENT_WIDTH: u64 = 320;
 const CLIENT_HEIGHT: u64 = 160;
-/// The frozen STEP-0338 digest of the corpus `text` scene
+/// The frozen STEP-0716 (prism-v1) digest of the corpus `text` scene
 /// (`frame_corpus.rs::CORPUS[1]`, `docs/evidence/m24/ui-frame-corpus.json`).
-const FROZEN_TEXT_DIGEST: &str = "0bd324c87c0f4e41c3f61d62d7a10bd8f3b2bc15b7443a791b234673ef592868";
+const FROZEN_TEXT_DIGEST: &str = "e5d8e0a41518b4a1c6d1a3007b7be7120ef82d237e6600cef38feb961d627678";
 
 /// Boundary ①: how many independent (Store, backend, OS window) generations
 /// render the same guest tree. N ≥ 5 per the G5 clause; 6 gives margin.
@@ -433,7 +433,7 @@ fn script_types() -> InstanceType {
 
 /// Shared transport: one memory + a checked bump allocator and the three static
 /// strings the guest passes (the corpus `text` scene: `Text`, `Sico`,
-/// `Fluent-subset renderer`).
+/// `Sico Prism renderer`).
 fn transport_module() -> Vec<u8> {
     let mut types = TypeSection::new();
     types.ty().function(
@@ -509,7 +509,7 @@ fn transport_module() -> Vec<u8> {
     data.active(
         0,
         &ConstExpr::i32_const(i32::try_from(TEXT2_OFFSET).unwrap_or(0)),
-        b"Fluent-subset renderer".to_vec(),
+        b"Sico Prism renderer".to_vec(),
     );
     let mut module = Module::new();
     module.section(&types);
@@ -801,7 +801,7 @@ fn guest_body() -> Function {
         Instruction::End,
         // local 6 stays the COLUMN handle (not the first text handle) so the
         // second text call uses the same container.
-        // text(handle, "Fluent-subset renderer", AREA_TEXT2)
+        // text(handle, "Sico Prism renderer", AREA_TEXT2)
         Instruction::LocalGet(6),
         Instruction::I32Const(TEXT2_OFFSET as i32),
         Instruction::I32Const(TEXT2_LEN as i32),
@@ -914,7 +914,7 @@ fn offscreen_text_frame() -> Frame {
     let column = oracle.column(root).expect("oracle column");
     oracle.text(column, "Sico").expect("oracle text 1");
     oracle
-        .text(column, "Fluent-subset renderer")
+        .text(column, "Sico Prism renderer")
         .expect("oracle text 2");
     oracle.render_frame().expect("oracle frame")
 }

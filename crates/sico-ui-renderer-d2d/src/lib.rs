@@ -1,10 +1,10 @@
-//! The M24 §8.6.1 native Fluent-subset Direct2D renderer adapter.
+//! The M24 §8.6.1 native Direct2D renderer adapter (Sico Prism v1).
 //!
 //! The crate has two halves:
 //!
 //! - the offscreen, headless Direct2D renderer (STEP-0338): the UI tree plus
-//!   the frozen token table produce one deterministic frame, hashed
-//!   byte-stably in `tests/frame_corpus.rs`;
+//!   the frozen Prism v1 token table ([`tokens`]) produce one deterministic
+//!   frame, hashed byte-stably in `tests/frame_corpus.rs`;
 //! - the OS window shell and event pump (STEP-0577): [`shell`] registers a
 //!   window class, creates an `HWND`, pumps the message queue and presents
 //!   frames through a GDI DIB, and [`events`] is the safe, platform-neutral
