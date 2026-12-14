@@ -93,7 +93,7 @@ G1/G2/G3 达成、G4 **未整体达成**（G4a `click` 达成、G4b `select` 缺
   `internal-fixture`（真实 guest 组件经真实 `Runner` + 生产 `WindowedUiBackend`）。
   均**非** pilot 级、**非**生产声明。
 - **G5 限缩**：单平台（Windows x64）、单树（冻结 `text` 场景）、N=6、单 token 集
-  （`fluent-subset-v0`）；**不**推广到任意树/任意平台/跨主机光栅化（语料本身注明
+  （`prism-v1`，STEP-0716 / ADR-0019）；**不**推广到任意树/任意平台/跨主机光栅化（语料本身注明
   evidence-host local）。
 - **行号漂移注意**：本页引用的源码符号（`route_click_event`、`layout_input`、
   `classify_window_event`、`UiNode`、`UiTree::set_options`）为稳定身份；`runner` 与

@@ -10,9 +10,15 @@
 //!
 //! The scenes and probe points come from [`layout::corpus`], the single source
 //! of truth shared with `examples/layout_digest.rs` (the regeneration tool),
-//! so the two can never drift. The shapes mirror the frozen frame corpus
-//! scenes (`frame_corpus.rs`) so the layout corpus and the frame corpus stay
-//! aligned.
+//! so the two can never drift. The node *shapes* mirror the frozen frame
+//! corpus scenes (`frame_corpus.rs`): each scene builds the same set of node
+//! kinds (window → column → text/button/dropdown/progress/image, or window →
+//! row → button/button). The **text strings** are the frame corpus's own: the
+//! layout corpus `text` scene still uses `Fluent-subset renderer` (a
+//! token-independent measurement input that `layout.rs::corpus` owns), while
+//! the frame corpus uses `Sico Prism renderer`; the layout digest is a pure
+//! function of the tokens and the tree structure, not of the exact string
+//! width, so the two corpora stay consistent without sharing the string.
 //!
 //! The corpus is platform-neutral: the layout and hit-testing are pure
 //! computation with no Win32 dependency, so these assertions run everywhere.
