@@ -53,7 +53,7 @@
 - **根因链**：STEP-0711 对 `parser.sico` 做了 3 类改动——① 新增顶层 `scalar_general_route_count`（`:30890`，被 `scalar_ir` 调用两次）；② `scalar_ir` 内联 6 处单次使用 `*_end_offset = gw_find_code_text(...)`；③ `general_while_function_ir` 内联 7 处 `*_after = next_index(...)`。①②使 `scalar_ir` 的闭包文本变化、③直接改 `general_while_function_ir` 文本 ⇒ 相关闭包 `source_sha256` 全部失效。**账本最后冻结点是 STEP-0710**（`--check` = `LEDGER_CURRENT sites=546 groups=136`），STEP-0711 的「变更文件」清单（§7）只有 `parser.sico` / `selfhost_local_bounds.rs` / STEP 文档，**不含账本**。
 - **违反的纪律**：STEP-0687 判据（「`census --check` 只是站点枚举+行号自洽检查，**不能证明账本新鲜**；只要改动增删了函数，就必须以固件重测为唯一判据」）与 STEP-0689/0690（离线判脏 + 断点续测）。STEP-0711 改动**增删了函数**（新增 `scalar_general_route_count`）且改了闭包文本，按判据必须重冻结。
 - **影响**：M22 的测量权威基线（546 站账本）目前对 HEAD `parser.sico` 不一致。虽然 M22 已 stop-loss（不翻门），但账本是 Route-B §4.3「重基线时先处置两硬顶」与任何 G1/W5 重启的**前置证据**；在重冻结前，任何引用「`LEDGER_CURRENT sites=546`」的陈述对当前 HEAD 不再成立。
-- **为何未被既有步骤发现**：① `verify.ps1 -Scope docs` 不跑 census；② `-Scope match` 依赖 `python` 在 PATH，而本机只有 `py`（STEP-0710 §7 已登记 `-Scope match` 报错、以 `census --check` 直跑替代），故 STEP-0711 未跑通任何会暴露该失效的验证面。**这是验证路径的盲区，非单点失误**（见 MINOR-7）。
+- **为何未被既有步骤发现**：① `verify.ps1 -Scope docs` 不跑 census；② `-Scope match` 依赖 `python` 在 PATH，但 `python` **在** PATH 上、解析为 Microsoft Store App Execution Alias（`WindowsApps`），**运行时**报错「Python was not found…」，本机可用解释器仅 `py`（STEP-0710 §7 已登记 `-Scope match` 报错、以 `census --check` 直跑替代），故 STEP-0711 未跑通任何会暴露该失效的验证面。**这是验证路径的盲区，非单点失误**（见 MINOR-8）。
 - **建议**：在 Route-B 重基线（或任何 M22 再入）前，按 STEP-0690 增量路径重冻结（脏组测量 + `census --update`）；或若决定账本退回纯定位工具（2026-11-28 修剪裁决 R1 的延伸），显式废弃而非保留「当前」标签。
 
 ### MAJOR-2 — 2026-12-09 的 W5 逐函数加宽与 owner O1 stop-loss 方向相反
@@ -101,12 +101,12 @@
 - **风险**：`Timeout` 站点的 verdict 在同一源码 + 不同负载下可能不同（本机负载 + `parser.sico` 增大所致，STEP-0709 如实登记）。账本「pending=0 / LEDGER_CURRENT」宣称因而对 36 站**弱化**——这些站未得到稳定的语义判决。
 - **建议**：在 Route-B 重基线时对 36 个 Timeout 站显式处置（拆分闭包 / 提高上限 / 登记为「未测量」而非 `Timeout`）；不要把 `Timeout` 当作「已测量」计入闭合宣称。
 
-### MINOR-6 — 双实现登记册 §2 表与 Route-B 的计数/前沿不一致（2/8 vs 3/9，且 §2 表两处陈旧）
+### MINOR-6 — 双实现登记册与 Route-B 对 `parser.sico` 的整文件分类不一致（2/8 vs 3/9，且 §2 表两处陈旧）
 
-- **证据**：`dual-implementation-register-v1.md:61` 写「`selfhost/` **2/8** 文件 byte-exact」；Route-B 登记 §5 写「整文件 byte-exact 为 **3/9**（`formatter.sico`、`parser.sico`、`compiler_lexer.sico`）」。实际 `selfhost/` 共 **9** 个 `.sico` 文件，byte-exact 为 **3**（formatter + parser + compiler_lexer，compiler_lexer 于 STEP-0694 转 byte-exact）。
-- **根因（订正）**：「2/8」**不是** STEP-0694 之前的旧值（那会是 1/8）——它是部分同步的陈旧值：分子「2」未计入 STEP-0694 后转 byte-exact 的 `compiler_lexer.sico`（应为 3），分母「8」来自 `dual-impl:22` 自述「`selfhost/` 共 8 个 `.sico` 文件」，而 §2 表（:24-34）实列 **9** 行（缺计数 `parser.sico`）。**决定性证据**：`dual-impl:22` 的「8 个」与表内 9 行自相矛盾；Route-B §5 的 3/9 才是当前正确值。
+- **证据**：`dual-implementation-register-v1.md:61` 写「`selfhost/` **2/8** 文件 byte-exact」；Route-B 登记 §5（:59）写「整文件 byte-exact 为 **3/9**（`formatter.sico`、`parser.sico`、`compiler_lexer.sico`）」。
+- **根因（订正）**：分歧**不是**分子漏计 `compiler_lexer.sico`——dual-impl §2 表（:26 `formatter.sico`、:27 `compiler_lexer.sico`）恰好 **2** 行 byte-exact，分子「2」与表内自洽。真正缺口是**对 `parser.sico` 的分类分歧**：dual-impl:34 判「按函数覆盖（无整文件 pin）」，而 Route-B §2.1（:20）以 `sico_compiler_emits_the_module_ir_split_across_both_channels_byte_exactly`（STEP-0495 双通道 IR 拼接 == oracle，STEP-0711 复跑 ok，def `selfhost_compiler.rs:6660`）判其 **byte-exact**。另分母「8」陈旧（`dual-impl:22` 自述「`selfhost/` 共 8 个 `.sico` 文件」，§2 表 :24-34 实列 **9** 行）。
 - **§2 表另两处陈旧（本报告 §1 method 6 交叉核对遗漏）**：`dual-impl:32` `codegen.sico` 记「`EXPRESSION`（`cg_stream_alias_entry_hex:259-271`）」——当前前沿为 `RANGE`（Route-B §2.2）；`dual-impl:34` `parser.sico` 记「匹配账本 **511 站 / 129 组**（STEP-0696）」——当前 **546 站 / 136 组**（STEP-0710）。
-- **建议**：同步 dual-impl §4 :61 为「3/9」、§2 :22 为「9 个」、:32 为「`RANGE`（`general_while_function_ir` 的 `return_expression_start` 守卫）」、:34 为「546 站 / 136 组」；并注明与 Route-B §5/§2.2 一致。
+- **建议（自洽化）**：按 Route-B §2.1 口径把 dual-impl §2 :34 的 `parser.sico` **改判为 byte-exact**（引用模块 IR 分流 pin，STEP-0711 复跑 ok），§4 :61 同步为「**3/9**」、§2 :22 为「**9 个**」、:32 为「`RANGE`（`general_while_function_ir` 的 `return_expression_start` 守卫）」、:34 前沿注为「546 站 / 136 组（STEP-0710）」；与 Route-B §5/§2.1/§2.2 一致。
 
 ### MINOR-7 — 门 6 clippy 解除结论无独立 STEP 溯源（仅 STATUS 一行）
 
@@ -144,11 +144,11 @@
 | 0705 | 前沿 CALL-TARGET→EXPRESSION；`u64_from_i64_with_a_nested_bytes_at` 1/0；账本 542 站不变 | 测试名在位（`selfhost_compiler.rs:2514`）；前沿推进描述与 pin 注释（:17672-17685）一致；账本 546 站 ≠ 0705 的 542（后由 0710 增至 546，非矛盾） | ✓（可追溯） |
 | 0706 | O1–O6 全部推荐项 A；M22 永久 NO-GO | dual-impl register §2.1、M25 计划 §2 注记、M24 计划 §3 注记均一致 | ✓ |
 | 0707 | 门 3 可复现构建 GO（`SOURCE_DATE_EPOCH` 固化）；干净主机 NO-GO；clippy 受缺 `gcc.exe` | `.cargo/config.toml` 含 `[env] SOURCE_DATE_EPOCH`；门 3/门 6 状态与 STATUS 一致 | ✓（除 MINOR-7 clippy 溯源） |
-| 0708 | formatter 补 `While→11`/`For→12`；尺寸 pin 29091→29419 | `formatter.sico` 含 `While→11`/`For→12` 两表；`selfhost_compiler.rs:1537` 测试在位 | ✓ |
+| 0708 | formatter 补 `While→11`/`For→12`；尺寸 pin 29091→29419 | `formatter.sico` 含 `While→11`/`For→12` 两表；`selfhost_compiler.rs:5386`（`sico_compiler_emits_the_whole_formatter_component_byte_exactly`，def :5351）测试在位 | ✓ |
 | 0709 | `<` 词法修复；前沿 EXPRESSION→CALL-TYPE；`parser.sico:3299` 谓词门 | `parser.sico:3299` = `return "ERR:E-SH-IR-EXPRESSION"`（`gw_compare_packed` 谓词门）✓；`is_punct_byte` 含字节 60 ✓ | ✓（含 MINOR-5 Timeout） |
 | 0710 | 前沿 CALL-TYPE→RANGE；`gw_char_at_subject_packed`（:22048-22197）；账本 546 站/136 组 | `parser.sico:22048` 函数起始精确命中；`parser.sico:19350` = `gca_subject_kind` 的 `CALL-TYPE` 拒绝 ✓；pin 断言 `ERR:E-SH-IR-RANGE`（:17704）✓；账本 546/136 ✓ | ✓（含 MINOR-1/3） |
 | 0711 | `scalar_ir`/`general_while` 252→245；`codegen.sico` 零 diff；`selfhost_local_bounds` 1/0 | `scalar_general_route_count` 在 `parser.sico:30890` ✓；`codegen.sico` 11057 行稳定（零 diff）✓；`selfhost_local_bounds.rs:14` 测试在位 ✓ | ✓（但 **MAJOR-1 账本未重冻结**） |
-| Route-B | 3/9 byte-exact；`control_while_function_ir` 恰 248；546 站/136 组；门 6 剩 `gcc.exe` | 9 文件实存 ✓；独立统计 `control_while_function_ir` let=202（→248 locals，与登记一致）✓；账本 546/136 ✓；门 6 `gcc.exe` 与 STATUS M25 行不一致（MINOR-7） | ✓（除 MINOR-6/7） |
+| Route-B | 3/9 byte-exact；`control_while_function_ir` 恰 248；546 站/136 组；门 6 剩 `gcc.exe` | 9 文件实存 ✓；独立统计 `control_while_function_ir` let=202（= 局部单元数下限；「恰 248」为 STEP-0711 测试输出判读，**非**独立佐证）✓；账本 546/136 ✓；门 6 `gcc.exe` 与 STATUS M25 行不一致（MINOR-7） | ✓（除 MINOR-6/7） |
 
 **未重跑项（如实声明）**：STEP-0705/0709/0710/0711 声称的全量 `selfhost_compiler` 套件（312–313 passed）与 STEP-0711 的 ~106s 行为奇偶、`selfhost_local_bounds` 1/0 均**未由本审阅重跑**（单次全量 ≥ 2h，超出审阅预算）；本审阅以「测试函数在位 + 断言文本一致 + 账本独立复跑」为核对基线，未重跑处已逐条标注。
 
