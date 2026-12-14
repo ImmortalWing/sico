@@ -80,11 +80,33 @@ fn open_routes_a_granted_ui_package_to_the_script_runner_and_reuses_the_persiste
     let second = fs::read_to_string(&capture).expect("the runner wrote its args");
     assert!(second.contains("--grant-ui"), "bare double-click: {second}");
 
+    // An explicit `--permission deny` is never bypassed by the persisted
+    // allow-persistent decision: the open fails closed and the runner is not
+    // launched (P2-4).
+    let deny_capture = root.join("deny-capture.txt");
+    let (status, error) = open_with_args(
+        &package,
+        &store,
+        &key_file,
+        &fake,
+        &deny_capture,
+        &["--permission".into(), "deny".into()],
+    );
+    assert_ne!(status, 0, "deny must fail closed: {error}");
+    assert!(
+        error.contains("permission denied"),
+        "deny names the refusal: {error}"
+    );
+    assert!(
+        !deny_capture.exists(),
+        "the runner must not be launched under an explicit deny"
+    );
+
     fs::remove_dir_all(&root).unwrap();
 }
 
 /// Spawns `sico-desktop-host open` with the test runner and headless-permission
-/// environment.
+/// environment, passing `grant_flags` through verbatim.
 fn open(
     package: &Path,
     store: &Path,
@@ -92,6 +114,19 @@ fn open(
     fake: &Path,
     capture: &Path,
     grant_flags: &[OsString],
+) -> (i32, String) {
+    open_with_args(package, store, key_file, fake, capture, grant_flags)
+}
+
+/// Spawns `sico-desktop-host open` with the test runner and headless-permission
+/// environment, passing `extra_args` (grants and `--permission`) verbatim.
+fn open_with_args(
+    package: &Path,
+    store: &Path,
+    key_file: &Path,
+    fake: &Path,
+    capture: &Path,
+    extra_args: &[OsString],
 ) -> (i32, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"));
     command
@@ -107,7 +142,7 @@ fn open(
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    for flag in grant_flags {
+    for flag in extra_args {
         command.arg(flag);
     }
     let output = command.output().expect("sico-desktop-host launches");

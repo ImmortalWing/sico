@@ -463,11 +463,16 @@ fn narrow_by_budget(limits: &EffectiveLimits, budgets: &Budgets) -> EffectiveLim
     }
 }
 
-/// Executes an authorized package under explicit Wasmtime/WASI ceilings.
+/// Executes an authorized package under the explicit Wasmtime/WASI ceilings,
+/// or — for a granted `script.ui` package — under the in-process Script runner
+/// (`sico-runner --grant-ui`), since Wasmtime cannot serve the
+/// `sico:script/ui@1.0.0` host imports (STEP-0713).
 ///
 /// # Errors
 ///
-/// Returns only host-fatal setup/launch/storage errors. Guest timeout, fuel,
+/// Returns only host-fatal setup/launch/storage errors, plus the typed runner
+/// refusals of [`PackageRuntimeError::RunnerUnavailable`] and
+/// [`PackageRuntimeError::UnsupportedRunnerCapability`]. Guest timeout, fuel,
 /// resource-limit and ordinary traps are returned as classified output.
 pub fn run_authorized_package(
     runtime: &OsStr,
@@ -558,7 +563,8 @@ pub fn requires_ui_runner(package: &AuthorizedPackage) -> bool {
 }
 
 /// Resolves the Script runner executable for a `script.ui` package: the
-/// `SICO_RUNNER` override, then a sibling `sico-runner(.exe)`, then `PATH`.
+/// `SICO_RUNNER` override, then `sico-runner(.exe)` next to this executable,
+/// in its install root, and under `<install root>/runner/`, then `PATH`.
 ///
 /// # Errors
 ///

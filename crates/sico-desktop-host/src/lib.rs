@@ -205,6 +205,12 @@ type PreparedOpen = (
 );
 
 fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error::Error>> {
+    // `--permission deny` is an explicit denial that no persisted
+    // allow-persistent decision may override: fail closed before any
+    // install/open or persisted-decision fallback runs.
+    if matches.get_one::<String>("permission").map(String::as_str) == Some("deny") {
+        return Err("permission denied".into());
+    }
     let store = HostStore::open(&resolve_store(matches))?;
     let keys = resolve_trust(matches)?;
     let installed = store.install_path(

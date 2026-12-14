@@ -726,7 +726,8 @@ pub fn verify_trusted(bytes: &[u8], policy: &TrustPolicy) -> Result<TrustedPacka
 ///
 /// # Errors
 ///
-/// Rejects unknown imports/grants, closure mismatches, and missing host grants.
+/// Rejects unknown imports/grants, closure mismatches, non-command Script
+/// components, and missing host grants.
 pub fn authorize(
     trusted: TrustedPackage,
     host_grants: &BTreeSet<String>,
@@ -748,6 +749,14 @@ pub fn authorize(
         .cloned()
         .collect();
     if imported != requested {
+        return Err(PackageError::ImportManifestMismatch);
+    }
+    // A v1 Script package must be an actual command: a non-command (scalar or
+    // UI-only) Component derives an import closure that cannot receive guest
+    // arguments, so a Script identity must still carry the args capability.
+    // This is an authorize-time gate — a non-command Component can be packed
+    // structurally, but it is never a legal Script package.
+    if trusted.package.manifest.script.is_some() && !imported.contains(SCRIPT_ARGS_CAPABILITY) {
         return Err(PackageError::ImportManifestMismatch);
     }
     let missing: Vec<_> = requested.difference(host_grants).cloned().collect();

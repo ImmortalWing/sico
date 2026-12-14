@@ -126,7 +126,7 @@ fn command() -> Command {
                 .arg(
                     Arg::new("args")
                         .value_name("ARG")
-                        .help("Reserved application arguments after --")
+                        .help("Forwarded to the in-process Script runner for a script.ui package; refused on the Wasmtime path (never silently dropped)")
                         .num_args(0..)
                         .last(true)
                         .allow_hyphen_values(true),
@@ -435,11 +435,21 @@ fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
         }
     };
     let script_entry = authorized.trusted.package.manifest.script.is_some();
-    if !script_entry && !arguments.is_empty() {
-        let _ = writeln!(
-            stderr,
+    // A granted `script.ui` package runs under the in-process Script runner:
+    // Wasmtime cannot serve the `sico:script/ui@1.0.0` host imports. The
+    // runner is resolved explicitly (`SICO_RUNNER` → sibling → PATH) and a
+    // missing runner is a typed refusal, never a silent wasmtime fallback.
+    let ui_runner = requires_ui_runner(&authorized);
+    // Application arguments have a typed seam only on the runner path: a
+    // scalar `main()` entry takes none, and the Wasmtime launch has no `args`
+    // parameter at all, so forwarding them there would drop them silently.
+    if !arguments.is_empty() && !ui_runner {
+        let message = if script_entry {
+            "sico-app: a Script package run through the Wasmtime path does not accept application arguments"
+        } else {
             "sico-app: scalar package entry main() does not accept application arguments"
-        );
+        };
+        let _ = writeln!(stderr, "{message}");
         return EXIT_TOOL_ERROR;
     }
     let limits = HostLimits::default();
@@ -447,11 +457,7 @@ fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
         Ok(storage) => storage,
         Err(exit) => return exit,
     };
-    // A granted `script.ui` package runs under the in-process Script runner:
-    // Wasmtime cannot serve the `sico:script/ui@1.0.0` host imports. The
-    // runner is resolved explicitly (`SICO_RUNNER` → sibling → PATH) and a
-    // missing runner is a typed refusal, never a silent wasmtime fallback.
-    let runtime = if requires_ui_runner(&authorized) {
+    let runtime = if ui_runner {
         match resolve_ui_runner() {
             Ok(runner) => runner,
             Err(error) => {
@@ -471,7 +477,7 @@ fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
             &arguments,
         ),
         script_entry,
-        if requires_ui_runner(&authorized) {
+        if ui_runner {
             "Script runner"
         } else {
             "Runtime"
