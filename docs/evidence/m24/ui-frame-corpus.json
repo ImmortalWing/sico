@@ -1,5 +1,5 @@
 {
-  "schema": "sico.m24.ui-frame-corpus.v0",
+  "schema": "sico.m24.ui-frame-corpus.v1",
   "step": "STEP-0716",
   "renderer": "sico-ui-renderer-d2d",
   "token-set": "prism-v1",

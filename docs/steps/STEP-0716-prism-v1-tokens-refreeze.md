@@ -21,7 +21,7 @@
 
 ### 2.1 帧哈希（`frame_digest`，证据主机实测）
 
-旧值来源标注：`empty`/`text`/`row` 的旧值与本机 pre-change 实测一致（本机冻结，2026-11-18）；`controls` 的旧值 `1ec38463…` 是 2026-11-20 CI `windows-2025` 冻结值（STEP-0678 option B），本机 pre-change 实测为 `a797c72f…`（已在证据 JSON 的 `re-freeze.old.controls.local-pre-change` 记录）。新旧均在本机（`sun-office`，Windows 10.0.26200）实测。
+旧值来源标注：`empty`/`text`/`row` 的旧值与本机 pre-change 实测一致（本机冻结，2026-11-18）；`controls` 的旧值 `1ec38463…` 是 2026-11-20 CI `windows-2025` 冻结值（STEP-0678 option B），本机 pre-change 实测为 `a797c72f…`（已在证据 JSON 的 `re-freeze.old.controls.local-pre-change` 记录）。新值与本机 pre-change 值均在本机（`sun-office`，Windows 10.0.26200）实测；`controls` 旧语料值为 CI `windows-2025` 值。
 
 | 场景 | 尺寸 | 旧（fluent-subset-v0，来源主机） | 新（prism-v1，本机） |
 |---|---|---|---|

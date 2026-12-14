@@ -9,7 +9,7 @@
 
 ## Context
 
-ADR-0018 froze the *Fluent-subset* token table (`TOKEN_SET_VERSION = "fluent-subset-v0"`) as the v0 renderer contract: the Fluent light-theme colour ramp, the Windows 11 accent blue, `space.8`/`space.6` geometry and a four-role type ramp. Sico Prism — the named design system for the Sico native UI (DESIGN.md, STEPS.md) — replaces that table: a Prism teal accent ramp, a warm-paper background, the `space`/`radius`/`border` geometry set and a seven-role type ramp (`display` 28/36, `title` 24/32, `section` 18/26, `body` 14/22, `label` 13/20, `caption` 12/18, `code` 13/20).
+ADR-0018 froze the *Fluent-subset* token table (`TOKEN_SET_VERSION = "fluent-subset-v0"`) as the v0 renderer contract: the Fluent light-theme colour ramp, the Windows 11 accent blue, 4px corner radius and Fluent control geometries (`SPACING` 8 / `WINDOW_PADDING` 16) and a four-role type ramp. Sico Prism — the named design system for the Sico native UI (DESIGN.md, STEPS.md) — replaces that table: a Prism teal accent ramp, a warm-paper background, the `space`/`radius`/`border` geometry set and a seven-role type ramp (`display` 28/36, `title` 24/32, `section` 18/26, `body` 14/22, `label` 13/20, `caption` 12/18, `code` 13/20).
 
 Sico Prism STEPS.md Task 1 Step 4 requires the `fluent-subset-v0` → `prism-v1` relationship to be recorded by an accepted contract **before** production code changes, and Task 4 Step 5 requires the accepted contract number in the frame-corpus evidence. This ADR is that record. It authorises nothing beyond the token table: the renderer architecture, drawing stack, determinism contract and authority model stay exactly as ADR-0018 §1/§3/§4 decided them.
 
