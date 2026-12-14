@@ -858,8 +858,10 @@ fn draw_image_preview(
     }
 
     // Clip the content to the rounded panel. The mask geometry and the layer
-    // are created per preview; both are bounded by the node-count budget and
-    // dropped at the end of the frame (no persistent resource growth).
+    // are created per preview; both are bounded by the node-count budget. The
+    // mask is released by hand after `PopLayer` (STEP-0717 review round 1)
+    // because `D2D1_LAYER_PARAMETERS` has no `Drop` impl and would otherwise
+    // leak one geometry per preview per frame.
     let (mask, layer) = unsafe {
         // SAFETY: `factory` and `render_target` are live for this frame and the
         // rounded rectangle is a plain value; the COM calls are documented
@@ -876,7 +878,7 @@ fn draw_image_preview(
     let mask = mask
         .cast::<ID2D1Geometry>()
         .map_err(|error| render_error("geometry cast", &error))?;
-    let parameters = D2D1_LAYER_PARAMETERS {
+    let mut parameters = D2D1_LAYER_PARAMETERS {
         contentBounds: box_.to_rect(),
         geometricMask: ManuallyDrop::new(Some(mask)),
         maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
@@ -910,6 +912,16 @@ fn draw_image_preview(
         render_target.PopLayer();
         result
     };
+    // `D2D1_LAYER_PARAMETERS` has no `Drop` impl, so `geometricMask` would leak
+    // one geometry per preview per frame; release it by hand — after the layer
+    // that referenced it — exactly once, including the `draw_image` error path
+    // (`PopLayer` above always runs before the branch is returned).
+    drop(layer);
+    // SAFETY: releasing the mask geometry is a documented Direct2D entry point
+    // and happens exactly once per preview per frame.
+    unsafe {
+        ManuallyDrop::drop(&mut parameters.geometricMask);
+    }
     // SAFETY: as above.
     unsafe {
         render_target.DrawRoundedRectangle(
@@ -1076,6 +1088,13 @@ fn draw_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// DESIGN.md §6.5 freezes the empty-state caption; the renderer must use
+    /// exactly those bytes (STEP-0717 review round 1, P2-2).
+    #[test]
+    fn empty_caption_is_the_frozen_design_string() {
+        assert_eq!(IMAGE_EMPTY_CAPTION, "选择图片后在此预览");
+    }
 
     #[test]
     fn context_and_surface_are_explicitly_not_send_or_sync() {

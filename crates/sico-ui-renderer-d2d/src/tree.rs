@@ -309,15 +309,26 @@ impl UiTree {
     ///
     /// # Errors
     ///
-    /// Returns [`UiBackendError::UnknownHandle`] for an unknown handle and
+    /// Returns [`UiBackendError::UnknownHandle`] for an unknown handle,
     /// [`UiBackendError::WrongParentKind`] when the node is not an image
-    /// preview.
+    /// preview, and [`UiBackendError::Limit`] (`image-dimensions`) when
+    /// `width * height * 4` overflows — such a box could never hold a payload.
     pub fn set_image_box(
         &mut self,
         handle: u64,
         width: u64,
         height: u64,
     ) -> Result<(), UiBackendError> {
+        // The box is a pixel budget: `width * height * 4` must stay representable
+        // or the box could never hold a payload. Refused with the same
+        // `image-dimensions` limit the `image-preview` constructor used before
+        // STEP-0717 separated box declaration from payload (review round 1).
+        width
+            .checked_mul(height)
+            .and_then(|area| area.checked_mul(4))
+            .ok_or(UiBackendError::Limit {
+                which: "image-dimensions",
+            })?;
         let node = self
             .nodes
             .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
