@@ -18,6 +18,7 @@
 | 点击事件（`poll-event` 交付 `click(handle)`） | **可用，收窄口径**（G4a 达成） | **坐标由宿主注入**，旁路的仅是 OS `WM_LBUTTONDOWN` + `translate`（纯确定映射，已被冻结事件语料覆盖）。**不是「真实鼠标点击已验证」** |
 | 选择事件（`poll-event` 交付 `select`） | **不可交付**（G4b 缺口） | 合同/模型缺口：契约确有 `select(ui-selection{handle,index})`，dropdown 也有 `options`，但模型无选中态字段、无设置选中的 op、无逐选项命中几何、shell 不产生 select 事件 |
 | 帧确定性（同树 N 次渲染） | **可用，限缩**（G5 达成） | N=6 个完全独立 (Store, 后端, OS 窗口) 代渲染同一树，帧逐字节 + digest 全等，锚定冻结 `text` 场景。**限缩**：单平台、单树、单 token 集，不推广 |
+| 图片预览渲染（`image-preview` + `draw-image`） | **可用，收窄口径**（STEP-0717） | 框由 `image-preview(w,h)` 一次决定，`draw-image` 只供载荷且字节长度必须 = `w*h*4`；载荷**等比缩放居中、绝不拉伸**，letterbox 显占位底色；预览裁剪到 6px 圆角矩形（`PANEL_RADIUS`）+ 1px 圆角边框（`BORDER_WIDTH`）；空状态画占位图标 + `选择图片后在此预览`（`Caption` 角色）；缩小用线性插值 |
 | clean-room 试点应用（gate 5） | **未提供**（G6 未达成） | 属 M24 gate 5；`#3 JPEG` 为外部门，未解 |
 
 **整体判定**：guest 可见 UI 能力 = **G1 ∧ G2 ∧ G3 ∧ G4**（STEP-0590 §6 定义）。当前
@@ -46,7 +47,7 @@ G1/G2/G3 达成、G4 **未整体达成**（G4a `click` 达成、G4b `select` 缺
 | G4a `click(handle)` | `runner/sico-runner/tests/ui_click_routing.rs` | `guest_observes_click_on_the_button_child`；`guest_observes_click_on_the_root_when_no_child_covers_the_point`；`a_click_outside_the_window_is_a_skip_not_a_delivery`；`denied_guest_is_typed_authority_refusal_with_zero_backend_touch` |
 | G4b `select` 缺口 | （无交付测试）`docs/steps/STEP-0599-m24-ui-select-deliverability.md` | 判定为合同/模型缺口；修正案 `docs/rfc/RFC-0052-amendment-A3-ui-selection-model.md`（**ACCEPTED — A1 合同收窄**） |
 | G5 帧确定性 | `runner/sico-runner/tests/ui_frame_determinism.rs` | `same_guest_tree_renders_n_byte_identical_frames`；`guest_frame_digest_matches_across_processes`；`same_tree_presented_repeatedly_on_one_backend_is_byte_identical` |
-| 渲染器语料 | `crates/sico-ui-renderer-d2d/tests/` | `frame_corpus.rs`（4 冻结帧）、`event_corpus.rs`（3 冻结事件）、`layout_corpus.rs`（4 场景布局/命中） |
+| 渲染器语料 | `crates/sico-ui-renderer-d2d/tests/` | `frame_corpus.rs`（4 冻结帧 + 2 图像探针：`image_payload_is_aspect_fit_and_never_stretched`、`empty_image_preview_draws_glyph_and_caption`）、`event_corpus.rs`（3 冻结事件）、`layout_corpus.rs`（4 场景布局/命中） |
 
 这些入口都是 `cargo test --offline --test <name> -- --test-threads=1`（runner 独立 workspace，
 工具链 `1.100.0-x86_64-pc-windows-gnu`）。渲染器 crate 的真实窗口生命周期测试是 opt-in
@@ -94,7 +95,12 @@ G1/G2/G3 达成、G4 **未整体达成**（G4a `click` 达成、G4b `select` 缺
   均**非** pilot 级、**非**生产声明。
 - **G5 限缩**：单平台（Windows x64）、单树（冻结 `text` 场景）、N=6、单 token 集
   （`prism-v1`，STEP-0716 / ADR-0019）；**不**推广到任意树/任意平台/跨主机光栅化（语料本身注明
-  evidence-host local）。
+  evidence-host local）。STEP-0717 重冻结仅移动 `controls` 帧摘要（唯一含 image-preview 的场景），
+  `text`/`empty`/`row` 不变。
+- **图片预览语义（STEP-0717）**：`image-preview(w,h)` 决定节点框，`draw-image` 只供载荷（字节长度
+  必须 = `w*h*4`，否则类型化 `limit`）；载荷等比缩放居中不拉伸；预览裁剪到 6px 圆角 + 1px 圆角边框；
+  空状态（无载荷）画占位图标 + `选择图片后在此预览`（`Caption` 角色）；缩小用线性插值。载荷与框
+  尺寸不同时框不被改写，解码失败保留预览区域尺寸（Sico Prism DESIGN.md §6.5）。
 - **行号漂移注意**：本页引用的源码符号（`route_click_event`、`layout_input`、
   `classify_window_event`、`UiNode`、`UiTree::set_options`）为稳定身份；`runner` 与
   `crates/sico-ui-renderer-d2d` 正处于并发编辑，源码 `文件:行号` 会漂移，实现者须对已提交
@@ -105,7 +111,8 @@ G1/G2/G3 达成、G4 **未整体达成**（G4a `click` 达成、G4b `select` 缺
 - 验收条款与合同空白：`docs/steps/STEP-0590-m24-ui-contract-amendments-draft.md`（G4 已拆为
   G4a/G4b，见该文件 2026-11-07 addendum）。
 - 分项证据：`STEP-0581`（接线）、`STEP-0591`（G2/G3）、`STEP-0592`（布局+命中）、
-  `STEP-0595`（G5）、`STEP-0597`（G4a `click`）、`STEP-0599`（G4b `select` 判定）。
+  `STEP-0595`（G5）、`STEP-0597`（G4a `click`）、`STEP-0599`（G4b `select` 判定）、
+  `STEP-0716`（prism-v1 令牌冻结）、`STEP-0717`（图像引擎：等比缩放 + 圆角裁剪 + 空状态）。
 - 修正案：`docs/rfc/RFC-0052-amendment-A2-*.md`（PROPOSED，只读，独立裁决）、
   `docs/rfc/RFC-0052-amendment-A3-ui-selection-model.md`（**ACCEPTED — A1 合同收窄**，
   2026-11-07）。
