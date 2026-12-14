@@ -17685,23 +17685,30 @@ fn sico_compiler_lowers_full_codegen_sico_byte_exactly() {
     // CALL-TYPE refusal.
     // STEP-0710 closed that CALL-TYPE: the `sico.text.char_at` match subject
     // (`cg_b_json_quote`, codegen.sico:10586) now lowers byte-exactly via
-    // `gmo_is_char_at` + `gw_char_at_subject_packed`, and the module advances
-    // past `cg_b_json_quote` to a `ERR:E-SH-IR-RANGE` — the
-    // `return_expression_start(src, gcursor) == source_len` guard in
-    // `general_while_function_ir`'s return arm (parser.sico:24893), a
-    // pre-existing latent parser bug that the char_at refusal had masked. The
-    // line that fires is source-length-fragile (the RANGE check compares
-    // against the whole-source length, so the exact line shifts with the
-    // parser's own size), but the error *type* is stable and the trigger is
-    // the return-expression scan of the function after `cg_b_json_quote`.
-    // `..._char_at_match_subject_byte_exactly` proves the char_at match itself
-    // lowers byte-exactly; the RANGE is a distinct, pre-existing gap.
+    // `gmo_is_char_at` + `gw_char_at_subject_packed`, and the module advanced
+    // past `cg_b_json_quote` to a `ERR:E-SH-IR-RANGE` from `general_while_
+    // function_ir`'s return guard. STEP-0712 located that RANGE's root cause
+    // and closed it: `gw_find_code_text` tracked string literals with a single
+    // byte of escape lookback, so a literal whose final escape is a doubled
+    // backslash (`"\\"` in `cg_b_ctrl_escape`, `"\\\\"` / `"\\\""` in
+    // `cg_b_json_quote`) never closed — its closing quote was read as escaped.
+    // The scanner then swallowed the following `end function` / `function`
+    // keywords, `source_cursor` overshot `cg_b_json_quote`, and `fn_start`
+    // (parser.sico:30977) landed inside the *next* function (`cg_b_string`,
+    // module offset 465253), so `general_while_function_ir` walked
+    // `cg_b_json_quote`'s word list with a cursor initialised from the wrong
+    // function, `word_span_offset` returned `n`, and the return guard typed-
+    // refused. The fix makes the closing quote depend on an *odd* backslash
+    // run (`gfc_bs_parity`) instead of one byte of lookback. The module now
+    // advances past `cg_b_json_quote` to a typed `ERR:E-SH-IR-EXPRESSION`; the
+    // refusal type (not its line) is what this pin asserts, since the
+    // source-length-fragile byte offsets shift with the parser's own size.
     let source = selfhost_module_body(CODEGEN_SOURCE, "codegen");
     assert_eq!(
         run_guest(&source),
         RunOutcome::Domain {
             code: "invalid-input".into(),
-            message: "ERR:E-SH-IR-RANGE".into(),
+            message: "ERR:E-SH-IR-EXPRESSION".into(),
         },
         "whole codegen.sico module body must stay a typed refusal"
     );

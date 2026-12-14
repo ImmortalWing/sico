@@ -9705,8 +9705,8 @@ function gw_find_code_text(src: Bytes, needle: Text, from_idx: U64) returns U64:
     let gfc_i = from_idx
     let gfc_in_string = I64.literal(0)
     let gfc_in_comment = I64.literal(0)
-    let gfc_prev_idx = from_idx
     let gfc_clean = I64.literal(1)
+    let gfc_bs_parity = I64.literal(0)
     while U64.less_than(gfc_i, gfc_hit):
       let gfc_b = sico.bytes.at(src, gfc_i, I64.literal(0))
       let gfc_i_next = next_index(gfc_i, gfc_hit)
@@ -9719,17 +9719,27 @@ function gw_find_code_text(src: Bytes, needle: Text, from_idx: U64) returns U64:
         end if
       else:
         if I64.equal(gfc_in_string, I64.literal(1)):
-          if I64.equal(gfc_b, I64.literal(34)):
-            let __h305 = sico.bytes.at(src, gfc_prev_idx, I64.literal(0))
-            if I64.equal(__h305, I64.literal(92)):
-              set gfc_prev_idx = gfc_i
+          if I64.equal(gfc_b, I64.literal(92)):
+            if I64.equal(gfc_bs_parity, I64.literal(1)):
+              set gfc_bs_parity = I64.literal(0)
             else:
-              set gfc_in_string = I64.literal(0)
+              set gfc_bs_parity = I64.literal(1)
+            end if
+          else:
+            if I64.equal(gfc_b, I64.literal(34)):
+              if I64.equal(gfc_bs_parity, I64.literal(1)):
+                set gfc_bs_parity = I64.literal(0)
+              else:
+                set gfc_in_string = I64.literal(0)
+              end if
+            else:
+              set gfc_bs_parity = I64.literal(0)
             end if
           end if
         else:
           if I64.equal(gfc_b, I64.literal(34)):
             set gfc_in_string = I64.literal(1)
+            set gfc_bs_parity = I64.literal(0)
           else:
             if I64.equal(gfc_b, I64.literal(47)):
               let gfc_b2 = sico.bytes.at(src, gfc_i_next, I64.literal(0))
@@ -9740,7 +9750,6 @@ function gw_find_code_text(src: Bytes, needle: Text, from_idx: U64) returns U64:
           end if
         end if
       end if
-      set gfc_prev_idx = gfc_i
       set gfc_i = gfc_i_next
     end while
     if I64.equal(gfc_in_string, I64.literal(0)):
