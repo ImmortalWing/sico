@@ -36,8 +36,8 @@
 
 独立核对方法（只读，未改动任何被审对象）：
 
-1. **测试名可追溯**：逐个 grep 核对各 STEP 引用的测试函数名在 `runner/sico-runner/tests/` 存在（全部在位，见 §4）。
-2. **代码路径/行号可追溯**：逐个核对 `selfhost/parser.sico` 行号（§4）。
+1. **测试名可追溯**：逐个 grep 核对各 STEP 引用的测试函数名在 `runner/sico-runner/tests/` 存在（全部在位，见 §3）。
+2. **代码路径/行号可追溯**：逐个核对 `selfhost/parser.sico` 行号（§3）。
 3. **账本状态独立复跑**：`py tools/census-m22-match-sites.py --check`（离线新鲜度判据，STEP-0690 版）——**这是本审阅最重要的独立复跑**，结果见 MAJOR-1。
 4. **账本结构与 verdict 分布**：`py` 直接解析 `selfhost/match-component-coverage-v1.json`（546 站 / 136 组 / epoch `sico-m22-match-harness-v1` / verdict 分布）。
 5. **局部单元压力**：按函数统计 `parser.sico` 的 `let` 数（general-CFG 下每个非 `#` `let` = 1 个 cell，STEP-0711 模型事实）。
@@ -60,13 +60,13 @@
 
 - **事实**：owner O1（STEP-0706，**2026-12-03**）宣布「M22 按例外转 stop-loss，Route-B 重基线」，M22 永久 NO-GO。六天后（**2026-12-09**）STEP-0709/0710 仍推进 W5 逐函数加宽（前沿 `EXPRESSION`→`CALL-TYPE`→`RANGE`，仅改 `parser.sico`）。
 - **对照**：Route-B 登记（同 2026-12-09）§2.3 自述「W5 逐函数加宽判定：**必要不充分**，与两个硬顶相悖（§2.4），且 owner 已判 M22 NO-GO ⇒ **不再追门**」；§4.1「M23 batch-3 按 route-replan §4 **立即启**（测量消费者已存在）」。即同一份登记在写「不再追门」的当天，被审步骤仍在追门。
-- **判读**：STEP-0709 的 `<` 词法修复（`is_punct_byte` 补字节 60）是**独立于 M22 的真实正确性缺陷**（任何经 `is_punct_byte` 的词法都会静默丢弃 `<`），可辩护；但 STEP-0710 的 `char_at` 主体加宽只把前沿推到下一个**预存缺陷**（`general_while_function_ir` 的 `RANGE` 守卫），未闭合任何目标，且新增 151 行近重复 packer + 4 个账本站点 + 37 个 `let`。**其 ROI 相对 Route-B §4（M23 batch-3 立即启、G1 拍平）为负**。
+- **判读**：STEP-0709 的 `<` 词法修复（`is_punct_byte` 补字节 60）是**独立于 M22 的真实正确性缺陷**（任何经 `is_punct_byte` 的词法都会静默丢弃 `<`），可辩护；但 STEP-0710 的 `char_at` 主体加宽只把前沿推到下一个**预存缺陷**（`general_while_function_ir` 的 `RANGE` 守卫），未闭合任何目标，且新增 **150 行**（:22048-22197）近重复 packer + 4 个账本站点 + 37 个 `let`。**其 ROI 相对 Route-B §4（M23 batch-3 立即启、G1 拍平）为负**。
 - **建议**：剩余 M22 努力应停止逐函数加宽，转向 Route-B §4.1（M23 batch-3）与 §4.3（G1 跨模块拍平 + 两硬顶处置）。若确需在 stop-loss 后做收尾性 W5 清理，应显式登记「此为停止前的收尾、非追门」并限定单步。
 
 ### MAJOR-3 — W5 逐函数加宽结构性无法闭合 W5；「前沿位置」是误导性进度指标
 
 - **结构事实**：Route-B 登记 §2.3——G1 跨模块**未做**；`compiler.sico`/`checker.sico`/`compiler_parser.sico`/`compiler_semantics.sico` 的自编译依赖 `use X.f` + `X.f(...)`，逐函数加宽**不能**闭合 W5（卡点 `construct_user_call_parts`，`parser.sico:14712`）。STEP-0709/0710 只推进了 `codegen.sico` 这一个文件——而该文件**不在** G1 阻塞集内（它卡在预存 RANGE 缺陷），故本轮加宽对 4 个 G1 阻塞文件**零贡献**。
-- **指标缺陷**：「前沿 = 整文件首个 typed 拒绝的行号/函数位置」这一进度指标把「第一个拒绝越靠后」等同于「越接近完成」。实测反例：STEP-0705 §3 预测下一阻塞为 `let` 位置 `from_i64(...)`（parser.sico:26292），STEP-0709 §1 反证**该预测不成立**（整模块上下文中通过，真实前沿是 infix `<`）。更关键的是，前沿连续三次前移（`CALL-TARGET`→`EXPRESSION`→`CALL-TYPE`→`RANGE`）后**暴露的都是预存缺陷或词法 bug，而非语言面收窄**——`RANGE` 还是被 `char_at` 掩盖的预存 bug（STEP-0710 §3 诚实判读）。「前沿前移」因而可被误读为进度，实际是「发现下一个隐藏缺口」。
+- **指标缺陷**：「前沿 = 整文件首个 typed 拒绝的行号/函数位置」这一进度指标把「第一个拒绝越靠后」等同于「越接近完成」。实测反例：STEP-0705 §3 预测下一阻塞为 `let` 位置 `from_i64(...)`（parser.sico:26292），STEP-0709 §1 反证**该预测不成立**（整模块上下文中通过，真实前沿是 infix `<`）。更关键的是，前沿连续三次前移（`CALL-TARGET`→`EXPRESSION`→`CALL-TYPE`→`RANGE`）后**三次暴露中两次落在预存缺陷或词法 bug**——STEP-0705 暴露的 `EXPRESSION` 实为 `<` 词法 bug（`is_punct_byte` 缺字节 60）、STEP-0710 暴露的 `RANGE` 是被 `char_at` 掩盖的预存 bug（STEP-0710 §3 诚实判读）；**一次是真实未实现的语言面**——STEP-0709 暴露的 `sico.text.char_at`（返回 `Result[char]`）match 主体，由 STEP-0710 以真实新 lowering 关闭。故不能概称「前沿前移只暴露预存缺陷」——STEP-0710 确为语言面收窄；但「前沿前移」仍可被误读为进度，实际是「发现下一个隐藏缺口」。
 - **建议**：若 M22 重启，改用「**函数级 byte-exact 计数**」或「**每个文件的前沿拒绝类别稳定性**」作为主指标，辅以「暴露的预存缺陷数」；并优先做 G1（一次拍平可解 4 个文件）而非继续逐函数加宽（一次只解一个文件的下一步拒绝）。
 
 ### MINOR-1 — subject packer 结构重复（6 个同签名近重复函数，151 行拷贝）
@@ -84,9 +84,9 @@
 
 ### MINOR-3 — `RANGE` 守卫行号脆弱（源码长度敏感）
 
-- **证据**：`parser.sico:24893-24895` 的 `if U64.equal(gr_start, sico.bytes.length(src)): return "ERR:E-SH-IR-RANGE"`——守卫与**整份源码长度**比较，故触发行随 `parser.sico` 自身长度漂移（STEP-0710 §3 登记「出口在 24895↔31881 间漂移」）。整文件 pin（`selfhost_compiler.rs:17652-17708`）因此只在**错误类型**上稳定，行号不可作为断言。
+- **证据**：`parser.sico:24889-24890` 的 `if U64.equal(gr_start, sico.bytes.length(src)):`（:24889）`return "ERR:E-SH-IR-RANGE"`（:24890）——守卫与**整份源码长度**比较，故触发行随 `parser.sico` 自身长度漂移。**注意**：本报告初稿与 STEP-0710 §3 都写 `:24893-24895`，实测守卫在 **:24889/:24890**（:24893 为 `let gr_pack = gw_rhs_packed(...)`、:24895 为 `return gr_pack`），两处引用同差 4 行（见 MINOR-9）。整文件 pin（`selfhost_compiler.rs:17652-17708`）因此只在**错误类型**上稳定，行号不可作为断言。
 - **风险**：任何对 `parser.sico` 的增删都会移动该错误行；依赖「精确行号」的后续排障/断言会误判。已诚实登记于 STEP-0710，属已知限制而非隐藏缺陷。
-- **建议**：把该守卫改为按「函数内相对位置」或「错误类别+函数名」断言，避免对全局源码长度敏感。
+- **建议**：把该守卫按「**函数名 `general_while_function_ir` + 错误码 `ERR:E-SH-IR-RANGE`**」断言（本报告即如此引用），避免对全局源码长度与行号敏感。
 
 ### MINOR-4 — `parser.sico` 持续增长（+2425 行 / +7.7%）
 
@@ -96,34 +96,38 @@
 
 ### MINOR-5 — 账本 verdict 分类新增 `Timeout` 类（36 站 `FuelExhausted`→`Timeout`）
 
-- **证据**：STEP-0709 §7 记录 verdict 分布相对 HEAD：`FuelExhausted` 436→**400**、`Timeout` **0→36**（其余 component-equal 76、guest-refused 5、closure-too-large 25 不变）。`Timeout` 是**墙钟上限判决**，非语义 verdict（STEP-0675 的 473 站分布为 FuelExhausted/component-equal/closure-too-large/guest-refused，**无 Timeout**）。
+- **证据**：STEP-0709 §7 记录 verdict 分布相对 HEAD：`FuelExhausted` 436→**400**、`Timeout` **0→36**（其余 component-equal 76、guest-refused 5、closure-too-large 25 不变）。`Timeout` 是**墙钟上限判决**，非语义 verdict（STEP-0675 的分布为 **503 站**：402 `FuelExhausted` / 71 `component-equal` / 25 `closure-too-large` / 5 `guest-refused`，**无 Timeout**；473 为 STEP-0675 的步前计数、分布实测在 503 站）。
 - **独立核对**：当前账本 546 站分布 = FuelExhausted 400 / Timeout 36 / component-equal 80 / guest-refused 5 / closure-too-large 25（80 = STEP-0709 的 76 + STEP-0710 新增 4 个 char_at 站，闭环一致）。**Timeout 36 站 = 账本 6.6% 的 verdict 属负载敏感判决**，非源码属性。
 - **风险**：`Timeout` 站点的 verdict 在同一源码 + 不同负载下可能不同（本机负载 + `parser.sico` 增大所致，STEP-0709 如实登记）。账本「pending=0 / LEDGER_CURRENT」宣称因而对 36 站**弱化**——这些站未得到稳定的语义判决。
 - **建议**：在 Route-B 重基线时对 36 个 Timeout 站显式处置（拆分闭包 / 提高上限 / 登记为「未测量」而非 `Timeout`）；不要把 `Timeout` 当作「已测量」计入闭合宣称。
 
-### MINOR-6 — 双实现登记册与 Route-B 的 byte-exact 计数不一致（2/8 vs 3/9）
+### MINOR-6 — 双实现登记册 §2 表与 Route-B 的计数/前沿不一致（2/8 vs 3/9，且 §2 表两处陈旧）
 
-- **证据**：`docs/reports/dual-implementation-register-v1.md:61` 写「`selfhost/` **2/8** 文件 byte-exact」；Route-B 登记 §5 写「整文件 byte-exact 为 **3/9**（`formatter.sico`、`parser.sico`、`compiler_lexer.sico`）」。实际 `selfhost/` 共 **9** 个 `.sico` 文件（checker/codegen/compiler/compiler_lexer/compiler_parser/compiler_semantics/formatter/parser/parser_driver）。两者结论一致（均「非 self-host GO」），但计数不一致。
-- **根因**：dual-impl register 的「2/8」是 STEP-0694 之前（`compiler_lexer.sico` 尚未 byte-exact）的旧值，后随提交 616f6fb 部分更新但该行未同步。
-- **建议**：同步 dual-impl register §4 该行为「3/9」并注明与 Route-B §5 一致；同时核对 register §2.1 M22 行的「2/8」表述。
+- **证据**：`dual-implementation-register-v1.md:61` 写「`selfhost/` **2/8** 文件 byte-exact」；Route-B 登记 §5 写「整文件 byte-exact 为 **3/9**（`formatter.sico`、`parser.sico`、`compiler_lexer.sico`）」。实际 `selfhost/` 共 **9** 个 `.sico` 文件，byte-exact 为 **3**（formatter + parser + compiler_lexer，compiler_lexer 于 STEP-0694 转 byte-exact）。
+- **根因（订正）**：「2/8」**不是** STEP-0694 之前的旧值（那会是 1/8）——它是部分同步的陈旧值：分子「2」未计入 STEP-0694 后转 byte-exact 的 `compiler_lexer.sico`（应为 3），分母「8」来自 `dual-impl:22` 自述「`selfhost/` 共 8 个 `.sico` 文件」，而 §2 表（:24-34）实列 **9** 行（缺计数 `parser.sico`）。**决定性证据**：`dual-impl:22` 的「8 个」与表内 9 行自相矛盾；Route-B §5 的 3/9 才是当前正确值。
+- **§2 表另两处陈旧（本报告 §1 method 6 交叉核对遗漏）**：`dual-impl:32` `codegen.sico` 记「`EXPRESSION`（`cg_stream_alias_entry_hex:259-271`）」——当前前沿为 `RANGE`（Route-B §2.2）；`dual-impl:34` `parser.sico` 记「匹配账本 **511 站 / 129 组**（STEP-0696）」——当前 **546 站 / 136 组**（STEP-0710）。
+- **建议**：同步 dual-impl §4 :61 为「3/9」、§2 :22 为「9 个」、:32 为「`RANGE`（`general_while_function_ir` 的 `return_expression_start` 守卫）」、:34 为「546 站 / 136 组」；并注明与 Route-B §5/§2.2 一致。
 
 ### MINOR-7 — 门 6 clippy 解除结论无独立 STEP 溯源（仅 STATUS 一行）
 
-- **证据**：STATUS（M25 行）「门 6 = `selfhost_local_bounds` 已闭合（STEP-0711）+ clippy 阻塞已消（2026-12-09 复测：`RUSTUP_TOOLCHAIN` 未设、活动工具链 MSVC、`ring` 用已装 `cl.exe` 编译，全量 `cargo clippy -D warnings` 零错误…）」；但 **STEP-0707 §3**（2026-12-03/04）记 clippy exit 101 因缺 `gcc.exe`（GNU 工具链下 `ring` build script），**STEP-0711 §6** 与 **Route-B §3** 仍写「门 6 剩余唯一阻塞 = 缺 `gcc.exe`」。两者（GNU 需 `gcc.exe` vs MSVC 用 `cl.exe`）**不矛盾但未闭环**：clippy 解除的结论仅出现在 STATUS 一行，**无 STEP 文档、无命令输出**。
+- **证据**：STATUS（M25 行）「门 6 = `selfhost_local_bounds` 已闭合（STEP-0711）+ clippy 阻塞已消（2026-12-09 复测：`RUSTUP_TOOLCHAIN` 未设、活动工具链 MSVC、`ring` 用已装 `cl.exe` 编译，全量 `cargo clippy -D warnings` 零错误…）」；但 **STEP-0707 §3**（2026-12-03/04）记 clippy exit 101 因缺 `gcc.exe`（GNU 工具链下 `ring` build script），**Route-B §3** 写「门 6 剩余唯一阻塞 = 缺 `gcc.exe`」——**STEP-0711 §6 不含** gcc.exe/门 6 声明（只记 `codegen.sico` 未 byte-exact、M22 仍 NO-GO）。两者（GNU 需 `gcc.exe` vs MSVC 用 `cl.exe`）**不矛盾但未闭环**：clippy 解除的结论仅出现在 STATUS 一行，**无 STEP 文档、无命令输出**。
 - **风险**：门 6 的「clippy 阻塞已消」是 v1.0 release 判断依据之一，却无独立证据件；若工具链在 CI 上回到 GNU，`gcc.exe` 阻塞将复现（`ring` build script 需要 C 编译器）。
 - **建议**：补一份门 6 复测 STEP（含 MSVC 工具链下 `cargo clippy -D warnings` / `fmt --check` / `module-boundaries` 实际输出），或显式注明「clippy 解除仅在本地 MSVC 工具链下成立，非跨主机主张」。
 
-### MINOR-8 — `verify.ps1 -Scope match` 在本机不可跑（python 不在 PATH），账本失效未被任何验证面捕获
+### MINOR-8 — `verify.ps1 -Scope match` 在本机不可跑（`python` 为失效的 WindowsApps 别名桩），账本失效未被任何验证面捕获
 
-- **证据**：STEP-0710 §7「`verify.ps1 -Scope match` 因 `python` 不在 PATH 报错，底层 `census --check` 直跑替代」；STEP-0709 §7「`verify.ps1 -Scope match` 的包装因 `python` 不在 PATH（仅 `py`）报 `Count` 属性错」。本审阅亦以 `py` 直跑 `census` 才暴露 MAJOR-1。
+- **证据**：STEP-0710 §7「`verify.ps1 -Scope match` 因 `python` 不在 PATH 报错，底层 `census --check` 直跑替代」；STEP-0709 §7「`verify.ps1 -Scope match` 的包装因 `python` 不在 PATH（仅 `py`）报 `Count` 属性错」。本审阅亦以 `py` 直跑 `census` 才暴露 MAJOR-1。**机制精确化**：`python` **在** PATH 上，但解析为 Microsoft Store App Execution Alias（`.../WindowsApps/python`）——它**运行时报错**「Python was not found; run without arguments to install from the Microsoft Store…」（本审阅首跑即遇此错），非「不存在」。`tools/verify.ps1:127` 以 `& python …` 调用，故 `-Scope match` 确实无法运行；本机可用解释器为 `py`。
 - **风险**：`-Scope match` 是唯一会把「账本新鲜度」纳入验证器的面；它不可跑 ⇒ 账本失效**静默**（MAJOR-1 因此未被 STEP-0711 捕获）。
-- **建议**：把 `tools/validate-step-0124.ps1` / `verify.ps1 -Scope match` 的 Python 解析改为 `py` 优先 / `python` 回退，或在工具头部做解释器探测；至少在 STEP 模板里强制「账本改动必须附 `census --check` 直跑输出」。
+- **建议**：把 `tools/validate-step-0124.ps1` / `verify.ps1 -Scope match` 的 Python 解析改为 **`py` 优先 / `python` 回退**（或先探测别名桩并跳过），而非假设 `python` 缺失；至少在 STEP 模板里强制「账本改动必须附 `census --check` 直跑输出」。
 
-### MINOR-9 — Route-B 登记 §2.2 的 G1 卡点行号引用错误（差 554 行，落在错误函数内）
+### MINOR-9 — Route-B 登记与双实现登记册的 `parser.sico` 行号引用错误（3 处实例 / 2 个错误值）
 
-- **证据**：Route-B 登记 §2.2 写「`compiler.sico` 的卡点 `construct_user_call_parts`（parser.sico:14158）」。**实际** `construct_user_call_parts` 定义于 `parser.sico:14712`，且 `parser.sico:14158` 落在**另一函数** `straight_cell_function_ir`（:13222 起）体内。同一登记 §2.2 的其余 4 处引用（`lossless_tokens` :5-8、`count_byte` :195-206、checker `main` :28-42、parser_driver `main` :33-49）**逐字命中**——仅 G1 这一处（对方向判断最关键的一处）偏 554 行。
-- **影响**：G1 卡点行号是「G1 跨模块缺口」定位的直接依据；引用落在错误函数内会误导排障入口。
-- **建议**：更正 Route-B 登记 §2.2 为 `parser.sico:14712`（并复跑 `sed -n` 逐字核对其余引用）；同时把「引用行号必须对当前 HEAD 逐字复核」纳入 STEP 写作纪律（STEP-0668 §15 曾做过 21 处行号逐一验过、修正 4 处，本处即同类漂移）。
+- **证据**：`parser.sico` 的两处错误行号值在**两个文档**里重复：
+  1. **Route-B 登记 §2.2**（`m22-route-b-rebaseline-register-2026-12-09.md`）：`compiler.sico` 卡点写「`construct_user_call_parts`（parser.sico:14158）」，实际定义于 **parser.sico:14712**（`:14158` 落在另一函数 `straight_cell_function_ir`（:13222 起）体内）；**同表** `codegen.sico` 卡点写「`return_expression_start` 守卫（parser.sico:24893）」，实际守卫在 **parser.sico:24889/24890**（:24893 为 `let gr_pack = gw_rhs_packed(...)`）。
+  2. **双实现登记册**（`dual-implementation-register-v1.md:28`）：`compiler.sico` 行重复「`construct_user_call_parts:14158`」（同错，实际 :14712）。
+  合计 **3 处引用实例 / 2 个错误值**（`:14158`、`:24893`），而非「仅一处」。**同一登记 §2.2 的其余 4 处**（`lossless_tokens` :5-8、`count_byte` :195-206、checker `main` :28-42、parser_driver `main` :33-49）**逐字命中**。
+- **影响**：G1 卡点行号（G1 跨模块缺口定位的直接依据）与 RANGE 守卫行号（源码长度脆弱缺陷的定位）都引用错误，会误导排障入口。
+- **建议**：更正 Route-B §2.2 为 `parser.sico:14712` 与 `parser.sico:24889`、双实现登记册 :28 为 `parser.sico:14712`（并复跑 `sed -n` 逐字核对其余引用）；同时把「引用行号必须对当前 HEAD 逐字复核」纳入 STEP 写作纪律（STEP-0668 §15 曾做过 21 处行号逐一验过、修正 4 处，本处即同类漂移；STEP-0710 §3 的 `:24893` 亦同漂移）。
 
 ### 核对为正面的结论（供参考，非发现）
 
@@ -171,7 +175,7 @@
 - **MAJOR-2/3 被证伪**：若 owner 在 2026-12-03 O1 之后另有裁决「M22 继续逐函数加宽」并登记，或 Route-B §2.3 的「不再追门」被撤销，则「方向相反」结论需撤回。
 - **MINOR-5 被证伪**：若 `Timeout` 36 站在同一源码 + 不同负载下复测为稳定语义 verdict（非负载敏感），则「负载敏感」判读需撤回。
 - **MINOR-6 被证伪**：若 dual-impl register 的「2/8」实指另一口径（如「8 个需自编译文件中的 2 个」，排除某文件），则需按该口径重新核对。
-- **整体被证伪**：若本审阅所引的行号/测试名/账本数字与 HEAD 在审阅后发生位移（后续提交改动 `parser.sico` / `selfhost_compiler.rs` / 账本），则核对基线需以审阅时点（2026-12-14，HEAD 55acd94）为准重取。
+- **整体被证伪**：若本审阅所引的行号/测试名/账本数字与 HEAD 在审阅后发生位移（后续提交改动 `parser.sico` / `selfhost_compiler.rs` / 账本），则核对基线需以审阅时点（2026-12-14，基线 `dev` = `616f6fb`）为准重取。
 
 ---
 
