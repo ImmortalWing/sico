@@ -20,6 +20,7 @@ sico-runtime = { path = "../sico-runtime" }
 
 [dev-dependencies]
 sico-source = { path = "../sico-source" }
+wasm-encoder.workspace = true
 wasmparser.workspace = true
 
 [lints]

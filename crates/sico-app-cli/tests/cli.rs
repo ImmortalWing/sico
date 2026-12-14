@@ -9,8 +9,12 @@ use std::{
 use sico_app_cli::{EXIT_SUCCESS, EXIT_TOOL_ERROR};
 use sico_codegen_wasm::compile_component;
 use sico_ir::lower_core;
-use sico_package::verify;
+use sico_package::{BuildScriptInput, build_script_v1, verify};
 use sico_source::{SourceFile, SourceId};
+use wasm_encoder::{
+    Component, ComponentExportKind, ComponentExportSection, ComponentImportSection,
+    ComponentTypeRef, ComponentValType, PrimitiveValType,
+};
 
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -611,4 +615,146 @@ fn echo_program() -> Vec<u8> {
         range,
     });
     sico_codegen_wasm::compile_script_program(&module).unwrap()
+}
+
+/// STEP-0713: an explicitly granted `script.ui` package runs under the
+/// in-process Script runner (`sico-runner --grant-ui`), not Wasmtime. The
+/// runner executable is injected through `SICO_RUNNER` on the *spawned*
+/// process (the workspace forbids mutating this process's environment).
+#[test]
+fn run_grants_script_ui_to_the_in_process_runner() {
+    let package = temp("ui.sapp");
+    let capture = temp("ui-runner-args.txt");
+    let fake = temp("fake-ui-runner.cmd");
+    fs::write(
+        &fake,
+        "@echo off\r\necho %* > \"%FAKE_RUNNER_CAPTURE%\"\r\nexit /b 0\r\n",
+    )
+    .unwrap();
+    fs::write(&package, ui_script_package()).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sico-app"))
+        .args([
+            "run",
+            "--allow-unsigned-dev",
+            "--grant",
+            "script.args",
+            "--grant",
+            "script.stdio",
+            "--grant",
+            "script.ui",
+            path(&package),
+            "--",
+            "alpha",
+            "--beta",
+        ])
+        .env("SICO_RUNNER", &fake)
+        .env("FAKE_RUNNER_CAPTURE", &capture)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("sico-app launches");
+    assert_eq!(
+        output.status.code(),
+        Some(EXIT_SUCCESS),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let captured = fs::read_to_string(&capture).expect("the fake runner wrote its args");
+    assert!(captured.contains("--grant-ui"), "captured: {captured}");
+    let fuel = captured
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == "--fuel")
+        .map(|pair| pair[1])
+        .expect("the runner receives --fuel");
+    assert!(
+        fuel.parse::<u64>().is_ok_and(|value| value > 0),
+        "the runner receives a positive fuel budget: {fuel}"
+    );
+    let cancel = captured
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|pair| pair[0] == "--cancel-after-ms")
+        .map(|pair| pair[1])
+        .expect("the runner receives --cancel-after-ms");
+    assert!(
+        cancel.parse::<u64>().is_ok_and(|value| value > 0),
+        "the runner receives a positive cancel window: {cancel}"
+    );
+    let (component, forwarded) =
+        captured.split_once(" -- ").expect("a `--` separates guest args");
+    let component_path = component
+        .trim_end()
+        .rsplit(' ')
+        .next()
+        .expect("the component path precedes `--`")
+        .trim_matches('"');
+    // The temporary component is removed by the Runtime after the run, so the
+    // path is asserted by shape rather than by existence.
+    assert!(
+        component_path.ends_with(".wasm") && component_path.len() > 4,
+        "the runner received a component path: {component_path}"
+    );
+    assert!(
+        forwarded.contains("alpha") && forwarded.contains("--beta"),
+        "guest args forwarded: {forwarded}"
+    );
+
+    fs::remove_file(package).unwrap();
+    fs::remove_file(fake).unwrap();
+    let _ = fs::remove_file(capture);
+}
+
+/// A Script v1 package whose Component imports the WASI CLI world plus
+/// `sico:script/ui@1.0.0`, so the manifest derives exactly
+/// `script.args` / `script.stdio` / `script.ui`.
+fn ui_script_package() -> Vec<u8> {
+    let imports = [
+        "sico:script/types@0.1.0",
+        "wasi:io/error@0.2.12",
+        "wasi:cli/environment@0.2.12",
+        "wasi:io/streams@0.2.12",
+        "wasi:cli/stdin@0.2.12",
+        "wasi:cli/stdout@0.2.12",
+        "wasi:cli/stderr@0.2.12",
+        "wasi:cli/exit@0.2.12",
+        "sico:script/ui@1.0.0",
+    ];
+    let mut import_section = ComponentImportSection::new();
+    for name in imports {
+        import_section.import(
+            name,
+            ComponentTypeRef::Value(ComponentValType::Primitive(PrimitiveValType::Bool)),
+        );
+    }
+    let mut component = Component::new();
+    component.section(&import_section);
+    let mut exports = ComponentExportSection::new();
+    for (index, _) in imports.iter().enumerate() {
+        exports.export(
+            format!("capability-probe-{index}"),
+            ComponentExportKind::Value,
+            index as u32,
+            None,
+        );
+    }
+    component.section(&exports);
+    let component = component.finish();
+
+    build_script_v1(BuildScriptInput {
+        app_id: "dev.sico.script.ui".to_owned(),
+        app_version: "0.1.0".to_owned(),
+        component,
+        resources: Vec::new(),
+        semantics: "sico.ir.v0".to_owned(),
+        wit_sha256: "a".repeat(64),
+        adapter_sha256: "b".repeat(64),
+        limits: sico_package::script_profile_limits(),
+    })
+    .expect("the UI script package builds")
 }
