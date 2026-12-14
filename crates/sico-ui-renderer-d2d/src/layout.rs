@@ -471,11 +471,11 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
             tokens::geometry::CONTROL_HEIGHT,
         ),
         NodeKind::ImagePreview => {
-            let image = node.image.as_ref();
-            (
-                image.map_or(0.0, |image| image.width as f32),
-                image.map_or(0.0, |image| image.height as f32),
-            )
+            // The box is the declared `image-preview(w, h)` size, never the
+            // payload size: a preview keeps its box when decoding fails or the
+            // payload dimensions differ (STEP-0717).
+            node.image_box
+                .map_or((0.0, 0.0), |(width, height)| (width as f32, height as f32))
         }
         NodeKind::Progress => (0.0, tokens::geometry::PROGRESS_HEIGHT),
     }
@@ -609,7 +609,7 @@ pub mod corpus {
             .and_then(|handle| tree.set_progress(handle, 3, 8))
             .expect("progress");
         tree.insert(NodeKind::ImagePreview, Some(column))
-            .and_then(|handle| tree.set_image(handle, 32, 24, Vec::new()))
+            .and_then(|handle| tree.set_image_box(handle, 32, 24))
             .expect("image");
         Scene {
             name: "controls",
@@ -717,7 +717,7 @@ mod tests {
         let button = tree.insert(NodeKind::Button, Some(column)).unwrap();
         tree.set_text(button, "OK").unwrap();
         let image = tree.insert(NodeKind::ImagePreview, Some(column)).unwrap();
-        tree.set_image(image, 32, 24, Vec::new()).unwrap();
+        tree.set_image_box(image, 32, 24).unwrap();
         (tree, root, column, text, button, image)
     }
 
@@ -852,5 +852,104 @@ mod tests {
             a_rect.x + a_rect.width + tokens::geometry::SPACING
         );
         assert_eq!(a_rect.y, b_rect.y);
+    }
+
+    #[test]
+    fn image_preview_box_is_declared_by_create_not_by_payload() {
+        // The node box is decided by `image-preview(w, h)` (here
+        // `set_image_box`) and a later payload with different dimensions must
+        // not rewrite it (STEP-0717): the preview keeps its 64x48 box even
+        // though the attached bitmap is 32x24.
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let image = tree.insert(NodeKind::ImagePreview, Some(column)).unwrap();
+        tree.set_image_box(image, 64, 48).unwrap();
+        tree.set_image(image, 32, 24, vec![0u8; 32 * 24 * 4])
+            .unwrap();
+        let layout = compute(&tree, 320, 160).unwrap();
+        let rect = layout.rect(image).unwrap();
+        assert_eq!(
+            rect.width, 64.0,
+            "the payload must not rewrite the box width"
+        );
+        assert_eq!(
+            rect.height, 48.0,
+            "the payload must not rewrite the box height"
+        );
+    }
+
+    #[test]
+    fn image_preview_payload_must_match_its_declared_dimensions() {
+        // A payload whose byte length is not width*height*4 is a typed
+        // refusal; a truncated or padded buffer is never accepted.
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let image = tree.insert(NodeKind::ImagePreview, Some(column)).unwrap();
+        tree.set_image_box(image, 4, 4).unwrap();
+        // 7 bytes instead of 64 -> refused.
+        assert_eq!(
+            tree.set_image(image, 4, 4, vec![0u8; 7]),
+            Err(UiBackendError::InvalidArgument {
+                which: "image-payload"
+            })
+        );
+        // A zero-length payload with a non-degenerate size is also a refusal
+        // (no silent truncation to an empty preview).
+        assert_eq!(
+            tree.set_image(image, 4, 4, Vec::new()),
+            Err(UiBackendError::InvalidArgument {
+                which: "image-payload"
+            })
+        );
+        // An exact-length payload is accepted.
+        assert!(tree.set_image(image, 4, 4, vec![0u8; 64]).is_ok());
+    }
+
+    #[test]
+    fn set_image_box_refuses_non_image_preview_nodes() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let button = tree.insert(NodeKind::Button, Some(column)).unwrap();
+        assert_eq!(
+            tree.set_image_box(button, 8, 8),
+            Err(UiBackendError::WrongParentKind)
+        );
+        assert_eq!(
+            tree.set_image_box(9_999, 8, 8),
+            Err(UiBackendError::UnknownHandle)
+        );
+    }
+
+    /// The declared box is a pixel budget: `width * height * 4` must stay
+    /// representable. An unchecked `u64` would otherwise survive to
+    /// [`natural_size`] and enter the layout as ~`1.8e19` logical pixels
+    /// (STEP-0717 review round 1, restoring the `image-preview` overflow
+    /// refusal that separating box declaration from payload dropped).
+    #[test]
+    fn set_image_box_refuses_overflowing_dimensions() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let image = tree.insert(NodeKind::ImagePreview, Some(column)).unwrap();
+        assert_eq!(
+            tree.set_image_box(image, u64::MAX, u64::MAX),
+            Err(UiBackendError::Limit {
+                which: "image-dimensions"
+            }),
+            "an overflowing box is a typed refusal, never an unchecked u64"
+        );
+        // The refusal leaves no state behind: the same node still accepts a
+        // sane declaration.
+        tree.set_image_box(image, 32, 24).unwrap();
+        let layout = compute(&tree, 320, 160).unwrap();
+        let rect = layout.rect(image).unwrap();
+        assert_eq!(
+            rect.width, 32.0,
+            "a refused declaration must not poison the box"
+        );
+        assert_eq!(rect.height, 24.0);
     }
 }
