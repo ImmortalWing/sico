@@ -2606,6 +2606,36 @@ end function
 }
 
 #[test]
+fn sico_compiler_lowers_doubled_backslash_literal_before_a_later_function_byte_exactly() {
+    // STEP-0712: `gw_find_code_text` tracked string literals with one byte of
+    // escape lookback, so a literal whose final escape is a doubled backslash
+    // (`"\\\\"` = one backslash value, `"\\\""` = a backslash+quote value)
+    // never closed — its closing quote was read as escaped. The scanner then
+    // swallowed the following `end function` / `function` keywords, so a
+    // function holding such a literal *followed by a second function*
+    // mis-scanned the later header and the module refused. This fixture puts
+    // the `"\\\\"` / `"\\\""` function first and a plain function after it;
+    // it must match the Rust oracle byte for byte.
+    let source = r#"function cg_quote(text: Text) returns Text:
+  let out = "\""
+  set out = sico.text.concat(out, "\\\\")
+  set out = sico.text.concat(out, "\\\"")
+  return sico.text.concat(out, "\"")
+end function
+function cg_after(x: U64) returns U64:
+  return x
+end function
+"#;
+    let expected = rust_ir(source);
+    let outcome = run_guest(source);
+    let RunOutcome::Output(output) = &outcome else {
+        panic!("doubled-backslash literal before a later function must compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    assert_bytes_equal(&output.stdout, expected.as_bytes());
+}
+
+#[test]
 fn sico_compiler_lowers_user_calls_inside_text_concat_byte_exactly() {
     let source = "function repeat_indent(level: U64) returns Text:\n  return \" \"\nend function\nfunction format_code(level: U64) returns Text:\n  return \"x\"\nend function\nfunction concat_calls(level: U64) returns Text:\n  let out = \"\"\n  while U64.less_than(U64.literal(0), level):\n    set out = sico.text.concat(repeat_indent(level), format_code(level))\n    return out\n  end while\n  return out\nend function\n";
     let expected = rust_ir(source);
