@@ -18,7 +18,7 @@
 > - previous update: 2026-09-22 (STEP-0258: M24 pilot target re-designated — block-game pilot deleted, GUI format converter (JPEG↔PNG first increment) becomes the M18 portfolio-4 application pilot; M24 plan renamed; STEP-0257 superseded)
 > - source of phase definitions: [`DEVELOPMENT.md`](../DEVELOPMENT.md)
 > - current phase: M14 GO; M15/M16 declared-scope GO; M17 NO-GO; M18 historical GO 4/5 with converter and external pilot open; M19 partial GO; M20 NO-GO; M21 historical GO with quality review open; M22 NO-GO with W1 and 22-C S1/S2 GO on separate isolated CI-tested commits; M23 item 1/2 landed (STEP-0328/0329, owner parallel directive; item 3 deferred-external, item 4 closed) with exit audit issued; M24–M26 planned.
-> - governance (owner 2026-11-19): 里程碑只记录语言核心；应用/外部项目（GUI 格式转换器、M26 PDF、Three.js 类似、vision 包）用独立编号 `sico案例程序/<name>/` + `PRJ-xxxx`（仓库外），不占 M/STEP 序列。核心 = M0–M13 语言基础、M14 oracle、M15/M16 宿主机制、M22 自举、M23 语言批、M24 原生 UI 库机制、M25 release；外部 = M17 vision 包、M18/M24 GUI 格式转换器、M26 PDF、Three.js 类似。取代 DIRECTION.md §2 2026-09-22/24 应用层部分；M25 发布门只依赖语言核心。
+> - governance (owner 2026-11-19): 里程碑只记录语言核心；应用/外部项目（GUI 格式转换器、M26 PDF、Three.js 类似、vision 包）用独立编号 `sico案例程序/<name>/` + `PRJ-xxxx`（仓库外），不占 M/STEP 序列。核心 = M0–M13 语言基础、M14 oracle、M15/M16 宿主机制、M22 自举、M23 语言批、M24 原生 UI 库机制、M25 release；外部 = M17 vision 包、M18 GUI 格式转换器、M26 Sico Prism v1 + PDF、Three.js 类似（2026-12-14 拆分：GUI 项目归 Sico Prism（M26），M24 重定 = sico 侧 UI 基础能力）。取代 DIRECTION.md §2 2026-09-22/24 应用层部分；M25 发布门只依赖语言核心。
 > - phase context: M7 public rollout and M6 mobile remain externally blocked; live-model re-measurement, platform parity runners, public identity and device inputs are owner-gated and never implied by internal GO verdicts
 
 ## Status vocabulary
@@ -394,6 +394,8 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 2026-11-29 增补：**上文 2026-10-21 增补中的「OS 窗口壳 + 事件泵 + runner 侧 `ui@1` 接线未做 ⇒ 此刻无 guest 可见 UI 能力」已被实现推翻**——窗口壳 + 事件泵由 [STEP-0577](./steps/STEP-0577-m24-window-shell-event-pump.md) 落地、runner 侧 `ui@1` 接线由 [STEP-0581](./steps/STEP-0581-m24-runner-ui-d2d-backend-wiring.md) 落地（`crates/sico-ui-renderer-d2d/src/shell/win.rs`、`events.rs`；`runner/sico-runner/src/ui.rs` 的 `D2dUiRenderer`）。同日实跑 runner 五个 UI e2e（`ui_guest_visible`/`ui_frame_determinism`/`ui_click_routing`/`ui_authority`/`ui_source`）= **24 passed / 0 failed**，打的是生产后端 `WindowedUiBackend`（真 OS 窗口 + Direct2D），`--nocapture` 下无 `ENV_LIMIT` 降级标记。同批补做两项：**① §3 gate 5 的 G6 已达成**——`runner/sico-runner/tests/ui_source.rs` 新增 `real_backend` 模块，以真实源码编译出的 Component × 真实 OS 窗口运行（`clean-room-consumer` 证据，此前真窗口只喂手编组件、真源码只喂 `ScriptedUi`）；**② 悬空消费者已解耦**——`案例项目/gui-converter/`（PRJ-0001）的源仍调 `sico.bytes.le_u64`，而该 intrinsic 的 [RFC-0057](./rfc/RFC-0057-language-v1-batch5-bytes-to-u64-and-i64-cast.md) 已于 2026-11-20 由 owner 裁 `withdrawn`，改写源为 RFC-0057 之前的 **I64 视图手工组装**形态（`sico.bytes.at` + `I64.shl`/`I64.bit_or`）后 `sico build` exit 0 且 `g6_converter_pilot` 回到 **13/13 绿**；代价是重编码写盘 3 条测试退回 [STEP-0635](./steps/STEP-0635-m24-g6-converter-pilot-png-only.md) §4 登记的 blocked（re-encode 仍为 typed refusal），相对 RFC-0057 状态为**能力回退**。⇒ **§3 gate 5 仍不翻 GO**（owner 2026-11-29 裁决：G3 诚实降级、G4 仅 `click` 达成而 `select` 为合同缺口、门 3/6/7 未满足）；**M24 overall 本机仍 NO-GO**；另可执行宿主入口（`sico-app run` / `sico-desktop-host open`）仍未接 `with_ui_backend`，故「双击弹出真实窗口」仍不可能。
 
+2026-12-14 里程碑拆分（[STEP-0713](./steps/STEP-0713-m24-double-click-ui-chain.md) / [STEP-0716](./steps/STEP-0716-prism-v1-tokens-refreeze.md) / [STEP-0718](./steps/STEP-0718-move-gui-project-to-prism.md)）：**M24 重定 = sico 侧的 UI 基础能力**（渲染器 + 图像引擎 + `ui@1` provider）；GUI 项目（设计系统、参考应用、galaxy 演示、参考帧）归 **Sico Prism（M26）**，GUI 转换器（`PRJ-0001`）不再属于本里程碑试点。本里程碑内推进：**① 双击 UI 链路已接通**（[STEP-0713](./steps/STEP-0713-m24-double-click-ui-chain.md)：`script.ui` → `sico-runner --grant-ui`，`SCRIPT_UI_CAPABILITY` 精确映射唯一 `sico:script/ui@1.0.0` import、能力集改从 import 推导、`authorize` 默认拒绝；`-Scope ui` VERIFY_OK 219.5s），**但门 5 真双击证据仍欠**（仍以假 runner 夹具验证）；**② 渲染器令牌集重冻**（[STEP-0716](./steps/STEP-0716-prism-v1-tokens-refreeze.md)：`fluent-subset-v0` → `prism-v1`，布局/命中/帧语料 + runner G5 证据本机重冻，不构成 Prism v1 GO，证据主机 CI `windows-2025` → 本机待 owner 追认）；**③ 转换器参考应用已迁至 Prism**（[STEP-0718](./steps/STEP-0718-move-gui-project-to-prism.md)：逐字节迁至 `Sico Prism/apps/converter/`，`SICO_PRISM_APP_DIR` 跨仓库耦合显式且大声失败），M24 GUI-pilot 退出证据改由 Prism 持有。**未翻任何 §3 gate、M24 overall 本机仍 NO-GO**。
+
 本里程碑承载 M17 视觉收口与重定后的应用试点。
 
 进入条件：M16 GO ✓；M17 gate 1 GO ✓；M18 组合 4/5 ✓（组合项 4 即登记的 NO-GO，目标已重定为 GUI 格式转换器）；逐包/逐 gate RFC 先接受再实现（含格式转换器 codec 合同 RFC）；试点作为本地应用在用户授权下运行，文件访问经既有文件能力 + 用户选定路径组合，不消费 capture/input 授权。
@@ -419,6 +421,8 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 ## M26: PDF document processing（external project / PRJ-xxxx）
 
 状态：`planned / owner directive（2026-09-24「确认，要使用sico原生UI库」+「如果原生UI库不完善那就完善M24」，STEP-0263 登记）；no step numbers reserved yet`
+
+2026-12-14 里程碑拆分（[STEP-0718](./steps/STEP-0718-move-gui-project-to-prism.md)）：**M26 重定 = Sico Prism v1（设计系统、参考应用、galaxy 演示、参考帧）+ PDF 文档处理**。Sico Prism 为本仓库 GUI 项目，转换器参考应用已由 [STEP-0718](./steps/STEP-0718-move-gui-project-to-prism.md) 逐字节迁至 `Sico Prism/apps/converter/`（`SICO_PRISM_APP_DIR` 跨仓库耦合显式且大声失败），M24 GUI-pilot 退出证据改由 Prism 持有；[STEP-0716](./steps/STEP-0716-prism-v1-tokens-refreeze.md)（渲染器令牌集 `prism-v1` 重冻）与 [STEP-0717](./steps/STEP-0717-m6-image-preview-aspect-fit-and-rounded-clip.md)（M6 图像引擎 image-preview 等比缩放 + 圆角裁剪 + 空状态）为 Prism v1 相邻能力片，**均不构成 Prism v1 GO**（证据主机 CI → 本机待 owner 追认）。PDF 仍为既有外部项（[`RFC-0053`](./rfc/RFC-0053-pdf-structural-reading-v0.md)/[`RFC-0054`](./rfc/RFC-0054-pdf-limits-refusals-writer-v0.md) draft），进入仍以 M25 v1.0 release GO 为前提；本里程碑当前无实现 STEP。
 
 以 versioned package（RFC-0043 roster 模式）提供 PDF 结构化阅读（对象模型、xref table/stream、对象流、页树、元数据、页面几何、内容流原始访问）、合并（页树嫁接、对象重编号、xref 重建、字节稳定输出）与旋转（`/Rotate` 90° 步进读写、继承解析）。GUI 试点为以 Sico 语言原生界面库（M24 计划 §8.6.1，WinUI 3-like Fluent）编写的 PDF 工具应用：文件打开/保存对话框、页列表/元数据视图、旋转与合并操作，authority 沿用 M24 格式转换器先例（本地应用 + 用户选定路径 + 既有文件能力）。纯能力里程碑：不进核心语言语义，不新增宿主 authority，标准库/包助手只收窄不扩权。
 
@@ -454,10 +458,10 @@ Parallel / post-v1.0 language self-host track (decoupled from M25 release gate, 
 M22 compiler self-host (semantic parity + wasmparser + E2E + self-host fixed point B == C)
 
 External projects (PRJ-xxxx; not M25 release gates):
-M17 vision packages / M18 applications / M24 GUI converter / M26 PDF tools
+M17 vision packages / M18 applications / M26 Sico Prism v1 (GUI converter) / M26 PDF tools
 ```
 
-2026-11-19 与 2026-11-28 owner 裁决：① M17 vision 包、M18/M24 GUI 转换器与 M26 PDF 工具移出里程碑发布链，改由独立 `PRJ-xxxx` 项目承载；② M24 原生 UI 库机制直属 M14/M15 之下（与 M16 自动化权限隔离、无依赖）；③ M25 v1.0 发布 GO 依赖语言核心（M23 语言批、M24 原生 UI 库机制、Core contract optimization / batch 4）与 M19 发布工程，**不再被 M22 自举阻塞**；M22 作为并行/后置自举轨推进。
+2026-11-19 与 2026-11-28 owner 裁决：① M17 vision 包、M18/M24 GUI 转换器与 M26 PDF 工具移出里程碑发布链，改由独立 `PRJ-xxxx` 项目承载；② M24 原生 UI 库机制直属 M14/M15 之下（与 M16 自动化权限隔离、无依赖）；③ M25 v1.0 发布 GO 依赖语言核心（M23 语言批、M24 原生 UI 库机制、Core contract optimization / batch 4）与 M19 发布工程，**不再被 M22 自举阻塞**；M22 作为并行/后置自举轨推进。 2026-12-14 增补：M24 重定为 sico 侧 UI 基础能力；GUI 项目（设计系统、参考应用、galaxy 演示、参考帧）归 Sico Prism（M26），转换器参考应用已由 STEP-0718 迁至 `Sico Prism/apps/converter/`（外部 PRJ，非发布门）。
 
 ## Immediate active execution chain
 
