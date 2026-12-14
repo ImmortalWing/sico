@@ -293,9 +293,7 @@ fn persisted_decisions(
     let opened = full_request_opened(store, installed, keys)?;
     match permissions.resolve(&opened, &PermissionSession::default())? {
         PermissionOutcome::Granted(granted) => Ok(granted),
-        PermissionOutcome::Denied(_) | PermissionOutcome::PromptRequired(_) => {
-            Ok(BTreeSet::new())
-        }
+        PermissionOutcome::Denied(_) | PermissionOutcome::PromptRequired(_) => Ok(BTreeSet::new()),
     }
 }
 
