@@ -22,8 +22,8 @@ use sico_package::{
     verify_trusted,
 };
 use sico_runtime::{
-    AppStorage, FaultClass, HostLimits, prepare_storage, requires_ui_runner,
-    resolve_ui_runner, run_authorized_package_with_arguments,
+    AppStorage, FaultClass, HostLimits, PackageRuntimeError, PackageRuntimeOutput, prepare_storage,
+    requires_ui_runner, resolve_ui_runner, run_authorized_package_with_arguments,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -462,13 +462,37 @@ fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
     } else {
         runtime_command(matches.get_one::<String>("runtime"))
     };
-    match run_authorized_package_with_arguments(
+    finish_package_run(
+        run_authorized_package_with_arguments(
+            &runtime,
+            &authorized,
+            storage.as_ref(),
+            &limits,
+            &arguments,
+        ),
+        script_entry,
+        if requires_ui_runner(&authorized) {
+            "Script runner"
+        } else {
+            "Runtime"
+        },
         &runtime,
-        &authorized,
-        storage.as_ref(),
-        &limits,
-        &arguments,
-    ) {
+        stdout,
+        stderr,
+    )
+}
+
+/// Maps a package run result to the process exit code, writing the guest's
+/// stdout/stderr through and reporting host faults on stderr.
+fn finish_package_run(
+    result: Result<PackageRuntimeOutput, PackageRuntimeError>,
+    script_entry: bool,
+    label: &str,
+    runtime: &std::ffi::OsStr,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> i32 {
+    match result {
         Ok(output) => {
             if stdout.write_all(&output.stdout).is_err()
                 || stderr.write_all(&output.stderr).is_err()
@@ -495,14 +519,8 @@ fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
         Err(error) => {
             let _ = writeln!(
                 stderr,
-                "sico-app: cannot start {} {}: {} ({:?})",
-                if requires_ui_runner(&authorized) {
-                    "Script runner"
-                } else {
-                    "Runtime"
-                },
+                "sico-app: cannot start {label} {}: {error} ({:?})",
                 runtime.to_string_lossy(),
-                error,
                 error.fault_class()
             );
             EXIT_TOOL_ERROR

@@ -679,15 +679,15 @@ fn ui_runner_command(
         .filter(|capability| {
             !matches!(
                 capability.as_str(),
-                SCRIPT_ARGS_CAPABILITY
-                    | SCRIPT_STDIO_CAPABILITY
-                    | SCRIPT_UI_CAPABILITY
+                SCRIPT_ARGS_CAPABILITY | SCRIPT_STDIO_CAPABILITY | SCRIPT_UI_CAPABILITY
             )
         })
         .cloned()
         .collect();
     if !unsupported.is_empty() {
-        return Err(PackageRuntimeError::UnsupportedRunnerCapability(unsupported));
+        return Err(PackageRuntimeError::UnsupportedRunnerCapability(
+            unsupported,
+        ));
     }
     let mut command = Command::new(resolve_ui_runner()?);
     command

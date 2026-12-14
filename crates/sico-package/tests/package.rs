@@ -311,7 +311,7 @@ fn importing_components(names: &[&str]) -> Vec<u8> {
         exports.export(
             format!("capability-probe-{index}"),
             ComponentExportKind::Value,
-            index as u32,
+            u32::try_from(index).expect("component import index fits u32"),
             None,
         );
     }
@@ -455,7 +455,10 @@ fn script_v1_package_derives_the_ui_capability_from_the_component_imports() {
             sico_package::SCRIPT_UI_CAPABILITY.to_owned(),
         ]
     );
-    assert_eq!(verified.manifest.source_effects, verified.manifest.capabilities);
+    assert_eq!(
+        verified.manifest.source_effects,
+        verified.manifest.capabilities
+    );
     let trusted = sico_package::TrustedPackage {
         package: verified,
         trust: sico_package::TrustStatus::UnsignedDevelopment,
@@ -477,7 +480,10 @@ fn script_v1_package_derives_empty_capabilities_for_a_non_command_component() {
     input.component = component();
     let verified = verify(&build_script_v1(input).unwrap()).unwrap();
     assert_eq!(verified.manifest.capabilities, Vec::<String>::new());
-    assert_eq!(verified.manifest.source_effects, verified.manifest.capabilities);
+    assert_eq!(
+        verified.manifest.source_effects,
+        verified.manifest.capabilities
+    );
 
     let mut ui_only = script_input();
     ui_only.component = importing_component("sico:script/ui@1.0.0");
@@ -508,7 +514,11 @@ fn granting_the_ui_capability_without_the_import_is_refused() {
         authorized.granted_capabilities,
         BTreeSet::from(["script.args".to_owned(), "script.stdio".to_owned()])
     );
-    assert!(!authorized.granted_capabilities.contains(sico_package::SCRIPT_UI_CAPABILITY));
+    assert!(
+        !authorized
+            .granted_capabilities
+            .contains(sico_package::SCRIPT_UI_CAPABILITY)
+    );
     // Unknown capability names stay typed refusals.
     let trusted = sico_package::TrustedPackage {
         package: verify(&build_script_v1(script_input()).unwrap()).unwrap(),

@@ -686,8 +686,9 @@ fn run_grants_script_ui_to_the_in_process_runner() {
         cancel.parse::<u64>().is_ok_and(|value| value > 0),
         "the runner receives a positive cancel window: {cancel}"
     );
-    let (component, forwarded) =
-        captured.split_once(" -- ").expect("a `--` separates guest args");
+    let (component, forwarded) = captured
+        .split_once(" -- ")
+        .expect("a `--` separates guest args");
     let component_path = component
         .trim_end()
         .rsplit(' ')
@@ -697,7 +698,10 @@ fn run_grants_script_ui_to_the_in_process_runner() {
     // The temporary component is removed by the Runtime after the run, so the
     // path is asserted by shape rather than by existence.
     assert!(
-        component_path.ends_with(".wasm") && component_path.len() > 4,
+        std::path::Path::new(component_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wasm"))
+            && component_path.len() > 4,
         "the runner received a component path: {component_path}"
     );
     assert!(
@@ -739,7 +743,7 @@ fn ui_script_package() -> Vec<u8> {
         exports.export(
             format!("capability-probe-{index}"),
             ComponentExportKind::Value,
-            index as u32,
+            u32::try_from(index).expect("component import index fits u32"),
             None,
         );
     }

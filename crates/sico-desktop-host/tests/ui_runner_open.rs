@@ -146,7 +146,7 @@ fn signed_ui_package(seed: &[u8; 32]) -> Vec<u8> {
         exports.export(
             format!("capability-probe-{index}"),
             ComponentExportKind::Value,
-            index as u32,
+            u32::try_from(index).expect("component import index fits u32"),
             None,
         );
     }
