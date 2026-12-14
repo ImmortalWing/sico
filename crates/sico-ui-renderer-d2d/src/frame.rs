@@ -1,4 +1,4 @@
-﻿//! A rendered frame.
+//! A rendered frame.
 
 use std::fmt::Write as _;
 

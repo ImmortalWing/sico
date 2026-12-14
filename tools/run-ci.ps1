@@ -1,4 +1,4 @@
-# M19 §3.1: one-command CI — every claim in this repository re-runnable
+﻿# M19 §3.1: one-command CI — every claim in this repository re-runnable
 # from a fresh clone. Usage:  powershell -File tools/run-ci.ps1 [-Fast]
 #   -Fast skips clippy (the slowest step) for iteration; CI itself runs full.
 param([switch]$Fast)
@@ -27,6 +27,7 @@ if (Test-Path -LiteralPath $binutils -PathType Container) {
 $env:SICO_PYTHON = & (Join-Path $repo 'tools\ensure-python.ps1')
 $pythonDir = Split-Path -Parent $env:SICO_PYTHON
 $env:Path = "$pythonDir;$env:Path"
+$env:SICO_PRISM_APP_DIR = & (Join-Path $repo 'tools\lib\resolve-prism-app-dir.ps1') -RepositoryRoot $repo
 
 $failures = New-Object System.Collections.Generic.List[string]
 $results = New-Object System.Collections.Generic.List[string]
@@ -117,24 +118,11 @@ Invoke-Step 'module boundaries' { & powershell -ExecutionPolicy Bypass -File too
 # discipline.py is read-only).
 Invoke-Step 'selfhost comment discipline' { & $env:SICO_PYTHON tools\validate-selfhost-comment-discipline.py; $LASTEXITCODE }
 Invoke-Step 'planning contract (M14-M25)' { & powershell -ExecutionPolicy Bypass -File tools\validate-step-0124.ps1; $LASTEXITCODE }
+Invoke-Step 'v1 version single source' { & powershell -ExecutionPolicy Bypass -File tools\validate-v1-version-single-source.ps1; $LASTEXITCODE }
 Invoke-Step 'application-profile matrix' { & powershell -ExecutionPolicy Bypass -File tools\validate-step-0131.ps1; $LASTEXITCODE }
 Invoke-Step 'cross-host matrix + UI corpus' { & powershell -ExecutionPolicy Bypass -File tools\validate-step-0156.ps1; $LASTEXITCODE }
 Invoke-Step 'whitespace (git diff --check)' { git diff --check; $LASTEXITCODE }
 
-if ($failures.Count -gt 0) {
-    Write-Host ("CI RED: " + ($failures -join ', ')) -ForegroundColor Red
-    # The per-step table also lands in the job summary, which the run page
-    # renders without a signed-in session.
-    if ($env:GITHUB_STEP_SUMMARY) {
-        $summary = @("| step | elapsed | exit |", "|---|---|---|")
-        foreach ($row in $results) {
-            $parts = $row -split "`t"
-            $summary += ("| {0} | {1} | {2} |" -f $parts[0], $parts[1], $parts[2])
-        }
-        [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, (($summary -join "`n") + "`n"))
-    }
-    exit 1
-}
 if ($env:GITHUB_STEP_SUMMARY) {
     $summary = @("| step | elapsed | exit |", "|---|---|---|")
     foreach ($row in $results) {
@@ -142,6 +130,11 @@ if ($env:GITHUB_STEP_SUMMARY) {
         $summary += ("| {0} | {1} | {2} |" -f $parts[0], $parts[1], $parts[2])
     }
     [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, (($summary -join "`n") + "`n"))
+}
+
+if ($failures.Count -gt 0) {
+    Write-Host ("CI RED: " + ($failures -join ', ')) -ForegroundColor Red
+    exit 1
 }
 Write-Host 'CI GREEN' -ForegroundColor Green
 exit 0

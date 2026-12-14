@@ -4,8 +4,7 @@
 # job id `windows-gnu` are historical (the W1 worktree line, branch
 # `codex/m22-w1-ci`). That branch has been deleted on the GitHub remote, so a
 # push trigger pinned to it could never fire again. The active M22 line is now
-# `codex/m22-w2` (worktree `D:/SorftWare/sico-m22-bootstrap`), so the push
-# trigger set below names that branch. The filename is kept unchanged on
+# `codex/m22-w2`, so the push trigger set below names that branch. The filename is kept unchanged on
 # purpose: docs/AGENTS.md, docs/plans/M22-compiler-self-host.md and the STEP
 # records all refer to `m22-w1-ci.yml` by name, and a rename would break that
 # traceability for zero behavioural gain. Renaming is an owner decision, not a

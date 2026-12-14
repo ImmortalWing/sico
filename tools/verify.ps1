@@ -46,24 +46,7 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $repoRoot = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
 
-# The converter reference app lives in the sibling Sico Prism project
-# (STEP-0718). Resolve the MAIN checkout root, not this one: from a git
-# worktree `$repoRoot` is the worktree root, so joining '../Sico Prism' to it
-# would miss. --git-common-dir is the shared git dir, whose parent is the main
-# checkout; git -C ... --show-toplevel then returns that checkout's root.
-$prismAppDir = $null
-try {
-    $gitCommonDir = (git rev-parse --path-format=absolute --git-common-dir).Trim()
-    $mainRepoRoot = (git -C (Split-Path -Parent $gitCommonDir) `
-        rev-parse --path-format=absolute --show-toplevel).Trim()
-    $prismAppDir = [System.IO.Path]::GetFullPath(
-        (Join-Path $mainRepoRoot '..\Sico Prism\apps\converter'))
-}
-catch {
-    # Not a git checkout: fall back to the sibling next to this checkout. The
-    # pilot's own resolution panic stays the backstop for a missing directory.
-    $prismAppDir = Join-Path (Split-Path -Parent $repoRoot) 'Sico Prism\apps\converter'
-}
+$prismAppDir = & (Join-Path $repoRoot 'tools\lib\resolve-prism-app-dir.ps1') -RepositoryRoot $repoRoot
 if ([string]::IsNullOrWhiteSpace($LogDir)) {
     $LogDir = Join-Path $repoRoot 'target\verify-logs'
 }
@@ -137,13 +120,17 @@ try {
             Invoke-LoggedStep -Label 'validate-step-0124' -Action {
                 & (Join-Path $repoRoot 'tools\validate-step-0124.ps1')
             }
+            Invoke-LoggedStep -Label 'validate-v1-version-single-source' -Action {
+                & (Join-Path $repoRoot 'tools\validate-v1-version-single-source.ps1')
+            }
             Invoke-LoggedStep -Label 'git diff --check' -Action {
                 & git diff --check
             }
         }
         'match' {
+            $python = & (Join-Path $repoRoot 'tools\ensure-python.ps1')
             Invoke-LoggedStep -Label 'match ledger freshness (offline)' -Action {
-                & python (Join-Path $repoRoot 'tools\census-m22-match-sites.py') --check
+                & $python (Join-Path $repoRoot 'tools\census-m22-match-sites.py') --check
             }
         }
         'ui' {

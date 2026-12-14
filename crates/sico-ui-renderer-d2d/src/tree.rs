@@ -1,4 +1,4 @@
-﻿//! The UI node model.
+//! The UI node model.
 //!
 //! The tree is the renderer's only input: a frame is a pure function of the
 //! tree plus the frozen token table (ADR-0018 §3). Every mutation is checked

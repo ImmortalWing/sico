@@ -11,7 +11,7 @@
 //! `target/prism-v1/`, named `<scene>-<width>x<height>.bgra`. Those files are
 //! temporary evidence artefacts (they live under `target/`, never in the repo);
 //! the reference PNGs reviewed by a human are produced from them in
-//! `D:/SorftWare/Sico Prism/reference/` and are not written by this example.
+//! `../Sico_Prism/reference/` and are not written by this example.
 
 use std::{fs, path::PathBuf};
 

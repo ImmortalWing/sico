@@ -94,7 +94,7 @@ G1/G2/G3 达成、G4 **未整体达成**（G4a `click` 达成、G4b `select` 缺
   `internal-fixture`（真实 guest 组件经真实 `Runner` + 生产 `WindowedUiBackend`）。
   均**非** pilot 级、**非**生产声明。
 - **G5 限缩**：单平台（Windows x64）、单树（冻结 `text` 场景）、N=6、单 token 集
-  （`prism-v1`，STEP-0716 / ADR-0019）；**不**推广到任意树/任意平台/跨主机光栅化（语料本身注明
+  （`prism-v1`，STEP-0716 / ADR-0020）；**不**推广到任意树/任意平台/跨主机光栅化（语料本身注明
   evidence-host local）。STEP-0717 重冻结仅移动 `controls` 帧摘要（唯一含 image-preview 的场景），
   `text`/`empty`/`row` 不变。
 - **图片预览语义（STEP-0717）**：`image-preview(w,h)` 决定节点框，`draw-image` 只供载荷（字节长度

@@ -5,14 +5,13 @@
 ## Current state
 
 - [用户手册](../README.md)
+- [核心主线逻辑与踩坑总结](./ARCHITECTURE-AND-PITFALLS.md)
 - [详细用户手册目录](./user-guide/README.md)
 - [Sico 开发手册](./development/README.md)
 - [当前 M22 交接手稿](./handoff-m22.md)
 - [M22–M26 单步执行卡](./plans/M22-M26-execution-cards.md)
-- [接手文档目录](./handoffs/README.md)
 - [当前状态](./STATUS.md)
 - [阶段路线图](./ROADMAP.md)
-- [步骤记录](./steps/README.md)
 - [阶段执行计划](./plans/README.md)
 - [M8 Script Profile 计划](./plans/M8-script-profile.md)
 - [M9 streaming/async/interactive 计划](./plans/M9-streaming-async-interactive.md)
@@ -47,9 +46,9 @@
 - [实验与验证报告](./reports/README.md)
 - [M22 燃料敏感性等验证证据](./evidence/m22/README.md)
 
-## Historical ledgers
+## Historical archive
 
-- [历史台账目录（STATUS / ROADMAP / M22 plan 迁出原文，逐字保留）](./ledger/README.md)
+- 历史步骤记录（`docs/steps/`）、流水账（`docs/ledger/`）、旧交接单（`docs/handoffs/`）及早期原型已完整归档于 Git 分支 `dev0.0.2`，当前主干只保留现役设计与决策文档。
 
 ## Templates
 

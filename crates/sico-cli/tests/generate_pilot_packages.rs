@@ -12,22 +12,31 @@ use sha2::{Digest, Sha256};
 use sico_codegen_wasm::package_builder::{csv_package, table_stats_package};
 use sico_package::{BuildInput, RuntimeLimits, build_unsigned, sign_development};
 
-/// The converter reference app moved to the Sico Prism project (STEP-0718).
-/// `SICO_PRISM_APP_DIR` overrides the location, otherwise the sibling
-/// `Sico Prism` checkout next to the repository root is used; a missing
-/// directory fails loudly rather than writing artifacts somewhere implicit.
+/// The converter reference app moved to the sibling `Sico_Prism` repository
+/// (STEP-0718). `SICO_PRISM_APP_DIR` overrides the location; otherwise
+/// `../Sico_Prism/apps/converter` (or legacy `../Sico Prism/apps/converter`)
+/// next to the repository root is used; a missing directory fails loudly.
 fn converter_app_dir() -> PathBuf {
     let dir = match std::env::var_os("SICO_PRISM_APP_DIR") {
         Some(value) => PathBuf::from(value),
         None => {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Sico Prism/apps/converter")
+            let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let preferred = manifest.join("../../../Sico_Prism/apps/converter");
+            let legacy = manifest.join("../../../Sico Prism/apps/converter");
+            if preferred.is_dir() {
+                preferred
+            } else if legacy.is_dir() {
+                legacy
+            } else {
+                preferred
+            }
         }
     };
     let canonical = dir.canonicalize().unwrap_or_else(|_| {
         panic!(
-            "converter fixture generator needs the Sico Prism repo: app directory not found at '{}' \
+            "converter fixture generator needs the Sico_Prism repo: app directory not found at '{}' \
              (set SICO_PRISM_APP_DIR to the Prism apps/converter path, or check out the \
-             sibling 'Sico Prism' repo next to the sico repository root)",
+             sibling 'Sico_Prism' repo next to the sico repository root)",
             dir.display()
         )
     });

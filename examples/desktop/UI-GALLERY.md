@@ -38,15 +38,14 @@ sico-app pack --script --app-id dev.sico.ui-gallery --app-version 0.1.0 `
 
 已验证：`sico build`（release `sico.exe`，script-v0 profile）**exit 0**，产出 16,629 B Component，导入完整 `sico:script/ui@1.0.0` 面。
 
-## 诚实边界：当前跑不出真实窗口
+## 运行方式与边界
 
-demo 是**正确的、可编译的** M24 GUI 程序，但**今天无法通过双击或 `sico-app run` 弹出真实 OS 窗口**，原因在平台侧、不在 demo：
-
-- `ui@1` 是 default-deny 宿主能力，只能通过 runner 的编程 API `Runner::with_ui_backend(UiGrants { window: true }, renderer)`（[`runner/sico-runner/src/lib.rs`](../../../runner/sico-runner/src/lib.rs)）授予并提供渲染后端。
-- `sico-app run`（`--grant`）与 `sico-desktop-host open` **都没有调用 `with_ui_backend`**，且其包授权表里没有 `ui@1` ⇒ `sico-app run` 报 `capability is unknown: sico:script/ui@1.0.0`。
-- **runner 侧的窗口壳 / 事件泵 / `ui@1` 接线已成**：窗口壳 + 事件泵 = [STEP-0577](../../../docs/steps/STEP-0577-m24-window-shell-event-pump.md)，runner 接线 = [STEP-0581](../../../docs/steps/STEP-0581-m24-runner-ui-d2d-backend-wiring.md)（`runner/sico-runner/src/ui.rs` 的 `D2dUiRenderer`）。真实可见窗口已在 **runner 编程 API 面**达成（`ui_source.rs` 的 `real_backend` 模块以真实源码编译出的 Component 打开真 OS 窗口）。**残余只在可执行宿主入口**：`sico-app run` / `sico-desktop-host open` 仍未接 `with_ui_backend`，故双击路径无窗口（M24 §3 门 5 仍 NO-GO，owner 2026-11-29 裁决）。
-
-因此 demo 当前只能像既有 [`runner/sico-runner/tests/ui_source.rs`](../../../runner/sico-runner/tests/ui_source.rs)（驱动同 API 的 `script-ui-window.sico`）与 `g6_converter_pilot.rs` 那样，**经 runner 编程 API + `D2dUiRenderer` / 确定性 `ScriptedUi` 后端**执行。demo 本身要变可见，还差**把 `with_ui_backend` 接进可执行宿主入口**（`sico-app run` 的 `--grant` 授权表 + `sico-desktop-host open`）；这一步之后本 demo 无需改动即可被双击路径加载运行。
+- **命令行 runner 真实窗口已接通**（STEP-0682 / STEP-0713）：
+  ```powershell
+  sico-runner --json --grant-ui --fuel 8000000000 ui-gallery.component.wasm
+  ```
+- **双击 `.sapp` 路径**：`sico-desktop-host` 已接通 `script.ui` → `sico-runner --grant-ui`（STEP-0713），但端到端真双击桌面证据仍待补齐（M24 门 5 仍 NO-GO）。
+- 同源副本已收拢至同级仓库 [`../Sico_Prism/apps/gallery/`](../../../Sico_Prism/apps/gallery/)，由 Prism 侧负责真实窗口抓帧与视觉参考证据。
 
 ## 设计约束备注（v0 语言 profile）
 
@@ -60,5 +59,5 @@ demo 在 v0 script profile 约束下编写，这些限制塑造了实现形状�
 
 - WIT 契约：[`wit/script-ui-v1/ui.wit`](../../../wit/script-ui-v1/ui.wit)
 - 事件 pin：RFC-0056 D5（`ui_event` 三分支 typed match，E2028 校验）
-- 权威同 API 参考：[`Sico Prism apps/converter/converter.sico`](../../../Sico Prism/apps/converter/converter.sico)、[`tests/end-to-end/script-ui-window.sico`](../../tests/end-to-end/script-ui-window.sico)
+- 权威同 API 参考：[`Sico_Prism apps/converter/converter.sico`](../../../Sico_Prism/apps/converter/converter.sico)、[`tests/end-to-end/script-ui-window.sico`](../../tests/end-to-end/script-ui-window.sico)
 - 执行证据同构：[`runner/sico-runner/tests/ui_source.rs`](../../../runner/sico-runner/tests/ui_source.rs)

@@ -1,5 +1,5 @@
 //! M24 G6 STEP-0635: the clean-room-consumer **Sico GUI PNG converter** pilot
-//! (the converter reference app, moved to `D:/SorftWare/Sico Prism/apps/converter`
+//! (the converter reference app, moved to `../Sico_Prism/apps/converter`
 //! by STEP-0718), exercised end to end.
 //!
 //! The pilot is a pure Sico source program: it declares `interface ImageCodec
@@ -44,23 +44,33 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-/// The converter reference app lives outside this repo, in the Sico Prism
-/// project (STEP-0718): `SICO_PRISM_APP_DIR` overrides the location, otherwise
-/// the sibling `Sico Prism` checkout next to the repository root is used.
+/// The converter reference app lives outside this repo, in the sibling
+/// `Sico_Prism` repository (STEP-0718): `SICO_PRISM_APP_DIR` overrides the
+/// location; otherwise `../Sico_Prism/apps/converter` (or legacy
+/// `../Sico Prism/apps/converter`) next to the repository root is used.
 /// A missing app directory is a **loud failure** — the pilot needs the sibling
 /// Prism checkout and never skips or passes silently.
 fn app_dir() -> PathBuf {
     let dir = match std::env::var_os("SICO_PRISM_APP_DIR") {
         Some(value) => PathBuf::from(value),
         None => {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Sico Prism/apps/converter")
+            let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let preferred = manifest.join("../../../Sico_Prism/apps/converter");
+            let legacy = manifest.join("../../../Sico Prism/apps/converter");
+            if preferred.is_dir() {
+                preferred
+            } else if legacy.is_dir() {
+                legacy
+            } else {
+                preferred
+            }
         }
     };
     let canonical = dir.canonicalize().unwrap_or_else(|_| {
         panic!(
-            "converter pilot needs the Sico Prism repo: app directory not found at '{}' \
+            "converter pilot needs the Sico_Prism repo: app directory not found at '{}' \
              (set SICO_PRISM_APP_DIR to the Prism apps/converter path, or check out the \
-             sibling 'Sico Prism' repo next to the sico repository root)",
+             sibling 'Sico_Prism' repo next to the sico repository root)",
             dir.display()
         )
     });
