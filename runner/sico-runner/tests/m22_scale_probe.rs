@@ -548,7 +548,9 @@ fn the_one_megabyte_emission_scale_is_measured() {
     //        an accepted outcome (STEP-0698 §5).
     let concat = points("S1-concat");
     assert!(
-        concat.iter().all(|point| point.verdict != "arena-exhausted"),
+        concat
+            .iter()
+            .all(|point| point.verdict != "arena-exhausted"),
         "no strategy may report arena exhaustion once linear memory grows on demand"
     );
     let concat_at_1m = concat

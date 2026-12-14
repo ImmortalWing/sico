@@ -199,7 +199,11 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
     // frozen 235-entry bundle (merging would require 56 B/C mirrors plus
     // relaxing `validate-m2-exit.ps1`). Listed explicitly so the bundle
     // boundary stays auditable.
-    expected_discovered.extend(POST_FREEZE_BUCKET_C_SOURCES.iter().map(|path| path.to_string()));
+    expected_discovered.extend(
+        POST_FREEZE_BUCKET_C_SOURCES
+            .iter()
+            .map(|path| path.to_string()),
+    );
     expected_discovered.sort();
     assert_eq!(
         expected_discovered, discovered,
@@ -273,7 +277,8 @@ const POST_FREEZE_BUCKET_C_SOURCES: &[&str] = &[
     "semantic-cases/value-equality-vs-identity/valid/field-wise-equality.sico",
 ];
 
-fn collect_sico(root: &std::path::Path, repository: &std::path::Path, output: &mut Vec<String>) {    for entry in std::fs::read_dir(root).unwrap() {
+fn collect_sico(root: &std::path::Path, repository: &std::path::Path, output: &mut Vec<String>) {
+    for entry in std::fs::read_dir(root).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect_sico(&path, repository, output);

@@ -52,8 +52,9 @@ use std::sync::{
 fn app_dir() -> PathBuf {
     let dir = match std::env::var_os("SICO_PRISM_APP_DIR") {
         Some(value) => PathBuf::from(value),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../Sico Prism/apps/converter"),
+        None => {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Sico Prism/apps/converter")
+        }
     };
     let canonical = dir.canonicalize().unwrap_or_else(|_| {
         panic!(
