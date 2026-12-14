@@ -74,10 +74,24 @@ pub mod geometry {
     pub const CONTROL_PADDING_H: f32 = 12.0;
     /// Vertical padding inside a control.
     pub const CONTROL_PADDING_V: f32 = 6.0;
-    /// Gap between sibling controls (default spacing, `space.3`).
+    /// Gap between sibling controls (the 4px-grid `space.3` step; the value
+    /// matches STEPS.md Task 2 Step 3). DESIGN.md §5.1 names `space.4` (16px,
+    /// [`SPACE_4`]) the default control spacing — the frozen corpus uses the
+    /// 12px `SPACING` above, so that is the value the layout and frame corpora
+    /// freeze on.
     pub const SPACING: f32 = 12.0;
     /// Padding between the window edge and its content (`space.6`).
     pub const WINDOW_PADDING: f32 = 24.0;
+    /// The 4px base-grid step `space.1` (icon interior, tightly related items).
+    pub const SPACE_1: f32 = 4.0;
+    /// The 4px base-grid step `space.2` (control interior, adjacent states).
+    pub const SPACE_2: f32 = 8.0;
+    /// The 4px base-grid step `space.4` (default control spacing, DESIGN.md §5.1).
+    pub const SPACE_4: f32 = 16.0;
+    /// The 4px base-grid step `space.5` (group interior padding).
+    pub const SPACE_5: f32 = 20.0;
+    /// The 4px base-grid step `space.8` (large section gaps).
+    pub const SPACE_8: f32 = 32.0;
     /// Height of a progress bar.
     pub const PROGRESS_HEIGHT: f32 = 4.0;
     /// Corner radius of a progress bar.

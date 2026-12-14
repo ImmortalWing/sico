@@ -3,7 +3,13 @@
   "step": "STEP-0716",
   "renderer": "sico-ui-renderer-d2d",
   "token-set": "prism-v1",
+  "contract": "ADR-0019 (supersedes ADR-0018 §2 fluent-subset-v0)",
   "platform": "windows x86_64 (1.100.0-x86_64-pc-windows-gnu)",
+  "host": {
+    "machine": "sun-office",
+    "os": "Windows 10.0.26200 (build 26200.10251)",
+    "note": "The evidence host for this freeze. Frame digests are DirectWrite-glyph-rasteriser local (ADR-0018 §3 / ADR-0019 §4): a different Windows build must re-freeze and register its own values (see re-freeze.evidence-host-change)."
+  },
   "renderer-stack": "Direct2D + DirectWrite custom rendering; no WinUI 3 / Windows App SDK runtime (ADR-0018 §2)",
   "client-size": "per scene, fixed; 96-DPI logical pixels; no timers, no animation, no environment-derived value",
   "determinism": "same tree + same token set => identical BGRA8 pixels; verified in-process and across two separate processes",
@@ -13,12 +19,28 @@
     "date": "2026-12-14",
     "step": "STEP-0716",
     "token-set": "prism-v1",
-    "reason": "the frozen token table changed from fluent-subset-v0 to prism-v1 (crates/sico-ui-renderer-d2d/src/tokens.rs), carrying the Sico Prism DESIGN.md §3-§5 values: Prism teal accent ramp (#007C83/#006A70/#00585E/#18B7B0), warm-grey background (#F5F4F0), surface-subtle (#ECEBE6), the space/radius/border geometry set (space.3=12, space.6=24, radius.control=4, radius.panel=6, border.focus=2, control.min-button-width=80) and the Prism type ramp (display 28/36, title 24/32, section 18/26, body 14/22, label 13/20, caption 12/18, code 13/20). The text scene string also changed to 'Sico Prism renderer' in the digest tool and the corpus test. Owner-authorized; per ADR-0018 §3 a digest change means a new renderer version.",
+    "contract": "ADR-0019",
+    "reason": "the frozen token table changed from fluent-subset-v0 to prism-v1 (crates/sico-ui-renderer-d2d/src/tokens.rs), carrying the Sico Prism DESIGN.md §3-§5 values: Prism teal accent ramp (#007C83/#006A70/#00585E/#18B7B0), warm-grey background (#F5F4F0), surface-subtle (#ECEBE6), the space/radius/border geometry set (space.3=12, space.6=24, radius.control=4, radius.panel=6, border.focus=2, control.min-button-width=80) and the Prism type ramp (display 28/36, title 24/32, section 18/26, body 14/22, label 13/20, caption 12/18, code 13/20). The text scene string also changed to 'Sico Prism renderer' in the digest tool and the corpus test. Owner-authorized via the 2026-12-14 direction and recorded as ADR-0019; per ADR-0018 §3 a digest change means a new renderer version.",
+    "evidence-host-change": "the 2026-11-20 freeze (STEP-0678, owner-approved option B) had pinned the controls digest to the CI windows-2025 host and accepted a local mismatch (a797c72f...). This re-freeze moves the evidence host back to the local machine for all four scenes. This host change is accepted by tower sign-off (delegated from the owner 2026-12-14 direction), pending owner ratification (ADR-0019 status). Consequence: the CI windows-2025 host must re-freeze and register its own values on its next run, otherwise tools/run-ci.ps1 goes red there.",
     "old": {
-      "empty": "039b877a6cfe7bc6bf44253430aa452f71865b0ce47e2f4d5e15ba7bfc95d503",
-      "text": "0bd324c87c0f4e41c3f61d62d7a10bd8f3b2bc15b7443a791b234673ef592868",
-      "controls": "1ec38463383daf82d627a7e8b899d029cf338d761c9072a8450dbd996881fa85",
-      "row": "03a089b7726bd5c8c2f99d7c50fc208b31cf0a011da5cee7cf8ff3bce8224b45"
+      "empty": {
+        "sha256": "039b877a6cfe7bc6bf44253430aa452f71865b0ce47e2f4d5e15ba7bfc95d503",
+        "host": "this evidence host (sun-office, Windows 10.0.26200)"
+      },
+      "text": {
+        "sha256": "0bd324c87c0f4e41c3f61d62d7a10bd8f3b2bc15b7443a791b234673ef592868",
+        "host": "this evidence host (sun-office, Windows 10.0.26200)"
+      },
+      "controls": {
+        "sha256": "1ec38463383daf82d627a7e8b899d029cf338d761c9072a8450dbd996881fa85",
+        "host": "CI windows-2025 (frozen 2026-11-20, STEP-0678 option B)",
+        "local-pre-change": "a797c72fa884bff8bee6ad53292eea84791c31597f130c20851bca60a4d0c8c0",
+        "local-pre-change-host": "this evidence host (sun-office, Windows 10.0.26200)"
+      },
+      "row": {
+        "sha256": "03a089b7726bd5c8c2f99d7c50fc208b31cf0a011da5cee7cf8ff3bce8224b45",
+        "host": "this evidence host (sun-office, Windows 10.0.26200)"
+      }
     }
   },
   "cases": [
