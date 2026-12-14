@@ -21,7 +21,10 @@ use sico_package::{
     authorize, build_script_v1, build_unsigned, sha256_hex, sign_development, verify,
     verify_trusted,
 };
-use sico_runtime::{AppStorage, FaultClass, HostLimits, prepare_storage, run_authorized_package};
+use sico_runtime::{
+    AppStorage, FaultClass, HostLimits, PackageRuntimeError, PackageRuntimeOutput, prepare_storage,
+    requires_ui_runner, resolve_ui_runner, run_authorized_package_with_arguments,
+};
 
 pub const EXIT_SUCCESS: i32 = 0;
 pub const EXIT_TOOL_ERROR: i32 = 2;
@@ -123,7 +126,7 @@ fn command() -> Command {
                 .arg(
                     Arg::new("args")
                         .value_name("ARG")
-                        .help("Reserved application arguments after --")
+                        .help("Forwarded to the in-process Script runner for a script.ui package; refused on the Wasmtime path (never silently dropped)")
                         .num_args(0..)
                         .last(true)
                         .allow_hyphen_values(true),
@@ -387,16 +390,12 @@ fn run_compose(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
 }
 
 fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {
-    if matches
+    let arguments: Vec<OsString> = matches
         .get_many::<String>("args")
-        .is_some_and(|mut arguments| arguments.next().is_some())
-    {
-        let _ = writeln!(
-            stderr,
-            "sico-app: scalar package entry main() does not accept application arguments"
-        );
-        return EXIT_TOOL_ERROR;
-    }
+        .into_iter()
+        .flatten()
+        .map(OsString::from)
+        .collect();
     let path = matches.get_one::<String>("package").unwrap();
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -435,14 +434,71 @@ fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
             return EXIT_TOOL_ERROR;
         }
     };
+    let script_entry = authorized.trusted.package.manifest.script.is_some();
+    // A granted `script.ui` package runs under the in-process Script runner:
+    // Wasmtime cannot serve the `sico:script/ui@1.0.0` host imports. The
+    // runner is resolved explicitly (`SICO_RUNNER` → sibling → PATH) and a
+    // missing runner is a typed refusal, never a silent wasmtime fallback.
+    let ui_runner = requires_ui_runner(&authorized);
+    // Application arguments have a typed seam only on the runner path: a
+    // scalar `main()` entry takes none, and the Wasmtime launch has no `args`
+    // parameter at all, so forwarding them there would drop them silently.
+    if !arguments.is_empty() && !ui_runner {
+        let message = if script_entry {
+            "sico-app: a Script package run through the Wasmtime path does not accept application arguments"
+        } else {
+            "sico-app: scalar package entry main() does not accept application arguments"
+        };
+        let _ = writeln!(stderr, "{message}");
+        return EXIT_TOOL_ERROR;
+    }
     let limits = HostLimits::default();
     let storage = match storage_for_run(matches, &authorized, &limits, stderr) {
         Ok(storage) => storage,
         Err(exit) => return exit,
     };
-    let runtime = runtime_command(matches.get_one::<String>("runtime"));
-    let script_entry = authorized.trusted.package.manifest.script.is_some();
-    match run_authorized_package(&runtime, &authorized, storage.as_ref(), &limits) {
+    let runtime = if ui_runner {
+        match resolve_ui_runner() {
+            Ok(runner) => runner,
+            Err(error) => {
+                let _ = writeln!(stderr, "sico-app: {error}");
+                return EXIT_TOOL_ERROR;
+            }
+        }
+    } else {
+        runtime_command(matches.get_one::<String>("runtime"))
+    };
+    finish_package_run(
+        run_authorized_package_with_arguments(
+            &runtime,
+            &authorized,
+            storage.as_ref(),
+            &limits,
+            &arguments,
+        ),
+        script_entry,
+        if ui_runner {
+            "Script runner"
+        } else {
+            "Runtime"
+        },
+        &runtime,
+        stdout,
+        stderr,
+    )
+}
+
+/// Maps a package run result to the process exit code, writing the guest's
+/// stdout/stderr through and reporting host faults on stderr.
+fn finish_package_run(
+    result: Result<PackageRuntimeOutput, PackageRuntimeError>,
+    script_entry: bool,
+    label: &str,
+    runtime: &std::ffi::OsStr,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> i32 {
+    match result {
         Ok(output) => {
             if stdout.write_all(&output.stdout).is_err()
                 || stderr.write_all(&output.stderr).is_err()
@@ -469,9 +525,8 @@ fn run_package(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Wr
         Err(error) => {
             let _ = writeln!(
                 stderr,
-                "sico-app: cannot start Runtime {}: {} ({:?})",
+                "sico-app: cannot start {label} {}: {error} ({:?})",
                 runtime.to_string_lossy(),
-                error,
                 error.fault_class()
             );
             EXIT_TOOL_ERROR
