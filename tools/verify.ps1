@@ -45,6 +45,25 @@ Set-StrictMode -Version Latest
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $repoRoot = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
+
+# The converter reference app lives in the sibling Sico Prism project
+# (STEP-0718). Resolve the MAIN checkout root, not this one: from a git
+# worktree `$repoRoot` is the worktree root, so joining '../Sico Prism' to it
+# would miss. --git-common-dir is the shared git dir, whose parent is the main
+# checkout; git -C ... --show-toplevel then returns that checkout's root.
+$prismAppDir = $null
+try {
+    $gitCommonDir = (git rev-parse --path-format=absolute --git-common-dir).Trim()
+    $mainRepoRoot = (git -C (Split-Path -Parent $gitCommonDir) `
+        rev-parse --path-format=absolute --show-toplevel).Trim()
+    $prismAppDir = [System.IO.Path]::GetFullPath(
+        (Join-Path $mainRepoRoot '..\Sico Prism\apps\converter'))
+}
+catch {
+    # Not a git checkout: fall back to the sibling next to this checkout. The
+    # pilot's own resolution panic stays the backstop for a missing directory.
+    $prismAppDir = Join-Path (Split-Path -Parent $repoRoot) 'Sico Prism\apps\converter'
+}
 if ([string]::IsNullOrWhiteSpace($LogDir)) {
     $LogDir = Join-Path $repoRoot 'target\verify-logs'
 }
@@ -130,6 +149,10 @@ try {
         'ui' {
             $cargo = Resolve-Cargo
             $manifest = Join-Path $repoRoot 'runner\sico-runner\Cargo.toml'
+            # The converter reference app lives in the sibling Sico Prism project
+            # (STEP-0718); g6_converter_pilot resolves it through this variable
+            # and fails loudly when the sibling checkout is missing.
+            $env:SICO_PRISM_APP_DIR = $prismAppDir
             $targets = @(
                 'ui_guest_visible',
                 'ui_frame_determinism',
@@ -152,6 +175,9 @@ try {
         'runner' {
             $cargo = Resolve-Cargo
             $manifest = Join-Path $repoRoot 'runner\sico-runner\Cargo.toml'
+            # The runner scope runs the whole workspace suite, which includes
+            # g6_converter_pilot: same Sico Prism app resolution as the ui scope.
+            $env:SICO_PRISM_APP_DIR = $prismAppDir
             Invoke-LoggedStep -Label 'runner workspace tests' -Action {
                 $argsList = @('test', '--locked', '--offline', '--manifest-path', $manifest)
                 if (-not [string]::IsNullOrWhiteSpace($Filter)) {
