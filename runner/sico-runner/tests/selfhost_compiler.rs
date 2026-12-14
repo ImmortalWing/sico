@@ -2609,7 +2609,7 @@ end function
 fn sico_compiler_lowers_doubled_backslash_literal_before_a_later_function_byte_exactly() {
     // STEP-0712: `gw_find_code_text` tracked string literals with one byte of
     // escape lookback, so a literal whose final escape is a doubled backslash
-    // (`"\\\\"` = one backslash value, `"\\\""` = a backslash+quote value)
+    // (`"\\\\"` = two backslashes value, `"\\\""` = a backslash+quote value)
     // never closed — its closing quote was read as escaped. The scanner then
     // swallowed the following `end function` / `function` keywords, so a
     // function holding such a literal *followed by a second function*
