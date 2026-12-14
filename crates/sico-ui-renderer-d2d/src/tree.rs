@@ -59,14 +59,20 @@ impl NodeKind {
 
 /// A decoded image payload (BGRA8, row-major, no padding).
 ///
+/// The width and height here are the **payload** dimensions — the size of the
+/// decoded bitmap — deliberately distinct from the image-preview node's
+/// declared box ([`UiNode::image_box`]). A preview box is decided once by
+/// `image-preview(w, h)` and never by the payload, so the box survives a
+/// decode failure and the payload is drawn aspect-fit inside it (STEP-0717).
+///
 /// Pixel bytes are reference-counted ([`Arc`]) so cloning a [`UiTree`] for
 /// offscreen rendering or click hit-testing is O(1) instead of deep-copying up
 /// to [`MAX_IMAGE_BYTES`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageData {
-    /// Width in pixels.
+    /// Payload width in pixels.
     pub width: u64,
-    /// Height in pixels.
+    /// Payload height in pixels.
     pub height: u64,
     /// Shared immutable BGRA8 pixel bytes.
     pub pixels: Arc<[u8]>,
@@ -99,6 +105,12 @@ pub struct UiNode {
     pub options: Vec<String>,
     /// The image payload of an image-preview node.
     pub image: Option<ImageData>,
+    /// The declared image-preview box `(width, height)` in 96-DPI logical
+    /// pixels, fixed by `image-preview(w, h)` and never rewritten by the
+    /// payload. `None` only for an image-preview node created directly through
+    /// [`UiTree::insert`] without the backend's `image_preview` (a degenerate
+    /// node that renders nothing).
+    pub image_box: Option<(u64, u64)>,
     /// The `(done, of)` position of a progress node.
     pub progress: Option<(u64, u64)>,
 }
@@ -112,6 +124,7 @@ impl UiNode {
             text: String::new(),
             options: Vec::new(),
             image: None,
+            image_box: None,
             progress: None,
         }
     }
@@ -287,14 +300,50 @@ impl UiTree {
         Ok(())
     }
 
+    /// Declares the fixed `(width, height)` box of an image-preview node.
+    ///
+    /// This is the `image-preview(w, h)` half of the contract (STEP-0717): the
+    /// node box is decided here and is **never** rewritten by a later payload,
+    /// so a preview keeps its declared size when decoding fails or has not
+    /// started yet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UiBackendError::UnknownHandle`] for an unknown handle and
+    /// [`UiBackendError::WrongParentKind`] when the node is not an image
+    /// preview.
+    pub fn set_image_box(
+        &mut self,
+        handle: u64,
+        width: u64,
+        height: u64,
+    ) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::ImagePreview {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.image_box = Some((width, height));
+        Ok(())
+    }
+
     /// Attaches an image payload to an image-preview node.
+    ///
+    /// The payload's byte length must equal `width * height * 4` **exactly** —
+    /// no truncation, no padding, no silent resize. The declared box of the
+    /// node ([`UiNode::image_box`]) is left untouched, so a payload whose
+    /// dimensions differ from the box is drawn aspect-fit inside it (STEP-0717).
     ///
     /// # Errors
     ///
     /// Returns [`UiBackendError::UnknownHandle`] for an unknown handle,
     /// [`UiBackendError::WrongParentKind`] when the node is not an image
-    /// preview and [`UiBackendError::Limit`] when the payload exceeds the
-    /// declared size budget or does not match the declared dimensions.
+    /// preview, [`UiBackendError::Limit`] when the payload exceeds the declared
+    /// size budget or the dimensions overflow, and
+    /// [`UiBackendError::InvalidArgument`] when the byte length does not match
+    /// `width * height * 4`.
     pub fn set_image(
         &mut self,
         handle: u64,
@@ -313,9 +362,12 @@ impl UiTree {
             .ok_or(UiBackendError::Limit {
                 which: "image-dimensions",
             })?;
-        // An empty payload declares the preview size without any content yet;
-        // a non-empty payload must match the declared dimensions exactly.
-        if !pixels.is_empty() && expected != pixels.len() as u64 {
+        // A payload is the decoded bitmap: its byte length must equal the
+        // declared pixel dimensions exactly. The empty-payload form no longer
+        // doubles as a box declaration — that is `set_image_box`'s job — so a
+        // zero-length payload with a non-degenerate size is a typed refusal,
+        // never a silent truncation or an empty preview.
+        if expected != pixels.len() as u64 {
             return Err(UiBackendError::InvalidArgument {
                 which: "image-payload",
             });

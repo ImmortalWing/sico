@@ -29,8 +29,21 @@
 //! renderer version; this re-freeze is deliberate and owner-authorized, and
 //! the reference PNGs under `D:/SorftWare/Sico Prism/reference/` are the
 //! reviewed visual evidence (STEP-0716).
+//!
+//! # Re-frozen for the image-preview engine (2026-12-14, STEP-0717)
+//!
+//! The `controls` scene alone carries an image preview, so it is the only
+//! digest that moves here: the preview is now clipped to the 6px panel radius
+//! (`PANEL_RADIUS`) with a rounded 1px border instead of square corners, and
+//! the payload is drawn aspect-fit with linear interpolation. `empty`, `text`
+//! and `row` render no preview and are byte-identical to the STEP-0716 freeze.
+//! The new `controls` value was produced by `examples/frame_digest.rs` on the
+//! evidence host and verified identical across two separate processes.
 
-use sico_ui_renderer_d2d::{D2dUiBackend, UiBackendError};
+#![allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+
+use sico_ui_renderer_d2d::layout::compute;
+use sico_ui_renderer_d2d::{D2dUiBackend, Frame, UiBackendError};
 
 /// The frozen digests of the corpus, in corpus order.
 const CORPUS: [(&str, u32, u32, &str); 4] = [
@@ -50,7 +63,7 @@ const CORPUS: [(&str, u32, u32, &str); 4] = [
         "controls",
         360,
         280,
-        "2794ab5632f37d676d2c76fd7d51cbcf372ed609f7cc85a406605255e2bfef52",
+        "e511d36e9762793db4a2b984e7bd01cc35d52a3ee539c054624517467c1ce9fe",
     ),
     (
         "row",
@@ -201,6 +214,18 @@ fn typed_refusals_fail_closed() {
             which: "image-payload"
         }
     );
+    // A truncated buffer is refused just as firmly (no silent padding).
+    assert_eq!(
+        backend.draw_image(image, 4, 4, &[0u8; 0]).unwrap_err(),
+        UiBackendError::InvalidArgument {
+            which: "image-payload"
+        }
+    );
+    // A non-image-preview handle is refused.
+    assert_eq!(
+        backend.draw_image(button, 4, 4, &[0u8; 64]).unwrap_err(),
+        UiBackendError::WrongParentKind
+    );
 }
 
 #[test]
@@ -209,5 +234,117 @@ fn a_frame_without_a_window_is_refused() {
     assert_eq!(
         backend.render_frame().unwrap_err(),
         UiBackendError::NoWindow
+    );
+}
+
+/// The `IMAGE_PLACEHOLDER` fill (`#ECEBE6`) as premultiplied BGRA8.
+const PLACEHOLDER_PIXEL: [u8; 4] = [0xE6, 0xEB, 0xEC, 0xFF];
+/// The `BACKGROUND` fill (`#F5F4F0`) as premultiplied BGRA8.
+const BACKGROUND_PIXEL: [u8; 4] = [0xF0, 0xF4, 0xF5, 0xFF];
+
+/// Reads one premultiplied BGRA8 pixel of a frame.
+fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
+    let offset = ((y * frame.width() + x) * 4) as usize;
+    let bytes = &frame.pixels()[offset..offset + 4];
+    [bytes[0], bytes[1], bytes[2], bytes[3]]
+}
+
+/// The laid-out box of one node, resolved from the same deterministic layout
+/// the renderer draws (so the probe never depends on a hard-coded position).
+fn box_of(backend: &D2dUiBackend, handle: u64, width: u32, height: u32) -> PreviewBox {
+    let tree = backend.tree_snapshot().expect("tree snapshot");
+    let layout = compute(&tree, width, height).expect("layout");
+    let rect = layout.rect(handle).expect("node rect");
+    PreviewBox {
+        x: rect.x as u32,
+        y: rect.y as u32,
+        width: rect.width as u32,
+        height: rect.height as u32,
+    }
+}
+
+/// One probe rectangle in 96-DPI logical pixels.
+#[derive(Clone, Copy, Debug)]
+struct PreviewBox {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+/// A payload whose dimensions differ from the declared preview box must be
+/// drawn aspect-fit and centred inside the box, never stretched, and the
+/// letterbox bands show the placeholder surface (STEP-0717, DESIGN.md §6.5).
+#[test]
+fn image_payload_is_aspect_fit_and_never_stretched() {
+    if !cfg!(windows) {
+        eprintln!("skipped: the native renderer is a Windows implementation");
+        return;
+    }
+    let backend = D2dUiBackend::new().expect("backend");
+    let root = backend.window("AspectFit", 320, 160).expect("window");
+    let column = backend.column(root).expect("column");
+    // The declared box is 32x24; the payload is 8x2 (4:1 wide), so the image
+    // fills the box width and letterboxes 8px top and bottom.
+    let image = backend.image_preview(column, 32, 24).expect("image");
+    let mut payload = Vec::with_capacity(8 * 2 * 4);
+    for _ in 0..(8 * 2) {
+        payload.extend_from_slice(&[0x00, 0x00, 0xFF, 0xFF]);
+    }
+    backend.draw_image(image, 8, 2, &payload).expect("draw");
+    let frame = backend.render_frame().expect("frame");
+    let preview = box_of(&backend, image, 320, 160);
+    // The payload must not have rewritten the declared box.
+    assert_eq!(preview.width, 32, "the box width must stay declared");
+    assert_eq!(preview.height, 24, "the box height must stay declared");
+
+    let center_x = preview.x + preview.width / 2;
+    assert_eq!(
+        pixel(&frame, center_x, preview.y + 4),
+        PLACEHOLDER_PIXEL,
+        "the top letterbox band shows the placeholder surface"
+    );
+    assert_eq!(
+        pixel(&frame, center_x, preview.y + 20),
+        PLACEHOLDER_PIXEL,
+        "the bottom letterbox band shows the placeholder surface"
+    );
+    assert_eq!(
+        pixel(&frame, center_x, preview.y + 12),
+        [0x00, 0x00, 0xFF, 0xFF],
+        "the payload is drawn at its aspect-fit centre"
+    );
+    // The window padding is untouched background, not a stretched payload.
+    assert_eq!(pixel(&frame, 8, 8), BACKGROUND_PIXEL);
+}
+
+/// An image preview that has received no payload draws the placeholder glyph and
+/// the frozen caption `选择图片后在此预览` instead of a flat surface
+/// (STEP-0717, DESIGN.md §6.5).
+#[test]
+fn empty_image_preview_draws_glyph_and_caption() {
+    if !cfg!(windows) {
+        eprintln!("skipped: the native renderer is a Windows implementation");
+        return;
+    }
+    let backend = D2dUiBackend::new().expect("backend");
+    let root = backend.window("EmptyPreview", 320, 200).expect("window");
+    let column = backend.column(root).expect("column");
+    let image = backend.image_preview(column, 160, 120).expect("image");
+    let frame = backend.render_frame().expect("frame");
+    let preview = box_of(&backend, image, 320, 200);
+    // Interior pixels that differ from the placeholder fill: the glyph and the
+    // caption must make the empty state more than a flat surface.
+    let mut differing = 0usize;
+    for y in (preview.y + 8)..(preview.y + preview.height - 8) {
+        for x in (preview.x + 8)..(preview.x + preview.width - 8) {
+            if pixel(&frame, x, y) != PLACEHOLDER_PIXEL {
+                differing += 1;
+            }
+        }
+    }
+    assert!(
+        differing > 50,
+        "the empty state must draw the placeholder glyph and the caption, got {differing} differing interior pixels"
     );
 }
