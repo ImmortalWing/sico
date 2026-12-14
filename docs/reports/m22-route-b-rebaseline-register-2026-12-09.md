@@ -24,16 +24,25 @@
 
 | 文件 | pin | 卡点 |
 |---|---|---|
-| `compiler.sico` | `ERR:E-SH-IR-CALL-TARGET` | `construct_user_call_parts`（parser.sico:14158）：限定模块调用 `use X.f` + `X.f(...)` 未被 `function_declaration_index` 解析 = **G1 跨模块缺口** |
-| `codegen.sico` | `ERR:E-SH-IR-RANGE` | `general_while_function_ir` 的 `return_expression_start` 守卫（parser.sico:24893），预存缺陷（STEP-0710 §6；被 char_at `CALL-TYPE` 掩盖至 STEP-0710 才暴露） |
+| `compiler.sico` | `ERR:E-SH-IR-CALL-TARGET` | `construct_user_call_parts`（parser.sico:14721）：限定模块调用 `use X.f` + `X.f(...)` 未被 `function_declaration_index` 解析 = **G1 跨模块缺口** |
+| `codegen.sico` | `ERR:E-SH-IR-RANGE` | `general_while_function_ir` 的 `return_expression_start` 守卫（函数定义 parser.sico:23640；`set gcursor = gws_line_end_offset` :23844；`RANGE` 返回 :24899），预存缺陷（STEP-0710 §6；被 char_at `CALL-TYPE` 掩盖至 STEP-0710 才暴露） |
 | `compiler_parser.sico` | `ERR:E-SH-IR-EXPRESSION` | `lossless_tokens`（compiler_parser.sico:5-8） |
 | `compiler_semantics.sico` | `ERR:E-SH-IR-CALL-TARGET` | `count_byte`（compiler_semantics.sico:195-206） |
 | `checker.sico` | `ERR:E-SH-IR-CALL-TARGET` | `main`（checker.sico:28-42） |
 | `parser_driver.sico` | `ERR:E-SH-IR-GWPACK-OTHER` | `main`（parser_driver.sico:33-49） |
 
+> 行号与体积复核命令（2026-12-14，当前 dev 树，`git grep -n` / `wc -c`）：
+> - `git grep -n '^function construct_user_call_parts' -- selfhost/parser.sico` → `:14721`（先前登记 :14158 已过时）
+> - `git grep -n '^function general_while_function_ir' -- selfhost/parser.sico` → `:23640`
+> - `git grep -n '^      set gcursor = gws_line_end_offset' -- selfhost/parser.sico` → `:23844`
+> - `git grep -n 'return "ERR:E-SH-IR-RANGE"' -- selfhost/parser.sico` → 该守卫的 `RANGE` 返回在 `:24899`（先前登记 :24893 已过时，文件增大 +6 行）
+> - `wc -c selfhost/parser.sico` → **1,588,349 B**；`wc -c selfhost/formatter.sico` → **22,885 B**
+> - `py tools/census-m22-match-sites.py --check` → `LEDGER_CURRENT sites=546 groups=136`（§2.4 的 546 站/136 组与现树一致）
+> - 注：本登记为 2026-12-09 收敛快照；[STEP-0712](./../steps/STEP-0712-m22-w5-gw-find-code-text-backslash-parity.md)（已合并）随后把整文件 `codegen.sico` pin 从 `ERR:E-SH-IR-RANGE` 前移到 `ERR:E-SH-IR-EXPRESSION`，故本表 `RANGE` 行为历史快照值，当前前沿以 STEP-0712 为准。
+
 ### 2.3 前沿与缺口判读
 
-- **当前前沿**：`general_while_function_ir` 的 `return_expression_start` 守卫（`RANGE`），为**预存缺陷**，非 STEP-0710 引入（错误类型稳定、源码长度脆弱：整文件长度改变会移动其精确行号）。
+- **当前前沿（2026-12-09 快照）**：`general_while_function_ir` 的 `return_expression_start` 守卫（`RANGE`），为**预存缺陷**，非 STEP-0710 引入（错误类型稳定、源码长度脆弱：整文件长度改变会移动其精确行号）。**STEP-0712（2026-12-14，已合并）已闭合该 `RANGE`**（根因 = `gw_find_code_text` 对结尾双反斜杠字面量不闭合），整文件 `codegen.sico` pin 前移到 `ERR:E-SH-IR-EXPRESSION`；本登记 §2.2 的 `RANGE` 行与 §5 的 3/9 计数为 2026-12-09 收敛值，行号已按当前 dev 树重实测（见 §2.2 复核命令）。
 - **G1 跨模块**：**未做**。`compiler.sico`/`checker.sico`/`compiler_parser.sico`/`compiler_semantics.sico` 等程序文件的自编译依赖跨模块解析（`use X.f` + `X.f(...)`），逐函数加宽**不能**闭合 W5。STEP-0709 设计分析已备：拍平到单 `Module`，与 Rust oracle `lower_core_modules` 一致，codegen 零改动、缺口在 `scalar_ir`+驱动。
 - **W5 逐函数加宽判定**：必要不充分，与两个硬顶相悖（见 §2.4），且 owner 已判 M22 NO-GO ⇒ **不再追门**。
 
