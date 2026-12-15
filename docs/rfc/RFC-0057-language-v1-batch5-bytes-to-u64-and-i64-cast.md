@@ -1,11 +1,12 @@
 # RFC-0057: Language v1 batch 5 — `bytes`→`U64` read + `I64`→`U64` cast
 
-> - status: accepted（owner 2026-11-19「接受」）
+> - status: withdrawn（owner 2026-11-20 裁决「3」：回退）
 > - date: 2026-11-19
 > - authors: autonomous-agent
 > - target language/platform version: draft
 > - supersedes: -
-> - superseded-by: -
+> - superseded-by: -（owner 2026-11-20 撤回，无替代 RFC）
+> - withdrawn: 2026-11-20（owner 裁决「3」：回退；唯一消费者 GUI 转换器已随 gate 5 重定划为外部项目 `案例项目/gui-converter/` PRJ-0001、不再需要该 intrinsic；实现已回退——5 个 oracle crate 复原 HEAD、RFC-0057 测试文件删除；gate 5 GO 证据不依赖本 RFC）
 
 ## Summary
 

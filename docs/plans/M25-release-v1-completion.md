@@ -68,6 +68,11 @@ AGENT_GOAL §13. A completed audit is not itself either GO verdict:
    byte-identical; bundle installs and runs on a clean Windows host;
    upgrade/uninstall drill signed and recorded. The external GUI format
    converter is not part of this gate.
+
+   **2026-12-15 方向闭合**：「native UI library mechanism」门 3 指 **G1–G6 机制面**
+   （STEP-0706 O3 裁决）；交互/无障碍/控件残余（roles、focus、disabled、`select` 事件、
+   真双击桌面证据）属 **M28 U1/U2**，不属 M25 门 3。v1.0 release notes 须显式写出
+   `select` 在 v1.0 不产生。
 4. Platform matrix honest: declared platforms carry native or
    browser evidence; everything else is contract-verified or deferred
    with the gate named — no label laundering.
