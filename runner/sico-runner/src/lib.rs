@@ -3752,48 +3752,109 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
         |mut store: wasmtime::StoreContextMut<'_, RunState>,
          (input, output): (Resource<HostInputStream>, Resource<HostOutputStream>)|
          -> Result<(Result<u64, HostStreamError>,), wasmtime::Error> {
-            if store
-                .data()
-                .table
-                .get(&input)
-                .map_or(true, |stream| stream.terminal)
-                || store
-                    .data()
-                    .table
-                    .get(&output)
-                    .map_or(true, |stream| stream.terminal)
-            {
-                return Ok((Err(HostStreamError::Closed),));
-            }
-            let stderr_channel = store.data().table.get(&output).unwrap().stderr;
-            top_up_stream_budgets(&mut store);
-            let mut total = 0_u64;
-            let outcome = loop {
-                let cancel = store.data().cancel.clone();
-                let chunk = match store.data().io.read_stdin(MAX_STREAM_READ, &cancel) {
-                    Ok(chunk) => chunk,
-                    Err(error) => break Err(error),
-                };
-                if chunk.is_empty() {
-                    break Ok(total);
-                }
-                let moved = chunk.len() as u64;
-                if let Err(error) = store.data().io.write_output(stderr_channel, chunk, &cancel) {
-                    break Err(error);
-                }
-                total = total.saturating_add(moved);
-                // Keep each call's transport bounded even for huge streams.
-                let _ = store.set_fuel(STREAM_FUEL_PER_CALL);
-                store.set_hostcall_fuel(STREAM_HOSTCALL_FUEL_PER_CALL);
-            };
-            if outcome.is_err() {
-                store.data_mut().table.get_mut(&input)?.terminal = true;
-                store.data_mut().table.get_mut(&output)?.terminal = true;
-            }
-            Ok((provider_result(outcome, "sico.streams")?,))
+            pump_streams(&mut store, input, output)
         },
     )?;
     Ok(())
+}
+
+/// RFC-0060 `streams.pump` body: move `input` to `output` until EOF, returning
+/// the total bytes moved. The dispatch is PER HANDLE — a file-backed (fs-dir
+/// `open-read`/`open-write`) handle moves FILE bytes through the bounded
+/// chunkers, while a stdio handle keeps the existing process-stdin/stdout
+/// path — so a mixed pump (`open-read` -> stdout, stdin -> `open-write`) still
+/// moves the right bytes. Extracted from the `link_streams` closure so the
+/// dispatch is directly testable; stdio behaviour is unchanged.
+pub(crate) fn pump_streams(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    input: Resource<HostInputStream>,
+    output: Resource<HostOutputStream>,
+) -> Result<(Result<u64, HostStreamError>,), wasmtime::Error> {
+    if store
+        .data()
+        .table
+        .get(&input)
+        .map_or(true, |stream| stream.terminal)
+        || store
+            .data()
+            .table
+            .get(&output)
+            .map_or(true, |stream| stream.terminal)
+    {
+        return Ok((Err(HostStreamError::Closed),));
+    }
+    let (input_file_backed, output_file_backed) = match (
+        store.data().table.get(&input),
+        store.data().table.get(&output),
+    ) {
+        (Ok(input), Ok(output)) => (input.file.is_some(), output.file.is_some()),
+        _ => return Ok((Err(HostStreamError::Closed),)),
+    };
+    let stderr_channel = store.data().table.get(&output).unwrap().stderr;
+    top_up_stream_budgets(store);
+    let mut total = 0_u64;
+    let outcome = loop {
+        let cancel = store.data().cancel.clone();
+        let chunk = if input_file_backed {
+            let stream = store.data_mut().table.get_mut(&input)?;
+            let chunk = match stream.file.as_mut() {
+                Some(file) => crate::fs_host::read_file_chunk(file, MAX_STREAM_READ, &cancel),
+                None => return Ok((Err(HostStreamError::Closed),)),
+            };
+            match chunk {
+                Ok(bytes) if bytes.is_empty() => {
+                    stream.terminal = true; // EOF is an empty read, never an error
+                    break Ok(total);
+                }
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    stream.terminal = true;
+                    break Err(match error {
+                        crate::grants::DirError::Cancelled => HostStreamError::Cancelled,
+                        crate::grants::DirError::ResourceLimit => HostStreamError::ResourceLimit,
+                        _ => HostStreamError::Io,
+                    });
+                }
+            }
+        } else {
+            match store.data().io.read_stdin(MAX_STREAM_READ, &cancel) {
+                Ok(bytes) => {
+                    if bytes.is_empty() {
+                        break Ok(total);
+                    }
+                    bytes
+                }
+                Err(error) => break Err(error),
+            }
+        };
+        let moved = chunk.len() as u64;
+        let write_outcome = if output_file_backed {
+            let stream = store.data_mut().table.get_mut(&output)?;
+            match stream.file.as_mut() {
+                Some(file) => crate::fs_host::write_file_chunk(file, &chunk, &cancel),
+                None => return Ok((Err(HostStreamError::Closed),)),
+            }
+            .map_err(|error| match error {
+                crate::grants::DirError::Cancelled => HostStreamError::Cancelled,
+                crate::grants::DirError::ResourceLimit => HostStreamError::ResourceLimit,
+                _ => HostStreamError::Io,
+            })
+        } else {
+            store.data().io.write_output(stderr_channel, chunk, &cancel)
+        };
+        if let Err(error) = write_outcome {
+            break Err(error);
+        }
+        total = total.saturating_add(moved);
+        // Keep each call's transport bounded even for huge streams.
+        let _ = store.set_fuel(STREAM_FUEL_PER_CALL);
+        store.set_hostcall_fuel(STREAM_HOSTCALL_FUEL_PER_CALL);
+    };
+    if outcome.is_err() {
+        store.data_mut().table.get_mut(&input)?.terminal = true;
+        store.data_mut().table.get_mut(&output)?.terminal = true;
+    }
+    Ok((provider_result(outcome, "sico.streams")?,))
 }
 
 fn provider_result<T>(
@@ -3997,6 +4058,7 @@ mod tests {
     use super::*;
     use std::future::Future;
     use std::task::{Context, Poll, Wake, Waker};
+    use wasmtime::AsContextMut;
 
     struct SecretRedactor;
 
@@ -4603,5 +4665,242 @@ mod tests {
             cache.len(),
             "cache must never hold duplicate digests"
         );
+    }
+
+    /// Byte log of what the pump pushed to process stdout: `(stderr, bytes)`.
+    type WrittenLog = Arc<Mutex<Vec<(bool, Vec<u8>)>>>;
+
+    /// Deterministic mock transport behind the RFC-0030 `StreamTransport` seam:
+    /// it counts how often the pump consulted process stdin and records the
+    /// bytes it pushed to process stdout, so a test can prove which side of the
+    /// per-handle dispatch the pump took.
+    struct MockStreamTransport {
+        stdin: Mutex<Vec<u8>>,
+        stdin_reads: Arc<Mutex<usize>>,
+        written: WrittenLog,
+    }
+
+    impl MockStreamTransport {
+        fn new(stdin: &[u8]) -> (Self, Arc<Mutex<usize>>, WrittenLog) {
+            let stdin_reads = Arc::new(Mutex::new(0_usize));
+            let written = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    stdin: Mutex::new(stdin.to_vec()),
+                    stdin_reads: Arc::clone(&stdin_reads),
+                    written: Arc::clone(&written),
+                },
+                stdin_reads,
+                written,
+            )
+        }
+    }
+
+    impl StreamTransport for MockStreamTransport {
+        fn read_stdin(&self, max: u64, cancel: &CancelToken) -> Result<Vec<u8>, HostStreamError> {
+            if cancel.is_cancelled() {
+                return Err(HostStreamError::Cancelled);
+            }
+            *self.stdin_reads.lock().unwrap() += 1;
+            let mut remaining = self.stdin.lock().unwrap();
+            let take = usize::try_from(max)
+                .unwrap_or(usize::MAX)
+                .min(remaining.len());
+            Ok(remaining.drain(..take).collect())
+        }
+
+        fn write_output(
+            &self,
+            stderr: bool,
+            bytes: Vec<u8>,
+            cancel: &CancelToken,
+        ) -> Result<(), HostStreamError> {
+            if cancel.is_cancelled() {
+                return Err(HostStreamError::Cancelled);
+            }
+            self.written.lock().unwrap().push((stderr, bytes));
+            Ok(())
+        }
+
+        fn flush_output(&self, _stderr: bool, _cancel: &CancelToken) -> Result<(), HostStreamError> {
+            Ok(())
+        }
+
+        fn try_flush_output(&self, _stderr: bool) {}
+    }
+
+    /// Isolated per-test directory under the system temp root; removed when the
+    /// handle drops so the pump tests leave no fixture behind.
+    struct PumpTempDir(std::path::PathBuf);
+
+    impl PumpTempDir {
+        fn new(tag: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "sico-m24-pump-{tag}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for PumpTempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// One `streams.pump` Store wired to a mock transport, with a file-backed
+    /// `input-stream`/`output-stream` pair pushed onto its resource table —
+    /// the same payloads RFC-0060 `fs-dir` `open-read`/`open-write` install.
+    fn pump_fixture(
+        transport: MockStreamTransport,
+        input_file: Option<std::fs::File>,
+        output_file: Option<std::fs::File>,
+    ) -> (
+        Store<RunState>,
+        Resource<HostInputStream>,
+        Resource<HostOutputStream>,
+    ) {
+        let mut config = Config::new();
+        config.consume_fuel(true);
+        let engine = Engine::new(&config).unwrap();
+        let mut store = Store::new(
+            &engine,
+            RunState {
+                memory_ceiling: RunnerLimits::default().memory_bytes,
+                denied: false,
+                table: ResourceTable::new(),
+                streams_live: 0,
+                http_abandoned: false,
+                cancel: CancelToken::new(),
+                io: Box::new(transport),
+                http2: crate::http2::Http2State::new(&HttpPolicy::default()),
+                ui: crate::ui::UiHost::default().state(),
+                picker: crate::picker::PickerHost::default().state(),
+                scheduler: SchedulerCore::new(RunIdentity {
+                    run_id: "pump-dispatch".to_owned(),
+                    generation_id: 1,
+                }),
+                package_instances: Vec::new(),
+                package_instances_capacity: 0,
+            },
+        );
+        store.set_fuel(10_000_000).unwrap();
+        let input = store
+            .data_mut()
+            .table
+            .push(HostInputStream {
+                terminal: false,
+                file: input_file,
+            })
+            .unwrap();
+        store.data_mut().streams_live += 1;
+        let output = store
+            .data_mut()
+            .table
+            .push(HostOutputStream {
+                stderr: false,
+                terminal: false,
+                file: output_file,
+            })
+            .unwrap();
+        store.data_mut().streams_live += 1;
+        (store, input, output)
+    }
+
+    /// A file-backed input and output handle move the FILE bytes to the output
+    /// file, byte for byte, and never touch process stdin — the P2-1 defect
+    /// moved stdin bytes instead and claimed the wrong `total`.
+    #[test]
+    fn pump_moves_file_bytes_to_the_output_file_and_never_reads_stdin() {
+        let dir = PumpTempDir::new("file-to-file");
+        let source = dir.0.join("in.log");
+        std::fs::write(&source, b"payload data").unwrap();
+        let target = dir.0.join("out.bin");
+        std::fs::write(&target, b"").unwrap();
+
+        let (transport, stdin_reads, written) = MockStreamTransport::new(b"stdin is not the input");
+        let (mut store, input, output) = pump_fixture(
+            transport,
+            Some(std::fs::File::open(&source).unwrap()),
+            Some(std::fs::File::create(&target).unwrap()),
+        );
+        let input_rep = input.rep();
+
+        let (outcome,) = pump_streams(&mut store.as_context_mut(), input, output).unwrap();
+        assert_eq!(outcome.unwrap(), b"payload data".len() as u64);
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            b"payload data",
+            "the output file must hold exactly the input file's bytes"
+        );
+        assert!(
+            store
+                .data()
+                .table
+                .get(&Resource::<HostInputStream>::new_own(input_rep))
+                .unwrap()
+                .terminal,
+            "EOF on a file handle is an empty read and closes the input"
+        );
+        assert_eq!(*stdin_reads.lock().unwrap(), 0, "stdin was consulted");
+        assert!(
+            written.lock().unwrap().is_empty(),
+            "file bytes must not leak onto process stdout"
+        );
+    }
+
+    /// A file-backed input feeding a stdio output handle still moves the file
+    /// bytes, and the bytes reach the output transport rather than stdin.
+    #[test]
+    fn pump_moves_file_bytes_to_the_output_transport() {
+        let dir = PumpTempDir::new("file-to-stdout");
+        let source = dir.0.join("in.log");
+        std::fs::write(&source, b"hello pump").unwrap();
+
+        let (transport, stdin_reads, written) = MockStreamTransport::new(b"stdin is not the input");
+        let (mut store, input, output) = pump_fixture(
+            transport,
+            Some(std::fs::File::open(&source).unwrap()),
+            None,
+        );
+
+        let (outcome,) = pump_streams(&mut store.as_context_mut(), input, output).unwrap();
+        assert_eq!(outcome.unwrap(), b"hello pump".len() as u64);
+        assert_eq!(*written.lock().unwrap(), vec![(false, b"hello pump".to_vec())]);
+        assert_eq!(*stdin_reads.lock().unwrap(), 0, "stdin was consulted");
+    }
+
+    /// A stdio input feeding a file-backed output handle writes the stdin bytes
+    /// into the file: the defect left the (truncated) output file empty while
+    /// returning `Ok(total)`, so the file content is the direct counterexample.
+    #[test]
+    fn pump_moves_stdin_bytes_into_the_output_file() {
+        let dir = PumpTempDir::new("stdin-to-file");
+        let target = dir.0.join("out.bin");
+        std::fs::write(&target, b"").unwrap();
+
+        let (transport, stdin_reads, written) = MockStreamTransport::new(b"from stdin");
+        let (mut store, input, output) = pump_fixture(
+            transport,
+            None,
+            Some(std::fs::File::create(&target).unwrap()),
+        );
+
+        let (outcome,) = pump_streams(&mut store.as_context_mut(), input, output).unwrap();
+        assert_eq!(outcome.unwrap(), b"from stdin".len() as u64);
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            b"from stdin",
+            "the output file must hold the stdin bytes, not stay truncated and empty"
+        );
+        assert!(
+            written.lock().unwrap().is_empty(),
+            "stdin bytes must not also reach process stdout"
+        );
+        // The pump drains until EOF: the content read plus the empty read.
+        assert_eq!(*stdin_reads.lock().unwrap(), 2);
     }
 }
