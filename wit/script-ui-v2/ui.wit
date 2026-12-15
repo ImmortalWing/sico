@@ -27,13 +27,17 @@
 // v1 subset run unchanged.
 //
 // Versioning note (owner ratification pending):
-//   - RFC-0064 is the **non-breaking** slice: an optional `wait-event` and the
-//     host-owned dropdown popup that delivers the already-declared `select`.
+//   - RFC-0064 is the **non-breaking** slice: an optional `wait-event` — which
+//     lands in `ui@1.1`, additive on the frozen `1.0.0` surface and consistent
+//     with the reserved minor — and the host-owned dropdown popup that delivers
+//     the already-declared `select`.
 //     No discriminant, payload or signature changes; the A1 narrowing of
 //     RFC-0052 Amendment A3 (select declared-but-unproduced) is lifted for the
 //     interactive path.
 //   - RFC-0065 is the **extended** slice: `ui@1.1` additive roles/focus/
 //     disabled and the `ui@2` widget primitives.
+//
+// The draft `ui@2.0.0` interface declares **29 functions** (13 v1 + 16 appended).
 //
 // Guest-visible errors stay typed only (the host never leaks window, path or
 // diagnostic text across the boundary). The UI capability is default-deny and
@@ -45,7 +49,7 @@ package sico:script@2.0.0;
 interface ui {
   /// RFC-0052 §3 typed refusal set (declaration order is the wire discriminant
   /// order; append-only). The first six are the v1 discriminants, unchanged.
-  /// `limit` covers node-count/tree-depth/queue budgets (limit+1 refused
+  /// `limit` covers node-count/tree-depth budgets (limit+1 refused
   /// before allocation, never truncation); the runner also folds renderer
   /// backend limit/range errors onto it (`text-bytes`, `option-count`,
   /// `InvalidArgument`/range — `runner/sico-runner/src/ui.rs:261,264`), so v1
@@ -58,6 +62,10 @@ interface ui {
     wrong-parent-kind,
     limit,
     no-window,
+    /// Declared-but-unproduced (RFC-0052 Amendment A2 §1.2 (C-B), line 87):
+    /// no code constructs `UiError::EventOverflow`; `poll-event` has no error
+    /// channel, and `ShellState::push` sets a bool flag only
+    /// (`crates/sico-ui-renderer-d2d/src/shell/win.rs:98-135`).
     event-overflow,
     authority-denied,
     // --- ui@2 additions (RFC-0065 §S5; wire order 6..10, append-only) ---
@@ -215,13 +223,26 @@ interface ui {
   /// Select the active page of a `tabs` handle. Refuses `index >= children`
   /// with `out-of-range`. Emits `tab-change(index)`.
   set-active-tab: func(handle: ui-handle, index: u64) -> result<bool, ui-error>;
+  /// Set the model state of a `checkbox`/`toggle` (`checked`). Refuses
+  /// `unknown-handle` and `wrong-parent-kind` (a kind that is not
+  /// `checkbox`/`toggle`); produces no event (the `toggle` event is
+  /// user-driven, RFC-0065 §S4).
+  set-checked: func(handle: ui-handle, checked: bool) -> result<bool, ui-error>;
+  /// Set the model state of a `slider` (`value`). Refuses `unknown-handle`,
+  /// `wrong-parent-kind` (a kind that is not `slider`), and a value outside
+  /// the slider's declared `[min, max]` with `out-of-range` (never clamped).
+  set-value: func(handle: ui-handle, value: s64) -> result<bool, ui-error>;
+  /// Set the `scroll_offset` of a `scroll` viewport. Refuses `unknown-handle`,
+  /// `wrong-parent-kind` (a kind that is not `scroll`), and an offset beyond
+  /// the content extent with `out-of-range` (never clamped).
+  set-scroll-offset: func(handle: ui-handle, x: u64, y: u64) -> result<bool, ui-error>;
 
-  // sico:script/ui@1 additions (RFC-0064 §S1)
+  // sico:script/ui@1.1 additions (RFC-0064 §S1)
   /// Blocks until at least one event is pending or `timeout-ms` elapses;
   /// returns the next event or `none` on timeout. Never busy-spins (the host
   /// waits on the window message queue). `timeout-ms = 0` performs exactly
   /// one non-blocking pump, identical to `poll-event`. Returns `none`
   /// immediately when the UI capability is not granted (default-deny). This
-  /// is an additive, non-breaking extension of `sico:script/ui@1`.
+  /// is an additive, non-breaking extension of `sico:script/ui@1.1`.
   wait-event: func(timeout-ms: u64) -> option<ui-event>;
 }

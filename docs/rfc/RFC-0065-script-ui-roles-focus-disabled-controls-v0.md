@@ -6,7 +6,7 @@
 > - amends: [`RFC-0052`](./RFC-0052-native-ui-source-binding-v0.md) §2/§3 (surface form, event vocabulary, typed refusal set), [`RFC-0052 Amendment A1`](./RFC-0052-amendment-A1-host-provider-ui-surface.md) (host-provider home)
 > - extends: [`RFC-0064`](./RFC-0064-script-ui-event-wait-and-dropdown-v0.md) (the `wait-event` extension and the host-owned dropdown popup this surface builds on)
 > - pairs: [`ADR-0022`](../adr/ADR-0022-interactive-window-presentation-motion-engine-v0.md) (presentation-layer overlay: hover/pressed/focus, reduced-motion degradation), [`ADR-0020`](../adr/ADR-0020-prism-v1-token-set.md) (Prism v1 tokens: `color.accent`/`accent-border`/`surface`/`control-border`, `border.focus`, `radius.panel`)
-> - target: `sico:script/ui@1.1.0` (roles, focus, disabled — additive) → `sico:script/ui@2.0.0` (extended widget primitives)
+> - target: `sico:script/ui@1.1.0` (roles, focus, disabled, `wait-event` — additive) → `sico:script/ui@2.0.0` (extended widget primitives)
 > - evidence basis: executable evidence only; every `file:line` anchor was re-verified against the worktree at commit `25b16a0` (re-anchored 2026-12-15) and will drift under concurrent agent edit — the **symbol names** (`UiNode`, `accepts_children`, `NodeKind`, `layout.rs`, `tokens.rs`) are the stable identity, and an implementer MUST re-anchor before relying on a line number (RFC-0052 A3 §citation caveat)
 
 ## Summary
@@ -101,6 +101,8 @@ All are additive constructors; all accept children only where a container semant
 | `scroll` | `scroll(parent, width, height)` | `scroll_offset` | — (scrollbar wheel) | clips children to viewport; hit-test coordinate translation; `out-of-range` on offset beyond extent |
 | `tabs` | `tabs(parent)` | `active_tab: u64` (default 0) | `tab-change(index)` | structured multi-view container; `set-active-tab(handle, index)` |
 
+**Model-state writers (ui@2, append-only).** Each declared model field has a settable writer that refuses `unknown-handle`/`wrong-parent-kind` on an invalid or non-matching handle and `out-of-range` on a value outside the declared domain (never clamped): `set-checked(handle, checked)` for `checkbox`/`toggle`; `set-value(handle, value)` for `slider` (declared `[min, max]`); `set-scroll-offset(handle, x, y)` for `scroll` (content extent). The `toggle` event stays user-driven — `set-checked` produces no event.
+
 - **`text-input`.** The content bound is the **renderer** `MAX_TEXT_BYTES = 64 * 1024` (65536) at `crates/sico-ui-renderer-d2d/src/tree.rs:19` — the same bound already governing `set-text` content (`tree.rs:241`) and dropdown option bytes (`tree.rs:268`), asserted `limit+1`-refused in `crates/sico-ui-renderer-d2d/tests/frame_corpus.rs:206`. Keystroke content exceeding it → typed `text-too-long` at `limit+1`, refused before allocation, never truncated. `text-change(text)` fires on a commit-worthy edit; `text-submit(text)` on Enter. Placeholder is rendered only when `text` is empty.
   - **`text-too-long` is scoped to the new `text-input` kind; v1 `set-text` is unchanged.** `set-text` is reused for `text-input`, so the outcome is node-kind dependent and is stated explicitly rather than left to inference:
     - `set-text` on a **`text-input`** node over the bound → `text-too-long` (a **new**, append-only discriminant — RFC-0065 §S5 row).
@@ -110,7 +112,7 @@ All are additive constructors; all accept children only where a container semant
 - **`checkbox`/`toggle`.** Boolean model state `checked`; the `toggle(handle)` event fires on pointer click or Space (keyboard activation via S3). Rendered from frozen tokens (box/border/check; track/thumb), focusable and disableable.
 - **`slider`.** Bounded range `[min, max]`; constructor and `set-value` refuse a value outside the range with `out-of-range` (never clamped). Pointer drag and Left/Right arrow keys step the value within bounds; `slider-change(value)` fires on a committed step.
 - **`card`/`divider`.** Visual grouping surface and 1px separator. `card` accepts children (a grouping container, so `accepts_children` extends to it); `divider` is a leaf.
-- **`scroll`.** A bounded viewport that clips its children; wheel/scrollbar navigation and hit-test coordinate translation so a pointer resolves to the correct child after scrolling. `scroll_offset` is clamped to the content extent (typed `out-of-range` on an op that would exceed it — no silent clamp). Hit-testing translates the point by the offset before routing.
+- **`scroll`.** A bounded viewport that clips its children; wheel/scrollbar navigation and hit-test coordinate translation so a pointer resolves to the correct child after scrolling. `scroll_offset` is clamped to the content extent (typed `out-of-range` on a `set-scroll-offset` that would exceed it — no silent clamp). Hit-testing translates the point by the offset before routing.
 - **`tabs`.** A structured multi-view container: it accepts page children (each a container), the active page index is `active_tab`, `set-active-tab(handle, index)` selects a page (typed `out-of-range` if `index >= children`), and `tab-change(index)` fires when the user clicks a tab header. Only the active page renders; the inactive pages are laid out but not presented (deterministic).
 
 ### S5 — `limit+1` refusal matrix (complete)
@@ -121,7 +123,7 @@ Each row is a typed refusal, checked before any allocation or OS side effect (M2
 |---|---|
 | Op on a freed/never-created handle | `unknown-handle` |
 | Child attached to a leaf; op on a node of the wrong kind (e.g. `set-enabled` on `text`) | `wrong-parent-kind` |
-| Node count, tree depth, or event-queue budget exceeded; a renderer backend limit/range error folded by the runner (`text-bytes`, `option-count`, `InvalidArgument`/range) | `limit` |
+| Node count or tree depth exceeded; a renderer backend limit/range error folded by the runner (`text-bytes`, `option-count`, `InvalidArgument`/range) | `limit` |
 | `run`/`render` with no created window | `no-window` |
 | Event queue bound exceeded | `event-overflow` |
 | UI capability not granted (default-deny) | `authority-denied` |
@@ -131,7 +133,7 @@ Each row is a typed refusal, checked before any allocation or OS side effect (M2
 | Role value not in `{primary, secondary}` | `wrong-role` |
 | Op targeting a closed popup/overlay | `closed-overlay` |
 
-**Declared-but-unproduced / declared-defensive rows.** `closed-overlay` has **no reachable producer today**: no op in the frozen 26-function surface targets a popup/overlay (all ops take `ui-handle`/`parent`/scalars), and RFC-0064 §S2 states the popup is host presentation state with no guest op. It is kept as a **declared** refusal — the `closed-overlay` discriminant is appended to `ui-error` under the append-only rule — and is **exempt from criterion 5** until an op can target an overlay. `wrong-role` is **declared-defensive**: `button-role` takes `role: ui-role`, a closed WIT enum, so an out-of-set value is not expressible at the typed component boundary; the only in-scope producer is host-side hand-encoded binding validation that bypasses the enum-typed binding, and the row is the typed-surface backstop. Both rows follow the RFC-0052 Amendment A2 §1.2 (C-B), line 87 posture — a declared discriminant with no producer is stated explicitly rather than left implicit.
+**Declared-but-unproduced / declared-defensive rows.** `closed-overlay` and `event-overflow` have **no reachable producer today**. `closed-overlay`: no op in the frozen 29-function surface targets a popup/overlay (all ops take `ui-handle`/`parent`/scalars), and RFC-0064 §S2 states the popup is host presentation state with no guest op; it is kept as a **declared** refusal — the `closed-overlay` discriminant is appended to `ui-error` under the append-only rule — and is **exempt from criterion 5** until an op can target an overlay. `event-overflow` (a **v1** discriminant, not an append): `ShellState::push` sets a bool flag and returns nothing (`crates/sico-ui-renderer-d2d/src/shell/win.rs:98-135`), no code constructs `UiError::EventOverflow` (only the enum case at `runner/sico-runner/src/ui.rs:58` and its discriminant test at `:753`), and `poll-event` has no error channel (`wit/script-ui-v1/ui.wit:83`; the draft `poll-event` in `wit/script-ui-v2/ui.wit` likewise returns `option<ui-event>`); it is **exempt from criterion 5** until a producer exists. `wrong-role` is **declared-defensive**: `button-role` takes `role: ui-role`, a closed WIT enum, so an out-of-set value is not expressible at the typed component boundary; the only in-scope producer is host-side hand-encoded binding validation that bypasses the enum-typed binding, and the row is the typed-surface backstop. These rows follow the RFC-0052 Amendment A2 §1.2 (C-B), line 87 posture — a declared discriminant with no producer is stated explicitly rather than left implicit.
 
 The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discriminants keep their order and wire values; the five new ones (`not-enabled`, `out-of-range`, `text-too-long`, `wrong-role`, `closed-overlay`) are appended. `text-too-long` is **scoped to the new `text-input` kind** — a v1 `set-text` on a `text` node over the bound keeps the existing `limit` (corpus-pinned at `frame_corpus.rs:206`), so **no v1 refusal is re-coded**.
 
@@ -149,8 +151,10 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 
 - Role value outside the set → `wrong-role` (no silent default to secondary).
 - `set-text` with content > the renderer `MAX_TEXT_BYTES` (64*1024, `tree.rs:19`): on a `text-input` node → `text-too-long`; on a v1 `text` node → the existing `limit` (never truncated in either case).
-- Slider value outside `[min, max]` at construction or `set-value` → `out-of-range` (never clamped).
-- Tab index `>= children` → `out-of-range`; scroll offset beyond extent → `out-of-range`.
+- Slider value outside `[min, max]` at construction or via `set-value` → `out-of-range` (never clamped).
+- Tab index `>= children` via `set-active-tab` → `out-of-range`; `set-scroll-offset` beyond extent → `out-of-range`.
+- `set-checked` on a non-`checkbox`/`toggle` handle (e.g. `text`) → `wrong-parent-kind`; on an unknown handle → `unknown-handle`. `set-checked` produces no `toggle` event (the `toggle` event is user-driven).
+- `set-value` on a non-`slider` handle, or `set-scroll-offset` on a non-`scroll` handle → `wrong-parent-kind`.
 - Activation of a disabled control → `not-enabled`, and **no** `click`/`toggle`/`select` is produced.
 - `set-enabled` on a leaf (`text`) → `wrong-parent-kind`; on an unknown handle → `unknown-handle`.
 - Child under a leaf (e.g. `button`) → `wrong-parent-kind`; node count `limit+1` → `limit` (before allocation).
@@ -158,11 +162,11 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 
 ## Component/WIT mapping
 
-- **`ui@1.0.0 → ui@1.1.0` (additive):** `set-enabled`, `set-focus`, `button-role` (with the `ui-role` enum), the `focus(ui-handle)` event variant; the `enabled` model field (default `true`). No existing discriminant, payload, signature or error code changes.
-- **`ui@1.1.0 → ui@2.0.0`:** the 8 widget constructors, `set-active-tab`, the event variants `text-change(text)`/`text-submit(text)`/`toggle(handle)`/`slider-change(s64)`/`tab-change(u64)`, the model fields `checked`/`value`/`scroll_offset`/`active_tab`, and `accepts_children` extended to `card`/`scroll`/`tabs`.
+- **`ui@1.0.0 → ui@1.1.0` (additive):** `set-enabled`, `set-focus`, `button-role` (with the `ui-role` enum), `wait-event` (RFC-0064 §S1), the `focus(ui-handle)` event variant; the `enabled` model field (default `true`). No existing discriminant, payload, signature or error code changes.
+- **`ui@1.1.0 → ui@2.0.0`:** the 8 widget constructors, `set-active-tab` and the model-state writers `set-checked`/`set-value`/`set-scroll-offset`, the event variants `text-change(text)`/`text-submit(text)`/`toggle(handle)`/`slider-change(s64)`/`tab-change(u64)`, the model fields `checked`/`value`/`scroll_offset`/`active_tab` (each now guest-settable — `active_tab` via `set-active-tab`), and `accepts_children` extended to `card`/`scroll`/`tabs`. This is **13 v1 + 16 appended = 29 functions** on the draft `ui@2` surface.
 - **Append-only discipline.** Event variants and error codes are appended in declaration order (`ui.wit:25-26`); existing wire values are untouched. The `ui-event`/`ui-error` enums are pinned by the guest declaration (RFC-0056, `E2028`): a guest must extend its pinned shape to observe new variants, but the v1 shape remains a valid observation of v1 events and needs no change to keep running.
 - **Model growth.** `enabled`/`checked`/`value`/`scroll_offset`/`active_tab` are new `UiNode` fields; `accepts_children` grows. These are **new kinds and new state**, so the frame/layout corpora re-freeze in the implementation STEP is an **owner-authorized action** (ADR-0020 §3 re-freeze rule), not part of this RFC's acceptance.
-- The draft target surface is `wit/script-ui-v2/ui.wit` (`ui@2.0.0`, which also carries RFC-0064's `wait-event`); `wit/script-ui-v1/ui.wit` is untouched. The WIT file is a spec artifact, not an implementation claim.
+- The draft target surface is `wit/script-ui-v2/ui.wit` (`ui@2.0.0`, which also carries RFC-0064's `wait-event`); it declares **29 functions** (13 v1 + 16 appended: 8 widget constructors + `button-role` + `set-enabled` + `set-focus` + `wait-event` + `set-active-tab` + `set-checked` + `set-value` + `set-scroll-offset`). `wit/script-ui-v1/ui.wit` is untouched. The WIT file is a spec artifact, not an implementation claim.
 
 ## Reconciliation with RFC-0052 v0 non-goals
 
@@ -174,7 +178,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 
 - **Wire/ABI:** all additions are append-only. Existing discriminants, payloads, signatures and error codes are unchanged; no field renamed (identifiers stay English, AGENTS §7).
 - **`button(parent, label)` unchanged:** it keeps its v1 signature and remains a secondary button. A guest that used it sees no change.
-- **Existing guests run unmodified on `ui@2`:** the new constructors, ops and events are simply absent to them; the v1 surface is a strict subset of `ui@2`.
+- **Existing guests run unmodified on `ui@2`:** the new constructors, ops and events are simply absent to them; the v1 surface is a strict subset of `ui@2`. Qualifier (RFC-0052 A2 §2.1): **only a guest that match-exhaustively on `ui-error`** must add the new cases; a guest that does not exhaustively match runs unmodified.
 - **Observable additions** (`focus`, `text-change`, `text-submit`, `toggle`, `slider-change`, `tab-change`) require a guest to extend its pinned `ui-event` shape to receive them; guests that do not extend it keep receiving only the v1 events.
 - **Corpus impact:** the new kinds and guest-declared states change the offline frame/layout corpora **only when they appear in a scene**; re-freezing is owner-authorized in the implementation STEP. The focus ring and hover/pressed are interactive-only and are **not** in the offline corpus (ADR-0022).
 
@@ -199,7 +203,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 2. **Focus order.** Real-window test: Tab/Shift+Tab visit focusable, enabled controls in visual reading order; disabled controls are skipped; the focused control renders the 2px focus ring.
 3. **Activation.** Enter/Space on a focused button/dropdown/checkbox/toggle/text-input/tab produces the corresponding event; a disabled focused-eligible control refuses with `not-enabled`.
 4. **Widget suites.** Each of the 8 primitives passes layout/hit corpus, deterministic offline frame corpus, `limit+1` refusal tests and `ScriptedUi` parity (U3 exit evidence).
-5. **Refusal matrix.** Every row of S5 has a negative test proving the typed refusal fires before allocation; no path truncates or clamps. **Exempt:** `closed-overlay` (no op can target an overlay today — declared-but-unproduced, RFC-0064 §S2) and `wrong-role` (an out-of-set value is not expressible at the typed boundary — declared-defensive) are exempt from the per-row negative test until an op can produce them; the gap is stated explicitly (RFC-0052 Amendment A2 §1.2 (C-B), line 87 posture).
+5. **Refusal matrix.** Every row of S5 has a negative test proving the typed refusal fires before allocation; no path truncates or clamps. **Exempt:** `closed-overlay` (no op can target an overlay today — declared-but-unproduced, RFC-0064 §S2), `event-overflow` (no producer exists: the overflow flag is host-side only and `poll-event` has no error channel — declared-but-unproduced), and `wrong-role` (an out-of-set value is not expressible at the typed boundary — declared-defensive) are exempt from the per-row negative test until an op can produce them; the gap is stated explicitly (RFC-0052 Amendment A2 §1.2 (C-B), line 87 posture).
 6. **Regression.** `verify.ps1 -Scope ui` / `-Scope runner` / `-Scope core` / `-Scope docs` green; `tools/validate-module-boundaries.ps1` green; `sico` remains 100% independent of `Sico_Prism` (M28 §3.6).
 
 ## Acceptance criteria for owner ratification
