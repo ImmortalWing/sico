@@ -1,15 +1,15 @@
-# RFC-0061: `sico:script/process@1.0.0` allowlisted, shell-free subprocess orchestration
+# RFC-0061: `sico:script/process@1.1.0` allowlisted, shell-free subprocess orchestration
 
 > - status: proposed (owner ratification pending; M27 Phase H0 entry-gate item 5)
 > - date: 2026-12-15
 > - authors: autonomous-agent
-> - target language/platform version: M27 draft (package `sico:script@1.0.0`; exact import string `sico:script/process@1.0.0`)
+> - target language/platform version: M27 draft (package `sico:script@1.1.0`; exact import string `sico:script/process@1.1.0`)
 > - supersedes: nothing (additive; `sico:script@0.1.0` untouched)
 > - depends: RFC-0029 (Script profile v0), RFC-0030 (M9 streams), RFC-0034 (1 MiB log budget, client cancellation), RFC-0037 (Host-owned opaque secrets), ADR-0021 (D1–D8, especially D1 no ambient shell, D2 alias allowlist + digest pin, D3 literal argv, D4 explicit env allowlist, D5 per-run containment, D8 bounded-before-allocation), `runner/sico-runner/src/grants.rs`, `runner/sico-runner/src/limits.rs`, `runner/sico-runner/src/lib.rs` (`CancelToken`, `CancellationSource`, `RunOutcome`), `crates/sico-http-provider/src/secrets.rs`
 
 ## Summary
 
-Freeze the M27 scoped-subprocess host interface as the `process` interface of `sico:script@1.0.0` (exact import string `sico:script/process@1.0.0`): a harness may start an executable **only** as a Host-allowlisted alias with an optional SHA-256 pin, with a typed `argv: list<string>`, an explicit cwd inside a granted root, an explicit environment allowlist, a bounded capture or streaming stdio, a typed exit-status record, a per-child wall-clock timeout, and teardown wired into the existing M10/M11 cancellation tree. There is **no host call that accepts a command string**: `cmd /c`, `powershell -Command` and `sh -c` are not reachable from Sico source, under any flag and as no fallback (ADR-0021 D1).
+Freeze the M27 scoped-subprocess host interface as the `process` interface of `sico:script@1.1.0` (exact import string `sico:script/process@1.1.0`): a harness may start an executable **only** as a Host-allowlisted alias with an optional SHA-256 pin, with a typed `argv: list<string>`, an explicit cwd inside a granted root, an explicit environment allowlist, a bounded capture or streaming stdio, a typed exit-status record, a per-child wall-clock timeout, and teardown wired into the existing M10/M11 cancellation tree. There is **no host call that accepts a command string**: `cmd /c`, `powershell -Command` and `sh -c` are not reachable from Sico source, under any flag and as no fallback (ADR-0021 D1).
 
 ## Problem
 
@@ -51,7 +51,7 @@ Non-goals:
 The grant is frozen once per prepared runner generation, alongside the existing `HttpPolicy` (`grants.rs:115-146`) and `FsGrants` (`grants.rs:10-14`):
 
 - `--allow-exec <alias>=<canonical-path>` — registers one executable by a short alias. Repeated flags register several. The path is canonicalized and, for Windows, must not be a directory or a reparse point.
-- `--exec-sha256 <alias> <hex-digest>` — pins one alias to a digest. When present, the child is only spawned if the on-disk bytes hash to that digest.
+- `--exec-sha256 <alias> <hex-digest>` (exactly two arguments: the alias, then the 64-hex-char digest) — pins one alias to a digest. When present, the Host re-hashes the on-disk file **immediately before each spawn** (the frozen per-spawn policy, ADR-0021 D2) and the child is only spawned if the bytes hash to that digest.
 - `--allow-env <KEY>` — adds one environment key to the process allowlist (RFC-0062 uses the same set for guest reads).
 - `--max-child-procs <N>` — max concurrently live children of one run (ADR-0021 D5).
 - `--child-timeout-ms <MS>` — default per-child wall-clock bound.
@@ -60,7 +60,7 @@ An empty allowlist means the capability is not granted and every call fails clos
 
 ### Interface shape
 
-The `process` interface is additive in `sico:script@1.0.0`, imported by the exact three-component string `sico:script/process@1.0.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `process@1` shorthand is shorthand for `sico:script/process@1.0.0` and a bare `process@1` is **not** a valid import string; WIT carries no per-interface version, so the package version is the version carrier (same convention as RFC-0060 `fs-dir`).
+The `process` interface is additive in `sico:script@1.1.0`, imported by the exact three-component string `sico:script/process@1.1.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `process@1` shorthand is shorthand for `sico:script/process@1.1.0` and a bare `process@1` is **not** a valid import string; WIT carries no per-interface version, so the package version is the version carrier (same convention as RFC-0060 `fs-dir`).
 
 ```wit
 interface process {
@@ -72,8 +72,6 @@ interface process {
     cwd: string,                  // root-relative; empty = the granted root itself
     env: list<string>,            // key NAMES from --allow-env; values are Host-resolved
     timeout-ms: u64,              // 0 = the --child-timeout-ms default
-    stdin: list<u8>,              // optional bounded stdin for the captured form
-    stdin-stream: option<input-stream>,  // or stream stdin instead of a bounded byte list
   }
 
   record capture-options {
@@ -108,16 +106,24 @@ interface process {
   run: func(options: capture-options) -> result<exit-status, process-error>;
 
   // Streaming form: returns an owned child handle; the harness drives stdio
-  // through M9 streams so output volume never grows guest memory.
-  spawn: func(options: spawn-options, stdout: option<borrow<output-stream>>, stderr: option<borrow<output-stream>>) -> result<child, process-error>;
+  // through M9 streams so output volume never grows guest memory. The three
+  // stream parameters are borrowed (option<borrow<...>>) and are part of the
+  // call signature, NOT fields of spawn-options: an absent handle means that
+  // channel is captured (stdin) or discarded (stdout/stderr).
+  spawn: func(
+    options: spawn-options,
+    stdin: option<borrow<input-stream>>,
+    stdout: option<borrow<output-stream>>,
+    stderr: option<borrow<output-stream>>,
+  ) -> result<child, process-error>;
 
   resource child {
     // Reap the child and return its exit record. Blocking, cancel-aware: on
     // run cancellation the whole subtree is torn down and this returns
     // `cancelled`.
-    wait: func(self: borrow<child>) -> result<exit-status, process-error>;
+    wait: func() -> result<exit-status, process-error>;
     // Terminate this child and its descendants (never a detached orphan).
-    kill: func(self: borrow<child>) -> result<_, process-error>;
+    kill: func() -> result<_, process-error>;
   }
 }
 ```
@@ -133,7 +139,7 @@ interface process {
 
 - `argv` slots are literal. The Host never re-tokenizes, never quotes or unquotes, and never applies a shell grammar. `;`, `&&`, `|`, backticks, `$()`, backslashes and embedded newlines are all **data**.
 - A leading `-` is not treated specially by the Host: whether the *tool* parses it as an option is the tool's business, and the contract records that in the child's exit status rather than trying to police it (ADR-0021 D3).
-- Refusals, checked **before** any process is created (ADR-0021 D8): empty `argv`, an argv count above `MAX_PROCESS_ARGV_SLOTS` (1024, matching `MAX_ARGUMENTS`, `limits.rs:6`), a slot over `MAX_PROCESS_ARGV_BYTES` (64 KiB, matching `MAX_ARGUMENT_BYTES`, `limits.rs:7`), total argv over `MAX_PROCESS_ARGV_TOTAL_BYTES` (1 MiB, matching `MAX_TOTAL_ARGUMENT_BYTES`, `limits.rs:8`), or any NUL byte → `invalid-input`.
+- Refusals, checked **before** any process is created (ADR-0021 D8): empty `argv`, any NUL byte, or an alias that is not a valid alias → `invalid-input`; an argv count above `MAX_PROCESS_ARGV_SLOTS` (1024, matching `MAX_ARGUMENTS`, `limits.rs:6`), a slot over `MAX_PROCESS_ARGV_BYTES` (64 KiB, matching `MAX_ARGUMENT_BYTES`, `limits.rs:7`), or total argv over `MAX_PROCESS_ARGV_TOTAL_BYTES` (1 MiB, matching `MAX_TOTAL_ARGUMENT_BYTES`, `limits.rs:8`) → `resource-limit` (never a silent truncation).
 
 ### Scoped cwd
 
@@ -190,7 +196,7 @@ The streaming/captured split is also candidate-shaped: Candidate C — a single 
 Positive:
 
 - `run({ alias: "git", argv: ["-C", "repo", "status", "--porcelain"], cwd: "repo", env: ["PATH"], timeout-ms: 0, stdin: [] })` returns `exit-status` with the child's code and bounded stdout/stderr.
-- `spawn({...}, Some(stdout_stream), Some(stderr_stream))` then `wait()` streams a multi-hundred-MiB build log without guest RSS growth and without a `resource-limit`.
+- `spawn({...}, None, Some(stdout_stream), Some(stderr_stream))` then `wait()` streams a multi-hundred-MiB build log without guest RSS growth and without a `resource-limit`.
 - A pinned alias whose on-disk bytes changed since the pin was recorded refuses with `pin-mismatch` and the run continues to a typed refusal.
 - A child that spawns its own grandchild is torn down with its parent on run cancellation: zero orphans (ADR-0021 Validation item 1).
 
@@ -226,7 +232,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 ## Component/WIT mapping
 
-- New WIT identity: the `process` interface in `sico:script@1.0.0`, exact import string `sico:script/process@1.0.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
+- New WIT identity: the `process` interface in `sico:script@1.1.0`, exact import string `sico:script/process@1.1.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
 - The `spawn`/`child` streaming form re-uses the `@0.1.0` `input-stream`/`output-stream` resources by `use`, so a stream value flows unchanged between `streams.pump`, `fs-dir.open-read` (RFC-0060) and `process.spawn` without a redefinition.
 - The adapter (ADR-0009) links the host functions; every host call re-checks the grants and fails closed with a typed message, exactly as `fs_host.rs` does for `fs-read`/`fs-write` today.
 - The Windows Job Object and Unix process-group work lives behind one seam in `runner/sico-runner` (or a dedicated host provider crate), with platform `unsafe` confined there — the same pattern as ADR-0013/ADR-0018 for native automation and rendering.
@@ -240,7 +246,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 ## Compatibility
 
-- Additive in `sico:script@1.0.0` (exact import `sico:script/process@1.0.0`); `sico:script@0.1.0` components continue to link and run unchanged.
+- Additive in `sico:script@1.1.0` (exact import `sico:script/process@1.1.0`); `sico:script@0.1.0` components continue to link and run unchanged.
 - No change to `.sapp` verification, cache identity, or the Script v0 entry/exit contract. A child's exit code is a record field, so it cannot collide with the guest exit-code taxonomy.
 - The new CLI flags are all optional and default to "not granted", so an existing run is unaffected.
 
@@ -278,5 +284,5 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 - ADR-0021 (host isolation and containment D1–D8), RFC-0029 (Script profile v0), RFC-0030 (M9 streams), RFC-0034 (1 MiB logs, client cancellation), RFC-0037 (Host-owned opaque secrets), RFC-0062 (`env@1` allowlist), ADR-0009 (adapter/runner boundary), ADR-0013/ADR-0018 (minimal native adapter pattern).
 - M27 plan §3 invariant 3 (no ambient shell), §4 Phase H2, §6 gate 3.
-- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.0.0` `process`, exact import `sico:script/process@1.0.0`) — a contract draft, not an implementation claim.
+- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.1.0` `process`, exact import `sico:script/process@1.1.0`) — a contract draft, not an implementation claim.
 - Grounding: `runner/sico-runner/src/{grants,limits,fs_host,lib}.rs`, `crates/sico-http-provider/src/secrets.rs`, `wit/script-profile-v0/world.wit`.
