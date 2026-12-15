@@ -21,21 +21,23 @@
 //!    `module parser` header (`ERR:E-SH-IR-MODULE`). This pins the *absence*
 //!    of a module-set path instead of asserting it in prose.
 //!
-//! 2. `c1_qualified_sibling_call_is_refused_even_when_callee_is_declared` —
+//! 2. `c1_qualified_sibling_call_lowers_when_callee_is_declared` —
 //!    the decisive discriminator, a three-variant controlled design isolating
 //!    the two variables (`use callee.fn` import line and `callee.` call
 //!    prefix): control (no use, unqualified) lowers to exit 0, use-only (use
 //!    line, unqualified) lowers to exit 0, and qualified (use line, qualified)
-//!    is a typed refusal. The only delta from use-only to qualified is the
-//!    `callee.` prefix, and the guest's `function_declaration_index` never
-//!    binds a module-qualified prefix, so adding the callee module body to the
-//!    compile set cannot flip the pin.
+//!    lowers to exit 0 with the `call` op bound to the declared member.
+//!    STEP-0724 (M21) made the guest's declaration index module-qualified
+//!    (bare name AND `module.member` key) and call-target resolution resolve
+//!    `callee.fn(...)` to the qualified key, so the qualified variant is no
+//!    longer a refusal; this test pins that fix.
 //!
-//! Verdict from both measurements: C1 is a REAL GAP. The guest frontend cannot
-//! compile a module set (no entry point) and cannot resolve a qualified
-//! sibling-module call even when the callee is declared and imported; closing
-//! C1 is frontend work (a module-set driver plus module-qualified name
-//! resolution), not a harness change.
+//! Verdict from both measurements: C1's module-set half is still a REAL GAP —
+//! the guest frontend cannot compile a module set (no entry point, so a
+//! two-module input is one source text whose `module` header is the
+//! `ERR:E-SH-IR-MODULE` refusal) — while its qualified-call half is closed by
+//! the STEP-0724 frontend work: a qualified sibling call lowers whenever the
+//! member is declared and the `use Q . m` import line is present.
 
 use sico_runner::{CancelToken, RunOutcome, RunnerLimits, ScriptInput};
 
@@ -207,7 +209,10 @@ fn c1_two_module_input_is_a_typed_refusal_not_a_module_set() {
     let source = two_module_source();
     let default_outcome = run_guest(&source);
     let split_outcome = run_guest_with_args(&source, vec!["--emit-ir-split".to_owned()]);
-    for (label, outcome) in [("default", &default_outcome), ("--emit-ir-split", &split_outcome)] {
+    for (label, outcome) in [
+        ("default", &default_outcome),
+        ("--emit-ir-split", &split_outcome),
+    ] {
         assert_eq!(
             outcome,
             &RunOutcome::Domain {
@@ -224,13 +229,15 @@ fn c1_two_module_input_is_a_typed_refusal_not_a_module_set() {
 /// isolated from each other:
 ///   * control   (no use, unqualified) -> lowers (exit 0);
 ///   * use-only  (use line, unqualified) -> lowers (exit 0) — the import line
-///     alone does not cause the refusal;
-///   * qualified (use line, qualified) -> ERR:E-SH-IR-CALL-TARGET — the only
-///     delta from use-only is the `callee.` prefix, so the refusal is
-///     attributable to the prefix, not the import line. C1 is therefore a
-///     guest capability gap, not a harness artifact.
+///     alone neither breaks nor enables the qualified form;
+///   * qualified (use line, qualified) -> lowers (exit 0, `sico.ir.v0`) with
+///     the `call` op bound to the declared member. STEP-0724 made the guest
+///     declaration index module-qualified, so this variant pins the fix
+///     instead of the old `ERR:E-SH-IR-CALL-TARGET`; the unresolvable
+///     qualifier stays pinned as a refusal in
+///     `selfhost_module_qualification.rs`.
 #[test]
-fn c1_qualified_sibling_call_is_refused_even_when_callee_is_declared() {
+fn c1_qualified_sibling_call_lowers_when_callee_is_declared() {
     for (label, source) in [
         ("control (no use, unqualified)", control_source()),
         ("use-only (use line, unqualified)", use_only_source()),
@@ -246,18 +253,31 @@ fn c1_qualified_sibling_call_is_refused_even_when_callee_is_declared() {
         );
     }
 
-    // The exact door is context-dependent (compiler.sico:859 -> CALL-TARGET,
-    // compiler_parser.sico:6 -> EXPRESSION, parser_driver.sico:34 ->
-    // GWPACK-OTHER), so this pin asserts the canonical C1 door for the
-    // host-call-argument position (matches the compiler.sico:859 shape) and
-    // surfaces any other door in the failure for the evidence record.
+    // The qualified variant is the STEP-0724 fix under test. Assert the shape
+    // that changed, not merely exit 0: the `call` op bound to the declared
+    // member (function id 1, one argument), and the caller's own source span —
+    // the `callee` word start 579 through just after `)` at 604 in
+    // `qualified_source()` — matching the Rust oracle's `token_range`.
     let qualified = run_guest(&qualified_source());
-    assert_eq!(
-        qualified,
-        RunOutcome::Domain {
-            code: "invalid-input".into(),
-            message: "ERR:E-SH-IR-CALL-TARGET".into(),
-        },
-        "the qualified sibling call must hit the canonical C1 door (actual={qualified:?})"
+    let RunOutcome::Output(output) = qualified else {
+        panic!("the qualified sibling call must lower now: {qualified:?}");
+    };
+    assert_eq!(output.exit_code, 0, "stderr: {:?}", output.stderr);
+    let ir = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !ir.is_empty(),
+        "must emit the module IR, not an empty program"
+    );
+    assert!(
+        ir.contains("sico.ir.v0"),
+        "must emit the sico.ir.v0 module document: {ir}"
+    );
+    assert!(
+        ir.contains(r#"{"op":"call","data":{"function":1,"arguments":[1]}}"#),
+        "the callee.fn call must lower to the call op bound to the declared member: {ir}"
+    );
+    assert!(
+        ir.contains(r#"{"start":579,"end":604}"#),
+        "the call op must keep the caller's own source span (callee word start, then after ')'): {ir}"
     );
 }
