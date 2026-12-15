@@ -14,6 +14,12 @@ pub const MAX_GUEST_EXIT: i64 = 119;
 /// channel budget so fs cannot smuggle past the 8 MiB boundary.
 pub const MAX_FS_PATH_BYTES: usize = 4 * 1024;
 pub const MAX_FS_FILE_BYTES: usize = MAX_CHANNEL_BYTES;
+/// RFC-0060 absolute cap on `list-entries`/`walk` returned entries, added by
+/// the M27 fs-dir implementation STEP (the constant does not exist upstream).
+/// `min(options.max-entries, MAX_FS_DIR_ENTRIES)` is the effective bound; a
+/// tree with more entries than the effective bound is a typed
+/// `resource-limit`, never a silent truncation (ADR-0021 D8).
+pub const MAX_FS_DIR_ENTRIES: usize = 4096;
 pub const MAX_HTTP_URL_BYTES: usize = 8 * 1024;
 pub const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 pub const MAX_HTTP_BODY_BYTES: usize = MAX_CHANNEL_BYTES;
