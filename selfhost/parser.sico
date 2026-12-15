@@ -2435,6 +2435,37 @@ function function_declaration_index(words: List[Text], target: Text) returns U64
   return find_words_len
 end function
 
+function module_qualified_declaration_index(words: List[Text], qualifier_idx: U64, member_idx: U64) returns U64:
+  let mqd_words_len = sico.list.length(words)
+  let mqd_gate = U64.literal(0)
+  let mqd_scan = U64.literal(0)
+  while U64.less_than(mqd_scan, mqd_words_len):
+    if is_word(word_at(words, mqd_scan), "use"):
+      let mqd_imp = next_index(mqd_scan, mqd_words_len)
+      if U64.less_than(mqd_imp, mqd_words_len):
+        let mqd_dot = next_index(mqd_imp, mqd_words_len)
+        if U64.less_than(mqd_dot, mqd_words_len):
+          if is_word(word_at(words, mqd_dot), "."):
+            let mqd_mem = next_index(mqd_dot, mqd_words_len)
+            if U64.less_than(mqd_mem, mqd_words_len):
+              if is_word(word_at(words, mqd_imp), word_at(words, qualifier_idx)):
+                if is_word(word_at(words, mqd_mem), word_at(words, member_idx)):
+                  set mqd_gate = U64.literal(1)
+                end if
+              end if
+            end if
+          end if
+        end if
+      end if
+    end if
+    set mqd_scan = next_index(mqd_scan, mqd_words_len)
+  end while
+  if U64.equal(mqd_gate, U64.literal(0)):
+    return mqd_words_len
+  end if
+  return function_declaration_index(words, word_at(words, member_idx))
+end function
+
 function parameter_kind_by_id(words: List[Text], function_name_idx: U64, wanted_id: U64) returns Text:
   let kind_id_words_len = sico.list.length(words)
   let kind_id_open_idx = next_index(function_name_idx, kind_id_words_len)
@@ -14721,10 +14752,16 @@ end function
 function construct_user_call_parts(words: List[Text], src: Bytes, name_idx: U64, expr_first: U64, expr_end: U64, result_id: U64, anchor_idx: U64, anchor_offset: U64) returns Text:
   let cuc_words_len = sico.list.length(words)
   let cuc_callee_idx = function_declaration_index(words, word_at(words, expr_first))
+  let cuc_second = next_index(expr_first, expr_end)
+  let cuc_open = next_index(expr_first, expr_end)
+  if is_word(word_at(words, cuc_second), "."):
+    let cuc_member_idx = next_index(cuc_second, expr_end)
+    set cuc_callee_idx = module_qualified_declaration_index(words, expr_first, cuc_member_idx)
+    set cuc_open = next_index(cuc_member_idx, expr_end)
+  end if
   if U64.equal(cuc_callee_idx, cuc_words_len):
     return "ERR:E-SH-IR-CALL-TARGET"
   end if
-  let cuc_open = next_index(expr_first, expr_end)
   if is_word(word_at(words, cuc_open), "("):
     let cuc_open_ok = I64.literal(1)
   else:
