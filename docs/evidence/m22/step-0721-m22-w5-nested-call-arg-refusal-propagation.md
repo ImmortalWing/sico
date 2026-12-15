@@ -84,7 +84,7 @@ STEP-0719 §3 建议「让条件位的宿主调用先降为值 cell 再喂给 `c
 **保留的两层判读**：`source_sha256` 是纯函数（census `expected_evidence` 169-181，镜像 Rust `match_sico_closure` + 两个 harness 常量）；`ir_sha256`（11729-11730）/`component_sha256`（11753）是测量产物。无参重写保留三个 digest（444-447）、仅 `--update` 用实测替换（450-454），故只刷 `source_sha256` 会 `--check` 过而固件红（半刷新，不诚实）。本轮**不走**无参重写。
 
 **固件实测（第 3 轮，`RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-msvc`）**：
-`cargo test --offline -p sico-runner --test selfhost_compiler sico_compiler_reproduces_the_frozen_match_site_ledger -- --exact --nocapture`（`SICO_M22_MATCH_PARALLEL=4`，仅并行度、不改 verdict/digest，11870-11873）→ **FAILED**（exit 101，3258.96s）。断言原文：
+`cargo test --offline -p sico-runner --test selfhost_compiler sico_compiler_reproduces_the_frozen_match_site_ledger -- --exact --nocapture`（`SICO_M22_MATCH_PARALLEL=4`，仅并行度、不改 verdict/digest，`selfhost_compiler.rs:11871-11875`）→ **FAILED**（exit 101，3258.96s）。断言原文：
 ```
 thread 'sico_compiler_reproduces_the_frozen_match_site_ledger' panicked at tests\selfhost_compiler.rs:12292:13:
 assertion `left == right` failed: MS-003: the verdict of codegen.sico:cg_b_uleb moved
@@ -112,12 +112,14 @@ assertion `left == right` failed: MS-003: the verdict of codegen.sico:cg_b_uleb 
 
 ## 8. 收口数据
 
-- 提交（分支 `feat/m22-w5-18b-attack-the-cg-b-not-of-a-host`，未 push；分支 tip = `d244b13`）：
+- 提交（分支 `feat/m22-w5-18b-attack-the-cg-b-not-of-a-host`，未 push；分支 tip = **本文档提交**，SHA 由提交自身决定，读者可用 `git log -1 --format=%H` 取到）：
   - `c175172` — `fix(m22): STEP-0721 propagate a nested call argument's typed refusal instead of splicing it`（`selfhost/parser.sico` +3、`runner/sico-runner/tests/selfhost_compiler.rs` +103/-2）。
   - `8df0443` — 本文档首次提交（`docs/evidence/m22/step-0721-m22-w5-nested-call-arg-refusal-propagation.md`）。
   - `0addd5d` — `docs(m22)`：账本判读（closure digest 是纯函数、ir/component digest 是测量产物；站点集未变，不重冻结）。
   - `58fa39b` — `docs(m22)`：第 3 轮 verdict 轴停止记录（19/136 组 verdict 文本移动；`--update` 被停止条件拦下）。
   - `d244b13` — `docs(m22)`：第 4 轮因果判定实验（§9）。
+  - `4544f16` — `docs(m22)`：复审 r1 修复（重排过期 parser.sico 行号、更正提交/tip 记录、加宽单采样计数、以空白实验定位首个 CALL-ARGUMENT 单元 = §10）。
+  - 本文档提交 — `docs(m22)`：复审 r3 修复（tip/提交记录读者安全化、§10 穷举正则更正为实际可复现形式、sweep 行号/计数复核）。
   - ⚠️ `cedd736` 是 `d244b13` **amend 前的旧提交**，仅在 reflog `@{1}`，**不在分支上**（不可达）。账本文件本身**未提交**（按 HEAD 回退，第 3 轮 verdict 轴移动后仍未改）。
 - 探针/中间产物在 `.tmp/m8-frontier/`（gitignore 覆盖，不入库）；账本文件已回退 HEAD（未随提交）。
 
@@ -219,7 +221,7 @@ verdict 缩写：`R` = `ir-equal+component-refused-guest:unsupported codegen sou
 
 ### 9.5 本轮未做
 
-本轮**未运行 `--update`**、未改账本文件（`selfhost/match-component-coverage-v1.json` 仍在 HEAD）、只跑上述 19 组（未跑 136 组全量）、只测只分类只写证据。产品代码零改动（`parser.sico` 最后改动仍 `c175172`、`selfhost_compiler.rs` 未动）；本轮提交 = `d244b13`（仅证据文档，§9）。
+本轮**未运行 `--update`**、未改账本文件（`selfhost/match-component-coverage-v1.json` 仍在 HEAD）、只跑上述 19 组（未跑 136 组全量）、只测只分类只写证据。产品代码零改动（`parser.sico` 最后改动仍 `c175172`、`selfhost_compiler.rs` 未动）；§9 由提交 `d244b13` 首次记录（仅证据文档），该节及全文档后经 `4544f16` 与本文档提交复审修订，以 HEAD 为准。
 
 ## 10. 前沿单元顺序检查（第 5 轮：P2-4 定位，空白实验）
 
@@ -227,7 +229,7 @@ verdict 缩写：`R` = `ir-equal+component-refused-guest:unsupported codegen sou
 
 **方法**：**不用截断法**（codegen.sico 有大量前向引用，截断会因被引用函数未定义而混淆——如 `cg_transport_core_hex` 调 `cgs_i32_const_hex`（2461）、`cg_stream_import_name` 调 `cg_is_word`（939），截到它们之前就成 CALL-ARGUMENT 伪信号）。改用**空白实验**：在**完整**文件上把候选触发行的语句替换为无害形式（`return "00"` / `let X = "00"`），保留函数签名（后向调用仍解析），逐组合并空白，经 `run_guest(selfhost_module_body(变体, "codegen"))`（同一 harness，`RunnerLimits` 同 §5）观察 pin 结果。
 
-**穷举**：codegen.sico 中「用户调用(宿主调用)」形状（`cg[a-z0-9_]*\(sico\.`）**18 处**、「宿主调用(宿主调用)」形状（`sico\.\w+\(sico\.`）**7 处**；文件序首个 `cgXXX(sico.)` 是 279。
+**穷举**：codegen.sico 中「用户调用(宿主调用)」形状（`cg[a-z0-9_]*\(sico\.`）**18 处**、「宿主调用(宿主调用)」形状（`sico\.[\w.]+\(sico\.`）**7 处**；文件序首个 `cgXXX(sico.)` 是 279。（初稿写的 `sico\.\w+\(sico\.` 在已提交 `selfhost/codegen.sico` 上命中 **0 行**——selfhost 函数名本身含点，如 `sico.text.concat`，故按实际可复现形式更正。）
 
 **结果**（每行一个变体，`run_guest` 返回的 Domain 消息）：
 
