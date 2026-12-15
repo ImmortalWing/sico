@@ -1,6 +1,6 @@
 # RFC-0062: `sico:script/env@1.2.0` read-only allowlisted environment and clock contract
 
-> - status: proposed (owner ratification pending; M27 Phase H0 entry-gate item 5)
+> - status: accepted (owner directive 2026-12-15「两套都接受」; M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结)
 > - date: 2026-12-15
 > - authors: autonomous-agent
 > - target language/platform version: M27 draft (package `sico:script@1.2.0`; exact import string `sico:script/env@1.2.0`)

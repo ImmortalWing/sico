@@ -1,6 +1,6 @@
 # ADR-0021: Harness-AI host isolation and process-group containment v0
 
-> - status: **proposed** (owner ratification pending; M27 Phase H0 entry-gate item 5)
+> - status: **accepted** (owner directive 2026-12-15「两套都接受」; M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结)
 > - date: 2026-12-15
 > - owners: autonomous-agent
 > - supersedes: -
