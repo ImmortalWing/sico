@@ -8,7 +8,7 @@ description: Sico M24 原生 UI 库（sico-ui-renderer-d2d、Win32 窗口壳、r
 ## 真源入口
 
 - 计划与当前门状态：`docs/plans/M24-vision-closure-gui-application-pilot.md`
-- 关键实现记录：`docs/steps/STEP-0338-m24-native-ui-fluent-d2d-renderer.md`、`STEP-0577-m24-window-shell-event-pump.md`、`STEP-0581-m24-runner-ui-d2d-backend-wiring.md`
+- 关键实现记录：`STEP-0338`、`STEP-0577`、`STEP-0581`（STEP 原文已归档至 Git 分支 `dev0.0.2`，主干只保留编号）
 - 核心源码：`crates/sico-ui-renderer-d2d/src/shell/win.rs`、`events.rs`、`runner/sico-runner/src/ui.rs`
 
 ## Win32 / Direct2D 必守规则
@@ -20,6 +20,6 @@ description: Sico M24 原生 UI 库（sico-ui-renderer-d2d、Win32 窗口壳、r
 
 ## 验证与视觉检查
 
-- 运行 UI 端到端测试：`.\tools\verify.ps1 -Scope ui`（覆盖 `ui_guest_visible`、`ui_frame_determinism`、`ui_click_routing`、`ui_authority`、`ui_source`、`g6_converter_pilot`）。
+- 运行 UI 端到端测试：`.\tools\verify.ps1 -Scope ui`（覆盖 `ui_guest_visible`、`ui_frame_determinism`、`ui_click_routing`、`ui_authority`、`ui_source`）。
 - 涉及 UI 布局、控件渲染、字体截断/换行/对齐改动时，导出实际渲染 PNG 帧并用 `read_file` 直接目视检查后再汇报完成。
 - 证据标签严格区分：`internal-fixture`（手编 Component）与 `clean-room-consumer`（真实源码编译 + 真窗口）不得混用。

@@ -1,24 +1,25 @@
 {
   "schema": "sico.m24.g6-converter-pilot.v0",
   "class": "clean-room-consumer",
+  "superseded": "2026-12-15: the cross-repo acceptance harness was removed from sico in b852f4b (Prism decoupling). SICO_PRISM_APP_DIR, tools/lib/resolve-prism-app-dir.ps1, runner/sico-runner/tests/g6_converter_pilot.rs and crates/sico-cli/tests/generate_pilot_packages.rs no longer exist here; tools/verify.ps1 -Scope ui runs exactly 5 tests. Converter acceptance is now owned and executed inside Sico Prism (tools/run-app.ps1 + capture), with no reverse dependency from sico. Retained as historical clean-room-consumer evidence only; no gate flip is claimed.",
   "step": "STEP-0635 (pilot authored) + STEP-0637 (RFC-0057 landed, re-encode unlocked)",
   "case-project": {
     "id": "PRJ-0001",
-    "path": "../Sico_Prism/apps/converter/",
-    "path-contract": "resolved via SICO_PRISM_APP_DIR, else the sibling '../Sico_Prism/apps/converter' (or legacy '../Sico Prism/apps/converter') next to the sico repo root (STEP-0718)",
+    "path": "../Sico Prism/apps/converter/",
+    "path-contract": "REMOVED in b852f4b (2026-12-15): SICO_PRISM_APP_DIR, tools/lib/resolve-prism-app-dir.ps1 and crates/sico-cli/tests/generate_pilot_packages.rs no longer exist in sico. The real sibling directory is '../Sico Prism/apps/converter' (space, not underscore); converter acceptance is now owned and executed inside Sico Prism (tools/run-app.ps1 + capture) with no reverse dependency from sico (STEP-0718)",
     "governance": "owner 2026-11-19 policy: GUI converter is an external application; uses 案例项目/<name>/ + PRJ-xxxx, not the M/STEP shared sequence; moved to the Sico Prism repo by STEP-0718",
     "migrated-from": "pilots/g6-converter/ (2026-11-19, owner directive)"
   },
   "pilot": {
     "name": "Sico GUI PNG converter",
-    "source": "../Sico_Prism/apps/converter/converter.sico",
+    "source": "../Sico Prism/apps/converter/converter.sico",
     "compiler-profile": "script-v0",
-    "runner-test": "runner/sico-runner/tests/g6_converter_pilot.rs",
+    "runner-test": "runner/sico-runner/tests/g6_converter_pilot.rs (REMOVED in b852f4b; acceptance now runs inside Sico Prism)",
     "package": {
       "name": "image_codec",
       "identity": "sico:user/image-codec@1.0.0",
-      "lock": "../Sico_Prism/apps/converter/sico-lock.json",
-      "sapp": "../Sico_Prism/apps/converter/pkgs/image_codec.sapp",
+      "lock": "../Sico Prism/apps/converter/sico-lock.json",
+      "sapp": "../Sico Prism/apps/converter/pkgs/image_codec.sapp",
       "sha256": "9ba7c2f0e25e3f5e56e040f0c20dc0a35c25913c71e520820dc921eb7093156c"
     },
     "ui-surface": "sico:script/ui@1.0.0 (13-func host provider, RFC-0052 A1)",

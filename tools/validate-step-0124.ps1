@@ -22,7 +22,9 @@ $plans = @(
     'M23-language-v1-batch-3.md',
     'M24-vision-closure-gui-application-pilot.md',
     'M25-release-v1-completion.md',
-    'M26-pdf-document-processing.md'
+    'M26-pdf-document-processing.md',
+    'M27-harness-ai-script-orchestration.md',
+    'M28-native-ui-interaction-motion-controls.md'
 )
 foreach ($plan in $plans) {
     $path = Join-Path $root "docs\plans\$plan"
@@ -59,7 +61,9 @@ $headings = @(
     '## M23: Language v1 batch 3 — expression ergonomics',
     '## M24: Vision closure and GUI application pilot',
     '## M25: Release v1.0 — platform breadth, completion audit and product exit',
-    '## M26: PDF document processing'
+    '## M26: PDF document processing',
+    '## M27: Harness-AI script and orchestration profile（planned; 2026-12-14）',
+    '## M28: Native UI interaction, motion engine and extended controls（planned; 2026-12-14）'
 )
 $previous = -1
 foreach ($heading in $headings) {
@@ -145,9 +149,31 @@ function Assert-CurrentRoute([hashtable]$texts) {
         $texts.direction -notmatch 'PRJ-xxxx') {
         throw 'ROADMAP and DIRECTION must retain the 2026-11-19 external-project boundary'
     }
+
+    # M27 and M28 are parallel core tracks: neither may block the M25 v1.0 release gate.
+    $m27Start = $texts.roadmap.IndexOf('## M27: Harness-AI script and orchestration profile', [StringComparison]::Ordinal)
+    $m28Start = $texts.roadmap.IndexOf('## M28: Native UI interaction, motion engine and extended controls', [StringComparison]::Ordinal)
+    if ($m27Start -lt 0 -or $m28Start -lt 0 -or $m28Start -le $m27Start) {
+        throw 'M27 and M28 must both be registered in ROADMAP, in order'
+    }
+    $m27Section = $texts.roadmap.Substring($m27Start, $m28Start - $m27Start)
+    $m28Section = $texts.roadmap.Substring($m28Start)
+    if ($m27Section -notlike '*不阻塞 M25 v1.0 发布门*') {
+        throw 'M27 must remain non-blocking to the M25 v1.0 release gate'
+    }
+    if ($m28Section -notlike '*不阻塞 M25 v1.0 发布门*') {
+        throw 'M28 must remain non-blocking to the M25 v1.0 release gate'
+    }
 }
 Assert-CurrentRoute $routeTexts
 
+# Coverage note: the $plans and $headings assertions above (M27/M28 plan file
+# existence, section presence, "no STEP numbers reserved", heading presence and
+# order) are structural checks that run unconditionally, outside Assert-CurrentRoute,
+# and are therefore unreachable by the route-text mutation table below. Their failure
+# behaviour is verified directly: renaming the M27 heading, flipping either the M27
+# or M28 roadmap needle, deleting the M27 plan file, or stripping "no STEP numbers
+# reserved" from the M28 plan each makes the validator throw the expected error.
 if ($SelfTest) {
     function Assert-MutationRejected([string]$name, [string]$key, [string]$before, [string]$after) {
         $mutated = @{}
@@ -166,9 +192,11 @@ if ($SelfTest) {
     Assert-MutationRejected 'M25-converter-not-external' 'm25' 'The GUI format converter is an external' 'The GUI format converter is a required'
     Assert-MutationRejected 'M25-roadmap-converter-gate' 'roadmap' 'GUI 格式转换器已外移为外部项目，非发布门' 'GUI 格式转换器必须 GO 才能发布'
     Assert-MutationRejected 'M25-direction-converter-gate' 'direction' 'M25 v1.0 发布门只依赖语言核心' 'M25 v1.0 发布门依赖外部 GUI 转换器'
-    Write-Output 'STEP_0124_NEGATIVE_OK cases=M23-single-route,M22-stalls-excluded,M24-reference-only-GO,M25-conflated-verdict,M25-converter-gate,M25-converter-not-external,M25-roadmap-converter-gate,M25-direction-converter-gate'
+    Assert-MutationRejected 'M27-blocks-v1' 'roadmap' '核心语言/Runtime/Host 能力轨（不阻塞 M25 v1.0 发布门）' '核心语言/Runtime/Host 能力轨（阻塞 M25 v1.0 发布门）'
+    Assert-MutationRejected 'M28-blocks-v1' 'roadmap' '核心原生 UI 机制演进轨（不阻塞 M25 v1.0 发布门' '核心原生 UI 机制演进轨（阻塞 M25 v1.0 发布门'
+    Write-Output 'STEP_0124_NEGATIVE_OK cases=M23-single-route,M22-stalls-excluded,M24-reference-only-GO,M25-conflated-verdict,M25-converter-gate,M25-converter-not-external,M25-roadmap-converter-gate,M25-direction-converter-gate,M27-blocks-v1,M28-blocks-v1'
 }
 
 # Historical per-STEP execution logs (`docs/steps/`) were archived on branch
 # `dev0.0.2`; future STEP numbers remain unreserved by the plan invariant above.
-Write-Output 'STEP_0124_OK milestones=M14-M26 steps=unreserved layers=language,web-ui,native-automation,external-vision-model,external-applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,native-ui-mechanism,release-v1-completion,external-pdf-document-processing'
+Write-Output 'STEP_0124_OK milestones=M14-M28 steps=unreserved layers=language,web-ui,native-automation,external-vision-model,external-applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,native-ui-mechanism,release-v1-completion,external-pdf-document-processing,harness-ai-script-orchestration,native-ui-interaction-motion-controls'
