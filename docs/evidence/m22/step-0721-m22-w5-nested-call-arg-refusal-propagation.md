@@ -99,7 +99,7 @@ assertion `left == right` failed: MS-003: the verdict of codegen.sico:cg_b_uleb 
 
 **停止条件（owner 明令）**：verdict 文本移动 → **未运行 `--update`**，账本保持在 HEAD 不变（未提交）。`--update` 会把 19 组新 verdict 写进账本（掩盖移动），按停止条件禁止。
 
-**待 owner 裁决**：① 4 组 codegen.sico 移动是「前沿推进（EXPRESSION→component 拒绝）」还是测量非确定性；② 15 组边界翻转是否需在 `--update` 前做稳定性复测（逐组多次实测确认非 flaky），还是接受边界本身非确定、账本只记录采样；③ 是否批准 `--update`（记录新 verdict + 刷新三个 digest）——仅当 owner 判定这些移动非语义漂移时。
+**待 owner 裁决（已被 §9 实验回答，结论见 §9.3/§9.4）**：① 4 组 codegen.sico 移动是「前沿推进（EXPRESSION→component 拒绝）」还是测量非确定性；② 15 组边界翻转是否需在 `--update` 前做稳定性复测（逐组多次实测确认非 flaky），还是接受边界本身非确定、账本只记录采样；③ 是否批准 `--update`（记录新 verdict + 刷新三个 digest）——仅当 owner 判定这些移动非语义漂移时。
 
 **账本现状**：`selfhost/match-component-coverage-v1.json` 未改动（HEAD）；`--check` 仍 STALE（digest 移动）；固件测试 `sico_compiler_reproduces_the_frozen_match_site_ledger` 当前红（verdict 移动）。
 
@@ -117,3 +117,103 @@ assertion `left == right` failed: MS-003: the verdict of codegen.sico:cg_b_uleb 
   - `8df0443` — 本文档首次提交（`docs/evidence/m22/step-0721-m22-w5-nested-call-arg-refusal-propagation.md`）。
   - §6 的账本判读修订随本文档另起 `docs(m22)` 提交；账本文件本身**未提交**（按 HEAD 回退，第 3 轮 verdict 轴移动后仍未改）。
 - 探针/中间产物在 `.tmp/m8-frontier/`（gitignore 覆盖，不入库）；账本文件已回退 HEAD（未随提交）。
+
+## 9. 因果判定实验（第 4 轮：守卫效应 vs 测量边界不确定性）
+
+**目的**：把「19 组 verdict 文本移动」一刀切为两类因果——① 本守卫（`c175172`，parser.sico:15007-15009 三行 `if sico.text.starts_with(cip_nested_instr,"ERR:"): return ... end if`）的**确定性效应**；② **测量边界的不确定性**（含负载敏感与同配置翻转，账本冻结值本身不可复现）。
+
+**实验设计**（串行/并行 = 负载分离）：
+
+| 运行 | 基线 | 配置 | 遍数 | 报告 |
+|---|---|---|---|---|
+| A | 干净 `dev` = `cc30a82`（**无守卫**），临时 worktree `.tower/worktrees/wt-dev-exp` | `SICO_M22_MATCH_PARALLEL=1` | 2（A1、A2） | `expA1.json`、`expA2.json` |
+| B | 本分支 tip `58fa39b`（**含守卫**） | `SICO_M22_MATCH_PARALLEL=1` | 2（B1、B2） | `expB1.json`、`expB2.json` |
+| C | 干净 `dev` = `cc30a82`（**无守卫**） | `SICO_M22_MATCH_PARALLEL=4` | 1 | `expC.json` |
+
+**为何实验是干净的**：`git diff --stat cc30a82 83bcf0c -- selfhost/` 与 `git diff --stat 77d8ef6 83bcf0c -- selfhost/` 均为空 → `dev`（`cc30a82`）与账本冻结点（`77d8ef6`，STEP-0712）及分支基（`83bcf0c`）的 `selfhost/` **逐字节相同**。故 `dev` 与分支之间唯一的 selfhost 源增量就是本守卫；A 与 B 的 verdict 差异**只能**由守卫产生，C 用于剥离负载因素。
+
+**命令**（每个运行独立报告 `%TEMP%/sico-m22-match-coverage/<name>.json`，**不碰权威 `actual.json`**；`GROUPS` 受限运行会在断言循环对未选组 panic（`selfhost_compiler.rs:12274`），exit 101 **预期**，报告已含全部 19 组实测值）：
+
+```bash
+# A（dev cc30a82，串行 ×2）：cd /d/SorftWare/sico/.tower/worktrees/wt-dev-exp/runner/sico-runner
+# B（分支 58fa39b，串行 ×2）：cd /d/SorftWare/sico/.tower/worktrees/wt-14/runner/sico-runner
+# C（dev cc30a82，并行 ×1）：同 A 目录
+export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-msvc
+export SICO_M22_MATCH_PARALLEL=<1|4> SICO_M22_MATCH_GROUPS="<19 组>" SICO_M22_MATCH_REPORT=<expX.json>
+cargo test --offline -p sico-runner --test selfhost_compiler \
+  sico_compiler_reproduces_the_frozen_match_site_ledger -- --exact --nocapture
+```
+
+19 组 = 4 组 codegen.sico（`cg_b_const_bytes`、`cg_b_sleb`、`cg_b_u16`、`cg_b_uleb`）+ 15 组 parser.sico（`argument_instructions`、`argument_values_at`、`construct_field_value_ir`、`construct_intrinsic_parts`、`construct_lowering`、`direct_bytes_equal_encode_ir`、`direct_host_call_let_ir`、`environment_call_arguments`、`fixed_guard_condition_json`、`gw_bytes_equal_encode_first_packed`、`list_get_match_ir`、`record_construct_function_ir`、`user_call_expression_json`、`while_bytes_at_rhs_packed`、`scalar_ir`）。
+
+### 9.1 原始 verdict 表（19 组 × 5 运行 + 账本冻结值）
+
+verdict 缩写：`R` = `ir-equal+component-refused-guest:unsupported codegen source shape`；`EQ` = `ir-equal+component-equal`；`FE` = `ir-equal+component-other:FuelExhausted`；`TO` = `ir-equal+component-other:Timeout`；`CT(5083)` = `closure-too-large:190fn/1065083B`；`CT(5192)` = `closure-too-large:190fn/1065192B`。账本冻结值列用全称。
+
+| 组 | A1 dev串 | A2 dev串 | C dev并 | B1 分支串 | B2 分支串 | 账本冻结值 |
+|---|---|---|---|---|---|---|
+| codegen.sico:cg_b_const_bytes | R | R | R | R | R | `guest-refused:ERR:E-SH-IR-EXPRESSION` |
+| codegen.sico:cg_b_sleb | R | R | R | R | R | `guest-refused:ERR:E-SH-IR-EXPRESSION` |
+| codegen.sico:cg_b_u16 | R | R | R | R | R | `guest-refused:ERR:E-SH-IR-EXPRESSION` |
+| codegen.sico:cg_b_uleb | R | R | R | R | R | `guest-refused:ERR:E-SH-IR-EXPRESSION` |
+| parser.sico:argument_instructions | TO | TO | FE | FE | FE | `ir-equal+component-other:Timeout` |
+| parser.sico:argument_values_at | TO | TO | FE | FE | FE | `ir-equal+component-other:Timeout` |
+| parser.sico:construct_field_value_ir | FE | FE | TO | TO | FE | `ir-equal+component-other:FuelExhausted` |
+| parser.sico:construct_intrinsic_parts | FE | FE | FE | FE | FE | `ir-equal+component-other:Timeout` |
+| parser.sico:construct_lowering | FE | FE | FE | TO | FE | `ir-equal+component-other:Timeout` |
+| parser.sico:direct_bytes_equal_encode_ir | EQ | EQ | EQ | TO | EQ | `ir-equal+component-equal` |
+| parser.sico:direct_host_call_let_ir | EQ | EQ | EQ | EQ | EQ | `ir-equal+component-equal` |
+| parser.sico:environment_call_arguments | FE | TO | FE | TO | TO | `ir-equal+component-other:Timeout` |
+| parser.sico:fixed_guard_condition_json | EQ | EQ | EQ | EQ | EQ | `ir-equal+component-other:FuelExhausted` |
+| parser.sico:gw_bytes_equal_encode_first_packed | EQ | EQ | EQ | EQ | EQ | `ir-equal+component-other:FuelExhausted` |
+| parser.sico:list_get_match_ir | FE | FE | FE | FE | FE | `ir-equal+component-other:Timeout` |
+| parser.sico:record_construct_function_ir | FE | FE | FE | FE | FE | `ir-equal+component-other:FuelExhausted` |
+| parser.sico:user_call_expression_json | TO | TO | FE | TO | FE | `ir-equal+component-other:Timeout` |
+| parser.sico:while_bytes_at_rhs_packed | FE | TO | FE | FE | FE | `ir-equal+component-other:Timeout` |
+| parser.sico:scalar_ir | CT(5083) | CT(5083) | CT(5083) | CT(5192) | CT(5192) | `closure-too-large:190fn/1065083B` |
+
+### 9.2 分类表（每组恰为 stable-new / stable-old / flaky 之一）
+
+判定规则：**stable-new** = dev 串行两遍稳定且 = 账本，**且** dev 并行（C）= 账本（负载不改变），**且** 分支串行两遍稳定且 ≠ 账本；**stable-old** = 全部 5 运行 = 账本；**flaky** = 其余（含同配置逐遍翻转、负载敏感、稳定但账本值错）。flaky 再按成因细分标注。
+
+| 组 | 分类 | 成因标注 |
+|---|---|---|
+| codegen.sico:cg_b_const_bytes | flaky | 稳定真值错：5/5 = R，dev 与分支一致 → **账本冻结时坏采样，非守卫所致** |
+| codegen.sico:cg_b_sleb | flaky | 稳定真值错：5/5 = R |
+| codegen.sico:cg_b_u16 | flaky | 稳定真值错：5/5 = R |
+| codegen.sico:cg_b_uleb | flaky | 稳定真值错：5/5 = R |
+| parser.sico:argument_instructions | flaky | 负载敏感：dev 串行 = 账本、dev 并行 = FE = 分支新值 → 分支新值**可由负载复现，不归因于守卫** |
+| parser.sico:argument_values_at | flaky | 负载敏感：同上 |
+| parser.sico:construct_field_value_ir | flaky | 同配置翻转：分支 B1=TO/B2=FE；且 dev 并行 C=TO ≠ dev 串行 FE |
+| parser.sico:construct_intrinsic_parts | flaky | 稳定真值错：5/5 = FE ≠ 账本 TO，dev 与分支一致 → 非守卫所致 |
+| parser.sico:construct_lowering | flaky | 同配置翻转：分支 B1=TO/B2=FE；且 dev 串行稳定 FE ≠ 账本 TO |
+| parser.sico:direct_bytes_equal_encode_ir | flaky | 同配置翻转：分支 B1=TO/B2=EQ |
+| parser.sico:direct_host_call_let_ir | **stable-old** | 5/5 = 账本 → 第 3 轮「移动」是采样错误 |
+| parser.sico:environment_call_arguments | flaky | 同配置翻转：dev A1=FE/A2=TO |
+| parser.sico:fixed_guard_condition_json | flaky | 稳定真值错：5/5 = EQ ≠ 账本 FE，dev 与分支一致 → 非守卫所致 |
+| parser.sico:gw_bytes_equal_encode_first_packed | flaky | 稳定真值错：5/5 = EQ ≠ 账本 FE |
+| parser.sico:list_get_match_ir | flaky | 稳定真值错：5/5 = FE ≠ 账本 TO |
+| parser.sico:record_construct_function_ir | **stable-old** | 5/5 = 账本 |
+| parser.sico:user_call_expression_json | flaky | 同配置翻转：分支 B1=TO/B2=FE |
+| parser.sico:while_bytes_at_rhs_packed | flaky | 同配置翻转：dev A1=FE/A2=TO |
+| parser.sico:scalar_ir | **stable-new** | **守卫确定性效应**：dev 串行×2 + dev 并行 = 账本 1065083B，分支串行×2 = 1065192B（+109，稳定）→ 唯一负载无关、可归因于守卫的移动 |
+
+**计数**：stable-new **1**、stable-old **2**、flaky **16**。flaky 细分：稳定真值错 **8**（4 codegen + `construct_intrinsic_parts` + `fixed_guard_condition_json` + `gw_bytes_equal_encode_first_packed` + `list_get_match_ir`）、负载敏感 **2**（`argument_instructions`、`argument_values_at`）、同配置逐遍翻转 **6**（`construct_field_value_ir`、`construct_lowering`、`direct_bytes_equal_encode_ir`、`environment_call_arguments`、`user_call_expression_json`、`while_bytes_at_rhs_packed`）。
+
+### 9.3 首要结论（owner 预判成立）
+
+**`dev`（无守卫）本来就是红的**：串行（A）下 **11/19** 组实测值 ≠ 账本冻结值（4 codegen + `construct_intrinsic_parts` + `fixed_guard_condition_json` + `gw_bytes_equal_encode_first_packed` + `list_get_match_ir` + `construct_lowering` + `environment_call_arguments` + `while_bytes_at_rhs_packed`）；按账本测试的真实配置（并行=4，C）下红增至 **15/19**（再添 `argument_instructions`、`argument_values_at`、`construct_field_value_ir`、`user_call_expression_json`）。→ **账本在任何分支上都不是稳定 oracle**：这 11（串行）/15（并行）组的冻结值在 `dev` 上不可复现，与守卫无关。
+
+关键证据在**8 组「稳定真值错」**：它们在 dev（无守卫）与分支（含守卫）上 5/5 次都稳定于**同一** ≠ 账本的值 → 其冻结值错是**冻结时的坏采样**，且与本守卫**无关**（dev/分支一致）。**唯一**归因于守卫的确定性移动是 `scalar_ir`（+109 字节，dev 在串行与并行下均回到账本值）。`argument_instructions`/`argument_values_at` 的「分支新值」可由 `dev` 并行负载单独复现，**不能**归因于守卫（负载敏感，属测量边界）。
+
+### 9.4 重冻结建议（按 §9.2 分类）
+
+- **账本能安全重冻结 9 组**：8 组「稳定真值错」→ 冻结其稳定真值（修正冻结时坏采样，非守卫所致）；1 组 `scalar_ir` → 冻结分支稳定真值 `closure-too-large:190fn/1065192B`（守卫真效应，诚实记录，非掩盖）。
+- **8 组不可靠冻结（需稳定性处理，或接受单采样并标注非确定）**：6 组同配置翻转 + 2 组负载敏感（`argument_instructions`、`argument_values_at`）。
+- **2 组无需改动**：`direct_host_call_let_ir`、`record_construct_function_ir`（账本本已对）。
+
+**诚实性注记**：① `scalar_ir` 的 +109 字节是本守卫的**真确定性效应**，重冻结它属如实记录；② 8 组「稳定真值错」是**修正冻结坏采样**，与本守卫无关；③ 6 组翻转 + 2 组负载敏感才是测量边界**非确定性**。三者的因果必须分开报告，不得混为「守卫导致 19 组移动」。
+
+### 9.5 本轮未做
+
+本轮**未运行 `--update`**、未改账本文件（`selfhost/match-component-coverage-v1.json` 仍在 HEAD）、只跑上述 19 组（未跑 136 组全量）、只测只分类只写证据。产品代码零改动（`parser.sico` 最后改动仍 `c175172`、`selfhost_compiler.rs` 未动）；分支 tip = `cedd736`（本轮唯一提交，仅证据文档）。
