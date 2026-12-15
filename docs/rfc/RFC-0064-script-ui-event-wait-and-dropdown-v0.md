@@ -1,6 +1,6 @@
 # RFC-0064: Interactive Event Wait & Dropdown Popup Semantics v0
 
-> - status: **proposed** (Phase U0 of M28; owner ratification pending)
+> - status: **accepted** (owner directive 2026-12-15「两套都接受」; M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结)
 > - date: 2026-12-15
 > - authors: autonomous-agent
 > - amends: [`RFC-0052`](./RFC-0052-native-ui-source-binding-v0.md) §2/§3 (surface form, event vocabulary, typed refusal set), [`RFC-0052 Amendment A1`](./RFC-0052-amendment-A1-host-provider-ui-surface.md) (host-provider home), [`RFC-0052 Amendment A3`](./RFC-0052-amendment-A3-ui-selection-model.md) (the accepted `select` narrowing)
