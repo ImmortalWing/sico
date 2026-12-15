@@ -1,11 +1,12 @@
 # RFC-0057: Language v1 batch 5 — `bytes`→`U64` read + `I64`→`U64` cast
 
-> - status: accepted（owner 2026-11-19「接受」）
+> - status: withdrawn（owner 2026-11-20 裁决「3」：回退）
 > - date: 2026-11-19
 > - authors: autonomous-agent
 > - target language/platform version: draft
 > - supersedes: -
-> - superseded-by: -
+> - superseded-by: -（owner 2026-11-20 撤回，无替代 RFC）
+> - withdrawn: 2026-11-20（owner 裁决「3」：回退；唯一消费者 GUI 转换器已随 gate 5 重定划为外部项目 `案例项目/gui-converter/` PRJ-0001、不再需要该 intrinsic；实现已回退——5 个 oracle crate 复原 HEAD、RFC-0057 测试文件删除；gate 5 GO 证据不依赖本 RFC）
 
 ## Summary
 
@@ -157,7 +158,7 @@ encode_png(pixels, w, h)?                       # 可表达
 
 ## Links
 
-- 实测来源：[`STEP-0635`](../steps/STEP-0635-m24-g6-converter-pilot-png-only.md) §3.1（v0 语言缺口实测）。
+- 实测来源：STEP-0635 §3.1（v0 语言缺口实测）。
 - 受益项目：[`案例项目/gui-converter/converter.sico`](../../案例项目/gui-converter/converter.sico)（PRJ-0001；原 `pilots/g6-converter/`，依 owner 2026-11-19 治理政策迁为外部应用项目）。
 - 相关：M24 计划 §8.5（转换器 fail-closed corpora）；`image-codec@1` 包契约（`guests/image-codec/`）；语义 `sico.bytes.at`（`crates/sico-runtime/src/.../lib.rs:4159`）。
 - 纪律：AGENTS §5（前端支持面/typed refusal）、§10.2（合同先 RFC 冻结）。
