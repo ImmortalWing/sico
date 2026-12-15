@@ -77,21 +77,33 @@ STEP-0719 §3 建议「让条件位的宿主调用先降为值 cell 再喂给 `c
   - `bash .tmp/m8-frontier/probe.sh .tmp/m8-frontier/bisect/r2.sico`（及探针套件）
 - `git diff --check` = OK。
 
-## 6. 账本与冻结（诚实状态）
+## 6. 账本与冻结（判读修订：digest 是纯函数，但账本重冻结仍需测量）
 
-- `py tools/census-m22-match-sites.py --check` → **`LEDGER_STALE sites=546 reasons=950`**（守卫-only parser.sico）：`construct_intrinsic_parts` 文本变化使 69/136 组 closure-digest 移动，但**站点数不变（546，未新增/删除 `match`）**。已按 HEAD 回退账本文件（未提交过期账本）。
-- **账本重冻结未在本轮完成**：`SICO_M22_MATCH_DIRTY_ONLY=1 SICO_M22_MATCH_DIRTY_DRY_RUN=1` 检测到 **69/136 组 dirty**，需固件测试逐组对 Rust oracle 测量（重、远超本步时间盒）。记为后续 STEP 的独立动作（`census --update` 前置），当前 `--check` 为 STALE 是**诚实**状态。
+**运行记录（本步，原始输出）**：
+
+- 守卫-only（HEAD）`py -3 tools/census-m22-match-sites.py --check` → **`LEDGER_STALE sites=546 reasons=950`**，exit 1（全部为 `closure-digest`）。
+- 无参重写（保留 verdict）`py -3 tools/census-m22-match-sites.py` → **`LEDGER_WRITTEN sites=546 pending=0 measured=23 adopted_legacy=0`**，exit 0。
+- 重写后 `--check` → **`LEDGER_STALE sites=546 reasons=403`**，exit 1（仍为 `closure-digest`；reasons 从 950 降到 403，仅固定了行号/字段排序差异，**未清除 digest 差异**）。
+
+**为什么无参重写无法刷新 digest（工具源码判读）**：`census-m22-match-sites.py:444-447` 的重写路径从旧记录**保留** `source_sha256`/`ir_sha256`/`component_sha256`，只有 `--update`（450-454）用实测值替换。因此无参重写只是「重序列化」，不重算任何 digest。
+
+**为什么「verdict 未漂移 + digest 刷新」不能靠保留 verdict 达成**：`source_sha256` 确为纯函数（`expected_evidence`，census 169-181，镜像 Rust `match_sico_closure` + 两个 harness 常量），但 `ir_sha256` = sha256(经 Rust oracle 降级的 canonical IR)（`selfhost_compiler.rs:11729-11730`）、`component_sha256` = sha256(oracle Component 字节)（11753）——两者都是**降级程序的测量产物**。本守卫改写了 `construct_intrinsic_parts` 的文本 → 含其闭包的 403 组 IR/Component 实际改变 → 只刷新 `source_sha256` 会让 `--check` 过但**固件测试**（比较 `ir_sha256`/`component_sha256`，12298-12308）红，即「半刷新」的不诚实账本。
+
+**结论（诚实状态）**：站点集**未变（546，未新增/删除 `match`）**；按 M14 mission 账本纪律（「only re-freeze if you add or remove match/function sites」）**本轮不应重冻结**，账本保持在 HEAD 不变，task-7 的 otherwise 分支（「--check run，ledger unchanged」）适用。`--check` 为 STALE 是前沿推进的**预期中间态**（STEP-0719 亦是零产品差前沿记录、未重冻结）；真正刷新需 `--update` + 固件测量，仅在站点集变化时才有必要。账本文件已 `git checkout` 回退 HEAD、未提交。digest 移动规模：403 组闭包含 `construct_intrinsic_parts`；站点数 546 不变。
+
+**verdict 未漂移证明（最终提交形态，重冻结尝试后重跑）**：回归测试 `sico_compiler_nested_call_arg_refusal_propagates_instead_of_splicing` **PASS 7.51s**；整文件 codegen pin `sico_compiler_lowers_full_codegen_sico_byte_exactly` **PASS 7.31s**（断言前沿 `ERR:E-SH-IR-CALL-ARGUMENT`）。守卫是纯错误路径（对已类型化拒绝提前返回），不触碰任何 `checked_add` match 的接受/拒绝决策，故站点 verdict 按构造不变；前沿由两 pin 实证未漂移。**注意**：两 pin 覆盖前沿与嵌套实参行为，非 546 站点逐点复测；后者需固件测量（按 mission 纪律仅在站点集变化时进行）。
 
 ## 7. 未做与诚实判读
 
 - **`sico.bytes.is_utf8` 值表达式臂未提交**（§4：破坏 arena guard，源位置偏差 409 字节）。STEP-0719 的「推进到 CALL-ARGUMENT」目标**由本守卫达成**（§3），非由该臂。
 - **未追 `ERR:E-SH-IR-CALL-ARGUMENT` 的下一个门**：`sico.list.length` 臂（parser.sico:9486 附近，gw_rhs_multi_pack）本会话未改（已验证其对该形状不达）。整文件 codegen.sico 的 CALL-ARGUMENT 是下一个前沿，归 STEP-0722。
 - **未动**：`docs/STATUS.md`、`docs/plans/M22-*`、`docs/handoff-m22.md`、`docs/ledger/**`（其它 mission 占有）；未抬 256 局部上限；未给 `control_while_function_ir` 加局部；未 push、未合并 `dev`。
-- **残余阻塞**：账本重冻结（69/136 组，固件测量）；`is_utf8` 臂的源位置根因（函数 id 56，`range.start` 早 409 字节）。
+- **残余阻塞**：账本 `--check` 为 STALE（digest 移动、站点集未变 → 按 mission 纪律不重冻结，见 §6）；`is_utf8` 臂的源位置根因（函数 id 56，`range.start` 早 409 字节）。
 
 ## 8. 收口数据
 
 - 提交（分支 `feat/m22-w5-18b-attack-the-cg-b-not-of-a-host`，未 push）：
   - `c175172` — `fix(m22): STEP-0721 propagate a nested call argument's typed refusal instead of splicing it`（`selfhost/parser.sico` +3、`runner/sico-runner/tests/selfhost_compiler.rs` +103/-2）。
-- 变更文件：上述两文件（提交 1）+ 本文档（提交 2，`docs/evidence/m22/step-0721-m22-w5-nested-call-arg-refusal-propagation.md`）。
+  - `8df0443` — 本文档首次提交（`docs/evidence/m22/step-0721-m22-w5-nested-call-arg-refusal-propagation.md`）。
+  - §6 的账本判读修订（digest 纯函数 vs `ir_sha256`/`component_sha256` 为测量产物）随本文档另起一个 `docs(m22)` 提交；账本文件本身**未提交**（按 HEAD 回退）。
 - 探针/中间产物在 `.tmp/m8-frontier/`（gitignore 覆盖，不入库）；账本文件已回退 HEAD（未随提交）。
