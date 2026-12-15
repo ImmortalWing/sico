@@ -204,9 +204,10 @@ pub(crate) fn resolve_read(roots: &[PathBuf], path: &str) -> Result<PathBuf, Str
 
 /// Resolves a write-side path below the first granted write root; the parent
 /// directory must already exist inside the root, and — closing the archived
-/// T1 symlink-escape finding — the FINAL component is canonicalized and
-/// checked too: a symlink/reparse point in any segment (including the last)
-/// is a typed `escape` refusal rather than a followed write (ADR-0021 D6).
+/// T1 symlink-escape finding — the FINAL component is checked without
+/// following: a no-follow `symlink_metadata` stat refuses an existing
+/// symlink/reparse point in any segment (including the last) as a typed
+/// `escape` rather than a followed write (ADR-0021 D6).
 pub(crate) fn resolve_write(roots: &[PathBuf], path: &str) -> Result<PathBuf, String> {
     let Some(root) = roots.first() else {
         return Err("storage.write not granted".to_owned());
