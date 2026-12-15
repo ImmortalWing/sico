@@ -547,10 +547,14 @@ impl EnvGrantError {
 }
 
 /// Locale/timezone/language keys that must never be readable or pass-through
-/// (RFC-0062 §No locale/timezone leakage).
+/// (RFC-0062 §No locale/timezone leakage). The check is on the ASCII
+/// uppercase form of the spelling: Windows host lookups fold case, so a
+/// differently-cased spelling such as `lang` or `lc_all` would otherwise read
+/// the host `LANG`/`LC_*` value — every such variant is refused at grant time.
 #[must_use]
 pub(crate) fn is_forbidden_env_key(key: &str) -> bool {
-    key == "LANG" || key == "LANGUAGE" || key == "TZ" || key.starts_with("LC_")
+    let upper = key.to_ascii_uppercase();
+    upper == "LANG" || upper == "LANGUAGE" || upper == "TZ" || upper.starts_with("LC_")
 }
 
 impl EnvGrants {
@@ -631,7 +635,9 @@ pub enum EnvError {
     InvalidInput,
     /// A granted value exceeds `MAX_ENV_VALUE_BYTES`.
     ResourceLimit,
-    /// Host environment read failure (typed, no host text leaked).
+    /// Host environment read failure (typed, no host text leaked). Reserved
+    /// but not currently produced by any path — an explicit residual, see the
+    /// M27 evidence doc §7.2.
     Io,
 }
 

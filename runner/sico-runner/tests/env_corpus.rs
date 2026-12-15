@@ -430,6 +430,44 @@ fn env_instance_type() -> InstanceType {
     instance
 }
 
+/// The component-level instance type of the `platform` slice of `env@1.2.0`:
+/// `enum os`, `enum arch`, `record platform-tag { os, cpu }` and
+/// `platform: func() -> platform-tag`. The record (not a tuple) is what the
+/// frozen WIT spells — the host's tuple shape fails to link — and the
+/// discriminant orders mirror `wit/script-env-v0/env.wit` exactly. Combined
+/// index space: 0 enum os, 1 the `os` export alias, 2 enum arch, 3 the `arch`
+/// export alias, 4 record platform-tag, 5 the `platform-tag` export alias,
+/// 6 the `platform` function.
+fn platform_instance_type() -> InstanceType {
+    let mut instance = InstanceType::new();
+    instance
+        .ty()
+        .defined_type()
+        .enum_type(["windows", "linux", "macos", "unknown"]);
+    instance.export("os", ComponentTypeRef::Type(TypeBounds::Eq(0)));
+    instance
+        .ty()
+        .defined_type()
+        .enum_type(["x86-64", "aarch64", "unknown"]);
+    instance.export("arch", ComponentTypeRef::Type(TypeBounds::Eq(2)));
+    instance.ty().defined_type().record([
+        ("os", ComponentValType::Type(1)),
+        ("cpu", ComponentValType::Type(3)),
+    ]);
+    instance.export("platform-tag", ComponentTypeRef::Type(TypeBounds::Eq(4)));
+    let mut platform = instance.ty().function();
+    // `params` must precede `result` (the encoder asserts async_encoded is
+    // set by the params call); `platform` takes no parameters.
+    platform.params(std::iter::empty::<(&str, ComponentValType)>());
+    // The result must reference the *named* export alias (5), not the raw
+    // record (4): Record/Enum/Variant are never allowed anonymous, so a func
+    // result that references the raw defined type fails `all_valtypes_named`
+    // when the instance is imported.
+    platform.result(Some(ComponentValType::Type(5)));
+    instance.export("platform", ComponentTypeRef::Func(6));
+    instance
+}
+
 /// The shared transport core module: memory + bump realloc. The canonical
 /// lift/lower in this component allocates returned strings in this memory.
 fn transport_module() -> Vec<u8> {
@@ -871,6 +909,210 @@ fn env_fixture_component() -> Vec<u8> {
     builder.finish()
 }
 
+/// The `platform` guest core module. Function index space: 0 = imported
+/// realloc, 1 = lowered `platform`, 2 = `run`, 3 = the no-op post-return. The
+/// lowered `platform` returns the record's two flat discriminants by value.
+fn platform_guest_module() -> Vec<u8> {
+    let mut types = TypeSection::new();
+    // 0: realloc signature.
+    types.ty().function(
+        [ValType::I32, ValType::I32, ValType::I32, ValType::I32],
+        [ValType::I32],
+    );
+    // 1: lowered `platform(retptr) -> ()`. The record flattens to two i32
+    // results, which exceeds the canonical ABI's single-flat-result limit, so
+    // the lowering goes through a retptr into the canonical memory (the host
+    // writes the two discriminants into guest memory at `retptr`).
+    types.ty().function([ValType::I32], []);
+    // 2: lifted `run(script-input) -> script-result`, one i32 area pointer.
+    types.ty().function(
+        [ValType::I32, ValType::I32, ValType::I32, ValType::I32],
+        [ValType::I32],
+    );
+    // 3: `cabi_post_run(area_ptr)`.
+    types.ty().function([ValType::I32], []);
+
+    let mut imports = ImportSection::new();
+    imports.import(
+        TRANSPORT_INSTANCE,
+        "memory",
+        EntityType::Memory(MemoryType {
+            minimum: u64::from(MEMORY_PAGES),
+            maximum: Some(u64::from(MEMORY_PAGES)),
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        }),
+    );
+    imports.import(TRANSPORT_INSTANCE, "realloc", EntityType::Function(0));
+    imports.import(ENV_INTERFACE, "platform", EntityType::Function(1));
+
+    let mut function_section = FunctionSection::new();
+    function_section.function(2);
+    function_section.function(3);
+    let mut exports = ExportSection::new();
+    exports.export("memory", ExportKind::Memory, 0);
+    exports.export("cabi_realloc", ExportKind::Func, 0);
+    exports.export("run", ExportKind::Func, 2);
+    exports.export("cabi_post_run", ExportKind::Func, 3);
+    let mut code = CodeSection::new();
+    code.function(&platform_run_body());
+    let mut nop = Function::new(vec![]);
+    nop.instruction(&Instruction::End);
+    code.function(&nop);
+    let mut module = Module::new();
+    module.section(&types);
+    module.section(&imports);
+    module.section(&function_section);
+    module.section(&exports);
+    module.section(&code);
+    module.finish()
+}
+
+/// The `platform` guest body: call the host `platform` with a retptr and
+/// report the record's two discriminants byte-exact on guest stdout. Locals:
+/// 4 = exit. The host writes `os` at `SCRATCH + 0` and `cpu` at `SCRATCH + 1`
+/// (each enum discriminant is one byte), so stdout is exactly `[os, cpu]`.
+fn platform_run_body() -> Function {
+    let mut function = Function::new(vec![(1, ValType::I64)]);
+    let mut instructions: Vec<Instruction<'static>> = Vec::new();
+    // `platform(retptr) -> ()`: host writes the record into guest memory.
+    instructions.push(Instruction::I32Const(SCRATCH as i32));
+    instructions.push(Instruction::Call(1));
+    instructions.push(Instruction::I64Const(0));
+    instructions.push(Instruction::LocalSet(4));
+    // ok(script-output): stdout = scratch[..2], empty stderr, exit 0.
+    for instruction in [
+        Instruction::I32Const(RESULT_AREA as i32),
+        Instruction::I32Const(0),
+        store8(0),
+        Instruction::I32Const(RESULT_AREA as i32),
+        Instruction::I32Const(SCRATCH as i32),
+        store(8),
+        Instruction::I32Const(RESULT_AREA as i32),
+        Instruction::I32Const(2),
+        store(12),
+        Instruction::I32Const(RESULT_AREA as i32),
+        Instruction::I32Const(EMPTY_LIST_PTR as i32),
+        store(16),
+        Instruction::I32Const(RESULT_AREA as i32),
+        Instruction::I32Const(0),
+        store(20),
+        Instruction::I32Const(RESULT_AREA as i32),
+        Instruction::LocalGet(4),
+        Instruction::I64Store(MemArg {
+            offset: 24,
+            align: 3,
+            memory_index: 0,
+        }),
+        Instruction::I32Const(RESULT_AREA as i32),
+    ] {
+        instructions.push(instruction);
+    }
+    for instruction in instructions {
+        function.instruction(&instruction);
+    }
+    function.instruction(&Instruction::End);
+    function
+}
+
+/// Encodes a Program Component importing `env@1.2.0`'s `platform` — the
+/// record-shape proof for P1-1: a tuple return shape cannot link against this
+/// instance type at all.
+fn platform_fixture_component() -> Vec<u8> {
+    let mut builder = ComponentBuilder::default();
+    let types_ty = builder.type_instance(Some("script-types"), &script_types());
+    let types_instance = builder.import("sico:script/types", ComponentTypeRef::Instance(types_ty));
+    let input_ty = builder.alias_export(types_instance, "script-input", ComponentExportKind::Type);
+    let result_ty =
+        builder.alias_export(types_instance, "script-result", ComponentExportKind::Type);
+    let (run_ty, mut run) = builder.type_function(Some("run"));
+    run.params([("input", ComponentValType::Type(input_ty))]);
+    run.result(Some(ComponentValType::Type(result_ty)));
+
+    let env_ty = builder.type_instance(Some("env"), &platform_instance_type());
+    let env_instance = builder.import(ENV_INTERFACE, ComponentTypeRef::Instance(env_ty));
+
+    let transport_module_index =
+        builder.core_module_raw(Some(TRANSPORT_INSTANCE), &transport_module());
+    let transport_instance = builder.core_instantiate(
+        Some(TRANSPORT_INSTANCE),
+        transport_module_index,
+        std::iter::empty::<(&str, ModuleArg)>(),
+    );
+    let transport_memory = builder.core_alias_export(
+        Some("memory"),
+        transport_instance,
+        "memory",
+        ExportKind::Memory,
+    );
+    let transport_realloc = builder.core_alias_export(
+        Some("realloc"),
+        transport_instance,
+        "realloc",
+        ExportKind::Func,
+    );
+    let transport_exports = builder.core_instantiate_exports(
+        Some("transport-exports"),
+        [
+            ("memory", ExportKind::Memory, transport_memory),
+            ("realloc", ExportKind::Func, transport_realloc),
+        ],
+    );
+
+    let platform_function =
+        builder.alias_export(env_instance, "platform", ComponentExportKind::Func);
+    // `platform` returns a two-field record, which flattens to two i32 results
+    // and so must go through the canonical retptr path — the lowering therefore
+    // requires the canonical `memory` (the shared transport memory).
+    let platform_lowered = builder.lower_func(
+        Some("platform"),
+        platform_function,
+        [wasm_encoder::CanonicalOption::Memory(transport_memory)],
+    );
+    let lowered_instance = builder.core_instantiate_exports(
+        Some("env-lowered"),
+        [("platform", ExportKind::Func, platform_lowered)],
+    );
+
+    let core = builder.core_module_raw(Some("guest"), &platform_guest_module());
+    let instance = builder.core_instantiate(
+        Some("guest"),
+        core,
+        [
+            (TRANSPORT_INSTANCE, ModuleArg::Instance(transport_exports)),
+            (ENV_INTERFACE, ModuleArg::Instance(lowered_instance)),
+        ],
+    );
+    let memory = builder.core_alias_export(Some("memory"), instance, "memory", ExportKind::Memory);
+    let realloc = builder.core_alias_export(
+        Some("cabi_realloc"),
+        instance,
+        "cabi_realloc",
+        ExportKind::Func,
+    );
+    let post_return = builder.core_alias_export(
+        Some("cabi_post_run"),
+        instance,
+        "cabi_post_run",
+        ExportKind::Func,
+    );
+    let run_core = builder.core_alias_export(Some("run"), instance, "run", ExportKind::Func);
+    let run_function = builder.lift_func(
+        Some("run"),
+        run_core,
+        run_ty,
+        [
+            wasm_encoder::CanonicalOption::UTF8,
+            wasm_encoder::CanonicalOption::Memory(memory),
+            wasm_encoder::CanonicalOption::Realloc(realloc),
+            wasm_encoder::CanonicalOption::PostReturn(post_return),
+        ],
+    );
+    builder.export("run", ComponentExportKind::Func, run_function, None);
+    builder.finish()
+}
+
 fn run_env_guest(arguments: Vec<String>, env: &EnvGrants) -> (Vec<u8>, i64) {
     let runner = Runner::new().expect("runner builds");
     let outcome = runner
@@ -878,6 +1120,30 @@ fn run_env_guest(arguments: Vec<String>, env: &EnvGrants) -> (Vec<u8>, i64) {
             &env_fixture_component(),
             &ScriptInput {
                 arguments,
+                stdin: Vec::new(),
+            },
+            &RunnerLimits::default(),
+            &CancelToken::new(),
+            &FsGrants::default(),
+            &NetGrants::default(),
+            &HttpPolicy::default(),
+            env,
+        )
+        .expect("input bounds hold");
+    match outcome {
+        sico_runner::RunOutcome::Output(output) => (output.stdout, output.exit_code),
+        other => panic!("expected guest output, got {other:?}"),
+    }
+}
+
+/// Drives the `platform` fixture through the real runner path.
+fn run_platform_guest(env: &EnvGrants) -> (Vec<u8>, i64) {
+    let runner = Runner::new().expect("runner builds");
+    let outcome = runner
+        .run_program_with_env(
+            &platform_fixture_component(),
+            &ScriptInput {
+                arguments: Vec::new(),
                 stdin: Vec::new(),
             },
             &RunnerLimits::default(),
@@ -937,4 +1203,56 @@ fn guest_visible_granted_value_crosses_the_abi() {
     // stdout = '0' + value + '2'.
     let expected: Vec<u8> = [b"0".to_vec(), expected.into_bytes(), b"2".to_vec()].concat();
     assert_eq!(stdout, expected, "the value crossed the ABI byte-exact");
+}
+
+/// P1-1 regression: `platform` is a WIT **record** `platform-tag { os, cpu }`,
+/// not a tuple. The fixture imports exactly the record shape and instantiates
+/// only if the host `func_wrap` returns that record (a Rust `(OsWit, ArchWit)`
+/// tuple lowers to a component tuple and fails to link with "a matching
+/// implementation was not found in the linker"). The two discriminants cross
+/// the ABI byte-exact and match the runner's compiled target.
+#[test]
+fn platform_import_is_a_record_with_os_cpu() {
+    let env = EnvGrants::default();
+    let (stdout, exit) = run_platform_guest(&env);
+    assert_eq!(exit, 0, "the record-shaped platform links and runs");
+    let expected_os: u8 = if cfg!(windows) {
+        0
+    } else if cfg!(target_os = "macos") {
+        2
+    } else if cfg!(target_os = "linux") {
+        1
+    } else {
+        3
+    };
+    let expected_cpu: u8 = if cfg!(target_arch = "x86_64") {
+        0
+    } else if cfg!(target_arch = "aarch64") {
+        1
+    } else {
+        2
+    };
+    assert_eq!(
+        stdout,
+        vec![expected_os, expected_cpu],
+        "the record os/cpu discriminants cross the ABI as the compiled target"
+    );
+}
+
+/// P2-1 regression: Windows host lookups fold case, so a differently-cased
+/// spelling of a forbidden locale/timezone/language key would read the host
+/// value. Every ASCII case variant is refused at grant time.
+#[test]
+fn case_variant_of_forbidden_key_is_refused_at_grant() {
+    for variant in [
+        "LANG", "lang", "Lang", "lAnG", "LANGUAGE", "language", "TZ", "tz", "LC_ALL", "lc_all",
+        "Lc_All",
+    ] {
+        let mut grants = EnvGrants::default();
+        assert_eq!(
+            grants.grant(variant),
+            Err(EnvGrantError::Unknown),
+            "case variant {variant:?} must be refused"
+        );
+    }
 }

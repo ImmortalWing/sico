@@ -28,7 +28,7 @@ pub use env_host::{EnvArch, EnvClockState, EnvHostProvider, EnvOs, PlatformTag};
 use fs_host::{link_fs, link_fs_dir};
 pub use fs_host::{DirEntry, FileInfo, FsDirProvider, WalkEntry, WalkOptions};
 pub use grants::{
-    DirError, EnvError, EnvGrantError, EnvGrants, EntryKind, FsGrants, HttpPolicy, NetGrants,
+    DirError, EntryKind, EnvError, EnvGrantError, EnvGrants, FsGrants, HttpPolicy, NetGrants,
     SecureEndpoint,
 };
 pub use limits::{
@@ -2982,7 +2982,6 @@ struct RawEngineFrame {
     function_name: Option<String>,
     instruction_offset: Option<u64>,
 }
-
 
 fn engine_frames(error: &wasmtime::Error) -> Vec<RawEngineFrame> {
     error
