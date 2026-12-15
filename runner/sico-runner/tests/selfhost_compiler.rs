@@ -335,7 +335,31 @@ fn sico_compiler_inspects_the_fuel_function_layout() {
     }
 }
 
+/// STEP-0729 (M26): the frozen match-site ledger is measured with the
+/// wall-clock liveness ceiling removed, so a measurement outcome is the
+/// deterministic fuel/completion verdict and never a load-dependent
+/// `Timeout`. The guest work is bounded by the deterministic Wasm fuel
+/// budget plus the hostcall fuel budget, so a measurement always terminates
+/// in a fuel or completion outcome. The shared `run_guest_with_args` keeps
+/// its 120s ceiling for every other caller; only `match_compare_site`
+/// measures through `run_guest_for_match_ledger`.
+const MATCH_MEASUREMENT_TIMEOUT: std::time::Duration = std::time::Duration::MAX;
+
 fn run_guest_with_args(input: &str, arguments: Vec<String>) -> RunOutcome {
+    run_guest_with_args_timeout(input, arguments, std::time::Duration::from_secs(120))
+}
+
+/// The deterministic measurement variant used only by the frozen match-site
+/// ledger (`match_compare_site`, on both the IR and the component axis).
+fn run_guest_for_match_ledger(input: &str, arguments: Vec<String>) -> RunOutcome {
+    run_guest_with_args_timeout(input, arguments, MATCH_MEASUREMENT_TIMEOUT)
+}
+
+fn run_guest_with_args_timeout(
+    input: &str,
+    arguments: Vec<String>,
+    timeout: std::time::Duration,
+) -> RunOutcome {
     // Reuse native compilation, not guest execution state (STEP-0254).
     // STEP-0317: the pool holds one PreparedProgram per slot, each with its
     // own Runner/Engine so timeout watchdogs cannot advance each other's
@@ -362,9 +386,12 @@ fn run_guest_with_args(input: &str, arguments: Vec<String>) -> RunOutcome {
         // 120B; 400B reaches the current typed refusal. STEP-0704 added
         // four lowering branches plus the Bool-value match predicate to
         // `parser.sico`; compiling the whole module body now walks past
-        // 800B, so the split-channel pin needs 1T (timeout still 120 s).
+        // 800B, so the split-channel pin needs 1T. The timeout is the
+        // caller's: the shared path keeps the 120s liveness ceiling,
+        // the match-ledger measurement passes `MATCH_MEASUREMENT_TIMEOUT`
+        // so only the deterministic fuel bound decides (STEP-0729).
         fuel: 1_000_000_000_000,
-        timeout: std::time::Duration::from_secs(120),
+        timeout,
         memory_bytes: 2560 * 1024 * 1024,
         // STEP-0477: the walk now clears every typed door up to the
         // hostcall transport budget (stdin*64+64MiB); the deep
@@ -11628,6 +11655,17 @@ fn match_sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// STEP-0729 (M26): a `Timeout` verdict in a match measurement means the
+/// wall-clock race survived the deterministic measurement boundary. Fail
+/// loudly instead of recording a load-dependent sample that `census --update`
+/// would otherwise freeze as truth.
+fn match_assert_deterministic(verdict: &str) {
+    assert!(
+        !verdict.contains("Timeout"),
+        "match measurement produced a load-dependent Timeout verdict: {verdict}"
+    );
+}
+
 /// Compares one real site against the Rust oracle on both axes and returns
 /// the verdict plus the digests the ledger freezes.
 ///
@@ -11681,7 +11719,7 @@ fn match_compare_site(
     let mut dg2 = 0u128;
 
     let started = std::time::Instant::now();
-    let guest = run_guest(&source);
+    let guest = run_guest_for_match_ledger(&source, Vec::new());
     let dg = started.elapsed().as_millis();
     let started = std::time::Instant::now();
     let rust = SourceFile::from_text(SourceId::new(0), "selfhost-input.sico", source.clone())
@@ -11708,6 +11746,7 @@ fn match_compare_site(
         }
         (None, Ok(_)) => {
             let verdict = format!("guest-refused:{}", guest_refusal.unwrap_or_default());
+            match_assert_deterministic(&verdict);
             emit_profile(&verdict, source.len(), dg, dr, dc, dg2);
             return MatchSiteOutcome {
                 verdict,
@@ -11753,7 +11792,7 @@ fn match_compare_site(
     let component_sha256 = match_sha256(&expected_component);
 
     let started = std::time::Instant::now();
-    let guest_component = run_guest_with_args(&source, vec!["--emit-component-hex".into()]);
+    let guest_component = run_guest_for_match_ledger(&source, vec!["--emit-component-hex".into()]);
     dg2 = started.elapsed().as_millis();
     let component_equal = match &guest_component {
         RunOutcome::Output(output) => Some(decode_hex(&output.stdout) == expected_component),
@@ -11767,6 +11806,7 @@ fn match_compare_site(
         }
         (other, _) => format!("ir-equal+component-other:{other:?}"),
     };
+    match_assert_deterministic(&verdict);
     emit_profile(&verdict, source.len(), dg, dr, dc, dg2);
     MatchSiteOutcome {
         verdict,
