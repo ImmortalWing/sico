@@ -43,7 +43,7 @@ Non-goals:
 
 ### Grant surface
 
-The `--allow-env <KEY>` flag freezes one environment key into the per-generation allowlist (the same set RFC-0061 uses for child pass-through). An empty allowlist means the capability is not granted and every *value* read (`get`) fails closed. `list-keys` is not a value read: with an empty allowlist it returns `[]` — the granted set is empty, which is no ambient leak — while `get` on any key still fails closed with `denied`. A key is matched by exact, case-sensitive name; no prefix or wildcard matching exists.
+The `--allow-env <KEY>` flag freezes one environment key into the per-generation allowlist (the same set RFC-0061 uses for child pass-through). An empty allowlist means the capability is not granted and every *value* read (`get`) fails closed. `list-keys` is not a value read: with an empty allowlist it returns `[]` — the granted set is empty, which is no ambient leak — while `get` on any key still fails closed with `denied`. A key is matched by exact, case-sensitive name; no prefix or wildcard matching exists. `MAX_ENV_KEY_BYTES` (256) and `MAX_ENV_VALUE_BYTES` (64 KiB) are **new host constants the implementation STEP adds to `runner/sico-runner/src/limits.rs`** — they do not exist in the tree today.
 
 ### Interface shape
 

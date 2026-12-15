@@ -56,6 +56,8 @@ The grant is frozen once per prepared runner generation, alongside the existing 
 - `--max-child-procs <N>` — max concurrently live children of one run (ADR-0021 D5).
 - `--child-timeout-ms <MS>` — default per-child wall-clock bound.
 
+The `MAX_PROCESS_*` constants referenced below (`MAX_PROCESS_ALIAS_BYTES`, `MAX_PROCESS_ARGV_SLOTS`, `MAX_PROCESS_ARGV_BYTES`, `MAX_PROCESS_ARGV_TOTAL_BYTES`) and `MAX_CHILD_CAPTURE_BYTES` are **new host constants the implementation STEP adds to `runner/sico-runner/src/limits.rs`** — they do not exist in the tree today, and their values follow the existing style of `limits.rs:6-8` (`MAX_ARGUMENTS`, `MAX_ARGUMENT_BYTES`, `MAX_TOTAL_ARGUMENT_BYTES`).
+
 An empty allowlist means the capability is not granted and every call fails closed, exactly as an empty `FsGrants` read root list does today (`grants.rs:187-191`).
 
 ### Interface shape
@@ -234,6 +236,7 @@ Negative / refusal matrix (each is a typed, stable code — this is the frozen c
 | shell metacharacters in a slot (`"; rm -rf /"`) | literal bytes, no shell consulted | runs as **data** (no error); asserted literal in the corpus |
 | `cwd: "../outside"` | parent escape | `escape` |
 | `cwd` absolute or containing `\`/`:` | absolute / Windows separator | `escape` |
+| `cwd` when no write root is granted | empty write-root grant | `denied` |
 | `env` names an ungranted key (`"AWS_SECRET_ACCESS_KEY"`) | env not allowlisted | `denied` |
 | Env value would leak a registered secret | secret materialization | `denied` |
 | Captured stdout `> 1 MiB` | `MAX_CHILD_CAPTURE_BYTES + 1` | `resource-limit` |

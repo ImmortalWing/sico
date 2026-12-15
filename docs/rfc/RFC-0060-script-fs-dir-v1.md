@@ -122,7 +122,7 @@ Every path is resolved by the same rule as `fs_read`/`fs_write` today (`grants.r
 | Streaming read chunk | ≤ 64 KiB per call | M9 `streams`, `world.wit:58-61` | Host clamps; never a refusal |
 | Streaming write chunk | ≤ 1 MiB per call | M9 `streams`, `world.wit:64-68` | Host clamps; backpressure blocks |
 
-Nothing is allocated before its bound is checked (ADR-0021 D8), so `limit + 1` is a distinct typed refusal rather than a silent truncation.
+Nothing is allocated before its bound is checked (ADR-0021 D8), so `limit + 1` is a distinct typed refusal rather than a silent truncation — **except `walk` `max-depth`, which is a guest-specified stop condition, not an input bound, and has no `limit + 1` refusal at all** (a directory at `max-depth` is listed and not descended; see the `walk` depth row above).
 
 ### Determinism
 
@@ -199,6 +199,7 @@ Negative / refusal matrix (each is a typed, stable code — this is the frozen c
 | `.` (granted-root spelling) | the root itself | no error — `list-entries`/`stat`/`walk` address the root; `open-read(".")` is `not-directory` |
 | `mkdir-all(".")` | the root already exists | idempotent success (no error) |
 | `remove-file(".")` | the root is a directory | `not-directory` (v0 removes no directory) |
+| `open-write(".")` | the root is a directory | `not-directory` (a directory target is `not-directory`) |
 | `rename(".", x)` | the root as source | the root resolves as the source (a target that exists is `exists`; cross-device is `io`) |
 | `list-entries` on a file, or `stat` on a missing path | wrong kind / missing | `not-directory` / `not-found` |
 | `mkdir-all` where a file exists | kind conflict | `exists` |
@@ -244,7 +245,7 @@ The interface is evaluated by whether an AI can repair a harness script from a t
 - Default-deny: empty grants fail closed; nothing ambient is reachable (ADR-0021 D6).
 - Symlink escape is refused at each component, not just at the final canonical path, so a `walk` cannot be redirected mid-iteration (ADR-0021 T1).
 - Paths are never echoed in diagnostics; the `dir-error` message is a bounded class string.
-- Entry counts, depth, path bytes and file sizes are all bounded before allocation (ADR-0021 D8); `limit + 1` is a typed refusal, never a silent truncation.
+- Entry counts, path bytes and file sizes are all bounded before allocation (ADR-0021 D8); `limit + 1` is a typed refusal, never a silent truncation — **except `walk` `max-depth`, which is a guest-specified stop condition, not an input bound, and has no `limit + 1` refusal at all** (a directory at `max-depth` is listed and not descended; the walk succeeds).
 - No mtime/permissions are exposed, so two hosts with different clocks or ACLs still produce identical results for the same tree.
 
 ## Alternatives
