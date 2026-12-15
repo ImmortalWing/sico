@@ -120,7 +120,7 @@ The existing root-canonicalization discipline of `resolve_read`/`resolve_write` 
 
 ### D8 — Everything is bounded before allocation
 
-Entry counts, depth, path bytes, argv bytes, stdout/stderr bytes, concurrent child count and run wall clock are all checked **before** the buffer or the process is allocated, and `limit + 1` is a distinct typed refusal, consistent with the repository's existing limit discipline (AGENTS.md §3, and the `resource-limit: file exceeds 8 MiB` refusal already in `fs_host.rs:25-26`).
+Entry counts, path bytes, argv bytes, stdout/stderr bytes, concurrent child count, run wall clock and the stdlib JSON nesting depth (`MAX_HARNESS_JSON_DEPTH`, RFC-0063) are all checked **before** the buffer or the process is allocated, and `limit + 1` is a distinct typed refusal, consistent with the repository's existing limit discipline (AGENTS.md §3, and the `resource-limit: file exceeds 8 MiB` refusal already in `fs_host.rs:25-26`) — **except `walk` `max-depth`, which is a guest-specified stop condition, not an input bound, and has no `limit + 1` refusal at all** (a directory at `max-depth` is listed and not descended; see RFC-0060's bounds table).
 
 ## Consequences
 
