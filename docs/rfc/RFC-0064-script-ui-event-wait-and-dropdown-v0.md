@@ -5,7 +5,7 @@
 > - authors: autonomous-agent
 > - amends: [`RFC-0052`](./RFC-0052-native-ui-source-binding-v0.md) §2/§3 (surface form, event vocabulary, typed refusal set), [`RFC-0052 Amendment A1`](./RFC-0052-amendment-A1-host-provider-ui-surface.md) (host-provider home), [`RFC-0052 Amendment A3`](./RFC-0052-amendment-A3-ui-selection-model.md) (the accepted `select` narrowing)
 > - pairs: [`ADR-0022`](../adr/ADR-0022-interactive-window-presentation-motion-engine-v0.md) (presentation-layer animation clock isolation, interactive vs headless window visibility, reduced-motion degradation)
-> - target: `sico:script/ui@1.0.0` **non-breaking** extension (optional `wait-event`, `select` delivery); the `ui@2.0.0` surface (roles/focus/disabled/widgets) is frozen by RFC-0065
+> - target: `sico:script/ui@1.1.0` **non-breaking** extension (`wait-event` lands in the reserved minor `ui@1.1.0`, additive on the frozen 1.0.0 surface; `select` delivery); the `ui@2.0.0` surface (roles/focus/disabled/widgets) is frozen by RFC-0065
 > - evidence basis: executable evidence only; every `file:line` anchor below was re-verified against the worktree at commit `25b16a0` (re-anchored 2026-12-15) and will drift under concurrent agent edit — the **symbol names** (`poll_event`, `RawMessage`, `WindowEvent`, `UiNode`, `NodeKind`, `route_click_event`) are the stable identity, and an implementer MUST re-anchor before relying on a line number (RFC-0052 A3 §citation caveat)
 
 ## Summary
@@ -93,10 +93,10 @@ The index is a deterministic function of the popup geometry: option row `i` occu
 
 ## Component/WIT mapping
 
-- **`wait-event`** is an **additive append** to the `sico:script/ui@1.0.0` interface: a new function, no existing discriminant, payload, signature or error code changes. Under the append-only rule (`ui.wit:25-26`) this is wire-compatible.
+- **`wait-event`** is an **additive append** to the `sico:script/ui@1.1.0` interface (additive on the frozen `1.0.0` surface, consistent with the reserved minor): a new function, no existing discriminant, payload, signature or error code changes. Under the append-only rule (`ui.wit:25-26`) this is wire-compatible.
 - **`select` delivery** changes **no WIT text**: the `select` discriminant and `ui-selection` payload already exist and keep their wire values. The change is that `select` becomes *produced* (it was declared-but-unproduced under RFC-0052 A3 A1).
 - **No new event variant, no new error code** in this RFC. A guest pinning the `ui-event` shape (RFC-0056, the `E2028` host-surface enum rule) does **not** need to change its declaration to observe `select` — `select` is already in the declared shape.
-- The draft target surface is `wit/script-ui-v2/ui.wit` (`ui@2.0.0`, which also carries RFC-0065); the `ui@1.0.0` file `wit/script-ui-v1/ui.wit` is **untouched**. The WIT file is a spec artifact, not an implementation claim.
+- The draft target surface is `wit/script-ui-v2/ui.wit` (`ui@2.0.0`, which also carries RFC-0065); it declares **29 functions** (13 v1 + 16 appended). The `ui@1.0.0` file `wit/script-ui-v1/ui.wit` is **untouched**. The WIT file is a spec artifact, not an implementation claim.
 
 ## Reconciliation with RFC-0052 v0 and the frozen `select` surface
 
@@ -132,7 +132,7 @@ All on real Windows x64 runner evidence unless noted (M28 §1 evidence disciplin
 
 1. **Popup + select.** Real-window test: dropdown click opens the popup; option row click dispatches `select(handle, index)`; the index matches the clicked row; the same pointer yields the same index across two runs.
 2. **Dismiss.** Outside click, `Escape`, and window focus loss each close the popup and dispatch no event.
-3. **Idle wait.** A guest using `wait-event` idles near 0% CPU over a 10 s idle window (M28 §6.2, `< 1%`); `wait-event(0)` equals one `poll-event` for an empty queue (both return `none`).
+3. **Idle wait.** A guest using `wait-event` idles near 0% CPU over a 10 s idle window (`< 1%` is **this RFC's stricter threshold**; M28 §6.2 records only the qualitative goal "idle wait eliminates fuel exhaustion / CPU spin", no numeric bound); `wait-event(0)` equals one `poll-event` for an empty queue (both return `none`).
 4. **Non-interference.** `verify.ps1 -Scope ui` green with `wait-event` and the popup compiled in; `ui_frame_determinism` and the frame/layout corpora byte-identical (the offline path performs no time read and no popup draw).
 5. **Default-deny.** Without `--grant-ui`, no `select` is produced and `wait-event` returns `none` (no event leak).
 6. **Negative/limit+1.** Option-count `limit+1` at dropdown construction refused before allocation (unchanged from `ui@1`); popup height never exceeds the viewport bound.
