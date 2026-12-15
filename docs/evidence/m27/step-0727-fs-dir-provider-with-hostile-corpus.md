@@ -1,6 +1,6 @@
 # STEP-0727 — M27 gate-2 证据：RFC-0060 `fs-dir@1.2.0` scoped dir provider + 敌意语料（记录步，非翻门）
 
-日期：2026-12-15。任务：M27（分支 `feat/m27-fs-dir-host-provider-with-no-follow`，worktree `wt-24`，base dev tip `ba773c1`）。本轮为**M27 gate-2 证据步**：闭合归档的 symlink-escape 高危发现（ADR-0021 T1 / RFC-0060 §6 末行「final-component swap」），交付 RFC-0060 的 scoped-dir host provider + streaming `open`，并在真实 fixture 树 / 真实 reparse point 上用敌意语料钉死每个类型化拒绝身份。经 M24 复审 r1（`p2-5items`、零 P1）后并入本轮三项可修 P2（§9）；再经 M24 复审 r2（`p2-1items`、`fix-then-merge`）后并入一项可修 P2（§11：`streams.pump` 的 file-backed 分发），并记录两处已知限制（§7）与一处平台差异（§7）。**任何门值、RFC-0060 冻结语料、WIT、`Cargo.toml`、`crates/sico-codegen-wasm`、`crates/sico-package` 均未改变**；此为记录步，前沿 STEP 不推进。
+日期：2026-12-15。任务：M27（分支 `feat/m27-fs-dir-host-provider-with-no-follow`，worktree `wt-24`，base dev tip `ba773c1`）。本轮为**M27 gate-2 证据步**：闭合归档的 symlink-escape 高危发现（ADR-0021 T1 / RFC-0060 §6 末行「final-component swap」），交付 RFC-0060 的 scoped-dir host provider + streaming `open`，并在真实 fixture 树 / 真实 reparse point 上用敌意语料钉死每个类型化拒绝身份。经 M24 复审 r1（`p2-5items`、零 P1）后并入本轮三项可修 P2（§9）；再经 M24 复审 r2（`p2-1items`、`fix-then-merge`）后并入一项可修 P2（§11：`streams.pump` 的 file-backed 分发），并记录两处已知限制（§7）与一处平台差异（§7）；经 M24 复审 r3（`p2-1items`、`fix-then-merge`、零 P1，确认 r2 的 pump 修复在变异下三条新用例全红）后并入一处文档修正（§10 跨设备 `rename` 改判**结构不可达**）、三处文档修正（§7 行号、§11 `total`、§7 `walk` 相对路径检查）与两条流式边界用例（§4 末）。**任何门值、RFC-0060 冻结语料、WIT、`Cargo.toml`、`crates/sico-codegen-wasm`、`crates/sico-package` 均未改变**；此为记录步，前沿 STEP 不推进。
 
 ## 1. 归档发现与修复（before / after）
 
@@ -77,6 +77,7 @@
 - 单次流式读上限：M9 读钳位 **64 KiB**（65536 B）；host 缓冲区永不超一个 chunk。
 - `peak_chunk ≤ 65536`、`total == 9 437 184`（整文件流出）、非空读调用 `> 100`（恰好 9 437 184 / 65 536 = **144** 次非空读 + 1 次空 EOF 读）。
 - 一次有界写 chunk（≤ 1 MiB）为整调用 all-or-error；`write_chunk(1 MiB)` 成功且文件长度精确等于 chunk。
+- 写钳位 **limit+1 钉死**：`write_chunk(1 MiB + 1)` → 类型化 `resource-limit` 且目标文件保持 0 字节（all-or-error，`streaming_write_over_one_mib_is_a_typed_resource_limit`）；`read_chunk(max = 0)` → 类型化 `resource-limit`（零字节读从不是静默空读，`streaming_read_max_zero_is_a_typed_resource_limit`）。
 - 8 MiB 单缓冲上限**未变**：`MAX_FS_FILE_BYTES == 8 * 1024 * 1024` 由语料断言钉死（buffered `fs-read.read` 路径不在本 provider 作用域）。
 
 > 注：guest RSS 无法在没有 component 的情况下直接测量；host 侧峰值缓冲为 64 KiB，已直接测量。
@@ -85,10 +86,10 @@
 
 - `cargo check --all-targets` → pass（无警告）。
 - `cargo clippy --all-targets -- -D warnings` → pass（**0 警告**）。
-- `cargo test --test fs_dir_corpus` → **17/17 pass**。
+- `cargo test --test fs_dir_corpus` → **19/19 pass**（含 §4 末的两条流式边界用例）。
 - `cargo test --lib` → **54/54 pass**（含新增 `fs_host::buffered_write_tests::buffered_fs_write_refuses_final_segment_reparse_point` 与 §11 的 3 个 `streams.pump` 分发用例）。
-- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope runner` → **exit 101**。唯一失败为 `tests/runner.rs` 的两个 console-control 用例 `runner_cli_observes_real_windows_console_control` / `runner_watch_observes_console_control_while_idle`，两者均因**环境**失败（`python --version` → exit 49「Python was not found」：PATH 上仅有 Microsoft Store App Execution Alias 桩，无可用解释器）；这两用例**未被本 diff 触碰**（`tests/runner.rs` 零改动），属既有环境依赖，非本轮回归（在干净 dev 上同样以 `Python was not found` 失败，已由复审在 dev 上核实）。其余全部通过：lib 54/54、`fs_dir_corpus` 17/17、`--test runner` 其余 35 项 pass、其余测试二进制 `ok`。日志：`target/verify-logs/verify-runner-20261215-204448.log`。
-- `powershell ... tools/verify.ps1 -Scope docs` → **exit 0**（validate-step-0124 PASS、validate-v1-version-single-source PASS、`git diff --check` PASS；日志 `target/verify-logs/verify-docs-20261215-204820.log`）。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope runner` → **exit 101**。唯一失败为 `tests/runner.rs` 的两个 console-control 用例 `runner_cli_observes_real_windows_console_control` / `runner_watch_observes_console_control_while_idle`，两者均因**环境**失败（`python --version` → exit 49「Python was not found」：PATH 上仅有 Microsoft Store App Execution Alias 桩，无可用解释器）；这两用例**未被本 diff 触碰**（`tests/runner.rs` 零改动），属既有环境依赖，非本轮回归（在干净 dev 上同样以 `Python was not found` 失败，已由复审在 dev 上核实）。其余全部通过：lib 54/54、`fs_dir_corpus` 19/19、`--test runner` 其余 35 项 pass、其余测试二进制 `ok`。日志：`target/verify-logs/verify-runner-20261215-215053.log`。
+- `powershell ... tools/verify.ps1 -Scope docs` → **exit 0**（validate-step-0124 PASS、validate-v1-version-single-source PASS、`git diff --check` PASS；日志 `target/verify-logs/verify-docs-20261215-215059.log`）。
 - `git diff --check` = OK。
 
 ## 6. 未改变（诚实边界）
@@ -107,7 +108,8 @@
 - **swap-race 字面竞态**：未用线程在「父检查后、open 前」安放链接；由 OS 级 no-follow 创建（`create_new` + `FILE_FLAG_OPEN_REPARSE_POINT`）使 open 本身拒绝来覆盖该行。
 - **truncate-existing 的 TOCTOU**（复审 r1 定案）：**不成立**。`open_nofollow_file` 在 Windows 带 `FILE_FLAG_OPEN_REPARSE_POINT`，`truncate` 作用在**已打开（不跟随）的句柄**上，验证（`symlink_metadata` 复查）与 truncate 之间**不按路径重新解析**，故无按路径的竞态窗口。复审 r2 另以探针核实 OS 级机制：`FILE_FLAG_OPEN_REPARSE_POINT + truncate` 打开文件 symlink 成功且目标保持 `original`；`create_new` 对已存在 symlink 返回 `AlreadyExists`（映射 `escape`）——`open_write_target` 的 open 后复查在竞态下确实给出 `escape`。
 - **Unix `truncate=true` 平台差异（已知限制）**：上面的 r1「TOCTOU 不成立」结论是 **Windows 特定**的——`open_nofollow_file` 的 no-follow 标志只在 Windows 分支（`FILE_FLAG_OPEN_REPARSE_POINT`）；非 Windows 分支**不设** `O_NOFOLLOW`，truncate-existing 依赖 open 之后的 `symlink_metadata` 复查（`open_write_target`）。因此在 Unix 上，末段 symlink 的 truncate 发生在复查返回 `escape` **之前**（窄「先截断、后拒绝」窗口）。属平台差异而非本轮回归；闭合需 Linux 原生验证环境（M27 plan §4 Phase H5），或为非 Windows 分支补 `O_NOFOLLOW`。
-- **file-backed 流方法不调 `top_up_stream_budgets`（已知限制）**：`[method]input-stream.read` / `[method]output-stream.write` / `[method]output-stream.flush` 的 file-backed 分支在到达 `top_up_stream_budgets` 之前提前 `return`（`lib.rs` read 闭包 line 3582 / write 闭包 line 3651），即这些方法**不**为 file-backed 句柄重置燃料与 hostcall 预算（stdio 路径调用）。`streams.pump` 不受影响：它对所有路径在循环前调一次 `top_up_stream_budgets` 并在每轮后 `set_fuel`/`set_hostcall_fuel`（原行为保持）。影响评估：`top_up` 只重置每 host call 燃料（1M）与 hostcall 预算（64 MiB），不设流式字节上限；对 40 MiB 量级流（默认燃料 10M + 10s epoch 截止）无实际影响，但「流式字节无界 by design」在远超默认燃料的极端流下不是严格成立。**故意不改**：file-backed read/write/flush 保持一致（都不调 `top_up`），与 `MAX_STREAM_READ`/`MAX_STREAM_WRITE` 的有界钳位共同保证单次调用有界。
+- **file-backed 流方法不调 `top_up_stream_budgets`（已知限制）**：`[method]input-stream.read` / `[method]output-stream.write` / `[method]output-stream.flush` 的 file-backed 分支在到达 `top_up_stream_budgets` 之前提前 `return`（`lib.rs` read 闭包 line 3584 / write 闭包 line 3662），即这些方法**不**为 file-backed 句柄重置燃料与 hostcall 预算（stdio 路径调用）。`streams.pump` 不受影响：它对所有路径在循环前调一次 `top_up_stream_budgets` 并在每轮后 `set_fuel`/`set_hostcall_fuel`（原行为保持）。影响评估：`top_up` 只重置每 host call 燃料（1M）与 hostcall 预算（64 MiB），不设流式字节上限；对 40 MiB 量级流（默认燃料 10M + 10s epoch 截止）无实际影响，但「流式字节无界 by design」在远超默认燃料的极端流下不是严格成立。**故意不改**：file-backed read/write/flush 保持一致（都不调 `top_up`），与 `MAX_STREAM_READ`/`MAX_STREAM_WRITE` 的有界钳位共同保证单次调用有界。
+- **`walk` 的 `MAX_FS_PATH_BYTES` 检查在构造相对路径之后（已知限制）**：`walk` 先 `format!("{relative_prefix}/{name}")`（`fs_host.rs` line 324）构造 `relative`，再查 `relative.len() > MAX_FS_PATH_BYTES`（line 326）。该串长度受**真实文件名**（`entry.file_name()`）限制、非 guest 可控，故不构成无界分配；但严格说这不是「分配前检查」——超长名字会在检查前分配一次。有界性仍成立（串长 ≤ 各段真实名字长之和 + 深度个分隔符，深度受 `max_depth` 钳制且受真实树深度限制）。**如实记录，不粉饰成「已满足分配前检查」**。
 - **文件 symlink 末段**：本机 `SeCreateSymbolicLinkPrivilege` 可用时用例直接创建文件 symlink（非仅 junction 回退）；语料同时以独立第二用例覆盖 junction 末段，两者均拒绝 `escape`。
 
 ## 8. 收口数据
@@ -156,10 +158,10 @@ if !target.starts_with(containment_root) { return Err(DirError::Escape); }
 | **P2-3** | guest **RSS** / `streams.pump` 下的 bounded RSS 测量（> 8 MiB 文件的 guest 侧有界性） | 缺 component 级路径（同 P2-2），无法让 guest 真正流式读 9 MiB 文件并测其 RSS；但 **`streams.pump` 的 file-backed 接线缺陷已修（§11）**——component 级路径一旦可用，测得的 RSS 即反映真实流式读数（不再经错误的 stdin/stdout 通道）。现有证据只到 host 侧峰值缓冲 64 KiB | 同 P2-2（`sico-codegen-wasm` + `sico-package`） |
 | 矩阵行 | 条目名**非 UTF-8** → `io`（整调用拒绝） | Windows 上无法可靠构造非 UTF-8 文件名（FAT 之外的代码点/代理项），测试会因 fixture 构造失败而虚假通过 | 无需 crate 进入作用域；需一个 Linux 原生 runner 环境（M27 plan §4 Phase H5）或 host 侧用 `OsStr` 直写 fixture |
 | 矩阵行 | **目录中途消失** → `io` | 竞态不可确定性复现（删除发生在 `read_dir` 之后、读取条目之前）；静态 fixture 只能钉住消失**后**的拒绝 | 无（需接受概率性/多线程 fixture，或登记为已知未钉行） |
-| 矩阵行 | **跨设备 `rename`** → `io` | 需要第二个卷（如 `D:`）；本机无第二个可写卷 | 无（需双卷测试主机） |
+| 矩阵行 | **跨设备 `rename`** → `io` | 通过 no-follow 授予根**结构上不可达**（与非 UTF-8 路径那一行同类）：`rename` 把两个端点都解析在同一个**首个授予写根**之下并走 `walk_nofollow`，任何段的 reparse point 被拒为 `escape`；跨卷目标须在根内安放挂载点/junction，先被 `escape` 挡住，`EXDEV` 到不了 `std::fs::rename`。唯一能到 `io` 的方式是外部角色在 `walk_nofollow` 与 `rename` 之间安放 reparse point（已披露的字面竞态，§7），非确定性夹具可构造。（本机实际存在 `D:`/`E:`/`F:` 可写卷，但结构事实与卷数无关。） | 无（结构事实，非待办） |
 | RFC §6 行 | **非 UTF-8 路径 → `invalid-input`** | **结构上不可达**：WIT `string` 强制 UTF-8，host 侧 `scope_path_dir` 的输入是 `&str`，其 `to_str()` 永不失败，故该分支在 `&str` 入口下不可触发；实现保留了 `part.to_str().ok_or(InvalidInput)` 作为防御分支（对未来非 `&str` 入口不静默放宽） | 无（结构事实，非待办） |
 
-> 以上三行环境所限的矩阵行（非 UTF-8 条目名、目录中途消失、跨设备 rename）在 §3 已标注为「未钉」，本轮**不**把它们写成已证据。
+> 环境所限的矩阵行（非 UTF-8 条目名、目录中途消失）在 §3 已标注为「未钉」；跨设备 `rename` 一行现按**结构不可达**归类（同非 UTF-8 路径行），均本轮**不**写成已证据。
 
 ## 11. 复审 r2 可修 P2（本轮并入）
 
@@ -185,7 +187,7 @@ if !target.starts_with(containment_root) { return Err(DirError::Escape); }
 | 用例 | 输入 / 输出 | 断言 |
 |---|---|---|
 | `pump_moves_file_bytes_to_the_output_file_and_never_reads_stdin` | file `b"payload data"` → file | `total == 12`；输出文件内容 == `b"payload data"`；输入句柄 EOF 后置 `terminal`；`stdin_reads == 0`；`written` 为空（文件字节不泄漏到进程 stdout） |
-| `pump_moves_file_bytes_to_the_output_transport` | file `b"hello pump"` → `file: None`（进程 stdout 通道） | `total == 11`；`written == [(false, b"hello pump")]`；`stdin_reads == 0`（stdin 未被读取） |
+| `pump_moves_file_bytes_to_the_output_transport` | file `b"hello pump"` → `file: None`（进程 stdout 通道） | `total == 10`；`written == [(false, b"hello pump")]`；`stdin_reads == 0`（stdin 未被读取） |
 | `pump_moves_stdin_bytes_into_the_output_file` | `file: None`（mock stdin = `b"from stdin"`）→ file | `total == 10`；输出文件内容 == `b"from stdin"`（**非空**——缺陷下该文件保持 truncate 后的空状态）；`written` 为空（stdin 字节不重复到进程 stdout）；`stdin_reads == 2`（内容读 + EOF 空读） |
 
 三个用例在旧（修复前）实现下均**必然失败**：用例 1/3 的输出文件保持空（`std::fs::read` 返回 `b""` ≠ 期望字节），用例 2 的 `stdin_reads` 变为 1（≠ 0）且 `written` 的字节来自 stdin。

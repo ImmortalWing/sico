@@ -779,6 +779,50 @@ fn streaming_larger_than_8_mib_is_bounded() {
 }
 
 #[test]
+fn streaming_write_over_one_mib_is_a_typed_resource_limit() {
+    let fixture = Fixture::new("write-limit");
+    let grants = fixture.grants();
+    let mut writer = PROVIDER.open_write(&grants, "out.bin").expect("open-write succeeds");
+    let cancel = CancelToken::new();
+
+    // The M9 write bound is 1 MiB: one byte over is the typed `resource-limit`
+    // refusal (never a silent truncation or partial write). `write_file_chunk`
+    // checks `bytes.len() > MAX_STREAM_WRITE` before any OS write, so the
+    // call is all-or-error and the target stays at its truncated 0 bytes.
+    let outcome = PROVIDER.write_chunk(&mut writer, &vec![0x11_u8; 1024 * 1024 + 1], &cancel);
+    assert_eq!(
+        outcome,
+        Err(DirError::ResourceLimit),
+        "a 1 MiB + 1 write is the typed resource-limit refusal, not a truncation"
+    );
+    drop(writer);
+    assert_eq!(
+        std::fs::read(fixture.root.join("out.bin")).unwrap().len(),
+        0,
+        "the over-limit write must not land any bytes (all-or-error for the call)"
+    );
+}
+
+#[test]
+fn streaming_read_max_zero_is_a_typed_resource_limit() {
+    let fixture = Fixture::new("read-zero");
+    let grants = fixture.grants();
+    fixture.write("f.bin", b"abc");
+    let mut reader = PROVIDER.open_read(&grants, "f.bin").expect("open-read succeeds");
+    let cancel = CancelToken::new();
+
+    // `read_file_chunk` clamps `max.min(MAX_STREAM_READ)` to 0 and refuses with
+    // the typed `resource-limit` (mirroring the M9 read bound); a zero-byte
+    // read is never a silent empty read and never a `not-found`/`io`.
+    let outcome = PROVIDER.read_chunk(&mut reader, 0, &cancel);
+    assert_eq!(
+        outcome,
+        Err(DirError::ResourceLimit),
+        "a zero-byte read request is the typed resource-limit refusal"
+    );
+}
+
+#[test]
 fn determinism_two_runs_are_identical() {
     let fixture = Fixture::new("determinism");
     let grants = fixture.grants();
