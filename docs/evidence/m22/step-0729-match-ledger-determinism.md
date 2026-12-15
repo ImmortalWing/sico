@@ -143,21 +143,30 @@ py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 grou
 
 **结论**：账本现为**单一确定性 verdict 谱系（无 Timeout）**；10 组 Timeout 冻结在 r1 即被确定性 `FuelExhausted` 取代，r2 又把这 10 组的 IR 轴真值一并确认；6 组「digest 未动但 verdict 移动」在 r2 全部以全量实测真值冻结（§5.1.1）。
 
-## 6. 账本测试两次运行（并行 + 串行）
+## 6. 账本测试两次实测（并行 + 串行）
 
-确定性化之后，测量路径**没有墙钟上限**（`MATCH_MEASUREMENT_TIMEOUT = Duration::MAX`），任何 `Timeout` verdict 都会让 `match_assert_deterministic` 立即 panic，因此**判定函数与调度（串行/并行）无关**——串行与并行只在时序上不同，判定逻辑相同。
+确定性化之后，测量路径**没有墙钟上限**（`MATCH_MEASUREMENT_TIMEOUT = Duration::MAX`），任何 `Timeout` verdict 都会让 `match_assert_deterministic` 立即 panic，因此**判定函数与调度（串行/并行）无关**——串行与并行只在时序上不同，判定逻辑相同。**并行全量绿 + 串行最不稳定子集绿 + 两者 verdict 一致**，是本 STEP「账本在确定性 harness 下可复现」的实测依据。
 
-### 6.1 并行 leg（账本测试配置，`SICO_M22_MATCH_PARALLEL=4`）—— 已跑，失败于 r1 账本，待重跑确认
+### 6.1 并行 leg（账本测试配置，`SICO_M22_MATCH_PARALLEL=4`）
 
-tower 并行 leg（全 136 组，2961s）已跑完，**未过**：在 `codegen.sico:cg_b_uleb` 断言失败（`selfhost_compiler.rs:12332`），账本 `guest-refused:ERR:E-SH-IR-EXPRESSION` ≠ 实测 `ir-equal+component-refused-guest:unsupported codegen source shape`。对全量报告（`%TEMP%\sico-m22-match-coverage\actual.json`）逐组比对得 **6 组 verdict 移动**（§5.1.1），全部落在 **r1 的 75 组集之外**——r1 重冻结集按 digest 判据**不足**，此 leg 的失败正是确定性 harness 抓到 r1 方法论漏掉的真问题（非测量假象）。
+- **第一次（修正前账本）**：**exit 101，2961.08s**，在 `selfhost_compiler.rs:12332` 失败——`codegen.sico:cg_b_uleb` verdict 移动（账本 `guest-refused:ERR:E-SH-IR-EXPRESSION` ≠ 实测 `ir-equal+component-refused-guest:unsupported codegen source shape`）。逐组比对全量报告（`%TEMP%\sico-m22-match-coverage\actual.json`）得 **6 组 verdict 移动**（§5.1.1），全部落在 **r1 的 75 组集之外**——**这次失败就是发现受影响集不足的那次**：r1 重冻结集按 digest 判据不足，确定性 harness 抓到了 r1 方法论漏掉的真问题（非测量假象）。
+- **第二次（全量 136 组重冻结后）**：**exit 0，136 组全绿，2966.94s**（`test result: ok. 1 passed; 0 failed`，`334 filtered out`）。
 
-**r2 处置**：以全量 136 组实测重冻结（§5.2/§5.3），账本现与全量报告逐组一致（0 差异）。**此 leg 的通过结论**待 tower 以修正后账本**重跑确认**——本 STEP **不声称已绿**；重跑结果回填本小节。
+### 6.2 串行 leg（12 组边界子集，无 `SICO_M22_MATCH_PARALLEL`）
 
-### 6.2 串行 leg（不跑，理由如下）
+**命令**：
 
-**不跑**：(a) 墙钟已被结构性移除（`MATCH_MEASUREMENT_TIMEOUT = Duration::MAX`），判定只由确定性燃料界决定，串行与并行在判定上等价；(b) 串行全量在本机外推 ~5 小时（136 组 × ~145s/组），远超单轮墙钟。串行维度不再另设边界子集复核——**全量 136 组的确定性并行实测已覆盖串行要回答的同一判定**（判定函数与调度无关），§6.1 的 tower 重跑即「账本在确定性 harness 下全量复现」的闭合证据。
+```bash
+SICO_M22_MATCH_GROUPS="argument_instructions,argument_values_at,construct_intrinsic_parts,construct_lowering,environment_call_arguments,gw_record_construct_rhs_packed,list_get_match_ir,straight_environment_operand_check,user_call_expression_json,while_bytes_at_rhs_packed,construct_field_value_ir,direct_bytes_equal_encode_ir" \
+SICO_M22_MATCH_REPORT=serial-12.json \
+cargo test --test selfhost_compiler sico_compiler_reproduces_the_frozen_match_site_ledger
+```
 
-**残留**：§6.1 的「重跑确认」待 tower 执行；「账本在确定性 harness 下全量复现」结论**未闭合**，待重跑确认后回填并再次提交。
+**结果**：**exit 0，12 组全绿，1272.92s**。12 组 verdict 与账本逐组一致：11 组 `ir-equal+component-other:FuelExhausted`，`direct_bytes_equal_encode_ir` 为 `ir-equal+component-equal`，**零 `Timeout`**。这 12 组 = 重冻结前冻结为 `Timeout` 的 10 组 + M14 同配置翻转的 2 组（`construct_field_value_ir`、`direct_bytes_equal_encode_ir`），正是历史上最不稳定的集合。
+
+**为何仍不跑串行全量**：(a) 墙钟已被结构性移除（`MATCH_MEASUREMENT_TIMEOUT = Duration::MAX`），判定只由确定性燃料界决定，串行与并行在判定上等价；(b) 12 组串行 1272.92s → 136 组串行全量外推约 **4 小时**（1272.92s × 136/12 ≈ 4.0h），远超单轮墙钟。故以**最不稳定子集串行 + 全量并行**作为证据组合。
+
+**结论**：并行全量（136 组，exit 0）+ 串行最不稳定子集（12 组，exit 0）均在确定性 harness 下与重冻结账本逐组一致、零 `Timeout`；**「账本在确定性 harness 下可复现」已闭合**。
 
 ## 7. C1 重数（M19/M20 的 107）
 
@@ -173,7 +182,7 @@ tower 并行 leg（全 136 组，2961s）已跑完，**未过**：在 `codegen.s
 
 ## 8. 未做与诚实判读
 
-- **未跑全量串行 136 组**：实测单组 ~3-5 分钟（Component 轴燃料耗尽 ~195-213s + IR 轴 ~25s），136 组串行外推 ~7 小时，超出单轮 ~2 小时墙钟。串行维度**不再另设子集**——判定函数与调度无关，全量并行实测（§6.1）即闭合证据；此处仅报外推。
+- **未跑全量串行 136 组**：串行全量外推约 **4 小时**（12 组子集 1272.92s × 136/12），超出单轮墙钟；串行维度以**最不稳定 12 组边界子集**实测（exit 0，1272.92s，见 §6.2），与全量并行一起构成证据组合，此处仅报外推。
 - **未跑全 workspace 测试套件**：只跑 `selfhost_compiler` 与 `census`（AGENTS.md 红线：窄范围改动不机械跑全 workspace）。
 - **`tools/verify.ps1 -Scope match`** 只运行 `census-m22-match-sites.py --check`（离线新鲜度），其 `$repoRoot` 硬编码到脚本目录、无法指向 worktree；改从 worktree 直接跑底层命令。
 - **账本计数行**：`LEDGER_CURRENT sites=546 groups=136`（未变；计数是结构量，稳定性问题只在 verdict 文本）。
