@@ -46,8 +46,12 @@ interface ui {
   /// RFC-0052 §3 typed refusal set (declaration order is the wire discriminant
   /// order; append-only). The first six are the v1 discriminants, unchanged.
   /// `limit` covers node-count/tree-depth/queue budgets (limit+1 refused
-  /// before allocation, never truncation); `authority-denied` is the
-  /// default-deny capability gate firing before any renderer effect.
+  /// before allocation, never truncation); the runner also folds renderer
+  /// backend limit/range errors onto it (`text-bytes`, `option-count`,
+  /// `InvalidArgument`/range — `runner/sico-runner/src/ui.rs:261,264`), so v1
+  /// over-long `set-text` on a `text` node is `limit`, never a new code.
+  /// `authority-denied` is the default-deny capability gate firing before any
+  /// renderer effect.
   enum ui-error {
     // --- sico:script/ui@1.0.0 (wire order 0..5, unchanged) ---
     unknown-handle,
@@ -62,7 +66,10 @@ interface ui {
     /// An index or value outside the control's declared domain
     /// (slider range, scroll extent, tab index).
     out-of-range,
-    /// Text content exceeds `MAX_TEXT_BYTES`.
+    /// A `text-input` node's content exceeds the renderer `MAX_TEXT_BYTES`
+    /// (64*1024, `crates/sico-ui-renderer-d2d/src/tree.rs:19`). Scoped to the
+    /// new `text-input` kind: v1 `set-text` on a `text` node over the same
+    /// bound keeps `limit` (RFC-0065 §S4).
     text-too-long,
     /// A role value not in `ui-role` (`button-role`).
     wrong-role,
@@ -196,6 +203,8 @@ interface ui {
   /// focus ring (`border.focus`). Non-focusable or unknown handles are refused.
   /// Emits `focus(handle)`.
   set-focus: func(handle: ui-handle) -> result<bool, ui-error>;
+
+  // sico:script/ui@2 additions (RFC-0065 §S4)
   /// Select the active page of a `tabs` handle. Refuses `index >= children`
   /// with `out-of-range`. Emits `tab-change(index)`.
   set-active-tab: func(handle: ui-handle, index: u64) -> result<bool, ui-error>;

@@ -101,7 +101,11 @@ All are additive constructors; all accept children only where a container semant
 | `scroll` | `scroll(parent, width, height)` | `scroll_offset` | — (scrollbar wheel) | clips children to viewport; hit-test coordinate translation; `out-of-range` on offset beyond extent |
 | `tabs` | `tabs(parent)` | `active_tab: u64` (default 0) | `tab-change(index)` | structured multi-view container; `set-active-tab(handle, index)` |
 
-- **`text-input`.** The content bound is the **renderer** `MAX_TEXT_BYTES = 64 * 1024` (65536) at `crates/sico-ui-renderer-d2d/src/tree.rs:19` — the same bound already governing `set-text` content (`tree.rs:241`) and dropdown option bytes (`tree.rs:268`), asserted `limit+1`-refused in `crates/sico-ui-renderer-d2d/tests/frame_corpus.rs:202`. `set-text`/keystroke content exceeding it → typed `text-too-long` at `limit+1`, refused before allocation, never truncated. `text-change(text)` fires on a commit-worthy edit; `text-submit(text)` on Enter. Placeholder is rendered only when `text` is empty.
+- **`text-input`.** The content bound is the **renderer** `MAX_TEXT_BYTES = 64 * 1024` (65536) at `crates/sico-ui-renderer-d2d/src/tree.rs:19` — the same bound already governing `set-text` content (`tree.rs:241`) and dropdown option bytes (`tree.rs:268`), asserted `limit+1`-refused in `crates/sico-ui-renderer-d2d/tests/frame_corpus.rs:202`. Keystroke content exceeding it → typed `text-too-long` at `limit+1`, refused before allocation, never truncated. `text-change(text)` fires on a commit-worthy edit; `text-submit(text)` on Enter. Placeholder is rendered only when `text` is empty.
+  - **`text-too-long` is scoped to the new `text-input` kind; v1 `set-text` is unchanged.** `set-text` is reused for `text-input`, so the outcome is node-kind dependent and is stated explicitly rather than left to inference:
+    - `set-text` on a **`text-input`** node over the bound → `text-too-long` (a **new**, append-only discriminant — RFC-0065 §S5 row).
+    - `set-text` on a **v1 `text`** node over the same bound → the **existing** `limit`. Live: `UiTree::set_text` refuses with `UiBackendError::Limit { which: "text-bytes" }` (`crates/sico-ui-renderer-d2d/src/tree.rs:241-244`), the runner folds every `Limit { .. }` onto `UiError::Limit` (`runner/sico-runner/src/ui.rs:261`), and `crates/sico-ui-renderer-d2d/tests/frame_corpus.rs:202` already pins that refusal as `Limit { which: "text-bytes" }`. That pin stays **unchanged**.
+    - **No v1-visible semantic change and no re-coding of the v1 refusal.** Reusing `text-too-long` for a v1 `text` node would be a v1-visible semantic change requiring owner acceptance plus a `frame_corpus.rs:202` update; this RFC does **not** propose it. The implementation STEP must supply the distinguishing signal (a `text-input`-scoped refusal) without altering the v1 fold or the corpus pin.
   - **Not conflated.** The host-core constant `MAX_TEXT_BYTES = 4 * 1024` (4096) at `crates/sico-host-core/src/ui.rs:8` is a **different, same-named** constant governing the host-core Input event-text surface; it is **not** the text-input node bound and the two values are not interchangeable. If a ui@2 `text-change`/`text-submit` payload must traverse that host-core bound, the implementation STEP must reconcile the two bounds (and re-freeze the affected corpus). This RFC proposes **no change** to a live renderer or host-core constant; the host-core `UiNodeKind` (`crates/sico-host-core/src/ui.rs:14`, 7 variants including `Input`/`Status`) is a separate enum from the renderer `NodeKind` and is **not** the 8-kind set this RFC extends.
 - **`checkbox`/`toggle`.** Boolean model state `checked`; the `toggle(handle)` event fires on pointer click or Space (keyboard activation via S3). Rendered from frozen tokens (box/border/check; track/thumb), focusable and disableable.
 - **`slider`.** Bounded range `[min, max]`; constructor and `set-value` refuse a value outside the range with `out-of-range` (never clamped). Pointer drag and Left/Right arrow keys step the value within bounds; `slider-change(value)` fires on a committed step.
@@ -117,17 +121,17 @@ Each row is a typed refusal, checked before any allocation or OS side effect (M2
 |---|---|
 | Op on a freed/never-created handle | `unknown-handle` |
 | Child attached to a leaf; op on a node of the wrong kind (e.g. `set-enabled` on `text`) | `wrong-parent-kind` |
-| Node count / tree depth / event-queue budget exceeded | `limit` |
+| Node count, tree depth, or event-queue budget exceeded; a renderer backend limit/range error folded by the runner (`text-bytes`, `option-count`, `InvalidArgument`/range) | `limit` |
 | `run`/`render` with no created window | `no-window` |
 | Event queue bound exceeded | `event-overflow` |
 | UI capability not granted (default-deny) | `authority-denied` |
 | Activation of a disabled control | `not-enabled` |
 | Index/value outside the declared domain (slider range, scroll offset, tab index) | `out-of-range` |
-| Text content exceeds the renderer `MAX_TEXT_BYTES` (64*1024, `crates/sico-ui-renderer-d2d/src/tree.rs:19`) | `text-too-long` |
+| A `text-input` node's content exceeds the renderer `MAX_TEXT_BYTES` (64*1024, `crates/sico-ui-renderer-d2d/src/tree.rs:19`); a v1 `text` node over the same bound keeps the existing `limit` (`tree.rs:241-244`, `frame_corpus.rs:202` pin unchanged) | `text-too-long` (text-input only) |
 | Role value not in `{primary, secondary}` | `wrong-role` |
 | Op targeting a closed popup/overlay | `closed-overlay` |
 
-The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discriminants keep their order and wire values; the five new ones (`not-enabled`, `out-of-range`, `text-too-long`, `wrong-role`, `closed-overlay`) are appended.
+The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discriminants keep their order and wire values; the five new ones (`not-enabled`, `out-of-range`, `text-too-long`, `wrong-role`, `closed-overlay`) are appended. `text-too-long` is **scoped to the new `text-input` kind** — a v1 `set-text` on a `text` node over the bound keeps the existing `limit` (corpus-pinned at `frame_corpus.rs:202`), so **no v1 refusal is re-coded**.
 
 ## Positive and negative cases
 
@@ -142,7 +146,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 ### Negative
 
 - Role value outside the set → `wrong-role` (no silent default to secondary).
-- `set-text` with content > the renderer `MAX_TEXT_BYTES` (64*1024, `tree.rs:19`) → `text-too-long` (never truncated).
+- `set-text` with content > the renderer `MAX_TEXT_BYTES` (64*1024, `tree.rs:19`): on a `text-input` node → `text-too-long`; on a v1 `text` node → the existing `limit` (never truncated in either case).
 - Slider value outside `[min, max]` at construction or `set-value` → `out-of-range` (never clamped).
 - Tab index `>= children` → `out-of-range`; scroll offset beyond extent → `out-of-range`.
 - Activation of a disabled control → `not-enabled`, and **no** `click`/`toggle`/`select` is produced.
