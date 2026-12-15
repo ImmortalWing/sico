@@ -28,3 +28,21 @@
 **M20 路线成本裁决**（零 diff 调查，勿重推导）：**A（前端拓宽）/ B（源改写）/ D（紧凑 IR 传输）均不能在当前 stop-loss 内闭合 M22**——A 需逐门拓宽并撞 `control_while_function_ir` 248/256 零 headroom 墙，B 牺牲整文件 pin 的证据含义（ADR/RFC 口径：禁止静默改写证据语义），D 只拆 8 MiB 通道墙而不解任何语义门；**C（经 ADR 重定义/收缩 5 文件闭包）是唯一有界闭合器，但属 owner 决策且改变里程碑合同**。C1（限定兄弟模块调用）为主导残余拒绝形状，实测 **107 个调用站点**；整文件 pin 现状 **3 byte-exact / 6 拒绝**（闭包 5 文件内：`compiler_lexer` 与 `parser` byte-exact，`compiler` + `compiler_parser` + `codegen` 仍拒绝）。
 
 **M21 下一有界尝试**：分支 `feat/m22-qualify-sibling-module-call-targets`（worktree `wt-21`，planned）——把声明索引**模块限定化**（裸名与 `模块.名字` 双键），并让调用目标解析把 `callee.fn(...)` 解析到限定键，未解析者**稳定类型化拒绝**（非静默回退）；若 `ERR:E-SH-IR-MODULE` 仍挡两模块输入，再驱动 guest 模块集（`compiler.sico`/`compiler_parser.sico`）。**stop-loss**：`control_while_function_ir` **零新增 local**（保持 248/256，不得上调 256 上限）；`parser.sico` 整文件 byte-exact（arena guard `sico_guest_arena_accommodates_full_parser_selfhost_input`）不得破坏；若需新 local 或破坏 parser.sico byte-exact，则 **STOP、回退并报告实测阻塞器**，不交付跑步机。STEP 号顺取（M21 证据 = step-0724-*）；**前沿 STEP 编号不推进**，除非 owner 另有裁决。
+
+---
+
+## 2026-12-15 — owner 取消永久 stop-loss，M22 重开为普通里程碑（合同状态修正，非翻门）
+
+**决策**（owner 指令 2026-12-15，原文「取消永久no-go」）：取消 M22 的**永久 NO-GO / stop-loss 指定**（owner O1–O6 / STEP-0706、Route-B 指定）。这是**合同状态**修正，非门翻转：STEP-0706 与 O1–O6 裁决仍作为已接受历史保留；M20 路线成本裁决照原文保留（作为关于 stop-loss 窗口的陈述仍为真），仅补注一句——该窗口已不复存在。
+
+**后果**：
+
+1. **R3 四步 stop-loss 窗口规则不再适用**：停滞的实施 STEP 不再计入四步窗口，实施 STEP 不再配给（「仅文档/测量 STEP 不计数」口径随窗口一并失效）。
+2. **路线 A / B / C / D 重新进入范围**：M20 裁决「当前 stop-loss 内无路线可闭合 M22」的前提（stop-loss 窗口存在）消失；**路线 A（前端拓宽，一次一扇门）重新可用**，已计划的 **M21（C1 限定兄弟模块调用，实测 107 站）是路线 A 的第一扇门**。
+3. **M22 回到普通里程碑**：经七门 + R6 出口审计即可达 GO。
+
+**本轮未改变**：门 1 GO、门 2 PARTIAL、门 3 NO-GO、门 4 不沿用 GO、门 5 GO、门 6 NO-GO、门 7 NO-GO；M22 overall 仍 **NO-GO**。STEP 前沿编号不推进（前沿仍为 STEP-0722，合并 `8c1a6b2`；STEP-0728 为记录号）。5 文件闭包定义按冻结原文不变。账本基线未变：`LEDGER_CURRENT sites=546 groups=136 epoch=sico-m22-match-harness-v1`。冻结语料（`selfhost/corpus-v0.json` + `selfhost/corpus-w1/`）未触碰；产品源（`selfhost/`、`runner/`、`crates/`）零改动；未 push。
+
+**M22 是否阻塞 v1.0 发布是独立决策**：维持现状不变，本记录不隐含任一答案。
+
+**证据**：[`docs/evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md`](../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)。
