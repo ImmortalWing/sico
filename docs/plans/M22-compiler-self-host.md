@@ -9,6 +9,12 @@
 > **工具链事实修正**：本机 `1.100.0-x86_64-pc-windows-gnu` **无法**构建 runner 测试套件（`gcc`/`cc`/`clang` 均不在 PATH，`/usr/bin/link.exe` 为 Unix link）；MSVC 工具链可用（Visual Studio 18 Community / MSVC 14.52.37025 / `rustc 1.100.0-x86_64-pc-windows-msvc`），M22 oracle 可在本机以 MSVC 重建。故 STEP-0719 记录中的「主机无 C 编译器 / `BLOCKED-EXTERNAL`」结论**作废**，证据见 [`docs/evidence/m22/step-0723-m22-status-refresh-toolchain-corrected.md`](../evidence/m22/step-0723-m22-status-refresh-toolchain-corrected.md)。
 >
 > **本轮未改变任何门值**：门 1 GO、门 2 PARTIAL、门 3 NO-GO、门 4 不沿用 GO、门 5 GO、门 6 NO-GO、门 7 NO-GO；M22 overall 仍为 **NO-GO**。
+>
+> **2026-12-15 前沿推进至 STEP-0722 + M20 路线成本裁决（记录步，非翻门）**：当前前沿为 **STEP-0722**（M19，合并 `8c1a6b2`）——W5 整文件 pin 聚类 **C1 裁决为真实模块集缺口（REAL GAP）**：guest 前端无模块集入口（两模块输入即 `ERR:E-SH-IR-MODULE`），被调函数已声明且 `use` 导入行在场时限定调用 `callee.fn(...)` 仍 `ERR:E-SH-IR-CALL-TARGET`（非限定声明调用 exit 0），故把被调模块并入编译集**不能**翻转四个 C1 pin（`compiler.sico:859`/`checker.sico:29`/`compiler_parser.sico:6`/`parser_driver.sico:34`）；前一步 STEP-0719（合并 `5087654`：`codegen.sico` 整文件 `ERR:E-SH-IR-EXPRESSION` 定位至 `cg_b_string`/`cg_b_not(host_call)` if 条件）、STEP-0720（M13 MSVC 复检）仍为前步。证据见 [`docs/evidence/m22/step-0722-m22-w5-c1-module-set-gap-verdict.md`](../evidence/m22/step-0722-m22-w5-c1-module-set-gap-verdict.md)。
+>
+> **M20 路线成本裁决**（零 diff 调查，勿重推导）：**A（前端拓宽）/ B（源改写）/ D（紧凑 IR 传输）均不能在当前 stop-loss 内闭合 M22**——A 需逐门拓宽并撞 `control_while_function_ir` 248/256 零 headroom 墙，B 牺牲整文件 pin 的证据含义，D 只拆 8 MiB 通道墙而不解任何语义门；**C（经 ADR 重定义/收缩 5 文件闭包）是唯一有界闭合器，但属 owner 决策且改变里程碑合同**。C1（限定兄弟模块调用）为主导残余拒绝形状，实测 **107 个调用站点**；整文件 pin 现状 **3 byte-exact / 6 拒绝**（闭包 5 文件内：`compiler_lexer` 与 `parser` byte-exact，`compiler` + `compiler_parser` + `codegen` 仍拒绝）。
+>
+> **本轮未改变任何门值**：门 1 GO、门 2 PARTIAL、门 3 NO-GO、门 4 不沿用 GO、门 5 GO、门 6 NO-GO、门 7 NO-GO；M22 overall 仍为 **NO-GO**；账本基线仍为 546 站 / 136 组；**前沿 STEP 编号不推进**（本文件为记录步）。
 
 
 ## 1. Objective
