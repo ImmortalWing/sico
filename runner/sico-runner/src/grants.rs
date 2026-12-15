@@ -482,3 +482,177 @@ pub(crate) fn open_write_target(path: &Path, truncate: bool) -> Result<std::fs::
     }
     Ok(file)
 }
+
+// ---------------------------------------------------------------------------
+// RFC-0062 `env@1.2.0`: read-only allowlisted environment (ADR-0021 D4).
+//
+// The allowlist is the SAME `--allow-env KEY` set RFC-0061 uses for child
+// pass-through. Empty means the capability is not granted and every `get`
+// fails closed with `denied`; `list-keys` returns `[]` (no ambient leak).
+// Keys are matched by exact, case-sensitive name; no prefix or wildcard
+// matching exists. Locale/timezone/language keys (LC_*, LANG, LANGUAGE, TZ)
+// are never grantable, so no formatting-dependent behavior can leak.
+// ---------------------------------------------------------------------------
+
+/// Host-granted read-only environment allowlist. Sorted and de-duplicated by
+/// the `grant` API; the `secret_names` set carries the Host-owned opaque
+/// secret names that must never materialize into guest memory even when a key
+/// is also allowlisted (RFC-0037 registry wins, RFC-0062 §Semantics item 3).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct EnvGrants {
+    /// The granted key names, sorted byte-wise (UTF-8), never ambient.
+    pub keys: Vec<String>,
+    /// Registered Host-owned secret names; a name here is `denied` even if it
+    /// is also allowlisted. Populated by the caller from the secret registry.
+    pub secret_names: Vec<String>,
+}
+
+/// One `--allow-env KEY` grant-time refusal (typed, stable code). A key that
+/// reaches `EnvGrants::grant` is validated before it is stored (D8).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EnvGrantError {
+    /// Empty key string.
+    Empty,
+    /// The key is already granted (duplicate `--allow-env`).
+    Duplicate,
+    /// Not a grantable environment key name: a NUL byte, a `=` (the key/value
+    /// separator, so `KEY=VALUE` is refused), a wildcard/glob metacharacter, a
+    /// non-UTF-8 name, or a locale/timezone/language key (LC_*, LANG,
+    /// LANGUAGE, TZ) that the contract says is never readable or pass-through.
+    Unknown,
+    /// The allowlist would exceed `MAX_ENV_LIST_KEYS` (the limit+1-th grant).
+    Limit,
+}
+
+impl EnvGrantError {
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            EnvGrantError::Empty => "empty",
+            EnvGrantError::Duplicate => "duplicate",
+            EnvGrantError::Unknown => "unknown",
+            EnvGrantError::Limit => "limit",
+        }
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &'static str {
+        match self {
+            EnvGrantError::Empty => "env: key is empty",
+            EnvGrantError::Duplicate => "env: key already granted",
+            EnvGrantError::Unknown => "env: key is not a grantable environment key name",
+            EnvGrantError::Limit => "env: allowlist bound exceeded",
+        }
+    }
+}
+
+/// Locale/timezone/language keys that must never be readable or pass-through
+/// (RFC-0062 §No locale/timezone leakage).
+#[must_use]
+pub(crate) fn is_forbidden_env_key(key: &str) -> bool {
+    key == "LANG" || key == "LANGUAGE" || key == "TZ" || key.starts_with("LC_")
+}
+
+impl EnvGrants {
+    /// Adds one `--allow-env KEY` grant with typed refusal:
+    ///
+    /// - empty key → [`EnvGrantError::Empty`];
+    /// - duplicate key → [`EnvGrantError::Duplicate`];
+    /// - `KEY=VALUE`, a wildcard/glob metacharacter, a NUL byte, or a
+    ///   locale/timezone/language key → [`EnvGrantError::Unknown`];
+    /// - the `MAX_ENV_LIST_KEYS + 1`-th grant → [`EnvGrantError::Limit`].
+    ///
+    /// The set stays sorted and de-duplicated (the same rule `list-keys`
+    /// reports), so a grant is idempotent only for an exact repeat — a
+    /// duplicate spelling is a typed refusal, never a silent merge.
+    ///
+    /// # Errors
+    ///
+    /// Returns the typed refusal without storing anything.
+    pub fn grant(&mut self, key: &str) -> Result<(), EnvGrantError> {
+        if key.is_empty() {
+            return Err(EnvGrantError::Empty);
+        }
+        if key.len() > crate::limits::MAX_ENV_KEY_BYTES {
+            // A key over the bound is an unknown/non-grantable shape; the
+            // contract's over-bound key case is a `get`-side `invalid-input`,
+            // while a grant-time over-bound key is refused as `unknown`.
+            return Err(EnvGrantError::Unknown);
+        }
+        if key.contains('\0') || key.contains('=') || key.contains('*') || key.contains('?') {
+            return Err(EnvGrantError::Unknown);
+        }
+        if !key.is_ascii() && key.chars().any(|c| c == '\u{fffd}') {
+            // A replacement character is the lossy-conversion artifact: never
+            // a grantable name (the name is matched byte-exact).
+            return Err(EnvGrantError::Unknown);
+        }
+        if is_forbidden_env_key(key) {
+            return Err(EnvGrantError::Unknown);
+        }
+        if self.keys.contains(&key.to_owned()) {
+            return Err(EnvGrantError::Duplicate);
+        }
+        if self.keys.len() >= crate::limits::MAX_ENV_LIST_KEYS {
+            return Err(EnvGrantError::Limit);
+        }
+        self.keys.push(key.to_owned());
+        self.keys.sort();
+        Ok(())
+    }
+
+    /// True when `key` is in the allowlist (exact, case-sensitive). This is
+    /// the ONLY lookup the provider uses — no prefix, no wildcard, no case
+    /// folding.
+    #[must_use]
+    pub(crate) fn allows(&self, key: &str) -> bool {
+        self.keys.iter().any(|granted| granted == key)
+    }
+
+    /// True when `key` is a registered Host-owned secret name (RFC-0037
+    /// registry wins: the read is `denied` even if the key is allowlisted).
+    #[must_use]
+    pub(crate) fn is_secret(&self, key: &str) -> bool {
+        self.secret_names.iter().any(|secret| secret == key)
+    }
+}
+
+/// RFC-0062 `env-error`: the typed, closed per-call refusal. `code()` is the
+/// exact WIT `env-error` discriminant a guest matches on; `message()` is a
+/// bounded class string — never a key, never a value, never host text
+/// (ADR-0021 D8), which is what keeps environment values out of
+/// observability events structurally.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EnvError {
+    /// The key is not in `--allow-env` (or env is not granted), or the key is
+    /// a registered Host secret.
+    Denied,
+    /// Empty / non-UTF-8 / over-bound key.
+    InvalidInput,
+    /// A granted value exceeds `MAX_ENV_VALUE_BYTES`.
+    ResourceLimit,
+    /// Host environment read failure (typed, no host text leaked).
+    Io,
+}
+
+impl EnvError {
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            EnvError::Denied => "denied",
+            EnvError::InvalidInput => "invalid-input",
+            EnvError::ResourceLimit => "resource-limit",
+            EnvError::Io => "io",
+        }
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &'static str {
+        match self {
+            EnvError::Denied => "env: key not granted (--allow-env)",
+            EnvError::InvalidInput => "env: invalid key",
+            EnvError::ResourceLimit => "env: value exceeds 64 KiB",
+            EnvError::Io => "env: io",
+        }
+    }
+}

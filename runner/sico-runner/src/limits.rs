@@ -24,6 +24,19 @@ pub const MAX_HTTP_URL_BYTES: usize = 8 * 1024;
 pub const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 pub const MAX_HTTP_BODY_BYTES: usize = MAX_CHANNEL_BYTES;
 
+/// RFC-0062 `env@1.2.0` key bound: one allowlisted environment key name is at
+/// most 256 bytes (UTF-8). Checked before the name is matched against the
+/// allowlist (ADR-0021 D8, bounded before allocation); `MAX_ENV_KEY_BYTES + 1`
+/// is the typed `invalid-input` refusal.
+pub const MAX_ENV_KEY_BYTES: usize = 256;
+/// RFC-0062 `env@1.2.0` value bound: a granted value longer than 64 KiB is a
+/// typed `resource-limit`, never a silent truncation (ADR-0021 D8).
+pub const MAX_ENV_VALUE_BYTES: usize = 64 * 1024;
+/// RFC-0062 `env@1.2.0` allowlist bound: at most 1024 granted keys, so
+/// `list-keys` is bounded by the grant itself, never the ambient set. The
+/// `MAX_ENV_LIST_KEYS + 1`-th `--allow-env` grant is a typed refusal.
+pub const MAX_ENV_LIST_KEYS: usize = 1024;
+
 /// Runtime limits applied per call.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunnerLimits {
