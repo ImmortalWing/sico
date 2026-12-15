@@ -167,6 +167,13 @@ function Assert-CurrentRoute([hashtable]$texts) {
 }
 Assert-CurrentRoute $routeTexts
 
+# Coverage note: the $plans and $headings assertions above (M27/M28 plan file
+# existence, section presence, "no STEP numbers reserved", heading presence and
+# order) are structural checks that run unconditionally, outside Assert-CurrentRoute,
+# and are therefore unreachable by the route-text mutation table below. Their failure
+# behaviour is verified directly: renaming the M27 heading, flipping either the M27
+# or M28 roadmap needle, deleting the M27 plan file, or stripping "no STEP numbers
+# reserved" from the M28 plan each makes the validator throw the expected error.
 if ($SelfTest) {
     function Assert-MutationRejected([string]$name, [string]$key, [string]$before, [string]$after) {
         $mutated = @{}
