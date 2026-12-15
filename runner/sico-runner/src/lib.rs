@@ -3693,6 +3693,26 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
         |mut store: wasmtime::StoreContextMut<'_, RunState>,
          (handle,): (Resource<HostOutputStream>,)|
          -> Result<(Result<(), HostStreamError>,), wasmtime::Error> {
+            let (terminal, file_backed) = match store.data().table.get(&handle) {
+                Ok(stream) => (stream.terminal, stream.file.is_some()),
+                Err(_) => (true, false),
+            };
+            if terminal {
+                return Ok((Err(HostStreamError::Closed),));
+            }
+            // RFC-0060 file-backed handle: flush the FILE, not the process
+            // stdout channel. A `std::fs::File` has no userspace buffer, so
+            // this surfaces any deferred write error instead of dropping it.
+            if file_backed {
+                let outcome = {
+                    let stream = store.data_mut().table.get_mut(&handle)?;
+                    match stream.file.as_mut() {
+                        Some(file) => file.flush().map_err(|_| HostStreamError::Io),
+                        None => Err(HostStreamError::Closed),
+                    }
+                };
+                return Ok((outcome,));
+            }
             let stderr_channel = match store.data().table.get(&handle) {
                 Ok(stream) if !stream.terminal => stream.stderr,
                 Ok(_) => return Ok((Err(HostStreamError::Closed),)),

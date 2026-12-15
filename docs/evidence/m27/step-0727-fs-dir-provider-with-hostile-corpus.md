@@ -1,6 +1,6 @@
 # STEP-0727 — M27 gate-2 证据：RFC-0060 `fs-dir@1.2.0` scoped dir provider + 敌意语料（记录步，非翻门）
 
-日期：2026-12-15。任务：M27（分支 `feat/m27-fs-dir-host-provider-with-no-follow`，worktree `wt-24`，base dev tip `ba773c1`）。本轮为**M27 gate-2 证据步**：闭合归档的 symlink-escape 高危发现（ADR-0021 T1 / RFC-0060 §6 末行「final-component swap」），交付 RFC-0060 的 scoped-dir host provider + streaming `open`，并在真实 fixture 树 / 真实 reparse point 上用敌意语料钉死每个类型化拒绝身份。**任何门值、RFC-0060 冻结语料、WIT、`Cargo.toml`、`crates/sico-codegen-wasm`、`crates/sico-package` 均未改变**；此为记录步，前沿 STEP 不推进。
+日期：2026-12-15。任务：M27（分支 `feat/m27-fs-dir-host-provider-with-no-follow`，worktree `wt-24`，base dev tip `ba773c1`）。本轮为**M27 gate-2 证据步**：闭合归档的 symlink-escape 高危发现（ADR-0021 T1 / RFC-0060 §6 末行「final-component swap」），交付 RFC-0060 的 scoped-dir host provider + streaming `open`，并在真实 fixture 树 / 真实 reparse point 上用敌意语料钉死每个类型化拒绝身份。经 M24 复审 r1（`p2-5items`、零 P1）后并入本轮三项可修 P2（§9）。**任何门值、RFC-0060 冻结语料、WIT、`Cargo.toml`、`crates/sico-codegen-wasm`、`crates/sico-package` 均未改变**；此为记录步，前沿 STEP 不推进。
 
 ## 1. 归档发现与修复（before / after）
 
@@ -12,11 +12,18 @@
 - `link_fs` 写入（`fs_host.rs`）改用 `open_nofollow_file`（Windows `FILE_FLAG_OPEN_REPARSE_POINT = 0x0020_0000`）：缺失时 `create_new`（原子不跟随），已存在时 open-then-verify（`symlink_metadata` 复查）。
 - `resolve_write` 增加末段 no-follow：末段已是 symlink/reparse point → `escape`。
 
-**before/after 证明**（语料 `symlink_escape_before_after_proof`，在测试内复现归档 `resolve_write`，无特权依赖）：
+**before/after 证明（fs-dir 路径）**（语料 `symlink_escape_before_after_proof`，在测试内复现归档 `resolve_write`，无特权依赖）：
 
 - fixture 根：`<temp>/sico-m27-fsdir-symlink-before-after-<pid>/root`，兄弟逃逸目录 `<temp>/sico-m27-fsdir-symlink-before-after-<pid>/outside`，junction `root/junc -> outside`。
 - **BEFORE**：`archived_resolve_write(root, "junc")` **接受**末段 reparse point（`Ok`）——漏洞成立；归档路径随后 `std::fs::write` 会跟随写入 `outside`。
 - **AFTER**：`FsDirProvider::open_write(grants, "junc")` 返回类型化 `escape`；`outside/target.txt` 保持 `original`（无写入逃逸出授予根）。
+
+**直接钉住发现所在的那条路径（复审 P2-1）**：归档发现本身在 **buffered `fs-write.write`**（`resolve_write` + `link_fs` 的 `open_nofollow_file`），与 fs-dir 的 `open_write` 是**两条不同路径**。为此把 `link_fs` 闭包体提取为 `buffered_fs_write`（`fs_host.rs`，闭包改为单行委托，行为不变），并在 `fs_host.rs` 的 `#[cfg(test)]` 模块内加真实 fixture 用例 `buffered_fs_write_refuses_final_segment_reparse_point`：在授予根内安放末段 reparse point（优先文件 symlink，`SeCreateSymbolicLinkPrivilege` 不可用时回退目录 junction），驱动 **真实 buffered 路径** `buffered_fs_write(&write_roots, "leak", b"pwned")`，断言
+
+- 返回的错误串含 `escape`（`resolve_write` 的末段 no-follow 类型化拒绝）；
+- `outside/target.txt` 仍为 `original`（无写入跟随 reparse point）；
+- `outside/leak` 不存在（无新建文件落在授予根外）；
+- 同一真实路径的 happy path（写 `ok.txt`）成功且内容精确。
 
 ## 2. 每操作行为（真实 host，MSVC）
 
@@ -25,9 +32,9 @@
 | `list-entries(dir, max)` | 返回 `dir` 的**排序直接子项**（字节序 name）；子项名非 UTF-8 → 整调用 `io`（绝不替换字符） | 越 `max_entries`（绝对值上限 `MAX_FS_DIR_ENTRIES=4096`）→ `resource-limit`；对文件 → `not-directory`；父段 `..`/绝对/`\`/`:`/越界 symlink → `escape` |
 | `stat(path)` | 文件返回 `size=len`，目录返回 `size=0`；不暴露 mtime/权限 | 缺失 → `not-found`；越界 symlink → `escape` |
 | `mkdir-all(path)` | 创建父链，幂等（含 `.`） | 组件为文件 → `exists`；组件为 symlink/reparse → `escape` |
-| `remove-file(path)` | 删除单个文件 | 目录（空或非空，v0 不删目录）→ `not-directory`；缺失 → `not-found`；`. `→ `not-directory` |
+| `remove-file(path)` | 删除单个文件 | 目录（空或非空，v0 不删目录）→ `not-directory`；缺失 → `not-found`；`.` → `not-directory` |
 | `rename(from, to)` | 首个 write 根内重命名 | 目标已存在 → `exists`；源缺失 → `not-found`；跨设备 → `io`；任一为 link → `escape` |
-| `walk(root, opts)` | 排序的有界树（文件**和**目录）；`max-depth` 为**正常停止**；`follow-symlinks:false` 报告 `kind=symlink` 不跟随 | 越 `max_entries` → `resource-limit`；越界/不可读 → `escape`/`io`；产生的 `relative-path` 超 `MAX_FS_PATH_BYTES` → `resource-limit` |
+| `walk(root, opts)` | 排序的有界树（文件**和**目录）；`max-depth` 为**正常停止**；`follow-symlinks:false` 报告 `kind=symlink` 不跟随；`follow-symlinks:true` 的包含检查以**授予根**为界（§9 P2-4） | 越 `max_entries` → `resource-limit`；越界/不可读 → `escape`/`io`；产生的 `relative-path` 超 `MAX_FS_PATH_BYTES` → `resource-limit` |
 | `open-read(path)` | 返回流式读句柄 | 目录 → `not-directory`；越界 symlink → `escape` |
 | `open-write(path)` | create-if-missing + truncate-existing（绝不 append） | 目录目标 → `not-directory`；末段/父段 symlink 或 reparse → `escape`（open 本身 no-follow） |
 
@@ -41,6 +48,7 @@
 | `sub\file` / `sub:file` → `escape` | `path_escape_is_refused` | ✅ |
 | 根内 symlink → 外部 → `escape` | `symlink_escape_parent_segment_is_refused`（父段 junction）；`symlink_escape_final_segment_is_refused`（末段文件 symlink + 末段 junction） | ✅ |
 | 父检查后末段安放 link/reparse（`open-write`）→ `escape` | `symlink_escape_final_segment_is_refused`（`create_new` + `FILE_FLAG_OPEN_REPARSE_POINT` 使 open 本身拒绝） | ✅（静态） |
+| 归档发现所在路径（buffered `fs-write.write`）→ `escape` | `buffered_fs_write_refuses_final_segment_reparse_point`（crate 单元测试，真实 `resolve_write` + `open_nofollow_file`） | ✅ |
 | 空路径 → `invalid-input` | `dot_spelling_corner_cases` | ✅ |
 | `.` 根拼写 | `dot_spelling_corner_cases`、`positive_corpus_covers_every_operation` | ✅ |
 | `mkdir-all(".")` 幂等 | `dot_spelling_corner_cases` | ✅ |
@@ -53,11 +61,14 @@
 | `rename` 到已存在目标 → `exists` | `refusal_identity_kind_and_missing_cases` | ✅ |
 | `walk` `max-entries=N` 于 `N+1` 树 → `resource-limit` | `entry_count_limit_plus_one_is_resource_limit` | ✅ |
 | `walk` 深于 `max-depth` → 正常停止 | `walk_max_depth_is_a_normal_stop` | ✅ |
+| `walk` `follow-symlinks:false` → 报告 `symlink` 不跟随 | `walk_follow_symlinks_semantics` | ✅ |
+| `walk` `follow-symlinks:true` 且 symlink 逃出授予根 → `escape` | `walk_follow_symlink_outside_granted_root_is_escape` | ✅ |
 | 路径超 4 KiB → `resource-limit` | `path_bytes_limit_plus_one_is_resource_limit` | ✅ |
 | 阻塞读期间取消 → `cancelled` | `cancellation_is_a_typed_code` | ✅ |
-| 条目名非 UTF-8 → `io`（整调用） | — | ⚠ 未钉（Windows 上无法可靠构造非 UTF-8 文件名） |
-| 目录中途消失 → `io` | — | ⚠ 未钉（竞态不可确定性复现） |
-| 跨设备 `rename` → `io` | — | ⚠ 未钉（需第二卷） |
+| RFC「非 UTF-8 路径 → `invalid-input`」 | — | ⚪ **结构上不可达**（WIT `string` 强制 UTF-8，host 侧 `to_str()` 在 `&str` 输入下永不失败）→ 见 §10 |
+| 条目名非 UTF-8 → `io`（整调用） | — | ⚠ 未钉 → §10 |
+| 目录中途消失 → `io` | — | ⚠ 未钉 → §10 |
+| 跨设备 `rename` → `io` | — | ⚠ 未钉 → §10 |
 
 ## 4. Streaming 内存测量
 
@@ -73,16 +84,17 @@
 ## 5. 验证（2026-12-15，本 worktree，MSVC `1.100.0-x86_64-pc-windows-msvc`）
 
 - `cargo check --test fs_dir_corpus` → pass（无警告）。
-- `cargo clippy --all-targets -- -D warnings` → pass（0 警告）。
-- `cargo test --test fs_dir_corpus` → **15/15 pass**。
-- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope runner` → **exit 101**。唯一失败为 `tests/runner.rs` 的两个 console-control 用例 `runner_cli_observes_real_windows_console_control` / `runner_watch_observes_console_control_while_idle`，两者均因**环境**失败（`python --version` → exit 49「Python was not found」：PATH 上仅有 Microsoft Store App Execution Alias 桩，无可用解释器）；这两用例**未被本 diff 触碰**（`tests/runner.rs` 零改动），属既有环境依赖，非本步回归。其余全部通过：`runner` 二进制 35/35、共 40 个测试二进制 `ok`（含 `fs_dir_corpus` 15/15）。日志：`target/verify-logs/verify-runner-20261215-191219.log`。
+- `cargo clippy --all-targets -- -D warnings` → pass（**0 警告**）。
+- `cargo test --test fs_dir_corpus` → **17/17 pass**。
+- `cargo test --lib` → **51/51 pass**（含新增 `fs_host::buffered_write_tests::buffered_fs_write_refuses_final_segment_reparse_point`）。
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope runner` → **exit 101**。唯一失败为 `tests/runner.rs` 的两个 console-control 用例 `runner_cli_observes_real_windows_console_control` / `runner_watch_observes_console_control_while_idle`，两者均因**环境**失败（`python --version` → exit 49「Python was not found」：PATH 上仅有 Microsoft Store App Execution Alias 桩，无可用解释器）；这两用例**未被本 diff 触碰**（`tests/runner.rs` 零改动），属既有环境依赖，非本步回归（在干净 dev 上同样以 `Python was not found` 失败，已由复审在 dev 上核实）。其余全部通过：`runner` 二进制 35/35、共 40 个测试二进制 `ok`（含 `fs_dir_corpus` 17/17）。日志：`target/verify-logs/verify-runner-20261215-195047.log`。
 - `git diff --check` = OK。
 
 ## 6. 未改变（诚实边界）
 
 - **WIT**：`wit/` 未触碰；RFC-0060 冻结 `sico:script/fs-dir@1.2.0` 形状未改。
 - **`Cargo.toml`、`crates/sico-codegen-wasm`、`crates/sico-package`**：零改动（无编译器侧 fs-dir 导入路径在本作用域内；`sico-codegen-wasm/src/canonical.rs:17` 嵌入的 WIT 为 v0，无 fs-dir）。
-- **`fs-read`/`fs-write` buffered 语义**：`MAX_FS_FILE_BYTES == 8 MiB` 上限与 `resource-limit` 拒绝逐字未变。
+- **`fs-read`/`fs-write` buffered 语义**：`MAX_FS_FILE_BYTES == 8 MiB` 上限与 `resource-limit` 拒绝逐字未变（`buffered_fs_write` 提取仅把闭包体改为委托，控制流不变）。
 - **无目录删除**：`remove-file` 对目录（空或非空）恒为 `not-directory`（v0 不删目录）。
 - **无 mtime/权限暴露**：`stat`/`walk` 只暴露 `kind` 与 `size`。
 - **无 symlink 创建、无跨根 rename、无静默截断**：全部为类型化拒绝或不存在于接口。
@@ -90,12 +102,58 @@
 
 ## 7. 残余与未证据（不粉饰）
 
-- **component 级行**：wasmtime ABI `link_fs_dir` 已接线并编译，但未端到端跑 component；语料直接驱动公开 `sico_runner::FsDirProvider`（即 `link_fs_dir` 接线所用的同一批函数）。component 级 `fs-dir` 行本作用域内无证据。
-- **swap-race 字面竞态**：未用线程在「父检查后、open 前」安放链接；由 OS 级 no-follow 创建（`create_new` + `FILE_FLAG_OPEN_REPARSE_POINT`）使 open 本身拒绝来覆盖该行。truncate-existing 的 TOCTOU 窗口残留：std 无「不跟随 reparse point 的原子 no-follow truncate」，采用 open-then-verify（open 后 `symlink_metadata` 复查）。
+- **component 级行**：wasmtime ABI `link_fs_dir` 已接线并编译，但未端到端跑 component；语料直接驱动公开 `sico_runner::FsDirProvider`（即 `link_fs_dir` 接线所用的同一批函数）。component 级 `fs-dir` 行本作用域内无证据 → §10 后续 STEP。
+- **swap-race 字面竞态**：未用线程在「父检查后、open 前」安放链接；由 OS 级 no-follow 创建（`create_new` + `FILE_FLAG_OPEN_REPARSE_POINT`）使 open 本身拒绝来覆盖该行。
+- **truncate-existing 的 TOCTOU**（复审 r1 定案）：**不成立**。`open_nofollow_file` 在 Windows 带 `FILE_FLAG_OPEN_REPARSE_POINT`，`truncate` 作用在**已打开（不跟随）的句柄**上，验证（`symlink_metadata` 复查）与 truncate 之间**不按路径重新解析**，故无按路径的竞态窗口。
 - **文件 symlink 末段**：本机 `SeCreateSymbolicLinkPrivilege` 可用时用例直接创建文件 symlink（非仅 junction 回退）；语料同时以独立第二用例覆盖 junction 末段，两者均拒绝 `escape`。
-- **`cancelled`/非 UTF-8/跨设备/目录消失**：见 §3 标记，本作用域未钉。
 
 ## 8. 收口数据
 
 - 变更文件：`runner/sico-runner/src/fs_host.rs`、`grants.rs`、`limits.rs`、`lib.rs`、`runner/sico-runner/tests/fs_dir_corpus.rs`（新增）、`docs/evidence/m27/step-0727-*.md`（本轮新增）。
 - 分支：`feat/m27-fs-dir-host-provider-with-no-follow`（worktree `wt-24`），未 push、未合并。
+
+## 9. 复审 r1 三项可修 P2（本轮并入）
+
+### P2-1 — 归档发现所在路径的直接回归测试
+
+见 §1 末。把 `link_fs` 的 `fs-write.write` 闭包体提取为 `buffered_fs_write`（`fs_host.rs`），闭包改为单行委托；新增 crate 单元测试 `buffered_fs_write_refuses_final_segment_reparse_point`，在真实 fixture（授予根 + 兄弟 `outside` + 末段 reparse point）上驱动**真实 buffered 路径**，断言类型化 `escape`、`outside/target.txt` 未变、`outside/leak` 未出现、happy path 仍可写。不复刻归档实现。
+
+### P2-4 — `walk` 的 `follow-symlinks` 语义与包含判据
+
+**改判据**：RFC-0060 §walk bounds 写的是「escapes the **granted root**」，而实现原先用 `target.starts_with(&resolved_root)` 比的是 **walk 子根**。后果（过度拒绝、fail-closed，非安全洞）：从 walk 子根指向**同一授予根内兄弟目录**的 symlink 被误判 `escape`。修复：
+
+```rust
+// containment = the GRANTED read root the walk operates under, not the walk sub-root
+let containment_root = granted_root.as_deref().unwrap_or(&resolved_root);
+if !target.starts_with(containment_root) { return Err(DirError::Escape); }
+```
+
+`granted_root` 为包含 `resolved_root` 的那个授予读根（`resolve_read_dir` 只返回在授予读根之下的规范路径，故必然找到）；`unwrap_or` 仅为结构上不可达的防御分支。放宽只到 RFC 写的那个边界（授予根），未更宽。
+
+**行为差异（已实测证明）**：`walk_follow_symlinks_semantics` 的 fixture 把 walk 子根设为 `real`、symlink 指向**授予根内但子根外**的兄弟目录 `other`。
+
+- 旧判据（`resolved_root`）：`real/alias -> other` 归一化后 `other` 不以 `real` 开头 → 返回 `Escape`，用例**失败**（实测：把判据临时改回 `resolved_root` 重跑，用例以 `Escape` 失败）。
+- 新判据（授予根）：`other` 以授予根开头 → 遍历成功，`alias/outside.txt`（`kind=file`，`size=1`）出现在结果中，用例**通过**。
+- 同一 fixture 的 `follow_symlinks:false`：`alias` 报告 `kind=symlink`，且结果中**不出现** `alias/outside.txt`（从不跟随）。
+- 真正逃出授予根的 symlink（`walk_follow_symlink_outside_granted_root_is_escape`，junction `real/out -> outside`）在 `follow=true` 下仍 `escape`；`follow=false` 下报告 `symlink` 不拒绝。
+
+### P2-5 — `output-stream.flush` 的 file-backed 接线
+
+`[method]output-stream.flush` 原先对 file-backed 句柄仍走 `io.flush_output(false)`（那是 **stdout** 通道），没有 flush 文件。修复：与 read/write 闭包一致，先取 `(terminal, file_backed)`，file-backed 时 `stream.file.flush()` 并映射为 `HostStreamError::Io`（无用户态缓冲，`std::fs::File` 无数据丢失，此接线只是把延迟写错误显式浮出，不静默丢弃）。非 file-backed 路径（进程 stdout/stderr 通道）不变。
+
+> 注：`[resource] output-stream#dtor` 的 file-backed flush 在 STEP-0727 初版已接线，本轮只补齐 `flush` 方法。
+
+## 10. 后续 STEP 清单（本作用域不能修，不假装做了）
+
+以下各项本轮均无法在本 mission 作用域内闭合；登记为后续 STEP，写明缺什么、为何本轮不能做、需要哪个 crate 进入作用域。
+
+| # | 缺什么 | 为何本轮不能做 | 需要哪个 crate 进入作用域 |
+|---|---|---|---|
+| **P2-2** | `link_fs_dir` 的 **component 级端到端**（经 wasmtime ABI 跑 guest 调用 `fs-dir@1.2.0`） | 编译器侧无 fs-dir 导入路径：`sico-codegen-wasm/src/canonical.rs:17` 嵌入的 WIT 为 v0（无 `fs-dir`），`sico-package` 的五臂能力接线亦未接 fs-dir；两者都在本 mission 作用域外（scope 明确只含 `runner/sico-runner/src/{fs_host,grants,limits,lib}.rs`、`tests/fs_dir_corpus.rs`、`docs/evidence/m27/**`） | `crates/sico-codegen-wasm` + `crates/sico-package`（+ WIT `script-profile-v1` 的 fs-dir 接线，需 owner 批准动 WIT） |
+| **P2-3** | guest **RSS** / `streams.pump` 下的 bounded RSS 测量（> 8 MiB 文件的 guest 侧有界性） | 同 P2-2：无 component 级路径，无法让 guest 真正流式读 9 MiB 文件并测其 RSS；现有证据只到 host 侧峰值缓冲 64 KiB | 同 P2-2（`sico-codegen-wasm` + `sico-package`） |
+| 矩阵行 | 条目名**非 UTF-8** → `io`（整调用拒绝） | Windows 上无法可靠构造非 UTF-8 文件名（FAT 之外的代码点/代理项），测试会因 fixture 构造失败而虚假通过 | 无需 crate 进入作用域；需一个 Linux 原生 runner 环境（M27 plan §4 Phase H5）或 host 侧用 `OsStr` 直写 fixture |
+| 矩阵行 | **目录中途消失** → `io` | 竞态不可确定性复现（删除发生在 `read_dir` 之后、读取条目之前）；静态 fixture 只能钉住消失**后**的拒绝 | 无（需接受概率性/多线程 fixture，或登记为已知未钉行） |
+| 矩阵行 | **跨设备 `rename`** → `io` | 需要第二个卷（如 `D:`）；本机无第二个可写卷 | 无（需双卷测试主机） |
+| RFC §6 行 | **非 UTF-8 路径 → `invalid-input`** | **结构上不可达**：WIT `string` 强制 UTF-8，host 侧 `scope_path_dir` 的输入是 `&str`，其 `to_str()` 永不失败，故该分支在 `&str` 入口下不可触发；实现保留了 `part.to_str().ok_or(InvalidInput)` 作为防御分支（对未来非 `&str` 入口不静默放宽） | 无（结构事实，非待办） |
+
+> 以上三行环境所限的矩阵行（非 UTF-8 条目名、目录中途消失、跨设备 rename）在 §3 已标注为「未钉」，本轮**不**把它们写成已证据。

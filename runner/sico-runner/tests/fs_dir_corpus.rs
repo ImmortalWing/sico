@@ -629,6 +629,98 @@ fn walk_max_depth_is_a_normal_stop() {
 }
 
 #[test]
+fn walk_follow_symlinks_semantics() {
+    let fixture = Fixture::new("walk-follow");
+    let grants = fixture.grants();
+    // `other` is a sibling of `real`, inside the granted root but OUTSIDE the
+    // walk sub-root `real` — a symlink from `real` to `other` must traverse
+    // under RFC containment (the granted root), and would be falsely refused
+    // under a walk-sub-root containment check.
+    fixture.write("other/outside.txt", b"y");
+    std::fs::create_dir_all(fixture.root.join("real")).unwrap();
+    let alias = fixture.root.join("real").join("alias");
+    assert!(
+        make_junction(&fixture.root.join("other"), &alias),
+        "junction into a same-root sibling outside the walk sub-root"
+    );
+
+    // follow=false: reported as `symlink`, never followed, never descended.
+    let walk = PROVIDER
+        .walk(
+            &grants,
+            "real",
+            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: false },
+        )
+        .expect("walk at follow=false succeeds");
+    let alias_entry = walk
+        .iter()
+        .find(|entry| entry.relative_path == "alias")
+        .expect("alias is listed");
+    assert_eq!(alias_entry.kind, EntryKind::Link);
+    assert!(
+        !walk.iter().any(|entry| entry.relative_path == "alias/outside.txt"),
+        "follow=false must never descend into a symlink"
+    );
+
+    // follow=true: a symlink into a same-root sibling OUTSIDE the walk sub-root
+    // IS traversable (it does not escape the granted root), and the walk
+    // succeeds.
+    let walk = PROVIDER
+        .walk(
+            &grants,
+            "real",
+            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: true },
+        )
+        .expect("walk at follow=true into a same-root sibling succeeds");
+    let inside = walk
+        .iter()
+        .find(|entry| entry.relative_path == "alias/outside.txt")
+        .expect("follow=true descends into the same-root sibling symlink");
+    assert_eq!(inside.kind, EntryKind::File);
+    assert_eq!(inside.size, 1);
+}
+
+#[test]
+fn walk_follow_symlink_outside_granted_root_is_escape() {
+    let fixture = Fixture::new("walk-follow-out");
+    let grants = fixture.grants();
+    fixture.write_outside("secret.txt", b"secret");
+    std::fs::create_dir_all(fixture.root.join("real")).unwrap();
+    // A junction inside the granted root pointing OUTSIDE it.
+    let out = fixture.root.join("real").join("out");
+    assert!(
+        make_junction(&fixture.outside, &out),
+        "junction to outside"
+    );
+
+    // follow=false: reported as `symlink`, no refusal.
+    let walk = PROVIDER
+        .walk(
+            &grants,
+            "real",
+            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: false },
+        )
+        .expect("walk at follow=false succeeds");
+    assert_eq!(
+        walk.iter().find(|entry| entry.relative_path == "out").unwrap().kind,
+        EntryKind::Link
+    );
+
+    // follow=true: the walk fails closed with `escape` — never a silent skip.
+    assert_code(
+        PROVIDER
+            .walk(
+                &grants,
+                "real",
+                WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: true },
+            )
+            .map(|_| ()),
+        DirError::Escape,
+        "follow=true on a symlink leaving the granted root",
+    );
+}
+
+#[test]
 fn streaming_larger_than_8_mib_is_bounded() {
     let fixture = Fixture::new("stream");
     let grants = fixture.grants();
