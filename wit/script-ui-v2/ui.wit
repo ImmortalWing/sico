@@ -1,0 +1,256 @@
+// ---------------------------------------------------------------------------
+// wit/script-ui-v2/ui.wit  —  DRAFT WIT CONTRACT (`sico:script/ui@2.0.0`)
+// ---------------------------------------------------------------------------
+// This file is a **draft spec artifact** for the M28 Phase U0 contracts
+// RFC-0064 (interactive event wait & dropdown popup) and RFC-0065 (component
+// roles, focus/disabled states, extended controls), paired with ADR-0022
+// (interactive window presentation and toggleable motion engine v0).
+//
+// **This file is NOT an implementation claim.** Nothing here is wired up,
+// registered, linked or executed today:
+//
+//   - the runner does not link this surface (the live surface is
+//     `sico:script/ui@1.0.0`, wired by `runner/sico-runner/src/ui.rs::link_ui`);
+//   - no crate parses this file (the runner hand-registers `ui@1` via
+//     `func_wrap` and the compiler hand-encodes the instance type — see
+//     `wit/script-ui-v1/ui.wit:9-11`);
+//   - no renderer, layout, event or tree-model code implements any member
+//     declared below, and no test asserts it;
+//   - acceptance of this draft by the owner authorises nothing until the
+//     corresponding implementation STEP re-anchors it against the committed
+//     snapshot (RFC-0052 A3 citation caveat).
+//
+// `wit/script-ui-v1/ui.wit` (`sico:script/ui@1.0.0`) is **untouched** by this
+// draft and remains the authoritative v1 surface. `ui@2.0.0` is a
+// **superset** of it: every v1 discriminant, payload, signature and error code
+// keeps its declaration order and wire value. `ui@2` guests that only use the
+// v1 subset run unchanged.
+//
+// Versioning note (owner ratification pending):
+//   - RFC-0064 is the **non-breaking** slice: an optional `wait-event` — which
+//     lands in `ui@1.1`, additive on the frozen `1.0.0` surface and consistent
+//     with the reserved minor — and the host-owned dropdown popup that delivers
+//     the already-declared `select`.
+//     No discriminant, payload or signature changes; the A1 narrowing of
+//     RFC-0052 Amendment A3 (select declared-but-unproduced) is lifted for the
+//     interactive path.
+//   - RFC-0065 is the **extended** slice: `ui@1.1` additive roles/focus/
+//     disabled and the `ui@2` widget primitives.
+//
+// The draft `ui@2.0.0` interface declares **29 functions** (13 v1 + 16 appended).
+//
+// Guest-visible errors stay typed only (the host never leaks window, path or
+// diagnostic text across the boundary). The UI capability is default-deny and
+// composes no capture/input/clipboard/credential/process authority (ADR-0018
+// §4). The append-only rule (`ui.wit:25-26` of the v1 file) applies to every
+// enum and variant below: existing cases keep their declaration order.
+package sico:script@2.0.0;
+
+interface ui {
+  /// RFC-0052 §3 typed refusal set (declaration order is the wire discriminant
+  /// order; append-only). The first six are the v1 discriminants, unchanged.
+  /// `limit` covers node-count/tree-depth budgets (limit+1 refused
+  /// before allocation, never truncation); the runner also folds renderer
+  /// backend limit/range errors onto it (`text-bytes`, `option-count`,
+  /// `InvalidArgument`/range — `runner/sico-runner/src/ui.rs:261,264`), so v1
+  /// over-long `set-text` on a `text` node is `limit`, never a new code.
+  /// `authority-denied` is the default-deny capability gate firing before any
+  /// renderer effect.
+  enum ui-error {
+    // --- sico:script/ui@1.0.0 (wire order 0..5, unchanged) ---
+    unknown-handle,
+    wrong-parent-kind,
+    limit,
+    no-window,
+    /// Declared-but-unproduced (RFC-0052 Amendment A2 §1.2 (C-B), line 87):
+    /// no code constructs `UiError::EventOverflow`; `poll-event` has no error
+    /// channel, and `ShellState::push` sets a bool flag only
+    /// (`crates/sico-ui-renderer-d2d/src/shell/win.rs:98-142`).
+    event-overflow,
+    authority-denied,
+    // --- appended error cases (RFC-0065 §S5; wire order 6..10, append-only) ---
+    // ui@1.1 additions (RFC-0065 §S2)
+    /// Activation of a control disabled by `set-enabled`.
+    not-enabled,
+    // ui@2 additions (RFC-0065 §S4)
+    /// An index or value outside the control's declared domain
+    /// (slider range, scroll extent, tab index).
+    out-of-range,
+    /// A `text-input` node's content exceeds the renderer `MAX_TEXT_BYTES`
+    /// (64*1024, `crates/sico-ui-renderer-d2d/src/tree.rs:19`). Scoped to the
+    /// new `text-input` kind: v1 `set-text` on a `text` node over the same
+    /// bound keeps `limit` (RFC-0065 §S4).
+    text-too-long,
+    // ui@1.1 additions (RFC-0065 §S1)
+    /// A role value not in `ui-role` (`button-role`). Declared-defensive:
+    /// `ui-role` is a closed enum, so an out-of-set value is not expressible
+    /// at the typed component boundary — only host-side hand-encoded binding
+    /// validation can produce one; no guest-reachable producer (RFC-0065 §S5).
+    wrong-role,
+    // ui@2 additions (RFC-0065 §S2)
+    /// An op targeting a closed popup/overlay. Declared-but-unproduced: no op
+    /// in the surface targets an overlay today (RFC-0064 §S2), so there is no
+    /// guest-reachable producer; exempt from the S5 negative-test criterion
+    /// until one exists (RFC-0052 Amendment A2 §1.2 (C-B), line 87).
+    closed-overlay,
+  }
+
+  /// One opaque UI node handle (RFC-0052 §2).
+  record ui-handle {
+    id: u64,
+  }
+
+  /// A device-independent point (RFC-0052 §2; declared for the v0 vocabulary).
+  record ui-point {
+    x: s64,
+    y: s64,
+  }
+
+  /// The two payloads of a `select` event (RFC-0064: the dropdown popup
+  /// dispatches this; the record and the `select` discriminant already exist
+  /// in v1 and are unchanged).
+  record ui-selection {
+    handle: ui-handle,
+    index: u64,
+  }
+
+  /// RFC-0065 §S1 explicit button role (`ui@1.1`). Never inferred from label
+  /// text, position or handle id (M28 §3.4).
+  enum ui-role {
+    primary,
+    secondary,
+  }
+
+  /// One delivered UI event. The first three cases are v1, unchanged; the
+  /// rest are append-only additions. A guest that pins the `ui-event` shape
+  /// (RFC-0056, `E2028`) must extend it to observe a new case; the v1 shape
+  /// remains a valid observation of v1 events.
+  variant ui-event {
+    // --- sico:script/ui@1.0.0 (wire order 0..2, unchanged) ---
+    click(ui-handle),
+    /// Delivered by the host-owned dropdown popup (RFC-0064 §S2). Declared in
+    /// v1 but not produced until then (RFC-0052 Amendment A3, ACCEPTED-A1).
+    select(ui-selection),
+    closed,
+    // --- ui@1.1 additions (RFC-0065 §S3; wire order 3, append-only) ---
+    /// Keyboard focus moved to `handle` (RFC-0065 §S3).
+    focus(ui-handle),
+    // --- ui@2 additions (RFC-0065 §S4; wire order 4..8, append-only) ---
+    /// A `text-input` commit-worthy edit (RFC-0065 §S4).
+    text-change(string),
+    /// A `text-input` submit (Enter) (RFC-0065 §S4).
+    text-submit(string),
+    /// A `checkbox`/`toggle` state change (RFC-0065 §S4).
+    toggle(ui-handle),
+    /// A `slider` committed step (pointer drag or arrow key) (RFC-0065 §S4).
+    slider-change(s64),
+    /// A `tabs` page switch from a tab-header click (RFC-0065 §S4).
+    tab-change(u64),
+  }
+
+  // --- tree construction --------------------------------------------------
+  // sico:script/ui@1.0.0 (unchanged; parent must be a window or panel handle)
+  window: func(title: string, width: s64, height: s64) -> result<ui-handle, ui-error>;
+  column: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+  row: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+  text: func(parent: ui-handle, content: string) -> result<ui-handle, ui-error>;
+  /// Secondary button (RFC-0065 §S1): the v1 signature and meaning, unchanged.
+  button: func(parent: ui-handle, label: string) -> result<ui-handle, ui-error>;
+  dropdown: func(parent: ui-handle, options: list<string>) -> result<ui-handle, ui-error>;
+  image-preview: func(parent: ui-handle, w: u64, h: u64) -> result<ui-handle, ui-error>;
+  progress: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+
+  // sico:script/ui@1.1 additions (RFC-0065 §S1)
+  /// An explicitly-typed button role. `role` outside `ui-role` is refused
+  /// with `wrong-role`; it is never inferred from the label, position or
+  /// handle id. Primary renders `color.accent` + `accent-border`; secondary
+  /// renders `color.surface` + `control-border` (ADR-0020 tokens).
+  button-role: func(parent: ui-handle, label: string, role: ui-role) -> result<ui-handle, ui-error>;
+
+  // sico:script/ui@2 additions: extended widget primitives (RFC-0065 §S4)
+  /// Single-line UTF-8/CJK text entry. `placeholder` renders in
+  /// `color.text-secondary` while the text is empty. Content is bounded by
+  /// `MAX_TEXT_BYTES`; a keystroke/`set-text` over the bound is refused with
+  /// `text-too-long` (limit+1, never truncated). Emits `text-change`/`text-submit`.
+  text-input: func(parent: ui-handle, placeholder: string) -> result<ui-handle, ui-error>;
+  /// Boolean state control; `checked` defaults to false. Emits `toggle`.
+  checkbox: func(parent: ui-handle, label: string) -> result<ui-handle, ui-error>;
+  /// Boolean switch control; `checked` defaults to false. Emits `toggle`.
+  toggle: func(parent: ui-handle, label: string) -> result<ui-handle, ui-error>;
+  /// Bounded numeric range control. Refuses `value` outside `[min, max]`
+  /// with `out-of-range` (never clamped). Emits `slider-change` on a committed
+  /// pointer-drag or arrow-key step.
+  slider: func(parent: ui-handle, min: s64, max: s64, value: s64) -> result<ui-handle, ui-error>;
+  /// Visual grouping surface (`color.surface`, `radius.panel`, 1px border).
+  /// A container: accepts children (leaf handles refuse children).
+  card: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+  /// 1px separator in `control-border`. A leaf.
+  divider: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+  /// Bounded viewport: clips children to `(width, height)`, translates
+  /// hit-test coordinates by the scroll offset, and navigates by wheel /
+  /// scrollbar. An offset beyond the content extent is refused with
+  /// `out-of-range` (no silent clamp). A container.
+  scroll: func(parent: ui-handle, width: s64, height: s64) -> result<ui-handle, ui-error>;
+  /// Structured multi-view container. Accepts page children; the active page
+  /// index defaults to 0 and only the active page is presented.
+  tabs: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+
+  // --- state + events ------------------------------------------------------
+  // sico:script/ui@1.0.0 (unchanged)
+  set-text: func(handle: ui-handle, content: string) -> result<bool, ui-error>;
+  set-progress: func(handle: ui-handle, done: u64, of: u64) -> result<bool, ui-error>;
+  /// `pixels` is an RFC-0041 BGRA8 buffer; composes with image-vision@1 /
+  /// image-codec@1.
+  draw-image: func(handle: ui-handle, w: u64, h: u64, pixels: list<u8>) -> result<bool, ui-error>;
+  /// Pumps the OS event queue once; `none` when no event is pending or the UI
+  /// capability is not granted (default-deny leaks no event). Strictly
+  /// non-blocking.
+  poll-event: func() -> option<ui-event>;
+  /// Presents one frame; a frame is a pure function of UI state (ADR-0018 §3).
+  run: func() -> result<bool, ui-error>;
+
+  // sico:script/ui@1.1 additions (RFC-0065 §S2/§S3)
+  /// Enable/disable a control. A disabled control refuses pointer and keyboard
+  /// activation (`not-enabled`), is skipped by Tab traversal, and renders a
+  /// deterministic disabled identity. `enabled` is guest-declared model state
+  /// (default true) so the disabled frame is deterministic offline
+  /// (ADR-0022 decision 2). A non-interactive kind (`text`, `divider`,
+  /// `card`) refuses it with `wrong-parent-kind`; `card` is a non-interactive
+  /// container, not a leaf (it accepts children, RFC-0065 §S4).
+  set-enabled: func(handle: ui-handle, enabled: bool) -> result<bool, ui-error>;
+  /// Move keyboard focus to `handle`. Tab/Shift+Tab traversal is host-owned
+  /// and follows visual reading order; the focused control draws the 2px
+  /// focus ring (`border.focus`). Non-focusable or unknown handles are refused.
+  /// Emits `focus(handle)`.
+  set-focus: func(handle: ui-handle) -> result<bool, ui-error>;
+
+  // sico:script/ui@2 additions (RFC-0065 §S4)
+  /// Select the active page of a `tabs` handle. Refuses `index >= children`
+  /// with `out-of-range`. Produces no event (the `tab-change` event is
+  /// user-driven, RFC-0065 §S4).
+  set-active-tab: func(handle: ui-handle, index: u64) -> result<bool, ui-error>;
+  /// Set the model state of a `checkbox`/`toggle` (`checked`). Refuses
+  /// `unknown-handle` and `wrong-parent-kind` (a kind that is not
+  /// `checkbox`/`toggle`); produces no event (the `toggle` event is
+  /// user-driven, RFC-0065 §S4).
+  set-checked: func(handle: ui-handle, checked: bool) -> result<bool, ui-error>;
+  /// Set the model state of a `slider` (`value`). Refuses `unknown-handle`,
+  /// `wrong-parent-kind` (a kind that is not `slider`), and a value outside
+  /// the slider's declared `[min, max]` with `out-of-range` (never clamped);
+  /// produces no event (the `slider-change` event is user-driven,
+  /// RFC-0065 §S4).
+  set-value: func(handle: ui-handle, value: s64) -> result<bool, ui-error>;
+  /// Set the `scroll_offset` of a `scroll` viewport. Refuses `unknown-handle`,
+  /// `wrong-parent-kind` (a kind that is not `scroll`), and an offset beyond
+  /// the content extent with `out-of-range` (never clamped).
+  set-scroll-offset: func(handle: ui-handle, x: u64, y: u64) -> result<bool, ui-error>;
+
+  // sico:script/ui@1.1 additions (RFC-0064 §S1)
+  /// Blocks until at least one event is pending or `timeout-ms` elapses;
+  /// returns the next event or `none` on timeout. Never busy-spins (the host
+  /// waits on the window message queue). `timeout-ms = 0` performs exactly
+  /// one non-blocking pump, identical to `poll-event`. Returns `none`
+  /// immediately when the UI capability is not granted (default-deny). This
+  /// is an additive, non-breaking extension of `sico:script/ui@1.1`.
+  wait-event: func(timeout-ms: u64) -> option<ui-event>;
+}
