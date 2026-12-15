@@ -65,12 +65,14 @@ interface ui {
     /// Declared-but-unproduced (RFC-0052 Amendment A2 §1.2 (C-B), line 87):
     /// no code constructs `UiError::EventOverflow`; `poll-event` has no error
     /// channel, and `ShellState::push` sets a bool flag only
-    /// (`crates/sico-ui-renderer-d2d/src/shell/win.rs:98-135`).
+    /// (`crates/sico-ui-renderer-d2d/src/shell/win.rs:98-142`).
     event-overflow,
     authority-denied,
-    // --- ui@2 additions (RFC-0065 §S5; wire order 6..10, append-only) ---
+    // --- appended error cases (RFC-0065 §S5; wire order 6..10, append-only) ---
+    // ui@1.1 additions (RFC-0065 §S2)
     /// Activation of a control disabled by `set-enabled`.
     not-enabled,
+    // ui@2 additions (RFC-0065 §S4)
     /// An index or value outside the control's declared domain
     /// (slider range, scroll extent, tab index).
     out-of-range,
@@ -79,11 +81,13 @@ interface ui {
     /// new `text-input` kind: v1 `set-text` on a `text` node over the same
     /// bound keeps `limit` (RFC-0065 §S4).
     text-too-long,
+    // ui@1.1 additions (RFC-0065 §S1)
     /// A role value not in `ui-role` (`button-role`). Declared-defensive:
     /// `ui-role` is a closed enum, so an out-of-set value is not expressible
     /// at the typed component boundary — only host-side hand-encoded binding
     /// validation can produce one; no guest-reachable producer (RFC-0065 §S5).
     wrong-role,
+    // ui@2 additions (RFC-0065 §S2)
     /// An op targeting a closed popup/overlay. Declared-but-unproduced: no op
     /// in the surface targets an overlay today (RFC-0064 §S2), so there is no
     /// guest-reachable producer; exempt from the S5 negative-test criterion
@@ -128,9 +132,10 @@ interface ui {
     /// v1 but not produced until then (RFC-0052 Amendment A3, ACCEPTED-A1).
     select(ui-selection),
     closed,
-    // --- ui@2 additions (RFC-0065 §S3/§S4; wire order 3..8, append-only) ---
+    // --- ui@1.1 additions (RFC-0065 §S3; wire order 3, append-only) ---
     /// Keyboard focus moved to `handle` (RFC-0065 §S3).
     focus(ui-handle),
+    // --- ui@2 additions (RFC-0065 §S4; wire order 4..8, append-only) ---
     /// A `text-input` commit-worthy edit (RFC-0065 §S4).
     text-change(string),
     /// A `text-input` submit (Enter) (RFC-0065 §S4).
@@ -221,7 +226,8 @@ interface ui {
 
   // sico:script/ui@2 additions (RFC-0065 §S4)
   /// Select the active page of a `tabs` handle. Refuses `index >= children`
-  /// with `out-of-range`. Emits `tab-change(index)`.
+  /// with `out-of-range`. Produces no event (the `tab-change` event is
+  /// user-driven, RFC-0065 §S4).
   set-active-tab: func(handle: ui-handle, index: u64) -> result<bool, ui-error>;
   /// Set the model state of a `checkbox`/`toggle` (`checked`). Refuses
   /// `unknown-handle` and `wrong-parent-kind` (a kind that is not
@@ -230,7 +236,9 @@ interface ui {
   set-checked: func(handle: ui-handle, checked: bool) -> result<bool, ui-error>;
   /// Set the model state of a `slider` (`value`). Refuses `unknown-handle`,
   /// `wrong-parent-kind` (a kind that is not `slider`), and a value outside
-  /// the slider's declared `[min, max]` with `out-of-range` (never clamped).
+  /// the slider's declared `[min, max]` with `out-of-range` (never clamped);
+  /// produces no event (the `slider-change` event is user-driven,
+  /// RFC-0065 §S4).
   set-value: func(handle: ui-handle, value: s64) -> result<bool, ui-error>;
   /// Set the `scroll_offset` of a `scroll` viewport. Refuses `unknown-handle`,
   /// `wrong-parent-kind` (a kind that is not `scroll`), and an offset beyond
