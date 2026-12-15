@@ -22,13 +22,14 @@
 //!    of a module-set path instead of asserting it in prose.
 //!
 //! 2. `c1_qualified_sibling_call_is_refused_even_when_callee_is_declared` —
-//!    the decisive discriminator. The guest lowers a *declared* unqualified
-//!    user call in the host-call-argument position (control, exit 0), but the
-//!    same call spelled `callee.fn(...)` — with the `use callee.fn` import
-//!    line AND the `fn` declaration both present in the compile set — is a
-//!    typed refusal. The `callee.` prefix is the sole delta, and the guest's
-//!    `function_declaration_index` never binds a module-qualified prefix, so
-//!    adding the callee module body to the compile set cannot flip the pin.
+//!    the decisive discriminator, a three-variant controlled design isolating
+//!    the two variables (`use callee.fn` import line and `callee.` call
+//!    prefix): control (no use, unqualified) lowers to exit 0, use-only (use
+//!    line, unqualified) lowers to exit 0, and qualified (use line, qualified)
+//!    is a typed refusal. The only delta from use-only to qualified is the
+//!    `callee.` prefix, and the guest's `function_declaration_index` never
+//!    binds a module-qualified prefix, so adding the callee module body to the
+//!    compile set cannot flip the pin.
 //!
 //! Verdict from both measurements: C1 is a REAL GAP. The guest frontend cannot
 //! compile a module set (no entry point) and cannot resolve a qualified
@@ -140,6 +141,24 @@ end function
     )
 }
 
+/// Use-only variant: the `use callee.fn` import line is present but the call
+/// stays unqualified. Differs from the control only by the `use` line, so it
+/// isolates the import variable from the `callee.` prefix.
+fn use_only_source() -> String {
+    format!(
+        r#"{BOILERPLATE}use callee.fn
+
+function fn(x: I64) returns Text:
+  return "x"
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(fn(I64.literal(1))), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+"#
+    )
+}
+
 /// The C1 shape: the `use callee.fn` import line and the `fn` declaration are
 /// both present in the compile set, and the caller body spells the call
 /// `callee.fn(...)` exactly as the pinned selfhost sources spell their
@@ -200,21 +219,32 @@ fn c1_two_module_input_is_a_typed_refusal_not_a_module_set() {
     }
 }
 
-/// Decisive discriminator: the guest resolves a declared unqualified call but
-/// refuses the same call qualified, even with the import line and the callee
-/// declaration both present. The `callee.` prefix is the sole delta, so C1 is
-/// a guest capability gap, not a harness artifact.
+/// Decisive discriminator, run as a three-variant controlled design so the
+/// two variables (`use callee.fn` import line, `callee.` call prefix) are
+/// isolated from each other:
+///   * control   (no use, unqualified) -> lowers (exit 0);
+///   * use-only  (use line, unqualified) -> lowers (exit 0) — the import line
+///     alone does not cause the refusal;
+///   * qualified (use line, qualified) -> ERR:E-SH-IR-CALL-TARGET — the only
+///     delta from use-only is the `callee.` prefix, so the refusal is
+///     attributable to the prefix, not the import line. C1 is therefore a
+///     guest capability gap, not a harness artifact.
 #[test]
 fn c1_qualified_sibling_call_is_refused_even_when_callee_is_declared() {
-    let control = run_guest(&control_source());
-    let RunOutcome::Output(output) = control else {
-        panic!("control (declared unqualified call) must lower: {control:?}");
-    };
-    assert_eq!(output.exit_code, 0, "control stderr: {:?}", output.stderr);
-    assert!(
-        !output.stdout.is_empty(),
-        "control must emit the module IR, not an empty program"
-    );
+    for (label, source) in [
+        ("control (no use, unqualified)", control_source()),
+        ("use-only (use line, unqualified)", use_only_source()),
+    ] {
+        let outcome = run_guest(&source);
+        let RunOutcome::Output(output) = outcome else {
+            panic!("{label} must lower: {outcome:?}");
+        };
+        assert_eq!(output.exit_code, 0, "{label} stderr: {:?}", output.stderr);
+        assert!(
+            !output.stdout.is_empty(),
+            "{label} must emit the module IR, not an empty program"
+        );
+    }
 
     // The exact door is context-dependent (compiler.sico:859 -> CALL-TARGET,
     // compiler_parser.sico:6 -> EXPRESSION, parser_driver.sico:34 ->
