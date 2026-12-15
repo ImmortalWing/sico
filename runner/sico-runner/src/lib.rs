@@ -1730,6 +1730,7 @@ impl Runner {
         debug_identity: &[u8],
         fs: &FsGrants,
         net: &NetGrants,
+        env: &EnvGrants,
         packages: &[PackageBinary],
     ) -> Result<PreparedProgram, RunOutcome> {
         let (map, _) = verify_debug_artifacts(component, debug_map, debug_identity)
@@ -1742,7 +1743,7 @@ impl Runner {
             net,
             Some((Arc::new(map), core_base)),
             &HttpPolicy::default(),
-            &EnvGrants::default(),
+            env,
             packages,
         )
     }
@@ -1791,17 +1792,10 @@ impl Runner {
         fs: &FsGrants,
         net: &NetGrants,
         policy: &HttpPolicy,
+        env: &EnvGrants,
         packages: &[PackageBinary],
     ) -> Result<RunOutcome, InputViolation> {
-        match self.prepare_program_inner(
-            component,
-            fs,
-            net,
-            None,
-            policy,
-            &EnvGrants::default(),
-            packages,
-        ) {
+        match self.prepare_program_inner(component, fs, net, None, policy, env, packages) {
             Ok(prepared) => prepared.run(input, limits, cancel),
             Err(outcome) => Ok(outcome),
         }
@@ -1817,6 +1811,7 @@ impl Runner {
         component: &[u8],
         fs: &FsGrants,
         net: &NetGrants,
+        env: &EnvGrants,
         packages: &[PackageBinary],
     ) -> Result<PreparedProgram, RunOutcome> {
         self.prepare_program_inner(
@@ -1825,7 +1820,7 @@ impl Runner {
             net,
             None,
             &HttpPolicy::default(),
-            &EnvGrants::default(),
+            env,
             packages,
         )
     }
