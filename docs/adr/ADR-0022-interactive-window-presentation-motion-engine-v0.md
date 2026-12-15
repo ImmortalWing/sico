@@ -1,6 +1,6 @@
 # ADR-0022: Interactive Window Presentation and Toggleable Motion Engine v0
 
-> - status: **proposed** (Phase U0 of M28; owner ratification pending)
+> - status: **accepted** (owner directive 2026-12-15「两套都接受」; M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结)
 > - date: 2026-12-15
 > - owners: autonomous-agent
 > - supersedes: -
