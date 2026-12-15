@@ -20,6 +20,6 @@ description: Sico M24 原生 UI 库（sico-ui-renderer-d2d、Win32 窗口壳、r
 
 ## 验证与视觉检查
 
-- 运行 UI 端到端测试：`.\tools\verify.ps1 -Scope ui`（覆盖 `ui_guest_visible`、`ui_frame_determinism`、`ui_click_routing`、`ui_authority`、`ui_source`、`g6_converter_pilot`）。
+- 运行 UI 端到端测试：`.\tools\verify.ps1 -Scope ui`（覆盖 `ui_guest_visible`、`ui_frame_determinism`、`ui_click_routing`、`ui_authority`、`ui_source`）。
 - 涉及 UI 布局、控件渲染、字体截断/换行/对齐改动时，导出实际渲染 PNG 帧并用 `read_file` 直接目视检查后再汇报完成。
 - 证据标签严格区分：`internal-fixture`（手编 Component）与 `clean-room-consumer`（真实源码编译 + 真窗口）不得混用。

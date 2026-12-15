@@ -280,6 +280,15 @@ work package maps each concern to its contract home:
 
 #### 8.4.1 Repository split (STEP-0718)
 
+> **Superseded (2026-12-15):** the cross-repo acceptance harness described below
+> was removed from `sico` in `b852f4b` (Prism decoupling). The `g6_converter_pilot`
+> runner test, `SICO_PRISM_APP_DIR` and `tools/lib/resolve-prism-app-dir.ps1` no
+> longer exist here; `tools/verify.ps1 -Scope ui` now runs exactly five tests
+> (`ui_guest_visible`, `ui_frame_determinism`, `ui_click_routing`, `ui_authority`,
+> `ui_source`). Converter acceptance is owned and executed inside `Sico_Prism`
+> (`tools/run-app.ps1` + capture), with no reverse dependency from `sico` back into
+> `Sico_Prism`. Everything that follows is retained as historical contract text only.
+
 > The GUI project proper — the converter reference app (source, staged
 > packages, lock, README) — has **moved out of this repository** into the
 > sibling `Sico_Prism` repository (`../Sico_Prism`, STEP-0718). The
@@ -311,6 +320,12 @@ work package maps each concern to its contract home:
   app, and no M24 §3 gate numbering changes.
 
 ### 8.5 Format-converter evidence contract (fail-closed corpora, enumerated once)
+
+> **Superseded (2026-12-15):** the `runner/sico-runner/tests/g6_converter_pilot.rs`
+> harness named below no longer exists in `sico` (removed in `b852f4b`). The nine
+> enumerated cases below are retained as the `Sico_Prism` project's evidence
+> contract; its acceptance is executed inside `Sico_Prism` (`tools/run-app.ps1`
+> + capture). Nothing in this section is a live `sico` wiring claim.
 
 > **Governance note (owner 2026-11-19):** this corpora contract now belongs to
 > the **external project** (`案例项目/gui-converter/`, PRJ-0001), not to an M24
@@ -358,16 +373,16 @@ class and no capability contract changes; no STEP number is reserved.
 > Direct2D+DirectWrite Fluent-token subset, isolated adapter crate, frame
 > determinism, default-deny UI authority). **Four implementation slices have
 > landed**:
-> ① [`STEP-0338`](../steps/STEP-0338-m24-native-ui-fluent-d2d-renderer.md) —
+> ① STEP-0338 —
 > `crates/sico-ui-renderer-d2d`: frozen Fluent token table
 > (`fluent-subset-v0`) + deterministic offscreen frame corpus (4 scenes,
 > SHA-256 pinned, identical across two processes, 5/5 green);
-> ② [`STEP-0577`](../steps/STEP-0577-m24-window-shell-event-pump.md) — OS
+> ② STEP-0577 — OS
 > window shell + event pump (`shell/win.rs` platform unsafe isolated per
 > ADR-0018 §1) + platform-neutral frozen **event** corpus, with a real-window
 > smoke test opt-in via `#[ignore]` for headless sessions (17 passed / 0
 > failed / 1 ignored; STEP-0338's four frozen frame digests unchanged);
-> ③ [`STEP-0581`](../steps/STEP-0581-m24-runner-ui-d2d-backend-wiring.md) —
+> ③ STEP-0581 —
 > runner-side `ui@1` wired to a **real** window backend
 > (`WindowedUiBackend`: window shell kept on a dedicated worker thread
 > because a Win32 window is thread-affine and `WindowShell` is `!Send`,
@@ -399,7 +414,7 @@ class and no capability contract changes; no STEP number is reserved.
 > window-shell, runner-wiring and guest-level UI**; **no §3 gate moved**.
 > **Guest-visible UI is NOT yet achieved**: per the acceptance criteria
 > fixed in
-> [`STEP-0590`](../steps/STEP-0590-m24-ui-contract-amendments-draft.md)
+> STEP-0590
 > (G1∧G2∧G3∧G4∧G5∧G6), **G1** (a guest `window()` call creates a real
 > OS window and observes its handle) and **G2**/**G3** are met **in a
 > narrowed sense** — G2 as *guest triggers + host read-back verifies*
