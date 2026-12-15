@@ -22,12 +22,14 @@ pub mod stream_provider;
 pub mod ui;
 
 pub use dap::{RuntimeDapBackend, RuntimeDapConfig};
-use fs_host::link_fs;
-pub use grants::{FsGrants, HttpPolicy, NetGrants, SecureEndpoint};
+use fs_host::{link_fs, link_fs_dir};
+pub use fs_host::{DirEntry, FileInfo, FsDirProvider, WalkEntry, WalkOptions};
+pub use grants::{DirError, EntryKind, FsGrants, HttpPolicy, NetGrants, SecureEndpoint};
 pub use limits::{
     InputViolation, MAX_ARGUMENT_BYTES, MAX_ARGUMENTS, MAX_CHANNEL_BYTES, MAX_ERROR_MESSAGE_BYTES,
-    MAX_FS_FILE_BYTES, MAX_FS_PATH_BYTES, MAX_GUEST_EXIT, MAX_HTTP_BODY_BYTES,
-    MAX_HTTP_HEADER_BYTES, MAX_HTTP_URL_BYTES, MAX_TOTAL_ARGUMENT_BYTES, RunnerLimits,
+    MAX_FS_DIR_ENTRIES, MAX_FS_FILE_BYTES, MAX_FS_PATH_BYTES, MAX_GUEST_EXIT,
+    MAX_HTTP_BODY_BYTES, MAX_HTTP_HEADER_BYTES, MAX_HTTP_URL_BYTES, MAX_TOTAL_ARGUMENT_BYTES,
+    RunnerLimits,
 };
 use scheduler::{ReadinessClass, RunIdentity, SchedulerCore, TerminalKind};
 pub use stream_provider::{StreamTransport, StreamTransportFactory};
@@ -1221,22 +1223,27 @@ pub enum HostStreamError {
     ResourceLimit,
 }
 
-/// Host payload behind an `input-stream` handle (RFC-0030).
-struct HostInputStream {
-    terminal: bool,
+/// Host payload behind an `input-stream` handle (RFC-0030). `file` is `Some`
+/// for an RFC-0060 `fs-dir` `open-read` file-backed stream; `None` is the
+/// process stdio `stdin`.
+pub(crate) struct HostInputStream {
+    pub(crate) terminal: bool,
+    pub(crate) file: Option<std::fs::File>,
 }
 
 /// Host payload behind an `output-stream` handle; `stderr` picks the channel.
-struct HostOutputStream {
-    stderr: bool,
-    terminal: bool,
+/// `file` is `Some` for an RFC-0060 `fs-dir` `open-write` file-backed stream.
+pub(crate) struct HostOutputStream {
+    pub(crate) stderr: bool,
+    pub(crate) terminal: bool,
+    pub(crate) file: Option<std::fs::File>,
 }
 
 /// RFC-0030 per-run bound on live stream handles.
-const MAX_LIVE_STREAMS: u32 = 64;
+pub(crate) const MAX_LIVE_STREAMS: u32 = 64;
 /// RFC-0030 per-call read clamp and write payload bound.
-const MAX_STREAM_READ: u64 = 64 * 1024;
-const MAX_STREAM_WRITE: usize = 1024 * 1024;
+pub(crate) const MAX_STREAM_READ: u64 = 64 * 1024;
+pub(crate) const MAX_STREAM_WRITE: usize = 1024 * 1024;
 /// Streaming runs top their budgets up per host call: streamed bytes are
 /// unbounded by design (RFC-0030), while compute between two calls stays
 /// bounded (1M fuel / 64 MiB hostcall transport) and the epoch deadline
@@ -1874,6 +1881,14 @@ impl Runner {
         if let Err(error) = link_streams(&mut linker) {
             return Err(RunOutcome::Launch(format!(
                 "streams host setup failed: {error}"
+            )));
+        }
+        // RFC-0060 `fs-dir@1.2.0` (M27 gate 2): scoped directory operations
+        // plus streaming `open-read`/`open-write`. It reuses the M9 stream
+        // resources, so the streams instance above must be linked first.
+        if let Err(error) = link_fs_dir(&mut linker, fs) {
+            return Err(RunOutcome::Launch(format!(
+                "fs-dir host setup failed: {error}"
             )));
         }
         if let Err(error) = link_http(&mut linker, net) {
@@ -3470,12 +3485,17 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
         ResourceType::host::<HostOutputStream>(),
         |mut cx, rep| {
             let state = cx.data_mut();
-            let stream = state
+            let mut stream = state
                 .table
                 .delete(Resource::<HostOutputStream>::new_own(rep))?;
             // Drop is close. RFC-0030 promises only a best-effort flush here;
             // never block Store teardown behind a full or OS-blocked queue.
-            state.io.try_flush_output(stream.stderr);
+            // A file-backed (fs-dir) handle flushes its own file instead.
+            if let Some(file) = stream.file.as_mut() {
+                let _ = file.flush();
+            } else {
+                state.io.try_flush_output(stream.stderr);
+            }
             state.streams_live = state.streams_live.saturating_sub(1);
             Ok(())
         },
@@ -3493,7 +3513,10 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
             let resource = store
                 .data_mut()
                 .table
-                .push(HostInputStream { terminal: false })?;
+                .push(HostInputStream {
+                    terminal: false,
+                    file: None,
+                })?;
             store.data_mut().streams_live += 1;
             Ok((resource,))
         },
@@ -3510,6 +3533,7 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
             let resource = store.data_mut().table.push(HostOutputStream {
                 stderr,
                 terminal: false,
+                file: None,
             })?;
             store.data_mut().streams_live += 1;
             Ok((resource,))
@@ -3522,13 +3546,40 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
         |mut store: wasmtime::StoreContextMut<'_, RunState>,
          (handle, max): (Resource<HostInputStream>, u64)|
          -> Result<(Result<Vec<u8>, HostStreamError>,), wasmtime::Error> {
-            if store
-                .data()
-                .table
-                .get(&handle)
-                .map_or(true, |stream| stream.terminal)
-            {
+            let (terminal, file_backed) = match store.data().table.get(&handle) {
+                Ok(stream) => (stream.terminal, stream.file.is_some()),
+                Err(_) => (true, false),
+            };
+            if terminal {
                 return Ok((Err(HostStreamError::Closed),));
+            }
+            // RFC-0060 file-backed stream: read bounded chunks from the file,
+            // never consulting the 8 MiB buffered ceiling.
+            if file_backed {
+                let cancel = store.data().cancel.clone();
+                let stream = store.data_mut().table.get_mut(&handle)?;
+                let chunk = {
+                    let Some(file) = stream.file.as_mut() else {
+                        return Ok((Err(HostStreamError::Closed),));
+                    };
+                    crate::fs_host::read_file_chunk(file, max, &cancel)
+                };
+                let outcome = match chunk {
+                    Ok(bytes) if bytes.is_empty() => {
+                        stream.terminal = true; // EOF is an empty read, never an error
+                        Ok(bytes)
+                    }
+                    Ok(bytes) => Ok(bytes),
+                    Err(error) => {
+                        stream.terminal = true;
+                        Err(match error {
+                            crate::grants::DirError::Cancelled => HostStreamError::Cancelled,
+                            crate::grants::DirError::ResourceLimit => HostStreamError::ResourceLimit,
+                            _ => HostStreamError::Io,
+                        })
+                    }
+                };
+                return Ok((outcome,));
             }
             top_up_stream_budgets(&mut store);
             if max == 0 {
@@ -3568,6 +3619,37 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
         |mut store: wasmtime::StoreContextMut<'_, RunState>,
          (handle, bytes): (Resource<HostOutputStream>, Vec<u8>)|
          -> Result<(Result<(), HostStreamError>,), wasmtime::Error> {
+            let (terminal, file_backed) = match store.data().table.get(&handle) {
+                Ok(stream) => (stream.terminal, stream.file.is_some()),
+                Err(_) => (true, false),
+            };
+            if terminal {
+                return Ok((Err(HostStreamError::Closed),));
+            }
+            // RFC-0060 file-backed stream: one bounded write (≤ 1 MiB),
+            // all-or-error for the call.
+            if file_backed {
+                let cancel = store.data().cancel.clone();
+                let stream = store.data_mut().table.get_mut(&handle)?;
+                let result = {
+                    let Some(file) = stream.file.as_mut() else {
+                        return Ok((Err(HostStreamError::Closed),));
+                    };
+                    crate::fs_host::write_file_chunk(file, &bytes, &cancel)
+                };
+                let outcome = match result {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        stream.terminal = true;
+                        Err(match error {
+                            crate::grants::DirError::Cancelled => HostStreamError::Cancelled,
+                            crate::grants::DirError::ResourceLimit => HostStreamError::ResourceLimit,
+                            _ => HostStreamError::Io,
+                        })
+                    }
+                };
+                return Ok((outcome,));
+            }
             let stderr_channel = match store.data().table.get(&handle) {
                 Ok(stream) if !stream.terminal => stream.stderr,
                 Ok(_) => return Ok((Err(HostStreamError::Closed),)),
