@@ -60,7 +60,7 @@ cargo test --test selfhost_local_bounds -- --nocapture --test-threads=1
 ```
 test selfhost_link_unit_stays_inside_ir_verifier_limits ... busiest function: parser.control_while_function_ir at 248 locals (limit 256), headroom 8
   parser.control_while_function_ir: 248 locals
-  parser.general_while_function_ir: 244 locals
+  parser.general_while_function_ir: 245 locals
   parser.scalar_ir: 245 locals
   parser.straight_cell_function_ir: 235 locals
   parser.checked_arithmetic_set_match_ir: 218 locals
@@ -71,8 +71,8 @@ ok
 |---|---|---|---|
 | `control_while_function_ir` | **248/256** | **248/256** | 硬约束目标；本轮**未触碰**该函数 |
 | `function_declaration_index` | 5 | 5 | 逐字未改（§1.3） |
-| `construct_user_call_parts` | 24 | 26 | +2（`cuc_second`、`cuc_member_idx`；`cuc_open` 原本就是局部） |
-| `module_qualified_declaration_index` | — | 6 | 新增 |
+| `construct_user_call_parts` | 24 | 26（r2 后 25，§9） | +2（`cuc_second`、`cuc_member_idx`；`cuc_open` 原本就是局部）；r2 合掉重复局部 `cuc_second` → 25 |
+| `module_qualified_declaration_index` | — | 6（r2 后 5，§9） | 新增；r2 去 `mqd_gate` 早退 → 5 |
 
 **结论：C1 修复可在 `control_while_function_ir` 零新增局部的情况下完成。** 该函数不是调用目标解析的路径（解析在 `construct_user_call_parts` 与其调用的辅助函数里），248 未变。
 
@@ -227,3 +227,31 @@ STEP-0724 让限定兄弟调用降级后，`runner/sico-runner/tests/selfhost_mu
 **未跑完的两个二进制**：`selfhost_compiler` 与 `selfhost_parser` 本轮**未完成**。`selfhost_compiler` 在本 worktree **连续两次触发 2 小时墙钟超时**（该二进制含 arena guard 单条 ~100s + 全部整文件 pin），由 tower 在后台补跑，结果回填本节。
 
 - `selfhost_parser`：本轮实测 **1 passed / 1 failed**（25.6s 完整跑完）。失败项 `sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_input` 在 `selfhost_parser.rs:82` 报 `FuelExhausted`（`pipeline` 函数，5 个 `U64.*` intrinsic 调用）。**base 对照实验**：把 `selfhost/parser.sico` 换回 dev base `c215007`（`component_key` 按源码内容哈希 → guest 组件重编，cache miss）后，同一测试以**完全相同**的 `FuelExhausted` 失败 → 该失败**在 `dev` 上即已存在，非本轮改动引起**。实验后已把 parser.sico 恢复至 `d2f1673`（`git status --short` 中 parser.sico 无 diff）。tower 的后台补跑给出权威数字，回填本节。
+- **tower 后台实测**：`cargo test --test selfhost_compiler`（全量，**跳过账本测试**）→ **317 passed / 0 failed**；`sico_compiler_reproduces_the_frozen_match_site_ledger` 在 **20 分钟内未收敛**（非本轮引入，**M26 拥有**）。故 `selfhost_compiler` 的整条二进制在本机无法在本轮生命周期内跑完，其结论以「跳过账本测试的 317/0」为准。
+
+## 9. r2 复审修订（p2-3items，建议 merge，无 P1）
+
+**r1 复审结论**：`p2-3items`，建议 merge，无 P1。复审独立确认：改名后判别器断言真实成立、`control_while_function_ir` 248/256、arena guard 127.17s exit 0、8 条整文件 pin 全绿、`selfhost_parser` 的 `FuelExhausted` 在 dev base 上独立复现为 pre-existing。
+
+### 9.1 三条 P2
+
+- **P2-1（§2 数字）**：§2 的 before 实测块 `parser.general_while_function_ir` 由 **244 改为 245**——该函数未被本轮改动触碰，复审在 parser.sico 与 dev base 逐字节相同的 worktree 上实测 245；本 diff 不碰该函数。约束数字 **248/256 未动**。
+- **P2-2（`construct_user_call_parts`，局部 26→25）**：`cuc_second` 与 `cuc_open` 原都是 `next_index(expr_first, expr_end)`，合成一个局部——用 `cuc_open` 读 `.`，限定分支内再 `set cuc_open = next_index(cuc_member_idx, expr_end)`。行为不变（两者同值，`.` 读取位置相同）。
+- **P2-3（`module_qualified_declaration_index`，局部 6→5）**：门命中处（`use Q . m` 四词逐词相等）直接 `return function_declaration_index(words, word_at(words, member_idx))`，不再置 `mqd_gate = 1` 后扫到 `words_len` 再补一次 `function_declaration_index` 全扫。行为不变（gate 是单调布尔，首个命中即等价于扫完后的判定；无命中 → `return words_len`）。
+
+### 9.2 成本观察
+
+- 语料 107 个 C1 站点（M20 普查）。
+- 提前退出把每次限定的词表成本从「全扫 + 可能第二次 `function_declaration_index` 全扫」降为「首个命中即返回」。
+- arena guard 复审实测 **127.17s**、本轮复跑 **95.47s**，均 exit 0 —— 提前退出不改变任何门 / 拒绝 / byte-exact。
+
+### 9.3 r2 验证（逐条复跑，本轮）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --test selfhost_local_bounds` | 1 passed；busiest `parser.control_while_function_ir` **248/256**，headroom 8 |
+| `cargo test --test selfhost_module_qualification` | **4 passed**（TOUCHED：`construct_user_call_parts` **25**、`module_qualified_declaration_index` **5**、`function_declaration_index` 5、`construct_expression_kind` 11） |
+| `cargo test --test selfhost_multimodule_probe` | **2 passed** |
+| `cargo test --test selfhost_compiler sico_compiler_lowers_full_` | **8 passed**（8.49s） |
+| `cargo test --test selfhost_compiler sico_guest_arena_accommodates_full_parser_selfhost_input` | **ok**（95.47s；parser.sico 仍 byte-exact） |
+| `cargo fmt --check` | **exit 0** |
