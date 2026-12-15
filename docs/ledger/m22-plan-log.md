@@ -17,4 +17,4 @@
 
 **本轮未改变**：门 1 GO、门 2 PARTIAL、门 3 NO-GO、门 4 不沿用 GO、门 5 GO、门 6 NO-GO、门 7 NO-GO；M22 overall 仍 **NO-GO**。账本基线未变：`LEDGER_CURRENT sites=546 groups=136 epoch=sico-m22-match-harness-v1`。冻结语料（`selfhost/corpus-v0.json` + `selfhost/corpus-w1/`）未触碰。
 
-**当前前沿**：STEP-0719（合并 `5087654`，2026-12-15）—— `codegen.sico` 整文件 pin 的 `ERR:E-SH-IR-EXPRESSION` 定位至 `cg_b_string`（`selfhost/codegen.sico:10612-10635`）的 `cg_b_not(host_call)` if 条件；W5-18a/b（M13/M14）在飞。
+**当前前沿**：STEP-0719（合并 `5087654`，2026-12-15）—— `codegen.sico` 整文件 pin 的 `ERR:E-SH-IR-EXPRESSION` 定位至 `cg_b_string`（`selfhost/codegen.sico:10612-10635`）的 `cg_b_not(host_call)` if 条件；W5-18a 已合并（STEP-0720 复检确认 STEP-0719 定位并修正 GNU 失败机制）、W5-18b 在飞。
