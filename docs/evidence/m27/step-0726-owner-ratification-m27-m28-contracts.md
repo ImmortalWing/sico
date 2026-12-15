@@ -44,7 +44,7 @@
 - STEP 前沿编号未推进；STEP-0726 仅为记录编号。
 - WIT 文本未动：`wit/script-profile-v1/`、`wit/script-ui-v2/` 全部文件逐字节未动（`git diff --name-only -- wit/` 为空）。
 - 八个合同正文未动：仅各第 3 行状态元数据变更（`@@ -3 +3 @@`）；WIT 块、拒绝矩阵、限额表、决策文本逐字节未动。
-- 无 ledger 计数变更、无提交、无 push。
+- 无 ledger 计数变更；除本 STEP-0726 提交外无其他提交、无 push。
 
 ## 5. 验证
 
