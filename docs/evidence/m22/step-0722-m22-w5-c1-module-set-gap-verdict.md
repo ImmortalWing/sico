@@ -86,7 +86,10 @@ Domain { code: "invalid-input", message: "ERR:E-SH-IR-MODULE" }
 - **未翻任何门**：M22 overall 保持 NO-GO；未把任何 C1 pin 从「类型化拒绝」改为「通过」——本轮是测量步。
 - **探针 B 的对照**只断言 exit 0 + 非空 stdout（证明该形状可降级），未做 byte-exact oracle 差分（判别器只需「可降级 vs 类型化拒绝」的二分，不需要字节级比对）。
 - **门值上下文相关**：限定调用的精确门随位置而异（`CALL-TARGET` / `EXPRESSION` / `GWPACK-OTHER`），故探针 B 钉的是**主 C1 站 `compiler.sico:859` 形态**的规范门 `ERR:E-SH-IR-CALL-TARGET`；若未来解析器改动改变该门，需同步更新该断言（门类型是稳定契约，行号/字节偏移不是）。
-- **残余阻塞（沿承 STEP-0719）**：主机无 C 编译器，`selfhost_compiler` 的 byte-exact 夹具、`selfhost_local_bounds`、模块 IR 劈分 parity、账本脏组增量（`SICO_M22_MATCH_DIRTY_ONLY=1`）等 Rust 套件内复跑项在无 C 工具链下无法重建。本轮证据基于 `sico build` + `sico-runner` 免重建 oracle；该 oracle 对**类型化拒绝裁决**为有效判据。
+- **工具链前提修正（STEP-0719 的 `BLOCKED-EXTERNAL` 判读已失效，不再沿承）**：STEP-0719 §5 曾以「主机无 C 编译器（`gcc.exe`/`as.exe` 均缺，`BLOCKED-EXTERNAL`）」为由，判明 Rust 测试套件（含 byte-exact 夹具与 `rust_ir` oracle）无法在本机重建。该前提已被 **M13 / STEP-0720**（`docs/evidence/m22/step-0720-m22-w5-18a-msvc-recheck-step-0719.md`，dev `252dd2f`）**推翻（OVERTURNED）**，工具链事实修正亦由 **M17**（`docs/evidence/m22/step-0723-*.md`）记录。实况：
+  - 主机**有**可用 MSVC C 工具链（Visual Studio 18 Community，`cl.exe` `19.52.37029`，`link.exe` MSVC `14.52.37025`），`rustc 1.100.0-x86_64-pc-windows-msvc` 可完整重建并运行本套件——**本轮探针本身即在 MSVC 下构建并通过，即是该工具链在场的直接证据**。
+  - **GNU** 工具链 `1.100.0-x86_64-pc-windows-gnu` 才是无法构建本套件的一方（首错 cc-rs/`ring` `failed to find tool "gcc.exe": program not found`，次错 `windows-sys` `error calling dlltool 'dlltool.exe': program not found`，exit 101；二进制在 `self-contained/` 下存在但**未上 PATH**，裸名解析失败）。
+  - **byte-exact 夹具实况**：`selfhost_compiler` 的 byte-exact 夹具在 MSVC 下**可以**重建运行——STEP-0720 已重建全套件并复确认整文件 `codegen.sico` pin 仍为 `ERR:E-SH-IR-EXPRESSION`（exit 122）。本轮**未**重跑该 byte-exact 整文件套件，原因是：①本任务把探针限定在**新增**集成测试文件内；②M14 持 `runner/sico-runner/tests/selfhost_compiler.rs` 与 `selfhost/codegen.sico` 的写者锁（争用规则），重跑会与其在途编辑交叠。本裁决只依赖**类型化拒绝**裁决（`ERR:E-SH-IR-MODULE` / `ERR:E-SH-IR-CALL-TARGET`），与 byte-exact oracle 无关，故不受上述两条影响。
 
 ## 8. 收口数据
 
