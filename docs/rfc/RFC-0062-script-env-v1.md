@@ -106,7 +106,7 @@ interface env {
 
 - `now-monotonic-ms` is **monotonic**: within one run, successive reads never return a smaller value, and any read after observable progress (a host call, a yield, a sleep) returns a strictly greater value. It is never derived from `SystemTime` wall text, never locale-formatted, and never affected by the host's timezone, NTP step, or clock skew.
 - `elapsed-ms` is 0 at the first call and increases: a run-local age measured from that first call on the same monotonic source. It is deliberately NOT "elapsed since run start" — that would make the first call non-zero and break determinism tests that key on it. Two successive reads with no intervening progress may return the same value (monotonic, not strictly increasing, in the idle case).
-- Resolution: both return whole milliseconds on a source that has at least millisecond resolution. Two reads with no intervening progress may return the same value (the contract requires monotonic, not strictly increasing, in the idle case).
+- Resolution: both return whole milliseconds on a source that has at least millisecond resolution.
 - The epoch is run-local and arbitrary: a harness must treat the value as an **interval** (subtract two reads), never as an absolute timestamp. `now-monotonic-ms` values are not comparable across runs.
 - The RFC-0061 `exit-status.wall-ms` and any `--child-timeout-ms` accounting use this same monotonic source, so child wall time and harness time share one clock (ADR-0021 D5 "not depend on host clock skew").
 

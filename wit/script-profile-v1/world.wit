@@ -75,9 +75,11 @@ package sico:script@1.2.0;
 // `storage.dir` does not additionally need `storage.read`.
 //
 // Paths are root-relative. The single character `.` is the granted-root
-// spelling for `list-entries`, `stat`, `walk`, `open-read` and `open-write`
-// (the only place a path may be exactly the root; a bare `.` lists/walks the
-// root's own children). An empty path is `invalid-input` — it is NOT the root
+// spelling for EVERY operation. On the read operations a bare `.` lists/walks
+// the root's own children; on the write operations it means the root itself —
+// `mkdir-all(".")` is idempotent success, `remove-file(".")` is `not-directory`
+// (it is a directory, and v0 removes no directory), and `rename(".", x)` takes
+// the root as the source. An empty path is `invalid-input` — it is NOT the root
 // spelling. The empty string and `.` are therefore different inputs with
 // different codes.
 interface fs-dir {
@@ -136,7 +138,8 @@ interface fs-dir {
     not-directory,  // a path expected to be a directory is a file, or vice versa
     exists,         // mkdir/rename target already exists where the contract forbids it
     invalid-input,  // empty path, non-UTF-8 path, bad option value
-    resource-limit, // entry count / depth / path length / size bound (incl. limit+1)
+    resource-limit, // entry count / path length / size bound (incl. limit+1);
+                    // max-depth is a NORMAL STOP with no refusal
     cancelled,      // the run cancellation token fired during a blocked call
     io,             // host IO failure (typed, no host text leaked)
   }
@@ -164,7 +167,8 @@ interface fs-dir {
   // Rename within the write roots. The path is resolved against the FIRST
   // granted write root (resolve_write uses roots.first(), grants.rs:208) —
   // the same rule fs-write uses today; multi-root addressing is not a new
-  // behavior. Cross-root rename is `escape`.
+  // behavior. Both paths resolve against that same first root, so no
+  // cross-root input exists.
   rename: func(from-path: string, to-path: string) -> result<_, dir-error>;
 
   // Bounded recursive walk below the read roots: entries ordered
@@ -272,13 +276,17 @@ interface process {
 
   enum process-error {
     denied,         // alias ungranted OR not a valid alias (identity is a
-                    // lookup, not a path); env names a key outside --allow-env;
-                    // env would materialize a registered Host secret
+                    // lookup, not a path); cwd names a root that is not granted
+                    // (an empty write-root grant); env names a key outside
+                    // --allow-env; env would materialize a registered Host secret
     not-found,      // the allowlisted path no longer resolves
     pin-mismatch,   // --exec-sha256 present and the on-disk digest differs
     invalid-input,  // empty argv, NUL byte, non-UTF-8 argv slot
     escape,         // cwd leaves the granted root
-    resource-limit, // argv count/bytes, capture bytes, child count, wall clock
+    resource-limit, // argv count/bytes, capture bytes, child count; and a spawn
+                    // whose RUN clock is already exhausted at the pre-check
+                    // (a run clock exhausted DURING the run is a run-level
+                    // resource-limit through RunOutcome, never a process-error)
     cancelled,      // the run cancellation token fired
     io,             // host spawn/pipe failure (typed, no host text leaked)
   }
