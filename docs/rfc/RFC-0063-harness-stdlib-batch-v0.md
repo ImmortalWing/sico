@@ -27,7 +27,7 @@ Today an AI reaches for a host regex engine or hand-rolled scanning — one of w
 Goals:
 
 - A deterministic, locale-independent JSON subset with canonical emission and typed parse refusals.
-- Cross-platform, normalized relative-path and glob handling with no host wildcard expansion (glob is a *matcher*, not a *directory enumerator* — enumeration stays in `fs-dir@1.1.0`, RFC-0060).
+- Cross-platform, normalized relative-path and glob handling with no host wildcard expansion (glob is a *matcher*, not a *directory enumerator* — enumeration stays in `fs-dir@1.2.0`, RFC-0060).
 - A regex subset that is guaranteed linear in the input, with every backtracking construct a **typed refusal at pattern-parse time**, never a slow match.
 - SHA-256 verification and a bounded, structured line-diff/summary.
 
@@ -64,10 +64,10 @@ These four identities use the existing `sico:user/<name>@<version>` convention, 
 
 ### `sico:user/path-glob@1.0.0`
 
-- **Normalize**: cross-platform relative-path normalization (`.` dropped, `..` resolved within the input, separators unified to `/`). Absolute-path and separator-escape input is a typed refusal, matching the `fs-dir@1.1.0` scoped discipline (RFC-0060).
+- **Normalize**: cross-platform relative-path normalization (`.` dropped, `..` resolved within the input, separators unified to `/`). Absolute-path and separator-escape input is a typed refusal, matching the `fs-dir@1.2.0` scoped discipline (RFC-0060).
 - **Glob match**: `*`, `**`, `?`, and `[...]` against a normalized relative path. Matching is **deterministic and bounded**, and `**` never implies a host directory walk: it is a pure string matcher over a path string, so a harness must enumerate with `fs-dir.walk` (RFC-0060) and then match — authority and matching stay separated, and globbing can never escape the grant.
 - Deterministic in the same ordering contract as RFC-0060 (byte-wise UTF-8), so the same path set matches identically on every host.
-- Non-goals: no `Path.exists`, no `Path.read`, no symlink awareness — those are `fs-dir@1.1.0` concerns.
+- Non-goals: no `Path.exists`, no `Path.read`, no symlink awareness — those are `fs-dir@1.2.0` concerns.
 
 ### `sico:user/regex-lite@1.0.0`
 
@@ -120,7 +120,7 @@ Negative / refusal matrix (the frozen corpus for M27 gate 4):
 | `json` | trailing data after a complete value | `invalid-input` (unknown/trailing refused) |
 | `json` | number not representable as `Int` | `invalid-input` (no lossy widening) |
 | `json` | duplicate/unknown-key handling | typed (stable), never silent |
-| `path-glob` | absolute path input | `invalid-input` (matches `fs-dir@1.1.0` scoped discipline) |
+| `path-glob` | absolute path input | `invalid-input` (matches `fs-dir@1.2.0` scoped discipline) |
 | `path-glob` | `\` separator or `:` in a path | `invalid-input` |
 | `regex-lite` | `\1` backreference | `unsupported-construct` at parse time |
 | `regex-lite` | `(?=…)` lookaround | `unsupported-construct` |
@@ -136,14 +136,14 @@ No AST or IR change. These are pure packages with no new value representation be
 ## Component/WIT mapping
 
 - **No WIT identity.** These are pure-Sico packages: no host interface, no adapter, no runner change, no grant. That is deliberate — a stdlib helper that minted authority would break the "helpers narrow, never widen" rule (AGENTS.md §3).
-- Where a package needs bytes from or to the host, it composes the RFC-0060 `fs-dir@1.1.0` interface (`open-read`/`open-write` + `streams.pump`) rather than importing any filesystem access of its own.
+- Where a package needs bytes from or to the host, it composes the RFC-0060 `fs-dir@1.2.0` interface (`open-read`/`open-write` + `streams.pump`) rather than importing any filesystem access of its own.
 - Consequently the package consumer tests are zero-compiler-patch: the M27 gate 4 "consumed cleanly" criterion is satisfiable with no compiler or runtime change.
 
 ## AI evaluation
 
 - Given a `json` refusal at a byte offset, an AI must fix the *input* (a missing brace), not the parser.
 - Given a `regex-lite` refusal on `(a+)+b`, an AI must restructure the pattern into the supported subset (the refusal names the construct class, so the repair is discoverable), and must not fall back to a host regex engine.
-- Given a `digest-diff` `resource-limit` on a large file, an AI must stream through `fs-dir@1.1.0` instead of loading both files.
+- Given a `digest-diff` `resource-limit` on a large file, an AI must stream through `fs-dir@1.2.0` instead of loading both files.
 - The repair loop is the property: every refusal in these packages points at a construct or a bound, never at an ambiguous runtime state.
 
 ## Compatibility
@@ -179,6 +179,6 @@ No AST or IR change. These are pure packages with no new value representation be
 
 ## Links
 
-- ADR-0021 (D7 linear-time regex, D8 bounded-before-allocation), RFC-0029 (Script profile v0), RFC-0038 (value domains), RFC-0045 (stdlib batch idiom), RFC-0047 (records), RFC-0052/0053 (`sico:user/<name>@<version>` identity convention), RFC-0060 (`fs-dir@1.1.0` for the bytes these packages consume), RFC-0039 (source modules / `use`).
+- ADR-0021 (D7 linear-time regex, D8 bounded-before-allocation), RFC-0029 (Script profile v0), RFC-0038 (value domains), RFC-0045 (stdlib batch idiom), RFC-0047 (records), RFC-0052/0053 (`sico:user/<name>@<version>` identity convention), RFC-0060 (`fs-dir@1.2.0` for the bytes these packages consume), RFC-0039 (source modules / `use`).
 - M27 plan §4 Phase H3, §6 gate 4.
 - Note: this RFC introduces **no** WIT identity, so it has no entry in `wit/script-profile-v1/world.wit`; it is pure Sico package surface.

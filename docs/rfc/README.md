@@ -72,9 +72,9 @@ RFC 记录语言语义、表层语法、标准库、WIT 接口、诊断协议和
 
 | [`RFC-0059`](./RFC-0059-scope-exit-binding-resolution-v0.md) | **accepted（owner 2026-11-20「接受」；实现 2026-11-20 落地）** | M14 gate 1 修复：for 循环绑定出域 `sico check`/`sico build` mismatch 收口（复现真实 mismatch；D1 经实测精化为**仅 for 绑定**的 loop-scoped 语义；实现注记见 §9；证据 `docs/reports/m0-m24-omission-audit-2026-11-20.md` §3/§5） |
 
-| [`RFC-0060`](./RFC-0060-script-fs-dir-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/fs-dir@1.0.0` 作用域目录与流式文件合同：scoped `list`/`stat`/`mkdir-all`/`remove-file`/`rename`、有界递归 `walk`、经 M9 `streams` 的 `open-read`/`open-write` 抬升 8 MiB 单缓冲上限而不增 guest RAM；完整 negative/`limit+1` typed 拒绝矩阵 |
-| [`RFC-0061`](./RFC-0061-script-process-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/process@1.0.0` 无 shell 子进程编排：alias+可选 SHA-256 pin 白名单、typed `argv: list<string>`、scoped `cwd`、显式 env 白名单、有界捕获+流式 stdio、exit-status 记录、超时、取消树接线；**绝对禁止隐式 shell 调用**（D1） |
-| [`RFC-0062`](./RFC-0062-script-env-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/env@1.0.0` 只读白名单环境与时钟合同：`--allow-env KEY` 读取、canonical host platform/arch 标签、单调/显式时钟契约、无 locale/timezone 泄漏 |
+| [`RFC-0060`](./RFC-0060-script-fs-dir-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/fs-dir@1.2.0` 作用域目录与流式文件合同：scoped `list-entries`/`stat`/`mkdir-all`/`remove-file`/`rename`、有界递归 `walk`、经 M9 `streams` 的 `open-read`/`open-write` 抬升 8 MiB 单缓冲上限而不增 guest RAM；完整 negative/`limit+1` typed 拒绝矩阵 |
+| [`RFC-0061`](./RFC-0061-script-process-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/process@1.2.0` 无 shell 子进程编排：alias+可选 SHA-256 pin 白名单、typed `argv: list<string>`、scoped `cwd`、显式 env 白名单、有界捕获+流式 stdio、exit-status 记录、超时、取消树接线；**绝对禁止隐式 shell 调用**（D1） |
+| [`RFC-0062`](./RFC-0062-script-env-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/env@1.2.0` 只读白名单环境与时钟合同：`--allow-env KEY` 读取、canonical host platform/arch 标签、单调/显式时钟契约、无 locale/timezone 泄漏 |
 | [`RFC-0063`](./RFC-0063-harness-stdlib-batch-v0.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | M27 harness stdlib 批量 v0：`sico/json`（typed parse/pointer lookup/canonical emit）、`sico/path-glob`（跨平台规范化相对路径+确定性 glob 匹配）、`sico/regex-lite`（线性时间 NFA、回溯构造 parse 期 typed 拒绝、O(n·m) 保证）、`sico/digest-diff`（SHA-256 验证+结构化行 diff/summary）；纯 Sico 包、零 host authority |
 
 下一可用编号：`RFC-0064`。

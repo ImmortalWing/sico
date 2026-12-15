@@ -1,15 +1,15 @@
-# RFC-0061: `sico:script/process@1.1.0` allowlisted, shell-free subprocess orchestration
+# RFC-0061: `sico:script/process@1.2.0` allowlisted, shell-free subprocess orchestration
 
 > - status: proposed (owner ratification pending; M27 Phase H0 entry-gate item 5)
 > - date: 2026-12-15
 > - authors: autonomous-agent
-> - target language/platform version: M27 draft (package `sico:script@1.1.0`; exact import string `sico:script/process@1.1.0`)
+> - target language/platform version: M27 draft (package `sico:script@1.2.0`; exact import string `sico:script/process@1.2.0`)
 > - supersedes: nothing (additive; `sico:script@0.1.0` untouched)
-> - depends: RFC-0029 (Script profile v0), RFC-0030 (M9 streams), RFC-0034 (1 MiB log budget, client cancellation), RFC-0037 (Host-owned opaque secrets), ADR-0021 (D1–D8, especially D1 no ambient shell, D2 alias allowlist + digest pin, D3 literal argv, D4 explicit env allowlist, D5 per-run containment, D8 bounded-before-allocation), `runner/sico-runner/src/grants.rs`, `runner/sico-runner/src/limits.rs`, `runner/sico-runner/src/lib.rs` (`CancelToken`, `CancellationSource`, `RunOutcome`), `crates/sico-http-provider/src/secrets.rs`
+> - depends: RFC-0029 (Script profile v0), RFC-0030 (M9 streams), RFC-0034 (1 MiB log budget, client cancellation), RFC-0037 (Host-owned opaque secrets), ADR-0021 (D1–D8, especially D1 no ambient shell, D2 alias allowlist + digest pin, D3 literal argv, D4 explicit env allowlist, D5 per-child nested containment, D8 bounded-before-allocation), `runner/sico-runner/src/grants.rs`, `runner/sico-runner/src/limits.rs`, `runner/sico-runner/src/lib.rs` (`CancelToken`, `CancellationSource`, `RunOutcome`), `crates/sico-http-provider/src/secrets.rs`
 
 ## Summary
 
-Freeze the M27 scoped-subprocess host interface as the `process` interface of `sico:script@1.1.0` (exact import string `sico:script/process@1.1.0`): a harness may start an executable **only** as a Host-allowlisted alias with an optional SHA-256 pin, with a typed `argv: list<string>`, an explicit cwd inside a granted root, an explicit environment allowlist, a bounded capture or streaming stdio, a typed exit-status record, a per-child wall-clock timeout, and teardown wired into the existing M10/M11 cancellation tree. There is **no host call that accepts a command string**: `cmd /c`, `powershell -Command` and `sh -c` are not reachable from Sico source, under any flag and as no fallback (ADR-0021 D1).
+Freeze the M27 scoped-subprocess host interface as the `process` interface of `sico:script@1.2.0` (exact import string `sico:script/process@1.2.0`): a harness may start an executable **only** as a Host-allowlisted alias with an optional SHA-256 pin, with a typed `argv: list<string>`, an explicit cwd inside a granted root, an explicit environment allowlist, a bounded capture or streaming stdio, a typed exit-status record, a per-child wall-clock timeout, and teardown wired into the existing M10/M11 cancellation tree. There is **no host call that accepts a command string**: `cmd /c`, `powershell -Command` and `sh -c` are not reachable from Sico source, under any flag and as no fallback (ADR-0021 D1).
 
 ## Problem
 
@@ -40,7 +40,7 @@ Non-goals:
 - **No command-string path, ever.** No `cmd /c`, `powershell -Command`, `sh -c`, no quoting/unquoting, no metacharacter interpretation, no flag hiding one behind another.
 - **No PATH resolution.** A harness must never pick up whatever interpreter happens to be first on the machine.
 - **No stdin-from-guest-string** other than the explicit `input-stream`/byte arguments below; interactive TTY/PTY emulation is out of scope (M27 plan §5).
-- **No child confinement inside the Sico filesystem grants.** A native child is started with the OS authority of the user that runs the runner; `process` grants the *harness* the right to start a binary, not a sandbox for the binary. This is stated as a known v0 boundary, not an accident (see §Security and privacy and the ratification list).
+- **No child confinement inside the Sico filesystem grants.** A native child is started with the OS authority of the user that runs the runner; `process` grants the *harness* the right to start a binary, not a sandbox for the binary. This is stated as a known v0 boundary, not an accident (see §Security and privacy).
 - **No process signalling beyond `kill`/tree teardown, no waitpid-style polling, no background detach.**
 - **No concurrent-children batching primitive.** Concurrency is structured (`task` scopes, RFC-0036); child count is bounded by `--max-child-procs`.
 
@@ -60,7 +60,7 @@ An empty allowlist means the capability is not granted and every call fails clos
 
 ### Interface shape
 
-The `process` interface is additive in `sico:script@1.1.0`, imported by the exact three-component string `sico:script/process@1.1.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `process@1` shorthand is shorthand for `sico:script/process@1.1.0` and a bare `process@1` is **not** a valid import string; WIT carries no per-interface version, so the package version is the version carrier (same convention as RFC-0060 `fs-dir`).
+The `process` interface is additive in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/process@1.2.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `process@1` shorthand is shorthand for `sico:script/process@1.2.0` and a bare `process@1` is **not** a valid import string; WIT carries no per-interface version, so the package version is the version carrier (same convention as RFC-0060 `fs-dir`). The capability name is frozen as **`process.spawn`** (ADR-0021; `crates/sico-package/src/lib.rs:778-816` + `:820-834`). The implementation STEP must add the `process.spawn` arm to `capabilities_for_imports` and `is_supported_capability`; until then the import is refused as `UnknownCapability` (default-deny, RFC-0017).
 
 ```wit
 interface process {
@@ -85,7 +85,7 @@ interface process {
 
   record exit-status {
     code: s64,          // the child's own exit status; NOT a guest Script exit code
-    stdout: list<u8>,   // captured, bounded; empty when the stream form was used
+    stdout: list<u8>,   // captured, bounded; empty when the streaming form captured-but-discarded that channel
     stderr: list<u8>,
     wall-ms: u64,       // measured on the run's monotonic clock, never wall-clock text
     timed-out: bool,    // true when the wall bound fired before the child reaped
@@ -108,8 +108,12 @@ interface process {
   // Streaming form: returns an owned child handle; the harness drives stdio
   // through M9 streams so output volume never grows guest memory. The three
   // stream parameters are borrowed (option<borrow<...>>) and are part of the
-  // call signature, NOT fields of spawn-options: an absent handle means that
-  // channel is captured (stdin) or discarded (stdout/stderr).
+  // call signature, NOT fields of spawn-options. Absent `stdout`/`stderr`
+  // handles mean CAPTURED-BUT-DISCARDED: the runner drains the channel into a
+  // bounded buffer (over `MAX_CHILD_CAPTURE_BYTES` is a typed
+  // `resource-limit`, never a silent truncation) and discards the bytes, and
+  // `wait` returns empty `stdout`/`stderr` for that channel. Absent `stdin`
+  // means the child reads empty stdin. There is no third behaviour.
   spawn: func(
     options: spawn-options,
     stdin: option<borrow<input-stream>>,
@@ -157,7 +161,7 @@ interface process {
 
 ### Bounded capture and streaming stdio
 
-- **Captured form (`run`)**: stdout and stderr are each capped at `MAX_CHILD_CAPTURE_BYTES` (1 MiB, the RFC-0034 log budget). Each stream is truncated to the bound with a terminal `resource-limit`-shaped refusal **rather than silently truncated**: the exit record is returned and `timed-out`/the error class make the bound visible. Because a guest-visible error is preferred to silent loss, the captured form returns `resource-limit` when either stream would exceed the bound — a harness that needs more uses the streaming form.
+- **Captured form (`run`)**: stdout and stderr are each capped at `MAX_CHILD_CAPTURE_BYTES` (1 MiB, the RFC-0034 log budget). One behaviour only: exceeding the bound is a typed `resource-limit` refusal — the exit record is **not** returned and no stream is truncated. A harness that needs more output uses the streaming form.
 - **Streaming form (`spawn`)**: the harness supplies M9 `output-stream` handles for stdout/stderr and/or stdin `input-stream` handles, so tool output of any volume flows without growing guest memory (`wit/script-profile-v0/world.wit:43-80`: Host clamps reads to 64 KiB, writes to 1 MiB, backpressure blocks and never drops). `streams.pump` is the intended bulk idiom.
 - A child that writes more than the bound while a stream handle is attached blocks on backpressure; its timeout (below) is what bounds that case.
 
@@ -169,11 +173,12 @@ interface process {
 
 ### Timeout, cancellation and tree teardown (ADR-0021 D5)
 
-- Per child: `timeout-ms` (0 = the `--child-timeout-ms` default). The bound is checked **before** spawn against the run's remaining wall clock, and a child that exceeds it is terminated with its subtree and returns a `timed-out: true` record.
-- Per run: one Job Object on Windows (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, breakaway disabled) and one process group on Unix covers every child the run spawns, as decided in ADR-0021 §Decision D5. Consequently:
-  - run cancellation (any `CancellationSource::{Timer, Signal, Client, Debugger, Host}`, `lib.rs:735-741`) terminates the **entire** child tree and closes the job handle; an outstanding `wait` returns `cancelled`;
-  - the `--max-child-procs` count is enforced at spawn, and `N + 1` is a typed `resource-limit` — a loop cannot fork-bomb (ADR-0021 T6);
-  - no child is ever left detached: `kill` and tree teardown both kill descendants, so the "no orphan" property is an OS property of the job/group, not an invariant the harness maintains.
+Containment is **per child**, nested inside a per-run outer boundary (ADR-0021 §Decision D5 / Option A):
+
+- Outer boundary (per run): one Job Object per guest run on Windows (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, breakaway disabled) and one process group per guest run on Unix. The run-level wall clock is the outer teardown: run cancellation (any `CancellationSource::{Timer, Signal, Client, Debugger, Host}`, `lib.rs:735-741`) terminates the **entire** child tree and closes the run-level handle; an outstanding `wait` returns `cancelled`.
+- Inner boundary (per child): every spawned child gets its **own** Job Object (Windows **nested** jobs, Windows 8+) and its **own** process group (Unix `setpgid`). A per-child wall-clock timeout (`timeout-ms`, 0 = the `--child-timeout-ms` default, checked **before** spawn against the run's remaining wall clock) and `child.kill` terminate **exactly that child's subtree**; siblings and the guest keep running. The `--max-child-procs` count is enforced at spawn, and `N + 1` is a typed `resource-limit` — a loop cannot fork-bomb (ADR-0021 T6). No child is ever left detached: the per-child job/group kills descendants, with the run-level boundary as the backstop.
+- Fail closed: if the platform cannot create a nested job, the runner MUST refuse to enable the process capability **at startup** with a typed error — never silently degrade to run-level teardown. This is a startup precondition, **not** a new per-spawn error variant. The Windows floor is **Windows 8+** (nested Job Objects); below it the capability is unavailable, so no Windows 7-era behaviour is ever claimed.
+- Two outcomes stay distinct: a child that exceeds its per-child `timeout-ms` reaps with `exit-status { timed-out: true }` and only its subtree is torn down; the run-level wall clock being exhausted (before or without a spawn) is a run-level `resource-limit`, surfaced through the `RunOutcome` taxonomy (`lib.rs:77-104`), so a timeout is never silently swallowed.
 - Cancellation-tree wiring reuses the existing M10/M11 primitives verbatim: the child lifecycle does not introduce a second cancellation channel; it only adds a teardown callback to the same token.
 
 ### Determinism
@@ -221,6 +226,7 @@ Negative / refusal matrix (each is a typed, stable code — this is the frozen c
 | Captured stdout `> 1 MiB` | `MAX_CHILD_CAPTURE_BYTES + 1` | `resource-limit` |
 | Child count `> --max-child-procs` | `N + 1` concurrent spawn | `resource-limit` |
 | Child exceeds its timeout | wall bound fired | `exit-status { timed-out: true }` + subtree teardown |
+| Run wall clock exhausted before or without a spawn | outer run-level wall bound fired | run-level `resource-limit` |
 | Run cancelled during a blocked `wait` | `CancellationSource::*` | `cancelled` |
 | Host spawn/pipe failure | OS-level failure | `io` |
 
@@ -232,7 +238,8 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 ## Component/WIT mapping
 
-- New WIT identity: the `process` interface in `sico:script@1.1.0`, exact import string `sico:script/process@1.1.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
+- New WIT identity: the `process` interface in `sico:script@1.2.0`, exact import string `sico:script/process@1.2.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
+- Capability mapping (frozen): `sico:script/process@1.2.0` → `process.spawn`, added to `capabilities_for_imports` (`lib.rs:778-816`) and admitted by `is_supported_capability` (`lib.rs:820-834`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
 - The `spawn`/`child` streaming form re-uses the `@0.1.0` `input-stream`/`output-stream` resources by `use`, so a stream value flows unchanged between `streams.pump`, `fs-dir.open-read` (RFC-0060) and `process.spawn` without a redefinition.
 - The adapter (ADR-0009) links the host functions; every host call re-checks the grants and fails closed with a typed message, exactly as `fs_host.rs` does for `fs-read`/`fs-write` today.
 - The Windows Job Object and Unix process-group work lives behind one seam in `runner/sico-runner` (or a dedicated host provider crate), with platform `unsafe` confined there — the same pattern as ADR-0013/ADR-0018 for native automation and rendering.
@@ -246,7 +253,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 ## Compatibility
 
-- Additive in `sico:script@1.1.0` (exact import `sico:script/process@1.1.0`); `sico:script@0.1.0` components continue to link and run unchanged.
+- Additive in `sico:script@1.2.0` (exact import `sico:script/process@1.2.0`); `sico:script@0.1.0` components continue to link and run unchanged.
 - No change to `.sapp` verification, cache identity, or the Script v0 entry/exit contract. A child's exit code is a record field, so it cannot collide with the guest exit-code taxonomy.
 - The new CLI flags are all optional and default to "not granted", so an existing run is unaffected.
 
@@ -256,7 +263,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 - **No shell is ever consulted.** The injection surface is closed by the absence of the sink, not by filtering strings (ADR-0021 D1/T2).
 - Arguments are literal bytes, NUL-free, per-slot-bounded, and never re-parsed (ADR-0021 D3/T3).
 - Environment is an explicit allowlist of Host-resolved values; the guest cannot supply values or read ungranted keys; secrets remain Host-owned opaque handles and every emitted byte crosses the mandatory redactor (ADR-0021 D4/T4).
-- Containment is per run: Job Object / process group teardown guarantees zero orphans on timeout and on cancellation, and `--max-child-procs` refuses at `N + 1` so a loop cannot fork-bomb (ADR-0021 D5/T5/T6).
+- Containment is per child, nested inside the per-run boundary: each child's own Job Object / process group teardown guarantees zero orphans for that subtree on timeout and on cancellation, and `--max-child-procs` refuses at `N + 1` so a loop cannot fork-bomb (ADR-0021 D5/T5/T6).
 - Everything is bounded before allocation, and every bound has a typed `limit + 1` refusal (ADR-0021 D8).
 
 **Known v0 boundary (not a defect, needs owner awareness):** `process` authorizes the harness to *start* a binary; it does not confine that binary's own filesystem, network, or privilege use to the Sico grants, because a native child is not a Sico Store. Child-side confinement (a real OS sandbox: Windows restricted token / job isolation, Unix namespaces) is out of scope for v0 and is recorded as a revisit condition rather than silently assumed away.
@@ -284,5 +291,5 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 - ADR-0021 (host isolation and containment D1–D8), RFC-0029 (Script profile v0), RFC-0030 (M9 streams), RFC-0034 (1 MiB logs, client cancellation), RFC-0037 (Host-owned opaque secrets), RFC-0062 (`env@1` allowlist), ADR-0009 (adapter/runner boundary), ADR-0013/ADR-0018 (minimal native adapter pattern).
 - M27 plan §3 invariant 3 (no ambient shell), §4 Phase H2, §6 gate 3.
-- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.1.0` `process`, exact import `sico:script/process@1.1.0`) — a contract draft, not an implementation claim.
+- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.2.0` `process`, exact import `sico:script/process@1.2.0`) — a contract draft, not an implementation claim.
 - Grounding: `runner/sico-runner/src/{grants,limits,fs_host,lib}.rs`, `crates/sico-http-provider/src/secrets.rs`, `wit/script-profile-v0/world.wit`.
