@@ -20,11 +20,11 @@ end function
 
 修复前：guest 编译器把该模块降级为含裸 `ERR:E-SH-IR-CALL-ARGUMENT` 元素的 IR JSON（`"instructions":[{"result":1,...},ERR:E-SH-IR-CALL-ARGUMENT,{"result":3,...},...]`），runner 解析 malformed JSON，**exit 0**、诊断文本泄漏进产物（**未类型化**）。
 
-**根因（定位到行）：** `construct_intrinsic_parts`（parser.sico:14917）的嵌套调用实参臂在 `cip_nested_instr = argument_instructions(...)` 后，把返回串直接拼进 `count\nvalue\n<pieces>` 包（parser.sico:15058-15061，修复前）。当 `argument_instructions` 已经返回**整串** `ERR:E-SH-IR-CALL-ARGUMENT`（单行，非包格式）时，该串落在包的第 2 行（`word_at(parts, 2)` 取出 `cip_arg_instr`），随后在 15089 被**作为裸字符串元素拼进** `cip_instr`。既有的 `sico.text.starts_with(cip_arg_pack, "ERR:")`（15072）不触发，因为包以 `count` 开头。**定位方式：** 在 `gw_text_concat_packed`/`while_call_rhs_packed`/`argument_instructions` 的候选拼接点打 `<Mxxx>` 标记重建 guest，`M5274` 唯一命中——即 `argument_instructions` 的 `ai_intr_instr` 拼接点（parser.sico:5274）——其来源 `construct_intrinsic_parts` 的 `cip_arg_instr` 即裸 ERR。
+**根因（定位到行）：** `construct_intrinsic_parts`（parser.sico:14870）的嵌套调用实参臂在 `cip_nested_instr = argument_instructions(...)` 后，把返回串直接拼进 `count\nvalue\n<pieces>` 包（parser.sico:15014-15017，`cip_nested_instr` 在 15017 被拼入）。当 `argument_instructions` 已经返回**整串** `ERR:E-SH-IR-CALL-ARGUMENT`（单行，非包格式）时，该串落在包的第 2 行（`word_at(parts, 2)` 取出 `cip_arg_instr`），随后在 15045 被**作为裸字符串元素拼进** `cip_instr`。既有的 `sico.text.starts_with(cip_arg_pack, "ERR:")`（15028）不触发，因为包以 `count` 开头。**定位方式：** 在 `gw_text_concat_packed`/`while_call_rhs_packed`/`argument_instructions` 的候选拼接点打 `<Mxxx>` 标记重建 guest，`M5274` 唯一命中——即 `argument_instructions` 的 `ai_intr_instr` 拼接点（parser.sico:5267）——其来源 `construct_intrinsic_parts` 的 `cip_arg_instr` 即裸 ERR。**以上行号均已按已提交文件（`git show HEAD:selfhost/parser.sico`）重新核对。**
 
 ## 2. 修法（fail-closed，一行守卫）
 
-`construct_intrinsic_parts` 在 `cip_nested_instr` 计算出后、拼包前加守卫（parser.sico:15041-15046）：
+`construct_intrinsic_parts` 在 `cip_nested_instr` 计算出后、拼包前加守卫（parser.sico:15007-15009）：
 
 ```sico
 if sico.text.starts_with(cip_nested_instr, "ERR:"):
@@ -47,7 +47,7 @@ end if
 整文件 `codegen.sico` pin（`sico_compiler_lowers_full_codegen_sico_byte_exactly`，经 `selfhost_module_body(CODEGEN_SOURCE, "codegen")` 的 `run_guest`）：
 
 - 修复前（HEAD）：`Domain { code: "invalid-input", message: "ERR:E-SH-IR-EXPRESSION" }`（STEP-0719 前沿）。
-- 修复后：`Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }` —— **前沿从 EXPRESSION 推进到 CALL-ARGUMENT**。整文件**尚未** byte-exact：触发 CALL-ARGUMENT 的「`sico.list.length(...)` 嵌在调用实参」形状是下一个前沿（STEP-0722 候选）。pin 断言类型化拒绝类型而非字节相等。
+- 修复后：`Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }` —— **前沿从 EXPRESSION 推进到 CALL-ARGUMENT**（pin 断言类型化拒绝类型而非字节相等）。**最先触发 CALL-ARGUMENT 的单元是 `cg_stream_alias_section_hex`（codegen.sico:279）**，不是 `cg_b_string`（10622）：279 是「`sico.list.length(...)` 嵌在调用实参」这一 3 层嵌套形状的**文件序首个出现**，比旧 EXPRESSION 前沿（10622）早得多；旧 EXPRESSION 在守卫之后被 279 的 CALL-ARGUMENT **遮蔽在下游**（第 4 轮 §10 的空白实验已证）。触发 CALL-ARGUMENT 的嵌套形状是下一个前沿（STEP-0722 候选）。
 
 ## 4. 关键发现：`sico.bytes.is_utf8` 值表达式臂**破坏** parser 自洽 arena guard
 
@@ -60,7 +60,7 @@ STEP-0719 §3 建议「让条件位的宿主调用先降为值 cell 再喂给 `c
 | + `is_utf8` 臂 + 守卫 | **FAIL**（同一偏移 3431679、同一 409 字节偏差） |
 | + 守卫（无 `is_utf8` 臂） | **PASS**（115.65s） |
 
-**诚实判读：** ① `is_utf8` 臂是破坏者——它把整文件 parser.sico 的源位置算错 409 字节（函数 id 56 的 `range.start`），而守卫本身不破坏（守卫-only 通过，时长 115.65s，仅因守卫改变行走/工作量而略慢）；② parser.sico 自身源码**无** `sico.bytes.is_utf8(...)` 调用（仅 parser.sico:22955 一处 `intrinsic_instruction_json(..., "sico.bytes.is_utf8", ...)` 字符串实参），故 `is_utf8` 臂「按形状不应触发」，其破坏机制是**间接**的（改变 `gw_rhs_packed` 的行走/源光标，需单独归因）；③ 依诚实性红线（源码/后端一致性：不得以破坏 parser 自洽换取前沿推进），**`is_utf8` 臂不在本提交**，等待其源位置根因修复。
+**诚实判读：** ① `is_utf8` 臂是破坏者——它把整文件 parser.sico 的源位置算错 409 字节（函数 id 56 的 `range.start`），而守卫本身不破坏（守卫-only 通过，时长 115.65s，仅因守卫改变行走/工作量而略慢）；② parser.sico 自身源码**无** `sico.bytes.is_utf8(...)` 调用（仅 parser.sico:22920 一处 `intrinsic_instruction_json(..., "sico.bytes.is_utf8", ...)` 字符串实参），故 `is_utf8` 臂「按形状不应触发」，其破坏机制是**间接**的（改变 `gw_rhs_packed` 的行走/源光标，需单独归因）；③ 依诚实性红线（源码/后端一致性：不得以破坏 parser 自洽换取前沿推进），**`is_utf8` 臂不在本提交**，等待其源位置根因修复。
 
 ## 5. 验证（本轮，全部经重建）
 
@@ -106,16 +106,19 @@ assertion `left == right` failed: MS-003: the verdict of codegen.sico:cg_b_uleb 
 ## 7. 未做与诚实判读
 
 - **`sico.bytes.is_utf8` 值表达式臂未提交**（§4：破坏 arena guard，源位置偏差 409 字节）。STEP-0719 的「推进到 CALL-ARGUMENT」目标**由本守卫达成**（§3），非由该臂。
-- **未追 `ERR:E-SH-IR-CALL-ARGUMENT` 的下一个门**：`sico.list.length` 臂（parser.sico:9486 附近，gw_rhs_multi_pack）本会话未改（已验证其对该形状不达）。整文件 codegen.sico 的 CALL-ARGUMENT 是下一个前沿，归 STEP-0722。
+- **`ERR:E-SH-IR-CALL-ARGUMENT` 的第一个门（第 4 轮 §10 空白实验定案）**：整文件 walk **最先抛 CALL-ARGUMENT 的单元是 `cg_stream_alias_section_hex`（codegen.sico:278-280，语句在 279）**，形状是 `cg_section_hex(U64.literal(6), sico.text.concat(cg_leb_hex(sico.list.length(entries)), ...))`——`sico.list.length(entries)` 作为 `cg_leb_hex` 的实参、后者作为 `sico.text.concat` 的实参、再作为 `cg_section_hex` 的实参（3 层 call-in-call-argument）。第二个出现是同形状的 `cg_canonical_section_hex`（codegen.sico:283）。**`cg_stream_lowered_exports_hex`（codegen.sico:291）虽有同样的 `cg_leb_hex(sico.list.length(entries))` 子形状，但只 2 层（`let` 初始化器、非调用实参），实测不触发。** 归 STEP-0722 的更深层形状 = 旧 EXPRESSION 前沿 `cg_b_not(sico.bytes.is_utf8(cgbs_slice))`（codegen.sico:10622，`cg_b_string`）。§7 初稿只写了「`sico.list.length` 臂（parser.sico:9486 附近）」而未点名单元/行号，已按 §10 实测更正。
 - **未动**：`docs/STATUS.md`、`docs/plans/M22-*`、`docs/handoff-m22.md`、`docs/ledger/**`（其它 mission 占有）；未抬 256 局部上限；未给 `control_while_function_ir` 加局部；未 push、未合并 `dev`。
 - **残余阻塞**：账本 `--check` 为 STALE（digest 移动）、固件测试 `sico_compiler_reproduces_the_frozen_match_site_ledger` 红（**19/136 组 verdict 文本移动**）→ `--update` 被 owner 停止条件拦下、未运行，账本未提交；判读与待裁决项见 §6。`is_utf8` 臂的源位置根因（函数 id 56，`range.start` 早 409 字节）。
 
 ## 8. 收口数据
 
-- 提交（分支 `feat/m22-w5-18b-attack-the-cg-b-not-of-a-host`，未 push）：
+- 提交（分支 `feat/m22-w5-18b-attack-the-cg-b-not-of-a-host`，未 push；分支 tip = `d244b13`）：
   - `c175172` — `fix(m22): STEP-0721 propagate a nested call argument's typed refusal instead of splicing it`（`selfhost/parser.sico` +3、`runner/sico-runner/tests/selfhost_compiler.rs` +103/-2）。
   - `8df0443` — 本文档首次提交（`docs/evidence/m22/step-0721-m22-w5-nested-call-arg-refusal-propagation.md`）。
-  - §6 的账本判读修订随本文档另起 `docs(m22)` 提交；账本文件本身**未提交**（按 HEAD 回退，第 3 轮 verdict 轴移动后仍未改）。
+  - `0addd5d` — `docs(m22)`：账本判读（closure digest 是纯函数、ir/component digest 是测量产物；站点集未变，不重冻结）。
+  - `58fa39b` — `docs(m22)`：第 3 轮 verdict 轴停止记录（19/136 组 verdict 文本移动；`--update` 被停止条件拦下）。
+  - `d244b13` — `docs(m22)`：第 4 轮因果判定实验（§9）。
+  - ⚠️ `cedd736` 是 `d244b13` **amend 前的旧提交**，仅在 reflog `@{1}`，**不在分支上**（不可达）。账本文件本身**未提交**（按 HEAD 回退，第 3 轮 verdict 轴移动后仍未改）。
 - 探针/中间产物在 `.tmp/m8-frontier/`（gitignore 覆盖，不入库）；账本文件已回退 HEAD（未随提交）。
 
 ## 9. 因果判定实验（第 4 轮：守卫效应 vs 测量边界不确定性）
@@ -182,8 +185,8 @@ verdict 缩写：`R` = `ir-equal+component-refused-guest:unsupported codegen sou
 | codegen.sico:cg_b_sleb | flaky | 稳定真值错：5/5 = R |
 | codegen.sico:cg_b_u16 | flaky | 稳定真值错：5/5 = R |
 | codegen.sico:cg_b_uleb | flaky | 稳定真值错：5/5 = R |
-| parser.sico:argument_instructions | flaky | 负载敏感：dev 串行 = 账本、dev 并行 = FE = 分支新值 → 分支新值**可由负载复现，不归因于守卫** |
-| parser.sico:argument_values_at | flaky | 负载敏感：同上 |
+| parser.sico:argument_instructions | flaky | 并行相关未确证：dev 串行两遍 = 账本 Timeout；dev 并行在两独立运行间翻转（本轮 FE、复审 Timeout）→ 分支新值由 dev 并行复现**未确证**，**不归因于守卫** |
+| parser.sico:argument_values_at | flaky | 并行相关未确证：dev 串行两遍 = 账本 Timeout；dev 并行 = FE = 分支新值（本轮与复审两独立运行均 FE）→ 并行复现 2/2，但仅 2 样本，归因仍弱，**不归因于守卫** |
 | parser.sico:construct_field_value_ir | flaky | 同配置翻转：分支 B1=TO/B2=FE；且 dev 并行 C=TO ≠ dev 串行 FE |
 | parser.sico:construct_intrinsic_parts | flaky | 稳定真值错：5/5 = FE ≠ 账本 TO，dev 与分支一致 → 非守卫所致 |
 | parser.sico:construct_lowering | flaky | 同配置翻转：分支 B1=TO/B2=FE；且 dev 串行稳定 FE ≠ 账本 TO |
@@ -198,22 +201,52 @@ verdict 缩写：`R` = `ir-equal+component-refused-guest:unsupported codegen sou
 | parser.sico:while_bytes_at_rhs_packed | flaky | 同配置翻转：dev A1=FE/A2=TO |
 | parser.sico:scalar_ir | **stable-new** | **守卫确定性效应**：dev 串行×2 + dev 并行 = 账本 1065083B，分支串行×2 = 1065192B（+109，稳定）→ 唯一负载无关、可归因于守卫的移动 |
 
-**计数**：stable-new **1**、stable-old **2**、flaky **16**。flaky 细分：稳定真值错 **8**（4 codegen + `construct_intrinsic_parts` + `fixed_guard_condition_json` + `gw_bytes_equal_encode_first_packed` + `list_get_match_ir`）、负载敏感 **2**（`argument_instructions`、`argument_values_at`）、同配置逐遍翻转 **6**（`construct_field_value_ir`、`construct_lowering`、`direct_bytes_equal_encode_ir`、`environment_call_arguments`、`user_call_expression_json`、`while_bytes_at_rhs_packed`）。
+**计数**：stable-new **1**、stable-old **2**、flaky **16**。flaky 细分：稳定真值错 **8**（4 codegen + `construct_intrinsic_parts` + `fixed_guard_condition_json` + `gw_bytes_equal_encode_first_packed` + `list_get_match_ir`）、并行相关未确证 **2**（`argument_instructions`、`argument_values_at`）、同配置逐遍翻转 **6**（`construct_field_value_ir`、`construct_lowering`、`direct_bytes_equal_encode_ir`、`environment_call_arguments`、`user_call_expression_json`、`while_bytes_at_rhs_packed`）。
 
 ### 9.3 首要结论（owner 预判成立）
 
-**`dev`（无守卫）本来就是红的**：串行（A）下 **11/19** 组实测值 ≠ 账本冻结值（4 codegen + `construct_intrinsic_parts` + `fixed_guard_condition_json` + `gw_bytes_equal_encode_first_packed` + `list_get_match_ir` + `construct_lowering` + `environment_call_arguments` + `while_bytes_at_rhs_packed`）；按账本测试的真实配置（并行=4，C）下红增至 **15/19**（再添 `argument_instructions`、`argument_values_at`、`construct_field_value_ir`、`user_call_expression_json`）。→ **账本在任何分支上都不是稳定 oracle**：这 11（串行）/15（并行）组的冻结值在 `dev` 上不可复现，与守卫无关。
+**`dev`（无守卫）本来就是红的**：串行（A）每遍实测值 ≠ 账本冻结值的组数为 **A2=9/19、A1=11/19**（并集 11/19）；按账本测试的真实配置（并行=4）为 **本轮 expC=15/19、复审独立运行=12/19**。→ 这些计数都是**单采样**，观测区间：**串行 9–11/19、并行 12–15/19**。无论取哪个值，**dev 上都有一半以上组红** → **账本在任何分支上都不是稳定 oracle**：红组的冻结值在 `dev` 上不可复现，与守卫无关（首要结论不变）。
 
-关键证据在**8 组「稳定真值错」**：它们在 dev（无守卫）与分支（含守卫）上 5/5 次都稳定于**同一** ≠ 账本的值 → 其冻结值错是**冻结时的坏采样**，且与本守卫**无关**（dev/分支一致）。**唯一**归因于守卫的确定性移动是 `scalar_ir`（+109 字节，dev 在串行与并行下均回到账本值）。`argument_instructions`/`argument_values_at` 的「分支新值」可由 `dev` 并行负载单独复现，**不能**归因于守卫（负载敏感，属测量边界）。
+关键证据在**8 组「稳定真值错」**：它们在 dev（无守卫）与分支（含守卫）上 5/5 次都稳定于**同一** ≠ 账本的值 → 其冻结值错是**冻结时的坏采样**，且与本守卫**无关**（dev/分支一致）。**唯一**归因于守卫的确定性移动是 `scalar_ir`（+109 字节，dev 在串行与并行下均回到账本值）。`argument_instructions`/`argument_values_at` 的「分支新值」在 `dev` 并行下**只部分复现**（`argument_values_at` 2/2 独立并行运行 = FE = 分支值；`argument_instructions` 1/2，复审并行得 Timeout）→ **归因于守卫未建立**，属测量边界（并行相关未确证，见 §9.2）。
 
 ### 9.4 重冻结建议（按 §9.2 分类）
 
 - **账本能安全重冻结 9 组**：8 组「稳定真值错」→ 冻结其稳定真值（修正冻结时坏采样，非守卫所致）；1 组 `scalar_ir` → 冻结分支稳定真值 `closure-too-large:190fn/1065192B`（守卫真效应，诚实记录，非掩盖）。
-- **8 组不可靠冻结（需稳定性处理，或接受单采样并标注非确定）**：6 组同配置翻转 + 2 组负载敏感（`argument_instructions`、`argument_values_at`）。
+- **8 组不可靠冻结（需稳定性处理，或接受单采样并标注非确定）**：6 组同配置翻转 + 2 组并行相关未确证（`argument_instructions`、`argument_values_at`）。
 - **2 组无需改动**：`direct_host_call_let_ir`、`record_construct_function_ir`（账本本已对）。
 
-**诚实性注记**：① `scalar_ir` 的 +109 字节是本守卫的**真确定性效应**，重冻结它属如实记录；② 8 组「稳定真值错」是**修正冻结坏采样**，与本守卫无关；③ 6 组翻转 + 2 组负载敏感才是测量边界**非确定性**。三者的因果必须分开报告，不得混为「守卫导致 19 组移动」。
+**诚实性注记**：① `scalar_ir` 的 +109 字节是本守卫的**真确定性效应**，重冻结它属如实记录；② 8 组「稳定真值错」是**修正冻结坏采样**，与本守卫无关；③ 6 组翻转 + 2 组并行相关未确证才是测量边界**非确定性**。三者的因果必须分开报告，不得混为「守卫导致 19 组移动」。
 
 ### 9.5 本轮未做
 
-本轮**未运行 `--update`**、未改账本文件（`selfhost/match-component-coverage-v1.json` 仍在 HEAD）、只跑上述 19 组（未跑 136 组全量）、只测只分类只写证据。产品代码零改动（`parser.sico` 最后改动仍 `c175172`、`selfhost_compiler.rs` 未动）；分支 tip = `cedd736`（本轮唯一提交，仅证据文档）。
+本轮**未运行 `--update`**、未改账本文件（`selfhost/match-component-coverage-v1.json` 仍在 HEAD）、只跑上述 19 组（未跑 136 组全量）、只测只分类只写证据。产品代码零改动（`parser.sico` 最后改动仍 `c175172`、`selfhost_compiler.rs` 未动）；本轮提交 = `d244b13`（仅证据文档，§9）。
+
+## 10. 前沿单元顺序检查（第 5 轮：P2-4 定位，空白实验）
+
+**目的**：确认整文件 codegen.sico 的 walk **最先**抛 `ERR:E-SH-IR-CALL-ARGUMENT` 的单元。§7 初稿只点了形状（`sico.list.length` 嵌在调用实参）没点单元；复审指出同形状在 codegen.sico:279（`cg_stream_alias_section_hex`）就出现，远早于 `cg_b_string`（10622）——新 CALL-ARGUMENT 可能在更早单元触发，旧 EXPRESSION 是下游遮蔽。
+
+**方法**：**不用截断法**（codegen.sico 有大量前向引用，截断会因被引用函数未定义而混淆——如 `cg_transport_core_hex` 调 `cgs_i32_const_hex`（2461）、`cg_stream_import_name` 调 `cg_is_word`（939），截到它们之前就成 CALL-ARGUMENT 伪信号）。改用**空白实验**：在**完整**文件上把候选触发行的语句替换为无害形式（`return "00"` / `let X = "00"`），保留函数签名（后向调用仍解析），逐组合并空白，经 `run_guest(selfhost_module_body(变体, "codegen"))`（同一 harness，`RunnerLimits` 同 §5）观察 pin 结果。
+
+**穷举**：codegen.sico 中「用户调用(宿主调用)」形状（`cg[a-z0-9_]*\(sico\.`）**18 处**、「宿主调用(宿主调用)」形状（`sico\.\w+\(sico\.`）**7 处**；文件序首个 `cgXXX(sico.)` 是 279。
+
+**结果**（每行一个变体，`run_guest` 返回的 Domain 消息）：
+
+| 变体 | 结果 |
+|---|---|
+| 完整文件（基线） | `ERR:E-SH-IR-CALL-ARGUMENT` |
+| 空白 279（`cg_stream_alias_section_hex`） | `ERR:E-SH-IR-CALL-ARGUMENT`（→ 283 仍是下一触发） |
+| 空白 283+291，**保留 279** | `ERR:E-SH-IR-CALL-ARGUMENT`（→ **279 单独即可触发**） |
+| 空白 279+283（保留 291） | `ERR:E-SH-IR-EXPRESSION` |
+| 空白 279+283+291 | `ERR:E-SH-IR-EXPRESSION` |
+| `sico.list.length(entries)` → `U64.literal(0)`（全局替换） | `ERR:E-SH-IR-EXPRESSION` |
+
+**结论**：
+
+- **最先抛 `ERR:E-SH-IR-CALL-ARGUMENT` 的单元 = `cg_stream_alias_section_hex`，codegen.sico:278-280（语句 279）**。第二个同形状触发 = `cg_canonical_section_hex`（283）。**`cg_stream_lowered_exports_hex`（291）不触发**：虽有同样的 `cg_leb_hex(sico.list.length(entries))` 子形状，但只在 `let` 初始化器（2 层），非调用实参（3 层）。
+- 279 的触发形状是 **3 层 call-in-call-argument**：`cg_section_hex(U64.literal(6), sico.text.concat(cg_leb_hex(sico.list.length(entries)), sico.text.join(entries, "")))`——`sico.list.length(entries)`（宿主调用）是 `cg_leb_hex` 的实参，后者是 `sico.text.concat` 的实参，再是 `cg_section_hex` 的实参。
+- 空白 279+283 后 walk 推进到 `ERR:E-SH-IR-EXPRESSION`——即**旧 STEP-0719 前沿** `cg_b_string` 的 `cg_b_not(sico.bytes.is_utf8(cgbs_slice))`（codegen.sico:10622）。→ 旧 EXPRESSION 在守卫之后被 279 的 CALL-ARGUMENT **遮蔽在下游**（守卫前 walk 到 10622 才类型化拒绝，279 的 malformed 拼接只是被带过）。
+- **对前沿口径的更正**：pin 断言的类型（EXPRESSION→CALL-ARGUMENT）不变，但「最先触发单元」从 `cg_b_string`（10622）更正为 `cg_stream_alias_section_hex`（279）——**文件序上更早**。§3/§7 已按此更正；STEP-0722 的更深形状仍是 `cg_b_string`（10622）的 EXPRESSION（is_utf8-in-`cg_b_not`）。
+
+**守卫无缺陷**：守卫正确地把 279 的嵌套实参拒绝向上传播为类型化拒绝（不再泄漏 malformed），本轮**不改产品代码**。
+
+**命令**（`runner/sico-runner/`，msvc 工具链）：临时 `zz_trunc_probe` 测试（`cargo test --offline --test selfhost_compiler zz_trunc_probe -- --exact --nocapture`）已运行并**还原删除**（未提交）；每次 `run_guest` 约 45-74s；scratch 在 `.tmp/m8-frontier/patch2.py`（gitignore）。
