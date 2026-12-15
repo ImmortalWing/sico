@@ -74,9 +74,11 @@ let limits = RunnerLimits {
 
 ## 5. 重冻结（epoch 保持 v1 的说明）
 
-`MATCH_MEASUREMENT_EPOCH` 保持 `sico-m22-match-harness-v1`。**理由**：确定性化只改变「燃料墙」上的组（冻结为 Timeout 的 10 组）；其余组在 v1 与确定性 harness 下产出**相同** verdict（它们在 120s 内燃料耗尽或完成，从未触发墙钟），其证据在确定性 harness 下仍有效。故不强制重测全部 136 组，只重测受影响集（见 §5.1），并在 `--check` 中继承未动组的既有记录。
+`MATCH_MEASUREMENT_EPOCH` 保持 `sico-m22-match-harness-v1`。**理由**：确定性化改变的是**测量边界**（去掉墙钟竞态），不是**账本判定函数**（未加宽接受集、未改判定逻辑）。判定函数不变，故不触发 epoch 变更；只是冻结在 `Timeout` 上的 10 组必须改为确定性 verdict。
 
-### 5.1 受影响集（重测 75 组）
+> **自我更正（r2）**：本节 r1 的推断——「其余组在 v1 与确定性 harness 下产出**相同** verdict」——**不成立**。r1 把「受影响」等同于「闭包 digest 过期」，但 **闭包 digest 未动而 verdict 仍会移动**（M21 只改 `parser.sico`，被它改变的是**编译器行为**，不是被测量的主体源）。故 r2 以**全量 136 组在确定性 harness 下的实测**为准，`--update` 合并全部实测（`measured=136`，见 §5.1.1、§5.3）；epoch 仍保持 v1（判定函数未变）。
+
+### 5.1 受影响集 r1（重测 75 组 —— 方法论不足，见 §5.1.1）
 
 在 dev `5005791`（M21 已并入）上，`census --check` 报 1429 条 stale reason；按字段归并：
 
@@ -86,48 +88,76 @@ let limits = RunnerLimits {
 
 **并集 = 75 组，全部位于 `parser.sico`**（该文件 124 组中受影响 75 组）。并集按互不重叠的三块相加：**脏组 69** + **digest 未动但冻结为 Timeout 的 4**（`argument_values_at`、`environment_call_arguments`、`list_get_match_ir`、`straight_environment_operand_check`）+ **M14 同配置翻转的 2**（`construct_field_value_ir`、`direct_bytes_equal_encode_ir`）= 75。其余 61 组（`parser.sico` 49 组、`codegen.sico` 6 组、`compiler.sico` 2 组、`compiler_lexer.sico`/`compiler_parser.sico`/`compiler_semantics.sico`/`formatter.sico` 各 1 组）digest 未动、非 Timeout、非 M14 不稳定，被 `--update` 原样继承。
 
+### 5.1.1 r2 更正：digest 未动而 verdict 移动的 6 组（75 组集漏掉）
+
+r1 的 75 组集按「闭包 digest 是否过期」界定受影响，但全量 136 组实测（§5.3）证明该判据**不充分**：**6 组闭包 digest 逐字节未动（`source_sha256` 与冻结快照一致），verdict 却移动了**。
+
+| 组 | 冻结（r1 前） | 全量实测 |
+|---|---|---|
+| `codegen.sico:cg_b_uleb`、`cg_b_sleb`、`cg_b_u16`、`cg_b_const_bytes`（4 组 / 5 站点） | `guest-refused:ERR:E-SH-IR-EXPRESSION` | `ir-equal+component-refused-guest:unsupported codegen source shape` |
+| `parser.sico:fixed_guard_condition_json`、`gw_bytes_equal_encode_first_packed`（2 组 / 6 站点） | `ir-equal+component-other:FuelExhausted` | `ir-equal+component-equal` |
+
+**归属与机制（已核实，非照抄）**：M21 只改 `selfhost/parser.sico`（`f541ae4` 限定兄弟模块调用目标入 guest 声明索引 + `7fd25e6` use 门早退/去重复 local），**未改** `codegen.sico`、`compiler.sico`。故：
+
+- **4 个 codegen 组**：主体源（codegen.sico 闭包）digest 未动，但**编译器行为**被 M21 改变——这些闭包现在能降到与 Rust oracle 一致的 IR（`ir-equal`），而 Component 发射轴首次被测到，**fail-closed** 于设计好的 `unsupported codegen source shape`（`selfhost/compiler.sico:873/885`；`codegen.sico:12` 注明这是设计的兜底失败）。M21 之前 IR 轴先拒绝（`ERR:E-SH-IR-EXPRESSION`），遮蔽了 Component 轴的既有拒绝。**注意**：`codegen.sico` 内**无**限定兄弟模块调用，此处机制不是「codegen.sico 的兄弟调用降级」，而是「编译器 parser 行为改变」；方向与 M21 语义改善一致（IR 从拒绝 → 可降级）。
+- **2 个 parser 组**：主体源 digest 未动；M21 的 use 门早退/去重复 local 降低了编译燃料，使 Component 轴在 1e12 预算内完成并匹配 oracle（`component-equal`）。这是**真实成本改善**，非测量假象。
+
+**结论**：75 组集按 digest 判据**不足**；以全量 136 组实测为准重冻结（§5.2/§5.3）。
+
 ### 5.2 重冻结命令与结果
 
+**r1（75 组集，已被 r2 取代）**：报告 `actual.json`（75 组）。
+
 ```bash
-py -3 tools/census-m22-match-sites.py --update   # 合并实际测量
-py -3 tools/census-m22-match-sites.py --check    # 校验
-# 输出见 §5.3
+py -3 tools/census-m22-match-sites.py --update   # LEDGER_WRITTEN sites=546 pending=0 measured=75
+py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 groups=136
 ```
+
+**r2（全量 136 组，当前账本）**：报告为 tower 并行 leg 的全量实测 `%TEMP%\sico-m22-match-coverage\actual.json`（136 组）。
+
+```bash
+py -3 tools/census-m22-match-sites.py --update   # LEDGER_WRITTEN sites=546 pending=0 measured=136 adopted_legacy=0
+py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 groups=136 epoch=sico-m22-match-harness-v1  (exit 0)
+```
+
+> `--update` 按组合并（`load_actuals` 以 `(path, function)` 为键，`actual.json` 为默认报告名），故全量报告把**全部 136 组**的实测 verdict/digest 写入账本，未继承任何旧值。
 
 ### 5.3 结果
 
-**75 组重测**（`SICO_M22_MATCH_PARALLEL=4`、`SICO_M22_MATCH_REPORT=actual.json`、profile 开启；2026-12-16 04:07 → 04:47，~40 分钟）：**75 组全部测毕，0 组 `Timeout`**。测试进程以 `exit=101` 结束——这是预期内的「测量完成、账本仍冻结旧值」：测试断言把实测 verdict 与**旧**账本（仍含 Timeout）比较，故在写出 `actual.json` 后失败；成功结局即「测量完成，账本待合并」。
+**r1（75 组重测；`SICO_M22_MATCH_PARALLEL=4`、`SICO_M22_MATCH_REPORT=actual.json`、profile 开启；2026-12-16 04:07 → 04:47，~40 分钟）**：75 组测毕，**0 组 `Timeout`**（`ir-equal+component-other:FuelExhausted` 73、`ir-equal+component-equal` 1、`closure-too-large:191fn/1066590B` 1）。测试进程以 `exit=101` 结束——预期内的「测量完成、账本仍冻结旧值」：断言把实测 verdict 与**旧**账本（仍含 Timeout）比较，故在写出报告后失败；成功结局即「测量完成、账本待合并」。
 
-实测 verdict 分布（75 组）：`ir-equal+component-other:FuelExhausted` 73、`ir-equal+component-equal` 1、`closure-too-large:191fn/1066590B` 1。
+**r2（全量 136 组实测；tower 并行 leg，2961s）**：136 组全部测毕，**0 组 `Timeout`**。与 r1 冻结账本逐组比对，**6 组 verdict 移动**（§5.1.1）；其余 130 组一致。`--update` 采纳全部 136 组（`LEDGER_WRITTEN sites=546 pending=0 measured=136 adopted_legacy=0`）；`--check`：`LEDGER_CURRENT sites=546 groups=136 epoch=sico-m22-match-harness-v1`（exit 0）。账本与全量报告逐组一致（0 差异）。
 
-**`--update` 合并**：`LEDGER_WRITTEN sites=546 pending=0 measured=75 adopted_legacy=0`。
-**`--check` 校验**：`LEDGER_CURRENT sites=546 groups=136 epoch=sico-m22-match-harness-v1`（exit 0）。
+**账本 verdict 分布（站点级）**：
 
-**账本 verdict 前后对比**（站点级）：
-
-| verdict | 冻结（重测前） | 重冻结（`--update` 后） |
+| verdict | r1 冻结 | r2 全量重冻结 |
 |---|---|---|
-| `ir-equal+component-other:FuelExhausted` | 393 | 432 |
-| `ir-equal+component-equal` | 84 | 84 |
-| `Timeout` | 39 | **0** |
-| `closure-too-large` | 25（`190fn/1065083B`） | 25（`191fn/1066590B`） |
-| `guest-refused:ERR:E-SH-IR-EXPRESSION` | 5 | 5 |
+| `ir-equal+component-other:FuelExhausted` | 432 | 426 |
+| `ir-equal+component-equal` | 84 | 90 |
+| `Timeout` | **0** | **0** |
+| `closure-too-large` | 25（`191fn/1066590B`） | 25（`191fn/1066590B`） |
+| `guest-refused:ERR:E-SH-IR-EXPRESSION` | 5 | **0** |
+| `ir-equal+component-refused-guest:unsupported codegen source shape` | 0 | 5 |
 
-组级（136 组）：`Timeout` 10 → **0**；`FuelExhausted` 72 → 82；`component-equal` 49、`guest-refused` 4、`closure-too-large` 1 均不变。**结论：10 组 Timeout 冻结全部被确定性 `FuelExhausted` 取代，M14「同配置翻转」2 组与 69 组脏组一并重测无翻转**；账本现为单一确定性 verdict 谱系（无 Timeout）。
+组级（136 组）：`FuelExhausted` 82 → 80、`component-equal` 49 → 51、`guest-refused` 4 → **0**、`component-refused-guest` 0 → 4、`closure-too-large` 1、`Timeout` 0（不变）。
+
+**结论**：账本现为**单一确定性 verdict 谱系（无 Timeout）**；10 组 Timeout 冻结在 r1 即被确定性 `FuelExhausted` 取代，r2 又把这 10 组的 IR 轴真值一并确认；6 组「digest 未动但 verdict 移动」在 r2 全部以全量实测真值冻结（§5.1.1）。
 
 ## 6. 账本测试两次运行（并行 + 串行）
 
 确定性化之后，测量路径**没有墙钟上限**（`MATCH_MEASUREMENT_TIMEOUT = Duration::MAX`），任何 `Timeout` verdict 都会让 `match_assert_deterministic` 立即 panic，因此**判定函数与调度（串行/并行）无关**——串行与并行只在时序上不同，判定逻辑相同。
 
-### 6.1 并行 leg（账本测试配置，`SICO_M22_MATCH_PARALLEL=4`）
+### 6.1 并行 leg（账本测试配置，`SICO_M22_MATCH_PARALLEL=4`）—— 已跑，失败于 r1 账本，待重跑确认
 
-由 tower 在后台重启（日志 `/tmp/m26-ledger-parallel.log`，全 136 组，`SICO_M22_MATCH_REPORT=green-par.json`），**结果待回填**。此 leg 是「账本测试配置」：期望退出码 0（实测 verdict 与重冻结账本一致）。**本 STEP 未看到其完成结果，不声称已绿**；完成后回填本小节退出码与 verdict 一致性。
+tower 并行 leg（全 136 组，2961s）已跑完，**未过**：在 `codegen.sico:cg_b_uleb` 断言失败（`selfhost_compiler.rs:12332`），账本 `guest-refused:ERR:E-SH-IR-EXPRESSION` ≠ 实测 `ir-equal+component-refused-guest:unsupported codegen source shape`。对全量报告（`%TEMP%\sico-m22-match-coverage\actual.json`）逐组比对得 **6 组 verdict 移动**（§5.1.1），全部落在 **r1 的 75 组集之外**——r1 重冻结集按 digest 判据**不足**，此 leg 的失败正是确定性 harness 抓到 r1 方法论漏掉的真问题（非测量假象）。
+
+**r2 处置**：以全量 136 组实测重冻结（§5.2/§5.3），账本现与全量报告逐组一致（0 差异）。**此 leg 的通过结论**待 tower 以修正后账本**重跑确认**——本 STEP **不声称已绿**；重跑结果回填本小节。
 
 ### 6.2 串行 leg（不跑，理由如下）
 
-**不跑**：(a) 墙钟已被结构性移除，判定只由确定性燃料界决定，串行与并行在判定上等价；(b) 串行全量在本机外推 ~5 小时（136 组 × ~145s/组），远超单轮墙钟。串行维度改以**受影响边界子集 12 组**（§5.1 的 10 个 Timeout 冻结组 + `construct_field_value_ir`、`direct_bytes_equal_encode_ir` 两个 M14 同配置翻转组）在确定性 harness 下复核，该复核**待回填**。
+**不跑**：(a) 墙钟已被结构性移除（`MATCH_MEASUREMENT_TIMEOUT = Duration::MAX`），判定只由确定性燃料界决定，串行与并行在判定上等价；(b) 串行全量在本机外推 ~5 小时（136 组 × ~145s/组），远超单轮墙钟。串行维度不再另设边界子集复核——**全量 136 组的确定性并行实测已覆盖串行要回答的同一判定**（判定函数与调度无关），§6.1 的 tower 重跑即「账本在确定性 harness 下全量复现」的闭合证据。
 
-**残留**：§6.1 并行 leg 结果与 §6.2 边界子集复核均待回填；本 STEP 的「账本在确定性 harness 下全量复现」结论**未闭合**，待回填后再次提交。
+**残留**：§6.1 的「重跑确认」待 tower 执行；「账本在确定性 harness 下全量复现」结论**未闭合**，待重跑确认后回填并再次提交。
 
 ## 7. C1 重数（M19/M20 的 107）
 
@@ -143,7 +173,7 @@ py -3 tools/census-m22-match-sites.py --check    # 校验
 
 ## 8. 未做与诚实判读
 
-- **未跑全量串行 136 组**：实测单组 ~3-5 分钟（Component 轴燃料耗尽 ~195-213s + IR 轴 ~25s），136 组串行外推 ~7 小时，超出单轮 ~2 小时墙钟。串行维度改以**受影响子集**（见 §6）验证，并报外推。
+- **未跑全量串行 136 组**：实测单组 ~3-5 分钟（Component 轴燃料耗尽 ~195-213s + IR 轴 ~25s），136 组串行外推 ~7 小时，超出单轮 ~2 小时墙钟。串行维度**不再另设子集**——判定函数与调度无关，全量并行实测（§6.1）即闭合证据；此处仅报外推。
 - **未跑全 workspace 测试套件**：只跑 `selfhost_compiler` 与 `census`（AGENTS.md 红线：窄范围改动不机械跑全 workspace）。
 - **`tools/verify.ps1 -Scope match`** 只运行 `census-m22-match-sites.py --check`（离线新鲜度），其 `$repoRoot` 硬编码到脚本目录、无法指向 worktree；改从 worktree 直接跑底层命令。
 - **账本计数行**：`LEDGER_CURRENT sites=546 groups=136`（未变；计数是结构量，稳定性问题只在 verdict 文本）。
