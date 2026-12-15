@@ -1,5 +1,17 @@
 # STEP-0719 — M22：定位 codegen.sico 整文件 pin 的 `ERR:E-SH-IR-EXPRESSION`（`cg_b_string` 的 `cg_b_not(host_call)` if 条件）
 
+## 更正（2026-12-15，STEP-0720 复测）
+
+> 本文件 §5 的「主机无 C 编译器（`gcc.exe`/`as.exe` 均缺，`BLOCKED-EXTERNAL`）」结论**已作废（void）**。原文按纪律保留、不改写历史；以下为复测后的权威结论。
+
+- **前提修正**：主机**有**可用的 C 工具链——Visual Studio 18 Community（`E:/Program Files/Microsoft Visual Studio/18/Community`），MSVC 14.52.37025（`link.exe` 在 `bin/Hostx64/x64/link.exe`），`rustc 1.100.0-x86_64-pc-windows-msvc` 可用。`gcc`/`cc`/`clang` 不在 PATH 属实，但该结论不能推为「无 C 编译器」。
+- **GNU 工具链机制**：`1.100.0-x86_64-pc-windows-gnu` 在本机**无法**构建 runner 测试套件，失败机制是 binutils **`dlltool.exe` 缺失**（`windows-sys` 的 build script 报 `error calling dlltool 'dlltool.exe': program not found`，exit 101），**不是**「没有 C 编译器」。
+- **本轮复测实际测量**：以 **MSVC** 重建 oracle 后，
+  `cargo test --offline -p sico-runner --test selfhost_compiler sico_compiler_lowers_full_codegen_sico_byte_exactly -- --exact --nocapture`
+  → **`1 passed; 0 failed; 0 ignored; 0 measured; 333 filtered out`**（`finished in 31.44s`）。整文件 pin 仍为 `ERR:E-SH-IR-EXPRESSION`（`sico-runner` CLI 复现 exit 122）。
+- **逐条判读见** [STEP-0720](./step-0720-m22-w5-18a-msvc-recheck-step-0719.md)：整文件 pin、探针 (c)/(d)、以及 §1/§2 的 `cg_b_string`(10612-10635) 定位结论 **CONFIRMED**；探针 (a)/(b) 的终端为 exit 125（`sico-runner` CLI 的 hostcall 传输预算 128 MiB 伪影）而非本文件记录的 exit 0，定位实质仍成立；「无 C 编译器 / `BLOCKED-EXTERNAL`」前提 **OVERTURNED**。
+- M22 仍为 NO-GO，pin 未变，账本 `LEDGER_CURRENT sites=546 groups=136` 未变。状态侧（STATUS.md / M22 plan / handoff / m22-plan-log）的工具链修正由 **M17**（`docs/evidence/m22/step-0723-*.md`）记录。
+
 日期：2026-12-15。承接 [STEP-0712]（`gw_find_code_text` 反斜杠奇偶修法后，整文件 `codegen.sico` pin 前移到 `ERR:E-SH-IR-EXPRESSION`；记录存档于 git 历史 `docs/steps/STEP-0712-m22-w5-gw-find-code-text-backslash-parity.md`）。本轮**定位**该 EXPRESSION 前沿的具体函数与构造，并记录诚实判读：前沿形状已收敛到单一构造，但**最小修法在本步时间盒内不可证**（cell 提升命中另一拒绝 `GWPACK-OTHER`；解析器条件分派为上下文相关，最小模块探针无法复现；且无 C 工具链无法重建 Rust 测试套件做 byte-exact 回归）。**未改任何产品源**，pin 保持 `ERR:E-SH-IR-EXPRESSION`，M22 仍为 NO-GO。
 
 ## 1. 定位（打点/站点探针，非推断）
