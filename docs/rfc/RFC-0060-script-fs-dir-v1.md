@@ -1,15 +1,15 @@
-# RFC-0060: `sico:script/fs-dir@1.1.0` scoped directory and streaming file contract
+# RFC-0060: `sico:script/fs-dir@1.2.0` scoped directory and streaming file contract
 
 > - status: proposed (owner ratification pending; M27 Phase H0 entry-gate item 5)
 > - date: 2026-12-15
 > - authors: autonomous-agent
-> - target language/platform version: M27 draft (package `sico:script@1.1.0`; exact import string `sico:script/fs-dir@1.1.0`)
+> - target language/platform version: M27 draft (package `sico:script@1.2.0`; exact import string `sico:script/fs-dir@1.2.0`)
 > - supersedes: nothing (extends `sico:script@0.1.0` fs-read/fs-write/streams compatibly)
 > - depends: RFC-0029 (Script profile v0), RFC-0030 (M9 streams), ADR-0021 (host isolation and containment D1–D8), `runner/sico-runner/src/grants.rs` `scope_path`/`resolve_read`/`resolve_write`, `runner/sico-runner/src/limits.rs` `MAX_FS_PATH_BYTES`/`MAX_FS_FILE_BYTES`/`MAX_CHANNEL_BYTES`
 
 ## Summary
 
-Freeze the M27 scoped-directory host interface as the `fs-dir` interface of `sico:script@1.1.0` (exact import string `sico:script/fs-dir@1.1.0`): scoped directory listing, `stat`, `mkdir-all`, `remove-file`, `rename`, a bounded recursive `walk`, and streaming file `open-read`/`open-write` handles that reuse the M9 `streams` resources to lift the 8 MiB single-buffer ceiling without unbounded guest RAM. Every operation re-uses the existing default-deny, canonical-containment, symlink-escape-refusal posture of `sico:script@0.1.0` fs grants (ADR-0021 D1–D8) and adds typed `limit + 1` refusals.
+Freeze the M27 scoped-directory host interface as the `fs-dir` interface of `sico:script@1.2.0` (exact import string `sico:script/fs-dir@1.2.0`): scoped directory listing, `stat`, `mkdir-all`, `remove-file`, `rename`, a bounded recursive `walk`, and streaming file `open-read`/`open-write` handles that reuse the M9 `streams` resources to lift the 8 MiB single-buffer ceiling without unbounded guest RAM. Every operation re-uses the existing default-deny, canonical-containment, symlink-escape-refusal posture of `sico:script@0.1.0` fs grants (ADR-0021 D1–D8) and adds typed `limit + 1` refusals.
 
 ## Problem
 
@@ -43,10 +43,14 @@ Non-goals:
 
 ### Interface shape
 
-The `fs-dir` interface is additive in `sico:script@1.1.0` (exact import string `sico:script/fs-dir@1.1.0`; the plan's `fs-dir@1` is shorthand for it). It does **not** replace `fs-read@0.1.0`/`fs-write@0.1.0`/`streams@0.1.0`; those identities stay valid and unmodified (the compatibility profile). `sico:script@1.1.0` re-uses the `@0.1.0` `streams` resources for the streaming handles, so `fs-dir` never redefines a stream type.
+The `fs-dir` interface is additive in `sico:script@1.2.0` (exact import string `sico:script/fs-dir@1.2.0`; the plan's `fs-dir@1` is shorthand for it). It does **not** replace `fs-read@0.1.0`/`fs-write@0.1.0`/`streams@0.1.0`; those identities stay valid and unmodified (the compatibility profile). `sico:script@1.2.0` re-uses the `@0.1.0` `streams` resources for the streaming handles, so `fs-dir` never redefines a stream type.
+
+The `sico:script@1.1.0` slice is deliberately **skipped**: it is reserved for the M28 U0 additive-minor `ui@1.1.0` package (M28 branch), which materialises as `sico:script@1.1.0` containing `interface ui`. Two WIT packages cannot share one id with different interface sets, so this profile's additive minor is `1.2.0` — the gap is intentional, not a typo.
+
+The capability name is **frozen** as `storage.dir` (ADR-0021; mapped by exact import string in `crates/sico-package/src/lib.rs:778-816` `capabilities_for_imports`, admitted by `:820-834` `is_supported_capability`). It subsumes the reads `open-read` performs inside the granted roots, so a guest holding `storage.dir` does not additionally need `storage.read`. The implementation STEP must add the `storage.dir` arm to both functions; until then the import is refused as `UnknownCapability` (default-deny, RFC-0017).
 
 ```wit
-// package sico:script@1.1.0
+// package sico:script@1.2.0
 interface fs-dir {
   enum entry-kind { file, directory, symlink }
   record dir-entry { name: string, kind: entry-kind }
@@ -73,6 +77,8 @@ interface fs-dir {
   list-entries: func(dir: string, options: list-options) -> result<list<dir-entry>, dir-error>;
   stat: func(path: string) -> result<file-info, dir-error>;
   mkdir-all: func(path: string) -> result<_, dir-error>;
+  // Directories are never removed in v0; a directory target (empty or not)
+  // is `not-directory`, so the empty-directory case has a code.
   remove-file: func(path: string) -> result<_, dir-error>;
   rename: func(from-path: string, to-path: string) -> result<_, dir-error>;
   walk: func(root: string, options: walk-options) -> result<list<walk-entry>, dir-error>;
@@ -81,6 +87,8 @@ interface fs-dir {
   // backpressure, cancel-aware). open-read on a path above the grant root or
   // a symlink that escapes is a typed refusal before any handle exists.
   open-read: func(path: string) -> result<input-stream, dir-error>;
+  // open-write is create-if-missing + truncate-existing, never append; a
+  // directory target is `not-directory`.
   open-write: func(path: string) -> result<output-stream, dir-error>;
 }
 ```
@@ -129,7 +137,7 @@ Nothing is allocated before its bound is checked (ADR-0021 D8), so `limit + 1` i
 ### Streaming open
 
 - `open-read` returns an M9 `input-stream`; the path resolution and containment check happen at `open` time, so an escaping path is `dir-error::escape` at open and no handle exists. The returned stream reads without re-checking containment (`stream-error` has no `escape` class). Each `read` is bounded (Host clamps to 64 KiB) and cancel-aware, and EOF is an empty list, never an error.
-- `open-write` returns an M9 `output-stream`; the write root and parent containment are checked at `open` time, and the parent must already exist (no implicit directory creation — `mkdir-all` is the explicit primitive). Writes are bounded at 1 MiB per call with backpressure; an error is terminal and all-or-error.
+- `open-write` returns an M9 `output-stream`; the write root and parent containment are checked at `open` time, and the parent must already exist (no implicit directory creation — `mkdir-all` is the explicit primitive). `open-write` is **create-if-missing + truncate-existing**, never append; a directory target is `dir-error::not-directory`. Writes are bounded at 1 MiB per call with backpressure; an error is terminal and all-or-error.
 - The 8 MiB single-buffer ceiling of `fs-read.read`/`fs-write.write` is **not** removed: the buffered profile stays the compatibility surface, and the streaming handles are the way to move volumes above it. A harness that needs > 8 MiB uses `open-read`/`open-write` (and `streams.pump`), never an enlarged buffer.
 
 ### Error taxonomy
@@ -143,7 +151,6 @@ enum dir-error {
   not-found,     // no such file/directory below the granted root
   not-directory, // a path expected to be a directory is a file, or vice versa
   exists,        // rename/mkdir target already exists where the contract forbids it
-  non-empty,     // remove-file on a non-empty directory (directories are not removed in v0)
   invalid-input, // empty path, non-UTF-8 path, bad option value
   resource-limit,// entry count / depth / path length / size bound exceeded (incl. limit+1)
   cancelled,     // the run cancellation token fired during a blocked host call
@@ -158,7 +165,7 @@ enum dir-error {
 
 No Sico syntax is proposed. The interface is a host-capability surface reached through the existing effect/resource/capability mechanism (RFC-0010, RFC-0017) and the Script profile. The two candidate shapes for how a harness script reaches it are:
 
-- **Candidate A (adopted, existing idiom)**: the `sico:script/fs-dir@1.1.0` imports are declared as a granted capability in the `.sapp` manifest / run grant, and the script calls the functions through the standard effect dispatch, exactly as `fs-read`/`http` are consumed today. Zero new syntax.
+- **Candidate A (adopted, existing idiom)**: the `sico:script/fs-dir@1.2.0` imports are declared as a granted capability in the `.sapp` manifest / run grant, and the script calls the functions through the standard effect dispatch, exactly as `fs-read`/`http` are consumed today. **Zero new syntax** — that is syntax-only: the *authority* is a new, explicitly-granted capability per interface (here `storage.dir`), not an extension of an existing one.
 - Candidate B: new `scope`/`dir` sugar that hides the grant. Rejected: it adds syntax and hides the authority boundary, which is the opposite of what a harness-authoring model needs.
 
 ## Positive and negative cases
@@ -185,7 +192,7 @@ Negative / refusal matrix (each is a typed, stable code — this is the frozen c
 | Empty path | empty string | `invalid-input` |
 | `list-entries` on a file, or `stat` on a missing path | wrong kind / missing | `not-directory` / `not-found` |
 | `mkdir-all` where a file exists | kind conflict | `exists` |
-| `remove-file` on a non-empty directory | v0 forbids dir deletion | `non-empty` |
+| `remove-file` on a directory (empty or not) | v0 forbids dir deletion | `not-directory` |
 | `rename` to an existing path | target exists | `exists` |
 | `rename` across write roots | cross-root move | `escape` |
 | `walk` with `max-entries = N` on an `N + 1` entry tree | entry bound | `resource-limit` |
@@ -202,7 +209,8 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 ## Component/WIT mapping
 
-- New WIT identity: the `fs-dir` interface in `sico:script@1.1.0`, imported by the exact three-component string `sico:script/fs-dir@1.1.0`. This matches the repository's accepted convention — `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), and the existing `sico:script/ui@1.0.0` is the same shape (`lib.rs:91`). The plan's `fs-dir@1` is shorthand for `sico:script/fs-dir@1.1.0`; a bare `fs-dir@1` would never match `capabilities_for_imports` and is **not** a valid import string. WIT has no per-interface version, so the package version is the version carrier.
+- New WIT identity: the `fs-dir` interface in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/fs-dir@1.2.0`. This matches the repository's accepted convention — `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), and the existing `sico:script/ui@1.0.0` is the same shape (`lib.rs:91`). The plan's `fs-dir@1` is shorthand for `sico:script/fs-dir@1.2.0`; a bare `fs-dir@1` would never match `capabilities_for_imports` and is **not** a valid import string. WIT has no per-interface version, so the package version is the version carrier.
+- Capability mapping (frozen): `sico:script/fs-dir@1.2.0` → `storage.dir`, added to `capabilities_for_imports` (`lib.rs:778-816`) and admitted by `is_supported_capability` (`lib.rs:820-834`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
 - The buffered `fs-read`/`fs-write` and the `streams` resources remain at `@0.1.0` identities; `fs-dir` imports the `@0.1.0` `streams` resource types rather than redefining them, so a `streams` value flows unchanged between `fs-dir.open-read` and `streams.pump`.
 - The adapter (ADR-0009) links the host functions; every host call re-checks the grants and fails closed with a typed message, exactly as `fs_host.rs` does for `fs-read`/`fs-write` today.
 
@@ -216,7 +224,7 @@ The interface is evaluated by whether an AI can repair a harness script from a t
 
 ## Compatibility
 
-- Additive in `sico:script@1.1.0` (exact import `sico:script/fs-dir@1.1.0`); `sico:script@0.1.0` components continue to link and run unchanged.
+- Additive in `sico:script@1.2.0` (exact import `sico:script/fs-dir@1.2.0`); `sico:script@0.1.0` components continue to link and run unchanged.
 - The 8 MiB buffered cap is retained; streaming is the only way to exceed it, and only with an explicit open.
 - No change to `.sapp` verification, cache identity, or the Script v0 entry/exit contract.
 
@@ -249,5 +257,5 @@ The interface is evaluated by whether an AI can repair a harness script from a t
 
 - ADR-0021 (host isolation and containment D1–D8), RFC-0030 (M9 streams), RFC-0029 (Script profile v0), ADR-0009 (adapter/runner boundary).
 - M27 plan §4 Phase H0/H1 and §6 gate 2.
-- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.1.0` `fs-dir`, exact import `sico:script/fs-dir@1.1.0`) — a contract draft, not an implementation claim.
+- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.2.0` `fs-dir`, exact import `sico:script/fs-dir@1.2.0`) — a contract draft, not an implementation claim.
 - Grounding: `runner/sico-runner/src/{grants,fs_host,limits}.rs`, `wit/script-profile-v0/world.wit`.

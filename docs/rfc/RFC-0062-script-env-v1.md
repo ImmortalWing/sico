@@ -1,15 +1,15 @@
-# RFC-0062: `sico:script/env@1.1.0` read-only allowlisted environment and clock contract
+# RFC-0062: `sico:script/env@1.2.0` read-only allowlisted environment and clock contract
 
 > - status: proposed (owner ratification pending; M27 Phase H0 entry-gate item 5)
 > - date: 2026-12-15
 > - authors: autonomous-agent
-> - target language/platform version: M27 draft (package `sico:script@1.1.0`; exact import string `sico:script/env@1.1.0`)
+> - target language/platform version: M27 draft (package `sico:script@1.2.0`; exact import string `sico:script/env@1.2.0`)
 > - supersedes: nothing (additive; `sico:script@0.1.0` untouched)
 > - depends: RFC-0029 (Script profile v0), RFC-0037 (Host-owned opaque secrets), ADR-0021 (D4 explicit env allowlist, D8 bounded-before-allocation), RFC-0061 (`process@1` uses the same `--allow-env` set), `crates/sico-http-provider/src/secrets.rs`
 
 ## Summary
 
-Freeze the M27 environment and clock mediation as the `env` interface of `sico:script@1.1.0` (exact import string `sico:script/env@1.1.0`): a harness may **read** an environment variable only when it is explicitly allowlisted (`--allow-env KEY`), may discover the canonical host platform/arch as a closed deterministic tag, and may read a monotonic clock that never goes backward within a run and is never derived from locale-formatted host text. Locale, timezone and language variables are neither readable nor pass-through, so no formatting-dependent behavior can leak between hosts (ADR-0021 D4).
+Freeze the M27 environment and clock mediation as the `env` interface of `sico:script@1.2.0` (exact import string `sico:script/env@1.2.0`): a harness may **read** an environment variable only when it is explicitly allowlisted (`--allow-env KEY`), may discover the canonical host platform/arch as a closed deterministic tag, and may read a monotonic clock that never goes backward within a run and is never derived from locale-formatted host text. Locale, timezone and language variables are neither readable nor pass-through, so no formatting-dependent behavior can leak between hosts (ADR-0021 D4).
 
 ## Problem
 
@@ -47,7 +47,7 @@ The `--allow-env <KEY>` flag freezes one environment key into the per-generation
 
 ### Interface shape
 
-The `env` interface is additive in `sico:script@1.1.0`, imported by the exact three-component string `sico:script/env@1.1.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `env@1` shorthand is shorthand for `sico:script/env@1.1.0` and a bare `env@1` is **not** a valid import string.
+The `env` interface is additive in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/env@1.2.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `env@1` shorthand is shorthand for `sico:script/env@1.2.0` and a bare `env@1` is **not** a valid import string. The capability name is frozen as **`env.read`** (ADR-0021; `crates/sico-package/src/lib.rs:778-816` + `:820-834`). Monotonic time is covered here and is deliberately **not** `clock.read`: this surface cannot read wall-clock time, so `clock.read` would over-state it. The implementation STEP must add the `env.read` arm to `capabilities_for_imports` and `is_supported_capability`; until then the import is refused as `UnknownCapability` (default-deny, RFC-0017).
 
 ```wit
 interface env {
@@ -151,7 +151,8 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 ## Component/WIT mapping
 
-- New WIT identity: the `env` interface in `sico:script@1.1.0`, exact import string `sico:script/env@1.1.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
+- New WIT identity: the `env` interface in `sico:script@1.2.0`, exact import string `sico:script/env@1.2.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
+- Capability mapping (frozen): `sico:script/env@1.2.0` → `env.read`, added to `capabilities_for_imports` (`lib.rs:778-816`) and admitted by `is_supported_capability` (`lib.rs:820-834`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
 - The `env` grant set is the **same** `--allow-env` set that RFC-0061 uses for child pass-through, so one flag governs both read and inherit; a harness cannot grant a key for reading and be surprised it is (or is not) inherited.
 - The adapter (ADR-0009) links the host functions; every call re-checks the allowlist and fails closed with a typed message.
 
@@ -163,7 +164,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 ## Compatibility
 
-- Additive in `sico:script@1.1.0` (exact import `sico:script/env@1.1.0`); `sico:script@0.1.0` components continue to link and run unchanged.
+- Additive in `sico:script@1.2.0` (exact import `sico:script/env@1.2.0`); `sico:script@0.1.0` components continue to link and run unchanged.
 - The new flag is optional and defaults to "not granted", so an existing run is unaffected.
 - No change to `.sapp` verification, cache identity, or the Script v0 entry/exit contract.
 
@@ -194,5 +195,5 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 - ADR-0021 (D4 explicit env allowlist, D8 bounded-before-allocation), RFC-0037 (Host-owned opaque secrets), RFC-0061 (`process@1` shares the `--allow-env` set), RFC-0029 (Script profile v0), ADR-0009 (adapter/runner boundary).
 - M27 plan §1 gap 3 (env/clock contracts), §4 Phase H2, §6 gate 3.
-- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.1.0` `env`, exact import `sico:script/env@1.1.0`) — a contract draft, not an implementation claim.
+- Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.2.0` `env`, exact import `sico:script/env@1.2.0`) — a contract draft, not an implementation claim.
 - Grounding: `crates/sico-http-provider/src/secrets.rs`, `runner/sico-runner/src/limits.rs`, `runner/sico-runner/src/lib.rs` (`CancellationSource`, monotonic epoch deadline).

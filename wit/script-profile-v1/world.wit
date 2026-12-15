@@ -1,27 +1,45 @@
 // Draft contract for RFC-0060 (fs-dir), RFC-0061 (process) and RFC-0062 (env).
 // This file is not an implementation claim.
 //
-// Package `sico:script@1.1.0` is an additive MINOR over `sico:script@1.0.0`
+// Package `sico:script@1.2.0` is an additive MINOR over `sico:script@1.0.0`
 // (owned by ui / path-picker, wit/script-ui-v1 + wit/script-path-picker-v0)
 // and over `sico:script@0.1.0` (wit/script-profile-v0/world.wit), which stays
 // untouched: the buffered fs-read/fs-write@0.1.0, streams@0.1.0 and
-// http@0.2.0 identities remain valid and unmodified, and `1.1.0` imports
+// http@0.2.0 identities remain valid and unmodified, and `1.2.0` imports
 // them rather than redefining them. `http@0.2.0` comes from the SEPARATE
 // http package (wit/script-http2-v0), NOT from the 0.1.0 profile. Only the
 // three new interfaces below are new surface.
 //
+// The `sico:script@1.1.0` slice is deliberately NOT used here: it is
+// reserved for the M28 U0 additive-minor `ui@1.1.0` package (M28 branch),
+// which materialises as `sico:script@1.1.0` containing `interface ui`. Two
+// WIT packages cannot share one id with different interface sets, so this
+// profile's additive minor is `1.2.0` — the gap is intentional, not a typo.
+//
 // Exact three-component import strings, per the repository's accepted
 // convention (crates/sico-package/src/lib.rs:85-93, 800-816
 // `capabilities_for_imports` matches by exact import string):
-//   sico:script/fs-dir@1.1.0
-//   sico:script/process@1.1.0
-//   sico:script/env@1.1.0
+//   sico:script/fs-dir@1.2.0
+//   sico:script/process@1.2.0
+//   sico:script/env@1.2.0
 // The plan's `fs-dir@1` / `process@1` / `env@1` are shorthand for those.
+//
+// Capability names are FROZEN, one dotted name per interface (matching the
+// existing `storage.read` / `clock.read` / `network.connect` style), mapped
+// by exact import string in `crates/sico-package/src/lib.rs:778-816`
+// (`capabilities_for_imports`) and admitted in `:820-834`
+// (`is_supported_capability`):
+//   sico:script/fs-dir@1.2.0  -> storage.dir
+//   sico:script/process@1.2.0 -> process.spawn
+//   sico:script/env@1.2.0     -> env.read
+// The implementation STEP MUST add these three arms to
+// `capabilities_for_imports` plus `is_supported_capability`; until then the
+// imports below are refused as UnknownCapability (default-deny, RFC-0017).
 //
 // Every capability here is default-deny (ADR-0021 D1-D8): empty grants fail
 // closed, every bound is checked before allocation, and `limit + 1` is a
 // distinct typed refusal rather than a silent truncation.
-package sico:script@1.1.0;
+package sico:script@1.2.0;
 
 // ---------------------------------------------------------------------------
 // fs-dir: RFC-0060. Scoped directory enumeration, stat, mkdir-all,
@@ -31,6 +49,10 @@ package sico:script@1.1.0;
 //
 // No directory deletion, no symlink creation, no cross-root rename, no
 // mtime/permissions (non-deterministic across hosts and consumerless in v0).
+//
+// Capability: `storage.dir` (frozen, ADR-0021). It subsumes the reads that
+// `open-read` performs inside the granted roots, so a guest holding
+// `storage.dir` does not additionally need `storage.read`.
 interface fs-dir {
   // The @0.1.0 stream resources are imported, never redefined: a handle from
   // open-read/open-write flows unchanged into streams.pump.
@@ -82,7 +104,6 @@ interface fs-dir {
     not-found,      // no such file/directory below the granted root
     not-directory,  // a path expected to be a directory is a file, or vice versa
     exists,         // mkdir/rename target already exists where the contract forbids it
-    non-empty,      // remove-file on a non-empty directory (no dir deletion in v0)
     invalid-input,  // empty path, non-UTF-8 path, bad option value
     resource-limit, // entry count / depth / path length / size bound (incl. limit+1)
     cancelled,      // the run cancellation token fired during a blocked call
@@ -103,8 +124,10 @@ interface fs-dir {
   // is `exists`, not a silent overwrite.
   mkdir-all: func(path: string) -> result<_, dir-error>;
 
-  // Remove a single FILE below the write roots. Directories are not removed in
-  // v0 (the highest-blast-radius operation on this surface).
+  // Remove a single FILE below the write roots. Directories are never removed
+  // in v0 (the highest-blast-radius operation on this surface); a directory
+  // target — empty or not — is `not-directory`, so the empty-directory case
+  // has a code.
   remove-file: func(path: string) -> result<_, dir-error>;
 
   // Rename within the write roots. The path is resolved against the FIRST
@@ -128,7 +151,9 @@ interface fs-dir {
   open-read: func(path: string) -> result<input-stream, dir-error>;
 
   // Streaming write handle below the WRITE roots; the parent must already
-  // exist (mkdir-all is the explicit primitive).
+  // exist (mkdir-all is the explicit primitive). `open-write` is
+  // create-if-missing + truncate-existing, never append; a directory target
+  // is `dir-error::not-directory`.
   open-write: func(path: string) -> result<output-stream, dir-error>;
 }
 
@@ -139,8 +164,13 @@ interface fs-dir {
 // executable is an --allow-exec alias, argv is a list of literal bytes, cwd is
 // scoped inside a granted root, and env is an explicit allowlist of
 // Host-resolved key names. The child inherits no environment and no PATH
-// resolution. Teardown is per RUN (Windows Job Object / Unix process group,
-// ADR-0021 D5), so timeout and cancellation terminate the whole child tree.
+// resolution. Containment is per CHILD, nested inside a per-RUN outer
+// boundary (ADR-0021 D5): every child owns its own Job Object (Windows nested
+// jobs) or process group (Unix `setpgid`), so a child timeout or `child.kill`
+// terminates exactly that child's subtree while siblings and the guest keep
+// running; run cancellation closes the run-level boundary and the whole tree.
+//
+// Capability: `process.spawn` (frozen, ADR-0021).
 interface process {
   use sico:script/streams@0.1.0.{input-stream, output-stream};
 
@@ -195,7 +225,12 @@ interface process {
 
   // Streaming form: the harness supplies M9 stream handles so arbitrary tool
   // output volume flows without growing guest memory (streams.pump is the
-  // intended idiom). Absent handles mean that channel is captured.
+  // intended idiom). Absent `stdout`/`stderr` handles mean
+  // CAPTURED-BUT-DISCARDED: the runner still drains the channel into a
+  // bounded buffer (over `MAX_CHILD_CAPTURE_BYTES` is a typed
+  // `resource-limit`, never a silent truncation) and then discards the bytes,
+  // and `wait` returns empty `stdout`/`stderr` for that channel. Absent
+  // `stdin` means the child reads empty stdin. There is no third behaviour.
   spawn: func(
     options: spawn-options,
     stdin: option<borrow<input-stream>>,
@@ -221,6 +256,10 @@ interface process {
 //
 // Locale/timezone/language keys are never readable and never passed to a
 // child, so no formatting-dependent behavior leaks between hosts.
+//
+// Capability: `env.read` (frozen, ADR-0021). Monotonic time is covered here
+// and is deliberately NOT `clock.read`: this surface cannot read wall-clock
+// time, so `clock.read` would over-state it.
 interface env {
   enum os { windows, linux, macos, unknown }
   enum arch { x86-64, aarch64, unknown }
@@ -270,8 +309,11 @@ world program {
   // From the separate http package (sico:script@0.2.0), not the 0.1.0 profile.
   import sico:script/http@0.2.0;
 
-  // New in 1.1.0 (exact import strings sico:script/fs-dir@1.1.0,
-  // sico:script/process@1.1.0, sico:script/env@1.1.0); imported unqualified.
+  // New in 1.2.0 (exact import strings sico:script/fs-dir@1.2.0,
+  // sico:script/process@1.2.0, sico:script/env@1.2.0); imported unqualified.
+  // Their capabilities (storage.dir / process.spawn / env.read) are NOT yet
+  // wired into capabilities_for_imports / is_supported_capability, so until
+  // the implementation STEP lands they are refused as UnknownCapability.
   import fs-dir;
   import process;
   import env;

@@ -57,11 +57,11 @@ This ADR decides which containment mechanism is the contract, and therefore whic
 
 ## Considered options
 
-### Option A — OS job / process-group containment, configured once per run
+### Option A — OS job / process-group containment, one per child nested in a per-run boundary
 
-Unix: start each child in a new process group (`setpgid(0, 0)`), and on timeout/cancellation/guest-drop send `SIGTERM` to the group and reap. Windows: create one Job Object per run with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (+ `JOB_OBJECT_LIMIT_PROCESS_MEMORY` when the child-memory grant exists), assign the child with `AssignProcessToJobObject`, and close the handle deterministically when the run finishes.
+Unix: wrap the guest run in **one** process group (`setpgid(0, 0)`) as the outer, run-level boundary, then start **each child** in its own new process group (`setpgid(0, 0)` applied to the child), so a per-child timeout or `child.kill` signals exactly that subtree with `kill(-pgid)`. Windows: create **one** run-level Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (+ `JOB_OBJECT_LIMIT_PROCESS_MEMORY` when the child-memory grant exists) as the outer boundary, and give each child its own **nested** Job Object (Windows 8+ supports nested jobs) created under it, with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; assign the child with `AssignProcessToJobObject`, close the per-child handle when that child is reaped, and close the run-level handle deterministically when the run finishes. If a platform cannot create a nested job, the runner refuses to enable the process capability at startup with a typed error — it never silently degrades to run-level teardown. The Windows floor is Windows 8+.
 
-Advantages: termination is inherited by all descendants for free; no process-table scanning, no polling, no race between "is the child dead" and "has the guest observed cancellation"; the mechanism is one OS call per child and one handle per run. Orphan avoidance (T5) and the fork-bomb blast radius (T6) become properties of the OS rather than invariants the harness must maintain.
+Advantages: termination is inherited by all descendants for free; no process-table scanning, no polling, no race between "is the child dead" and "has the guest observed cancellation"; the mechanism is one OS call per child plus one handle per child nested in one handle per run. Orphan avoidance (T5) and the fork-bomb blast radius (T6) become properties of the OS rather than invariants the harness must maintain.
 
 Cost: two platform branches behind one seam; the Windows side needs a thin, minimal adapter crate and `unsafe` confined there (the same pattern as ADR-0013 / ADR-0018).
 
@@ -97,13 +97,18 @@ An executable is reachable only as `--allow-exec <alias>=<canonical-path>`, opti
 
 A subprocess inherits **no** environment except keys explicitly granted with `--allow-env KEY`; a harness cannot ask for "the environment". Reading env from guest source is likewise restricted to the same allowlist (RFC-0062). Locale, timezone and language variables are never passed through and never readable, so no formatting-dependent behavior can leak between hosts. Secrets remain Host-owned opaque handles extending the M12 `HttpPolicy` registry; they are never materialized into an argv slot, an env value, or a diagnostic string, and every byte that leaves the run crosses the mandatory redactor (T4).
 
-### D5 — Containment is per run, not per child
+### D5 — Containment is per child, nested inside a per-run boundary
 
-One Job Object on Windows (and one process group on Unix) per guest run covers every child that run spawns, so that:
+The outer boundary is one Job Object per guest run on Windows and one process group per guest run on Unix (run-level teardown, the run-level wall clock). Inside it, every spawned child owns its **own** Job Object (Windows **nested** jobs, Windows 8+) and its **own** process group (Unix `setpgid`), so that:
 
-- a wall-clock timeout of one child terminates that child's subtree and leaves the guest free to continue or to observe a typed `timeout`;
-- cancellation of the guest run terminates the *entire* child tree and closes the job handle (T5);
+- a wall-clock timeout of one child terminates **exactly that child's subtree** and leaves the guest free to continue or to observe a typed `timeout`;
+- `child.kill` terminates that child's subtree without touching siblings;
+- cancellation of the guest run closes the run-level boundary and terminates the *entire* child tree (T5);
 - `--max-child-procs <N>` is enforced at spawn, and exceeding it is a typed refusal so a loop cannot silently fork-bomb (T6).
+
+Two outcomes stay distinct: a child timeout yields `exit-status { timed-out: true }` for that child; the run-level wall clock being exhausted (before or without a spawn) is a run-level `resource-limit`.
+
+Fail closed: if the platform cannot create a nested job, the runner MUST refuse to enable the process capability **at startup** with a typed error. This is a startup precondition, **not** a new per-spawn error variant. The Windows floor is **Windows 8+** (nested Job Objects); below it the capability is unavailable.
 
 ### D6 — Directory access is canonical containment plus explicit no-follow
 
@@ -122,16 +127,16 @@ Entry counts, depth, path bytes, argv bytes, stdout/stderr bytes, concurrent chi
 Positive:
 
 - The M27 surface inherits the runner's existing evidence surface: `CancelToken`, `CancellationSource`, the epoch deadline, fuel and per-hostcall fuel, and the `RunOutcome`/exit-code taxonomy. No new lifecycle mechanism is needed for cancellation, timeout, or typed failure.
-- The WIT surface stays a small number of interfaces in one package version (`sico:script@1.1.0`), matching the existing `sico:script@0.1.0` layout, so the compiler core gains no OS dependency and ADR-0009's process boundary is preserved.
+- The WIT surface stays a small number of interfaces in one package version (`sico:script@1.2.0`), matching the existing `sico:script@0.1.0` layout, so the compiler core gains no OS dependency and ADR-0009's process boundary is preserved. `sico:script@1.1.0` is deliberately **skipped**: it is reserved for the M28 U0 additive-minor `ui@1.1.0` package, which materialises as `sico:script@1.1.0` containing `interface ui` — two packages cannot share one id with different interface sets, so this profile's additive minor is `1.2.0` and the gap is intentional, not a typo. The frozen capability names are `storage.dir` (fs-dir), `process.spawn` (process) and `env.read` (env).
 - Every refusal is a stable typed code an AI can act on, which is the property that makes Sico repairable by a model.
 
 Negative / cost:
 
 - Two platform containment branches must be implemented and evidenced behind one seam. Windows evidence is required; Linux and macOS are explicitly not claimed until native runner evidence exists (M27 gate 7).
 - Digest-pinned aliases are unfriendly to hand-edits of a toolchain: a pin forces a deliberate re-grant. That is intentional.
-- No-follow-by-default `walk` changes behavior versus what most shell tools do, so harness scripts ported from `.ps1` may need an explicit `follow: true`.
+- No-follow-by-default `walk` changes behavior versus what most shell tools do, so harness scripts ported from `.ps1` may need an explicit `follow-symlinks: true`.
 
-Migration: none — `sico:script@0.1.0` is untouched, and the new interfaces are additive in `sico:script@1.1.0`.
+Migration: none — `sico:script@0.1.0` is untouched, and the new interfaces are additive in `sico:script@1.2.0`.
 
 New risks:
 
@@ -157,13 +162,14 @@ Each item must run on the required platform (Windows x64) and record its exact c
 - A harness legitimately needs an interactive PTY (today a non-goal), which would change the process-group/Job Object reasoning.
 - Windows Job Object behavior changes across OS versions in a way that breaks D5, or a documented breakaway-safe mechanism replaces it.
 - An owner decision permits ambient environment inheritance for a narrow, named use case (e.g. `RUSTUP_TOOLCHAIN` under a single `--allow-env-inherit` key).
+- A harness legitimately needs a child confined in its own filesystem/network/privilege sandbox: today `process` only authorizes *starting* a binary (RFC-0061 §Security and privacy), and real child-side confinement (Windows restricted token / job isolation, Unix namespaces) is a named revisit rather than a silent assumption.
 
 ## Links
 
 - M27 plan and Phase H0 scope: `docs/plans/M27-harness-ai-script-orchestration.md` §2 gate 5, §3, §4 Phase H0.
-- RFC-0060 `sico:script/fs-dir@1.1.0` (scoped listing, `stat`, `mkdir-all`, `remove-file`, `rename`, bounded `walk`, streaming open).
-- RFC-0061 `sico:script/process@1.1.0` (alias allowlist, digest pin, typed `argv`, scoped `cwd`, bounded capture, exit record, timeout, cancellation tree).
-- RFC-0062 `sico:script/env@1.1.0` (allowlisted read-only env, canonical platform tag, clock contract).
+- RFC-0060 `sico:script/fs-dir@1.2.0` (scoped listing, `stat`, `mkdir-all`, `remove-file`, `rename`, bounded `walk`, streaming open).
+- RFC-0061 `sico:script/process@1.2.0` (alias allowlist, digest pin, typed `argv`, scoped `cwd`, bounded capture, exit record, timeout, cancellation tree).
+- RFC-0062 `sico:script/env@1.2.0` (allowlisted read-only env, canonical platform tag, clock contract).
 - RFC-0063 harness stdlib batch (`sico/json`, `sico/path-glob`, `sico/regex-lite`, `sico/digest-diff`).
-- Draft WIT: `wit/script-profile-v1/world.wit` (package `sico:script@1.1.0`) — a contract draft, not an implementation claim.
+- Draft WIT: `wit/script-profile-v1/world.wit` (package `sico:script@1.2.0`) — a contract draft, not an implementation claim.
 - Existing grounding: `wit/script-profile-v0/world.wit`, `runner/sico-runner/src/{grants,fs_host,limits,lib,stream_provider}.rs`.
