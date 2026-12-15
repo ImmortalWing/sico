@@ -4,6 +4,12 @@
 >
 > 历史审计流水账全文（原 §3.1 Historical slice baseline、§3.2 Execution queue、§3.3 S5/S6 闭合阶梯、§8 v1 batch 3 candidates，以及头部历史 addenda 与旧状态行）见 [`docs/ledger/m22-plan-log.md`](../ledger/m22-plan-log.md)。
 
+> **2026-12-15 owner 决策（状态/证据修正，非翻门）**：M22 主线在永久 stop-loss（owner O1–O6，STEP-0706）下**恢复主动推进**——这是活动性变化，不是门状态变化。完成合同重申为：**②** 接入 `sico-ir::binary` 紧凑二进制 IR 传输（解除 8 MiB 通道墙）→ **③** W5 最小自编译子集（只补 `selfhost/` 9 文件自身编译必需的前端/codegen 能力）→ **④** R5 自举闭环（`B == C` 不动点 + `.sapp` 信任链 + 门 4 `B(S)` 预算实测）→ **⑤** R6 出口审计。当前前沿：STEP-0719（合并 `5087654`）把 `codegen.sico` 整文件 pin 的 `ERR:E-SH-IR-EXPRESSION` 定位至 `cg_b_string`（`selfhost/codegen.sico:10612-10635`）的 `cg_b_not(host_call)` if 条件；W5-18a 已合并（STEP-0720 复检确认 STEP-0719 定位并修正 GNU 失败机制）、W5-18b 在飞。
+>
+> **工具链事实修正**：本机 `1.100.0-x86_64-pc-windows-gnu` **无法**构建 runner 测试套件（`gcc`/`cc`/`clang` 均不在 PATH，`/usr/bin/link.exe` 为 Unix link）；MSVC 工具链可用（Visual Studio 18 Community / MSVC 14.52.37025 / `rustc 1.100.0-x86_64-pc-windows-msvc`），M22 oracle 可在本机以 MSVC 重建。故 STEP-0719 记录中的「主机无 C 编译器 / `BLOCKED-EXTERNAL`」结论**作废**，证据见 [`docs/evidence/m22/step-0723-m22-status-refresh-toolchain-corrected.md`](../evidence/m22/step-0723-m22-status-refresh-toolchain-corrected.md)。
+>
+> **本轮未改变任何门值**：门 1 GO、门 2 PARTIAL、门 3 NO-GO、门 4 不沿用 GO、门 5 GO、门 6 NO-GO、门 7 NO-GO；M22 overall 仍为 **NO-GO**。
+
 
 ## 1. Objective
 
