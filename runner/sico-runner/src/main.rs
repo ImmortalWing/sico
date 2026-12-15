@@ -350,10 +350,11 @@ fn run() -> i32 {
             }
         };
     }
-    let http_policy = match build_http_policy(&trust_root_paths, secret_file_path.as_deref()) {
-        Ok(policy) => policy,
-        Err(error) => return diagnostic(json, "cli", &error),
-    };
+    let http_policy =
+        match build_http_policy(&trust_root_paths, secret_file_path.as_deref(), &mut env) {
+            Ok(policy) => policy,
+            Err(error) => return diagnostic(json, "cli", &error),
+        };
     let outcome = match runner.run_program_with_policy_and_packages(
         &component,
         &input,
@@ -727,10 +728,14 @@ const MAX_SECRET_FILE_BYTES: u64 = 64 * 1024;
 
 /// Builds the HTTP 0.2.0 policy from Host-provided inputs: pinned PEM trust
 /// roots and an opaque secret registry (values enter via a file, never
-/// argv, and never reach the guest).
+/// argv, and never reach the guest). Each registered secret name is also
+/// pushed into `env.secret_names`, so a key that is both `--allow-env`-granted
+/// and a Host-owned secret is still `denied` by the env provider (RFC-0037
+/// registry wins, RFC-0062 §Semantics item 3).
 fn build_http_policy(
     trust_roots: &[PathBuf],
     secret_file: Option<&Path>,
+    env: &mut EnvGrants,
 ) -> Result<HttpPolicy, String> {
     let mut pem = Vec::new();
     for path in trust_roots {
@@ -765,10 +770,11 @@ fn build_http_policy(
         for entry in entries {
             store.insert(&entry.name, &entry.value);
             store.authorize(sico_http_provider::secrets::SecretBinding {
-                name: entry.name,
+                name: entry.name.clone(),
                 endpoint: entry.endpoint,
                 policy: sico_http_provider::secrets::InjectionPolicy::Header { name: entry.header },
             });
+            env.secret_names.push(entry.name);
         }
         policy = policy.with_secrets(std::sync::Arc::new(store));
     }
@@ -782,9 +788,22 @@ fn build_http_policy(
 /// so the operator sees which flag argument was bad; the provider's own
 /// `message()` class string stays key/value-free (ADR-0021 D8 holds for the
 /// provider surface, and CLI stderr is operator-facing).
+///
+/// A `KEY=VALUE` argument names only the part before the `=` separator — the
+/// value is a potential secret and must never reach stderr, so the message
+/// either names the bare key part or says the argument contains `=`.
 fn parse_env_grant(env: &mut EnvGrants, key: &str) -> Result<(), String> {
-    env.grant(key)
-        .map_err(|error| format!("invalid --allow-env '{key}': {}", error.message()))
+    env.grant(key).map_err(|error| {
+        if key.contains('=') {
+            let shown = key.split('=').next().unwrap_or("");
+            if shown.is_empty() {
+                return "invalid --allow-env: argument contains '=' (bare key name only, never a value)"
+                    .to_owned();
+            }
+            return format!("invalid --allow-env '{shown}': {}", error.message());
+        }
+        format!("invalid --allow-env '{key}': {}", error.message())
+    })
 }
 
 #[cfg(test)]
@@ -804,13 +823,20 @@ mod tests {
     fn key_equals_value_is_never_accepted() {
         let mut env = EnvGrants::default();
         let error = parse_env_grant(&mut env, "PATH=secret").unwrap_err();
+        // The key part is named; the value (a potential secret) is never echoed.
         assert!(
-            error.contains("PATH=secret"),
-            "must name the offending key, got {error}"
+            error.contains("PATH") && !error.contains("secret"),
+            "must name the key part and never echo the value, got {error}"
         );
         assert!(
             error.contains("not a grantable"),
             "typed class, got {error}"
+        );
+        // A leading `=` names nothing and says the argument contains `=`.
+        let bare = parse_env_grant(&mut env, "=secret").unwrap_err();
+        assert!(
+            bare.contains("argument contains '='") && !bare.contains("secret"),
+            "leading '=' must name nothing and never echo the value, got {bare}"
         );
     }
 
@@ -837,6 +863,17 @@ mod tests {
             lc.contains("LC_ALL") && lc.contains("not a grantable"),
             "forbidden LC_ key, got {lc}"
         );
+        // Case variants of a forbidden key are refused too (Windows host
+        // lookups fold case, so `lang` would read the host `LANG`).
+        for variant in [
+            "lang", "Lang", "lAnG", "lc_all", "Lc_All", "tz", "TZ", "language",
+        ] {
+            let refused = parse_env_grant(&mut env, variant).unwrap_err();
+            assert!(
+                refused.contains(variant) && refused.contains("not a grantable"),
+                "case variant {variant:?} must be refused, got {refused}"
+            );
+        }
     }
 
     #[test]
@@ -850,6 +887,27 @@ mod tests {
         assert!(
             error.contains("OVERFLOW") && error.contains("bound exceeded"),
             "limit+1, got {error}"
+        );
+    }
+
+    #[test]
+    fn secret_file_names_are_wired_into_env_grants() {
+        let payload = r#"[{"name":"SECRET_KEY","value":"v","endpoint":"https+private|localhost|8443","header":"authorization"}]"#;
+        let path =
+            std::env::temp_dir().join(format!("sico-secret-wire-{}.json", std::process::id()));
+        std::fs::write(&path, payload).expect("writes the temp secret file");
+        // A name that is BOTH allowlisted and a registered Host secret: the
+        // registry must win, so the name has to reach `env.secret_names`.
+        let mut env = EnvGrants::default();
+        env.grant("SECRET_KEY")
+            .expect("the secret name still grants");
+        let policy = build_http_policy(&[], Some(&path), &mut env).expect("the policy builds");
+        let _ = std::fs::remove_file(&path);
+        assert!(policy.secrets.is_some(), "the secret registry is attached");
+        assert_eq!(
+            env.secret_names,
+            vec!["SECRET_KEY".to_owned()],
+            "registered secret names reach the env grants"
         );
     }
 }

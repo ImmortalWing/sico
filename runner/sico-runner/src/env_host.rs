@@ -107,7 +107,9 @@ impl EnvClockState {
     }
 
     /// 0 at the first call in this run, then increasing: a run-local age
-    /// measured from that first call on the same monotonic source.
+    /// measured from that first call on the same monotonic source. The first
+    /// call pins `first_call` to `Instant::now()` — NOT the run epoch — so the
+    /// first read is exactly 0 and the age is measured from the first call.
     #[must_use]
     pub fn elapsed_ms(&self) -> u64 {
         let mut guard = self
@@ -116,7 +118,7 @@ impl EnvClockState {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match *guard {
             None => {
-                *guard = Some(self.epoch);
+                *guard = Some(Instant::now());
                 0
             }
             Some(first) => saturating_millis(first.elapsed().as_millis()),
@@ -135,8 +137,9 @@ impl Default for EnvClockState {
 ///
 /// - longer than `MAX_ENV_VALUE_BYTES` → `resource-limit` (never a silent
 ///   truncation);
-/// - not representable as UTF-8 → `Ok(None)` with the fact recorded
-///   structurally (never a lossy conversion that could alias two values).
+/// - not representable as UTF-8 → `Ok(None)` (never a lossy conversion that
+///   could alias two values). The fact is not yet recorded in the
+///   diagnostics — an explicit residual, see the M27 evidence doc §7.2.
 ///
 /// Split out from `EnvHostProvider::get` so the non-UTF-8 and over-bound
 /// paths are testable against the real decode without `unsafe`
@@ -150,8 +153,8 @@ pub fn decode_env_value(
         Ok(value) => match value.into_string() {
             Ok(text) if text.len() > MAX_ENV_VALUE_BYTES => Err(EnvError::ResourceLimit),
             Ok(text) => Ok(Some(text)),
-            // A non-UTF-8 host value: surfaced as `none` (the fact is recorded
-            // in the diagnostics, never a lossy replacement character).
+            // A non-UTF-8 host value: surfaced as `none`, never a lossy replacement
+            // character that could alias two values.
             Err(_) => Ok(None),
         },
         Err(VarError::NotPresent) => Ok(None),
@@ -352,9 +355,23 @@ impl From<EnvArch> for ArchWit {
     }
 }
 
+/// WIT `platform-tag` record `{ os: os, cpu: arch }`. The frozen interface
+/// spells `platform: func() -> platform-tag`, and `platform-tag` is a
+/// **record**, not a tuple. A Rust `(OsWit, ArchWit)` tuple lowers to a
+/// component **tuple**, whose type is a different component type than the
+/// record — the linker then fails closed with
+/// `a matching implementation was not found in the linker`, so the record
+/// shape is the only one that links.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ComponentType, Lower)]
+#[component(record)]
+struct PlatformTagWit {
+    os: OsWit,
+    cpu: ArchWit,
+}
+
 type EnvGetOutcome = Result<(Result<Option<String>, EnvErrorWit>,), wasmtime::Error>;
 type EnvListOutcome = Result<(Vec<String>,), wasmtime::Error>;
-type EnvPlatformOutcome = Result<((OsWit, ArchWit),), wasmtime::Error>;
+type EnvPlatformOutcome = Result<(PlatformTagWit,), wasmtime::Error>;
 type EnvClockOutcome = Result<(u64,), wasmtime::Error>;
 
 /// Wires the `sico:script/env@1.2.0` host functions (RFC-0062). The instance
@@ -381,7 +398,10 @@ pub(crate) fn link_env(
     })?;
     instance.func_wrap("platform", |_store, (): ()| -> EnvPlatformOutcome {
         let tag = EnvHostProvider.platform();
-        Ok(((OsWit::from(tag.os), ArchWit::from(tag.cpu)),))
+        Ok((PlatformTagWit {
+            os: tag.os.into(),
+            cpu: tag.cpu.into(),
+        },))
     })?;
     instance.func_wrap(
         "now-monotonic-ms",
