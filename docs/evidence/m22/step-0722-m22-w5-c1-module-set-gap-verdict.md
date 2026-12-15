@@ -39,12 +39,13 @@ Domain { code: "invalid-input", message: "ERR:E-SH-IR-MODULE" }
 
 ### 3.2 探针 B：被调函数已声明 + `use` 行在场时，限定兄弟调用仍被拒（判别器，裁决核心）
 
-| 变体 | 内容（唯一差异 = `callee.` 前缀 + `use callee.fn` 行） | 结果 |
+| 变体 | 内容（受控变量：`use callee.fn` 导入行、`callee.` 调用前缀） | 结果 |
 |---|---|---|
-| 对照 | `function fn(x:I64) returns Text`（已声明）+ `main` 体 `sico.text.encode(fn(I64.literal(1)))`（**非限定**） | **exit 0**（stdout 非空 IR）—— guest 可降级「宿主调用实参 = 已声明用户调用」 |
-| 限定 | 同上 + `use callee.fn` 行 + `sico.text.encode(callee.fn(I64.literal(1)))`（**限定**） | **`Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-TARGET" }`** |
+| 对照 | 无 `use` 行 + `function fn(x:I64) returns Text`（已声明）+ `main` 体 `sico.text.encode(fn(I64.literal(1)))`（**非限定**） | **exit 0**（stdout 为有效 `sico.ir.v0` IR）—— guest 可降级「宿主调用实参 = 已声明用户调用」 |
+| 仅导入 | `use callee.fn` 行 + 同上**非限定** `fn(...)`（调用形态不变，只加导入行） | **exit 0**（stdout 非空 IR）—— **`use` 导入行单独存在不造成拒绝** |
+| 限定 | `use callee.fn` 行 + `sico.text.encode(callee.fn(I64.literal(1)))`（**限定**） | **`Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-TARGET" }`** |
 
-**判别结论：** 前缀 `callee.` 是唯一差异；guest 的 `function_declaration_index` 从不绑定「模块限定前缀」，`construct_user_call_parts`（parser.sico:14158）将其类型化拒绝为 `CALL-TARGET`。**即使把被调函数体并入编译集（对照已证明该函数可降级），并把 `use` 导入行留在场内（限定变体保留它），限定调用依然被拒** —— 所以把被调模块并入编译集**不能**翻转这些 pin。
+**判别结论（受控变量法，2×2 分解）：** 「仅导入」相对「对照」只加 `use` 行 → 仍 **exit 0**；「限定」相对「仅导入」只把调用由 `fn(...)` 改为 `callee.fn(...)`（**唯一差异 = `callee.` 前缀**）→ 由 exit 0 变为 `ERR:E-SH-IR-CALL-TARGET`。故拒绝**归因于 `callee.` 前缀**，而非 `use` 导入行；guest 的 `function_declaration_index` 从不绑定「模块限定前缀」，`construct_user_call_parts`（`selfhost/parser.sico:14721`，grep 核实）将其类型化拒绝为 `CALL-TARGET`。**即使把被调函数体并入编译集（对照/仅导入已证明该函数可降级），并把 `use` 导入行留在场内（限定变体保留它），限定调用依然被拒** —— 所以把被调模块并入编译集**不能**翻转这些 pin。
 
 ### 3.3 四个 C1 站的既有 pin 门（作为旁证，来自 `selfhost_compiler.rs`）
 
@@ -75,9 +76,21 @@ Domain { code: "invalid-input", message: "ERR:E-SH-IR-MODULE" }
 ## 6. 验证（本轮全部实证）
 
 - 新探针测试（MSVC 工具链 `RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-msvc`，`$HOME/.cargo/bin` 在 PATH，`runner/sico-runner/` 独立 workspace）：
-  `cargo test --test selfhost_multimodule_probe -- --nocapture --test-threads=1` → **2 passed; 0 failed**（探针 A + 探针 B，见 §3.1/§3.2 原始域）。
-  冷构建 3m19s + 运行 7.66s；修类型后热构建 4.29s + 运行 7.66s。
-- `tools/verify.ps1 -Scope docs`：见 §7（在本文档写入后运行）。
+  `cargo test --test selfhost_multimodule_probe -- --nocapture --test-threads=1` → **2 passed; 0 failed**（探针 A + 探针 B；探针 B 现为**三变体受控设计**：对照 / 仅导入 / 限定，见 §3.2）。
+  冷构建 3m19s + 运行 7.66s；修类型后热构建 4.29s + 运行 7.66s；三变体后热构建 8.74s + 运行 7.29s。
+- **CLI 层原始退出码（T5 要求）**：本探针在**进程内**测量（`run_guest` → `RunOutcome::Domain`），而 `RunOutcome::Domain` **本身不带数值退出码**（仅 `code`/`message` 两字段）；`122` 是 **CLI 层映射**——`sico-runner.exe` 把类型化域拒绝序列化为 `{"class":"domain-error",...,"exit":122}`（STEP-0719/0720 已确立 `ERR:E-SH-IR-*` 域拒绝 → exit 122）。本轮以缓存的 guest 组件（`%TEMP%/sico-selfhost-component-cache-v1/8c76aa99f84e7b771977d6f60771646a5d1b4378f1d2a087d398807a14c10d9d`）+ 本 worktree 内 MSVC 构建的 `runner/sico-runner/target/debug/sico-runner.exe` 实测三个变体（`--fuel 1000000000000`）：
+  - 两模块输入 → `{"class":"domain-error","detail":"Domain { code: \"invalid-input\", message: \"ERR:E-SH-IR-MODULE\" }","exit":122}` → **exit 122**
+  - 限定变体 → `{"class":"domain-error","detail":"Domain { code: \"invalid-input\", message: \"ERR:E-SH-IR-CALL-TARGET\" }","exit":122}` → **exit 122**
+  - 对照 → `{"schema":"sico.ir.v0","source_name":"selfhost-input.sico",...}`（有效 IR 输出）→ **exit 0**
+- `tools/verify.ps1 -Scope docs`（实跑输出，2026-12-15，本 worktree 内）：
+  ```
+  [PASS] validate-step-0124 (0.7s)
+    STEP_0124_OK milestones=M14-M26 steps=unreserved layers=language,web-ui,native-automation,external-vision-model,external-applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,native-ui-mechanism,release-v1-completion,external-pdf-document-processing
+  [PASS] validate-v1-version-single-source (0.5s)
+    V1_VERSION_SINGLE_SOURCE_OK version=0.1.0 source=Cargo.toml cli=env!CARGO_PKG_VERSION docs=2 installer_gate=preserved binary=not-required
+  [PASS] git diff --check (0.4s)
+  VERIFY_OK scope=docs log=D:\SorftWare\sico\.tower\worktrees\wt-19\target\verify-logs\verify-docs-20261215-140438.log
+  ```
 - `git diff --check` = OK（本轮新增 `selfhost_multimodule_probe.rs` + 本文档；无产品源 diff）。
 
 ## 7. 未做与诚实判读
