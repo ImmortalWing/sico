@@ -167,7 +167,7 @@ Each item must run on the required platform (Windows x64) and record its exact c
 
 ## Links
 
-- M27 plan and Phase H0 scope: `docs/plans/M27-harness-ai-script-orchestration.md` §2 gate 5, §3, §4 Phase H0.
+- M27 plan and Phase H0 scope: `docs/plans/M27-harness-ai-script-orchestration.md` §2 entry-gate item 5, §3, §4 Phase H0.
 - RFC-0060 `sico:script/fs-dir@1.2.0` (scoped listing, `stat`, `mkdir-all`, `remove-file`, `rename`, bounded `walk`, streaming open).
 - RFC-0061 `sico:script/process@1.2.0` (alias allowlist, digest pin, typed `argv`, scoped `cwd`, bounded capture, exit record, timeout, cancellation tree).
 - RFC-0062 `sico:script/env@1.2.0` (allowlisted read-only env, canonical platform tag, clock contract).

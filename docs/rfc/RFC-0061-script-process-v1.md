@@ -85,6 +85,8 @@ interface process {
 
   record exit-status {
     code: s64,          // the child's own exit status; NOT a guest Script exit code
+    signal: option<u64>,// some(n) = killed by signal n (WTERMSIG, 1..=64) and `code` is UNUSED (0);
+                        // none = normal exit, `code` = the exit status
     stdout: list<u8>,   // captured, bounded; empty when the streaming form captured-but-discarded that channel
     stderr: list<u8>,
     wall-ms: u64,       // measured on the run's monotonic clock, never wall-clock text
@@ -93,13 +95,17 @@ interface process {
 
   enum process-error {
     denied,           // alias ungranted OR not a valid alias (identity is a lookup,
-                      // not a path); env names a key outside --allow-env; env
-                      // would materialize a registered Host secret
+                      // not a path); cwd names a root that is not granted (an
+                      // empty write-root grant); env names a key outside
+                      // --allow-env; env would materialize a registered Host secret
     not-found,        // allowlisted path no longer resolves
     pin-mismatch,     // --exec-sha256 present and the on-disk digest differs
     invalid-input,    // empty argv, NUL byte, non-UTF-8
     escape,           // cwd leaves the granted root
-    resource-limit,   // argv count/bytes, capture bytes, child count, wall clock
+    resource-limit,   // argv count/bytes, capture bytes, child count; a spawn whose
+                      // RUN clock is already exhausted at the pre-check (a run clock
+                      // exhausted DURING the run is a run-level resource-limit
+                      // through RunOutcome, never a process-error)
     cancelled,        // the run cancellation token fired
     io,               // host spawn/pipe failure (typed, no host text leaked)
   }
@@ -201,13 +207,13 @@ No Sico syntax is proposed; the surface is a host capability reached through the
 - **Candidate A (adopted)**: a separate `alias: string` field plus a typed `argv: list<string>`. The executable identity is a grant lookup, structurally separated from the argument vector, so a tool identity cannot be smuggled into an argument slot and vice versa.
 - Candidate B: `argv[0] == alias` — a single vector whose first slot doubles as identity. Rejected: it makes identity and arguments the same syntactic class, so a wrong argv length silently changes *which program runs*, and it has no typed error slot for "identity not granted but the bytes look like a path".
 
-The streaming/captured split is also candidate-shaped: Candidate C — a single `spawn` returning a child with no captured convenience — was rejected only because a harness cannot express "run one small tool and read its exit code" without allocating its own capture buffers. Candidate D — capture-only, no streams — was rejected because large tool output would grow guest memory, which M27 gate 2's streaming requirement explicitly forbids.
+The streaming/captured split is also candidate-shaped: Candidate C — a single `spawn` returning a child with no captured convenience — was rejected only because a harness cannot express "run one small tool and read its exit code" without allocating its own capture buffers. Candidate D — capture-only, no streams — was rejected because large tool output would grow guest memory, which M27 gate 3's streaming requirement explicitly forbids.
 
 ## Positive and negative cases
 
 Positive:
 
-- `run({ alias: "git", argv: ["-C", "repo", "status", "--porcelain"], cwd: "repo", env: ["PATH"], timeout-ms: 0, stdin: [] })` returns `exit-status` with the child's code and bounded stdout/stderr.
+- `run({ alias: "git", argv: ["-C", "repo", "status", "--porcelain"], cwd: "repo", env: ["RUSTUP_TOOLCHAIN"], timeout-ms: 0, stdin: [] })` returns `exit-status` with the child's code and bounded stdout/stderr.
 - `spawn({...}, None, Some(stdout_stream), Some(stderr_stream))` then `wait()` streams a multi-hundred-MiB build log without guest RSS growth and without a `resource-limit`.
 - A pinned alias whose on-disk bytes changed since the pin was recorded refuses with `pin-mismatch` and the run continues to a typed refusal.
 - A child that spawns its own grandchild is torn down with its parent on run cancellation: zero orphans among processes that stayed in the child's group (ADR-0021 Validation item 1; a grandchild that `setsid`/`setpgid`s itself into its own group — daemonization — is the Unix residual v0 accepts).
@@ -281,7 +287,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 - **A command-string host call (`shell: func(cmd: string)`)**: rejected — it is the command-injection sink that the whole M27 security posture exists to avoid (ADR-0021 D1, T2). Not as a fallback, not behind a flag.
 - **PATH-resolved execution (`"git"` found by the OS)**: rejected — non-deterministic across machines, and the way a harness picks up whatever interpreter happens to be first on the machine (ADR-0021 D2/T4).
 - **Detached/background children with a detach handle**: rejected — it reintroduces orphans by construction and defeats D5.
-- **Capture-only, no streaming**: rejected — large tool output would grow guest memory, contradicting M27 gate 2 and ADR-0021 D8.
+- **Capture-only, no streaming**: rejected — large tool output would grow guest memory, contradicting M27 gate 3 and ADR-0021 D8.
 - **One unified `spawn` for both forms**: rejected — the streaming form needs to hand out stream handles before the child is reaped, which the captured form's exit record cannot express.
 
 ## Validation and acceptance criteria

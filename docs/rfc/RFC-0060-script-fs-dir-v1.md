@@ -52,6 +52,7 @@ The capability name is **frozen** as `storage.dir` (ADR-0021; mapped by exact im
 ```wit
 // package sico:script@1.2.0
 interface fs-dir {
+  use sico:script/streams@0.1.0.{input-stream, output-stream};
   enum entry-kind { file, directory, symlink }
   record dir-entry { name: string, kind: entry-kind }
 
@@ -100,7 +101,7 @@ interface fs-dir {
 Every path is resolved by the same rule as `fs_read`/`fs_write` today (`grants.rs:159-223`):
 
 1. Empty path or path longer than `MAX_FS_PATH_BYTES` (4 KiB, `limits.rs:15`) → typed refusal. The bound applies to the whole guest-supplied path string, before any component is touched. An empty path is `invalid-input` and is **not** the root spelling.
-2. **The granted root spelling is `.`.** A path of exactly `.` addresses the granted root itself for `list-entries`, `stat`, `walk`, `open-read` and `open-write`: a bare `.` lists or walks the root's own children, `stat(".")` reports the root, and `open-read(".")` is `not-directory` because the root is a directory. So `.` survives normalization and never collapses to an empty path, which means the frozen positive case `list-entries(".", { max-entries: 100 })` resolves to the granted read root rather than being refused. `.` and `""` are therefore different inputs with different outcomes.
+2. **The granted root spelling is `.`** for every operation. A path of exactly `.` addresses the granted root itself: a bare `.` lists or walks the root's own children, `stat(".")` reports the root, and `open-read(".")` is `not-directory` because the root is a directory. On the write operations `.` means the root as source/target: `mkdir-all(".")` is idempotent success (the root already exists), `remove-file(".")` is `not-directory` (it is a directory, and v0 removes no directory), and `rename(".", x)` takes the root as the source. So `.` survives normalization and never collapses to an empty path, which means the frozen positive case `list-entries(".", { max-entries: 100 })` resolves to the granted read root rather than being refused. `.` and `""` are therefore different inputs with different outcomes.
 3. Split the remaining components; any component that is not `Normal` (i.e. `..` is a refusal, `RootDir`/`Prefix` are refusals) → typed refusal; an interior `.` is tolerated and dropped (`build/sub/./deep.log` ≡ `build/sub/deep.log`). **No parent components, no drive letters, no absolute paths.**
 4. **Separators**: the guest writes `/` as the only separator. The Host normalizes it to the native separator before the OS call, so `build/sub` and `build/sub/deep.log` work on every platform. A `\` *inside* a component is refused (it is a Windows separator and therefore an escape vector); `:` is refused likewise. Both refusals are the RFC-0029 discipline, not a new rule.
 5. The cleaned relative path is joined below a granted root; the candidate is canonicalized and must `starts_with(root)`.
@@ -115,7 +116,7 @@ Every path is resolved by the same rule as `fs_read`/`fs_write` today (`grants.r
 |---|---|---|---|
 | Path length | 4 KiB | `MAX_FS_PATH_BYTES`, `limits.rs:15` | `resource-limit` (or `invalid-input` for empty) |
 | Buffered read/write payload | 8 MiB | `MAX_FS_FILE_BYTES == MAX_CHANNEL_BYTES`, `limits.rs:9,16` | `resource-limit` (buffered profile unchanged) |
-| `list-entries`/`walk` entries | `min(options.max-entries, MAX_FS_DIR_ENTRIES)` | guest-specified, absolutely capped at `MAX_FS_DIR_ENTRIES` = 4096 (`runner/sico-runner/src/limits.rs`) so a walk cannot grow without bound | `resource-limit`, never a truncation |
+| `list-entries`/`walk` entries | `min(options.max-entries, MAX_FS_DIR_ENTRIES)` | guest-specified, absolutely capped at `MAX_FS_DIR_ENTRIES` = 4096 (added to `runner/sico-runner/src/limits.rs` by the implementation STEP — the constant does not exist there today) so a walk cannot grow without bound | `resource-limit`, never a truncation |
 | `walk` depth | `options.max-depth` | guest-specified | **none** — a directory at `max-depth` is listed but not descended; the walk succeeds (a normal stop, not a refusal) |
 | `walk` relative-path length | 4 KiB | `MAX_FS_PATH_BYTES` | `resource-limit` |
 | Streaming read chunk | ≤ 64 KiB per call | M9 `streams`, `world.wit:58-61` | Host clamps; never a refusal |
@@ -131,7 +132,7 @@ Nothing is allocated before its bound is checked (ADR-0021 D8), so `limit + 1` i
 
 ### `walk` bounds
 
-- `max-entries`: the total number of entries returned across the whole walk. At `max-entries + 1`, the walk stops and returns a typed `resource-limit` refusal — it never truncates silently (ADR-0021 D8, repository limit discipline). The host also caps the total absolutely at `MAX_FS_DIR_ENTRIES` (4096, `limits.rs`), so a guest cannot request an unbounded walk.
+- `max-entries`: the total number of entries returned across the whole walk. At `max-entries + 1`, the walk stops and returns a typed `resource-limit` refusal — it never truncates silently (ADR-0021 D8, repository limit discipline). The host also caps the total absolutely at `MAX_FS_DIR_ENTRIES` (4096; added to `limits.rs` by the implementation STEP — the constant does not exist there today), so a guest cannot request an unbounded walk.
 - `max-depth`: number of directory levels below the walk root. Level 0 is the root's direct children; a directory at `max-depth` is listed but **not** descended, and the walk succeeds — this is a normal stop, not a refusal (a deeper tree does not change the outcome).
 - `follow-symlinks: false` (default): a symlink is reported as `kind: symlink`, but is never followed and never yields a `walk-entry` for its target. With `follow-symlinks: true`, each symlink target is resolved component by component; the walk **fails closed** on the first entry that escapes the granted root or is unreadable, returning a typed `dir-error` — never a silent skip and never a partial listing.
 - Path length: every produced `relative-path` is ≤ `MAX_FS_PATH_BYTES`; a path that would exceed it is a typed refusal.
@@ -155,7 +156,8 @@ enum dir-error {
   not-directory, // a path expected to be a directory is a file, or vice versa
   exists,        // rename/mkdir target already exists where the contract forbids it
   invalid-input, // empty path, non-UTF-8 path, bad option value
-  resource-limit,// entry count / depth / path length / size bound exceeded (incl. limit+1)
+  resource-limit,// entry count / path length / size bound exceeded (incl. limit+1);
+                 // max-depth is a normal stop, never a refusal
   cancelled,     // the run cancellation token fired during a blocked host call
   io,            // host IO failure (typed, no host text leaked)
 }
@@ -195,6 +197,9 @@ Negative / refusal matrix (each is a typed, stable code — this is the frozen c
 | Non-UTF-8 path byte sequence | invalid input | `invalid-input` |
 | Empty path | empty string | `invalid-input` |
 | `.` (granted-root spelling) | the root itself | no error — `list-entries`/`stat`/`walk` address the root; `open-read(".")` is `not-directory` |
+| `mkdir-all(".")` | the root already exists | idempotent success (no error) |
+| `remove-file(".")` | the root is a directory | `not-directory` (v0 removes no directory) |
+| `rename(".", x)` | the root as source | the root resolves as the source (a target that exists is `exists`; cross-device is `io`) |
 | `list-entries` on a file, or `stat` on a missing path | wrong kind / missing | `not-directory` / `not-found` |
 | `mkdir-all` where a file exists | kind conflict | `exists` |
 | `remove-file` on a directory (empty or not) | v0 forbids dir deletion | `not-directory` |
