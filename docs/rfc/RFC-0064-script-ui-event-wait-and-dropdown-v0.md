@@ -45,14 +45,14 @@ RFC-0052 A3 §1.6 (verified, lower bound): the contract declares `select(ui-sele
 ### S1 — `wait-event` (additive, non-breaking)
 
 ```wit
-/// Blocks until at least one event is pending or `timeout_ms` elapses.
-/// Returns the next event, or `none` on timeout. `timeout_ms = 0` performs
+/// Blocks until at least one event is pending or `timeout-ms` elapses.
+/// Returns the next event, or `none` on timeout. `timeout-ms = 0` performs
 /// exactly one non-blocking pump, identical to `poll-event`.
-wait-event: func(timeout_ms: u64) -> option<ui-event>;
+wait-event: func(timeout-ms: u64) -> option<ui-event>;
 ```
 
 - **Bounded, non-spinning.** The host waits on the interactive window's message queue via `MsgWaitForMultipleObjects` (or an equivalent single bounded `WaitMessage`-style block) so the thread sleeps until real input, a posted message, or the timeout. It never busy-polls and never wakes at a fixed timer interval.
-- **`timeout_ms = 0`** is exactly one non-blocking pump, so a guest can switch from a `poll-event` loop to `wait-event` with no behavior change at the first iteration (a compatibility bridge, not a separate semantic).
+- **`timeout-ms = 0`** is exactly one non-blocking pump, so a guest can switch from a `poll-event` loop to `wait-event` with no behavior change at the first iteration (a compatibility bridge, not a separate semantic).
 - **Default-deny.** Ungranted UI capability returns `none` immediately, exactly like `poll-event` (the default-deny gate leaks no event — RFC-0052 A1 §2).
 - **No backend.** With no UI backend present the runner does not link `ui@1` at all (`runner/sico-runner/src/ui.rs:12-13`); `wait-event` is part of the same linked surface, so it is absent with it.
 - **Placement.** `wait-event` is a host-side blocking primitive; it is **never** called in the offline render path (`D2dUiBackend::render_frame`, layout, hit-testing, frame/event corpora), so it cannot introduce a clock or a blocking read into a deterministic frame.
