@@ -7,11 +7,11 @@
 > - extends: [`RFC-0064`](./RFC-0064-script-ui-event-wait-and-dropdown-v0.md) (the `wait-event` extension and the host-owned dropdown popup this surface builds on)
 > - pairs: [`ADR-0022`](../adr/ADR-0022-interactive-window-presentation-motion-engine-v0.md) (presentation-layer overlay: hover/pressed/focus, reduced-motion degradation), [`ADR-0020`](../adr/ADR-0020-prism-v1-token-set.md) (Prism v1 tokens: `color.accent`/`accent-border`/`surface`/`control-border`, `border.focus`, `radius.panel`)
 > - target: `sico:script/ui@1.1.0` (roles, focus, disabled — additive) → `sico:script/ui@2.0.0` (extended widget primitives)
-> - evidence basis: executable evidence only; every `file:line` anchor was verified against the worktree on 2026-12-15 and will drift under concurrent agent edit — the **symbol names** (`UiNode`, `accepts_children`, `UiNodeKind`, `layout.rs`, `tokens.rs`) are the stable identity, and an implementer MUST re-anchor before relying on a line number (RFC-0052 A3 §citation caveat)
+> - evidence basis: executable evidence only; every `file:line` anchor was re-verified against the worktree at commit `25b16a0` (re-anchored 2026-12-15) and will drift under concurrent agent edit — the **symbol names** (`UiNode`, `accepts_children`, `NodeKind`, `layout.rs`, `tokens.rs`) are the stable identity, and an implementer MUST re-anchor before relying on a line number (RFC-0052 A3 §citation caveat)
 
 ## Summary
 
-Two gaps a guest hits in M28 Phases U2/U3. First, the `ui@1` control set is closed at **8 node kinds** (`window`/`column`/`row`/`text`/`button`/`dropdown`/`image_preview`/`progress` — `crates/sico-ui-renderer-d2d/src/tree.rs`, `UiNodeKind`), so common desktop workflows (text entry, boolean controls, a numeric range, grouping, scrolling, tabbed views) have no primitive. Second, there is **no typed role, disabled state, or keyboard accessibility**: every button renders identically (a guest cannot express a primary action except by label text — which M28 §3.4 forbids), no control can be disabled, and there is no Tab focus traversal, focus ring or Enter/Space activation. This RFC freezes the `ui@1.1` → `ui@2.0` contract: explicit `primary`/`secondary` button roles, `set-enabled`, keyboard focus traversal with a 2px focus ring, Enter/Space activation, and 8 new widget primitives, with `MAX_TEXT_BYTES` and a complete `limit+1` refusal matrix.
+Two gaps a guest hits in M28 Phases U2/U3. First, the `ui@1` control set is closed at **8 node kinds** (`window`/`column`/`row`/`text`/`button`/`dropdown`/`image_preview`/`progress` — `NodeKind` at `crates/sico-ui-renderer-d2d/src/tree.rs:27`, exactly 8 variants), so common desktop workflows (text entry, boolean controls, a numeric range, grouping, scrolling, tabbed views) have no primitive. Second, there is **no typed role, disabled state, or keyboard accessibility**: every button renders identically (a guest cannot express a primary action except by label text — which M28 §3.4 forbids), no control can be disabled, and there is no Tab focus traversal, focus ring or Enter/Space activation. This RFC freezes the `ui@1.1` → `ui@2.0` contract: explicit `primary`/`secondary` button roles, `set-enabled`, keyboard focus traversal with a 2px focus ring, Enter/Space activation, and 8 new widget primitives, with `MAX_TEXT_BYTES` and a complete `limit+1` refusal matrix.
 
 ## Problem
 
@@ -101,7 +101,8 @@ All are additive constructors; all accept children only where a container semant
 | `scroll` | `scroll(parent, width, height)` | `scroll_offset` | — (scrollbar wheel) | clips children to viewport; hit-test coordinate translation; `out-of-range` on offset beyond extent |
 | `tabs` | `tabs(parent)` | `active_tab: u64` (default 0) | `tab-change(index)` | structured multi-view container; `set-active-tab(handle, index)` |
 
-- **`text-input`.** `MAX_TEXT_BYTES = 4096` (frozen). `set-text`/keystroke content exceeding it → typed `text-too-long` at `limit+1`, refused before allocation, never truncated. `text-change(text)` fires on a commit-worthy edit; `text-submit(text)` on Enter. Placeholder is rendered only when `text` is empty.
+- **`text-input`.** The content bound is the **renderer** `MAX_TEXT_BYTES = 64 * 1024` (65536) at `crates/sico-ui-renderer-d2d/src/tree.rs:19` — the same bound already governing `set-text` content (`tree.rs:241`) and dropdown option bytes (`tree.rs:268`), asserted `limit+1`-refused in `crates/sico-ui-renderer-d2d/tests/frame_corpus.rs:202`. `set-text`/keystroke content exceeding it → typed `text-too-long` at `limit+1`, refused before allocation, never truncated. `text-change(text)` fires on a commit-worthy edit; `text-submit(text)` on Enter. Placeholder is rendered only when `text` is empty.
+  - **Not conflated.** The host-core constant `MAX_TEXT_BYTES = 4 * 1024` (4096) at `crates/sico-host-core/src/ui.rs:8` is a **different, same-named** constant governing the host-core Input event-text surface; it is **not** the text-input node bound and the two values are not interchangeable. If a ui@2 `text-change`/`text-submit` payload must traverse that host-core bound, the implementation STEP must reconcile the two bounds (and re-freeze the affected corpus). This RFC proposes **no change** to a live renderer or host-core constant; the host-core `UiNodeKind` (`crates/sico-host-core/src/ui.rs:14`, 7 variants including `Input`/`Status`) is a separate enum from the renderer `NodeKind` and is **not** the 8-kind set this RFC extends.
 - **`checkbox`/`toggle`.** Boolean model state `checked`; the `toggle(handle)` event fires on pointer click or Space (keyboard activation via S3). Rendered from frozen tokens (box/border/check; track/thumb), focusable and disableable.
 - **`slider`.** Bounded range `[min, max]`; constructor and `set-value` refuse a value outside the range with `out-of-range` (never clamped). Pointer drag and Left/Right arrow keys step the value within bounds; `slider-change(value)` fires on a committed step.
 - **`card`/`divider`.** Visual grouping surface and 1px separator. `card` accepts children (a grouping container, so `accepts_children` extends to it); `divider` is a leaf.
@@ -122,7 +123,7 @@ Each row is a typed refusal, checked before any allocation or OS side effect (M2
 | UI capability not granted (default-deny) | `authority-denied` |
 | Activation of a disabled control | `not-enabled` |
 | Index/value outside the declared domain (slider range, scroll offset, tab index) | `out-of-range` |
-| Text content exceeds `MAX_TEXT_BYTES` | `text-too-long` |
+| Text content exceeds the renderer `MAX_TEXT_BYTES` (64*1024, `crates/sico-ui-renderer-d2d/src/tree.rs:19`) | `text-too-long` |
 | Role value not in `{primary, secondary}` | `wrong-role` |
 | Op targeting a closed popup/overlay | `closed-overlay` |
 
@@ -141,7 +142,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 ### Negative
 
 - Role value outside the set → `wrong-role` (no silent default to secondary).
-- `set-text` with content > `MAX_TEXT_BYTES` → `text-too-long` (never truncated).
+- `set-text` with content > the renderer `MAX_TEXT_BYTES` (64*1024, `tree.rs:19`) → `text-too-long` (never truncated).
 - Slider value outside `[min, max]` at construction or `set-value` → `out-of-range` (never clamped).
 - Tab index `>= children` → `out-of-range`; scroll offset beyond extent → `out-of-range`.
 - Activation of a disabled control → `not-enabled`, and **no** `click`/`toggle`/`select` is produced.
@@ -161,7 +162,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 
 - **Roles are not a styling API.** RFC-0052 v0 non-goals record "styling APIs (tokens are renderer-frozen)". The `primary`/`secondary` role is **semantics that select existing frozen tokens**, not a styling API: primary selects `color.accent` + `accent-border`, secondary selects `color.surface` + `control-border` — all already frozen in `crates/sico-ui-renderer-d2d/src/tokens.rs` (ADR-0020 decision 2). The guest never supplies a color, radius, type size or border-width parameter; the **token table stays renderer-frozen** and grows no guest-controlled token.
 - **Focus/disabled are new state surfaces, not token changes.** Keyboard focus and the disabled state are introduced through a **new versioned interface** (`ui@1.1`/`ui@2`) and the corresponding host state surface, not by editing the renderer-frozen token model. The 2px focus ring consumes the already-frozen `FOCUS_BORDER_WIDTH` constant (`tokens.rs:70`); the disabled identity uses already-frozen surface/text tokens. Neither introduces a new token or a guest-stylable token.
-- **Code truth.** `UiNode` (`crates/sico-ui-renderer-d2d/src/tree.rs:96-115`) has **no** `role`/`enabled`/`focused`/`selected` field; `NodeKind` (`tree.rs:28-41`) has exactly 8 variants (`Root`/`Column`/`Row`/`Text`/`Button`/`Dropdown`/`ImagePreview`/`Progress`). Every role/enabled/focus/widget declaration here is an **additive** declaration on that closed set — the 8 kinds stay, and the new widget kinds are appended.
+- **Code truth.** `UiNode` (`crates/sico-ui-renderer-d2d/src/tree.rs:95-115`) has **no** `role`/`enabled`/`focused`/`selected` field; the renderer `NodeKind` (`crates/sico-ui-renderer-d2d/src/tree.rs:27-41`) has exactly 8 variants (`Root`/`Column`/`Row`/`Text`/`Button`/`Dropdown`/`ImagePreview`/`Progress`). The host-core `UiNodeKind` (`crates/sico-host-core/src/ui.rs:14`, 7 variants including `Input`/`Status`) is a **different** enum and is not the set this RFC extends. Every role/enabled/focus/widget declaration here is an **additive** declaration on the renderer's 8-kind set — the 8 kinds stay, and the new widget kinds are appended.
 
 ## Compatibility
 
@@ -174,7 +175,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 ## Security and privacy
 
 - **Typed fail-closed everywhere.** All new ops check `limit+1` before allocation or OS side effects (M28 §3.5); unknown handles, wrong kinds, out-of-range indices, over-long text and bad roles are refused, never defaulted.
-- **Bounded inputs.** Text content is bounded by `MAX_TEXT_BYTES`; option/label/placeholder strings are guest-owned and bounded; slider range, scroll extent and tab count are bounded by constructor parameters (themselves `limit+1`-checked).
+- **Bounded inputs.** Text content is bounded by the renderer `MAX_TEXT_BYTES` (64*1024, `tree.rs:19`); option/label/placeholder strings are guest-owned and bounded; slider range, scroll extent and tab count are bounded by constructor parameters (themselves `limit+1`-checked).
 - **No new authority.** The UI capability still grants no capture/input/clipboard/credential/process authority (ADR-0018 §4); focus/toggle/select events carry only handles and bounded scalars, no host path or diagnostic text crosses the boundary.
 - **Determinism.** Guest-declared states are frozen values in the tree; disabled/focused rendering is a pure function of the tokens — no live system theme, dark-mode or accent is read into an offline frame (ADR-0022, M28 §5).
 
@@ -200,7 +201,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 - Roles are typed (`ui-role` param), never inferred; `button(parent, label)` is unchanged and secondary.
 - `set-enabled` is a guest-declared model state with a deterministic offline disabled identity; activation refusal is typed.
 - Focus traversal matches visual order; the 2px focus ring is a delivered state (ADR-0020 consequence cleared); Enter/Space activation works.
-- All 8 widget primitives defined with bounded semantics and a typed `limit+1` refusal path; `MAX_TEXT_BYTES` frozen.
+- All 8 widget primitives defined with bounded semantics and a typed `limit+1` refusal path; the text-input content bound is the renderer `MAX_TEXT_BYTES` (64*1024, `crates/sico-ui-renderer-d2d/src/tree.rs:19`), explicitly distinguished from the host-core `MAX_TEXT_BYTES` (4096, `crates/sico-host-core/src/ui.rs:8`), and the renderer/host-core constants are unchanged.
 - `ui-error`/`ui-event` appends keep wire order; `wit/script-ui-v1/ui.wit` untouched; offline determinism invariant intact (ADR-0018 §3, ADR-0020, ADR-0022).
 - All positive/negative cases pass with the evidence classes named above.
 
