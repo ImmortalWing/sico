@@ -1,0 +1,143 @@
+# STEP-0729 — M27 H2a 证据：RFC-0062 `env@1.2.0` allowlisted 只读环境 provider + guest-visible 端到端
+
+日期：2026-12-16。任务：M27 H2a（分支 `feat/m27-h2a-env-1-allowlisted-environment-pr`，worktree `wt-27`，base `dev`）。本轮交付 RFC-0062 的 `sico:script/env@1.2.0` **allowlisted 只读环境 host provider**：一条 `env.read` 能力、四个类型化 `env-error` 拒绝、`list-keys`/`platform`/单调时钟表面，并用真实 `Runner` 跑通**两条经 canonical ABI 的 guest-visible 端到端**（经 wasmtime linker 真接线的 Program Component）。
+
+**任何门值、`wit/script-profile-v1/world.wit`、`Cargo.toml`、`crates/*` 均未改变**；本轮只动 `runner/sico-runner/` 的四个源文件 + 一个新语料 + 本 WIT 包 + 本文档。
+
+## 0. 契约与常量
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| 精确 import 字符串 | `sico:script/env@1.2.0` | RFC-0062（`env@1` 是简写，裸 `env@1` 不是合法 import 串） |
+| 能力名 | `env.read`（冻结，单复数统一） | ADR-0021 D4 |
+| 时钟能力 | **不**引入 `clock.read` | 本表面读不到墙钟，`clock.read` 会过度声明 |
+| 逐调用拒绝 | `enum env-error { denied, invalid-input, resource-limit, io }` | RFC-0062 |
+| 诊断纪律 | 有界类名，**绝不回显 key/值/host 文本** | ADR-0021 D8 |
+| `MAX_ENV_KEY_BYTES` | `256`（+1 → `invalid-input`） | `limits.rs:31` |
+| `MAX_ENV_VALUE_BYTES` | `65536`（+1 → `resource-limit`，**从不静默截断**） | `limits.rs:34` |
+| `MAX_ENV_LIST_KEYS` | `1024`（第 +1 个 grant 为类型化 `Limit`，**从不静默合并**） | `limits.rs:38` |
+
+冻结在 WIT 侧的镜像：`wit/script-env-v0/env.wit`（`package sico:script@1.2.0` + `interface env`），与 `wit/script-profile-v1/world.wit:337` 的 `interface env` 块逐字段一致，跟随 `wit/script-http2-v0/http2.wit` 的单接口规格产物惯例。
+
+## 1. 本轮钉住的四处 ABI / 接线根因
+
+前三处发生在实现阶段（WIT 类型镜像与实例类型编码），第四处是本轮**唯一卡点**，用一枚临时字节探针（`dump_guest.rs`，已删）定案，见 §2。
+
+### 根因 1 — 实例类型组合索引空间错位
+
+`instance.ty().defined_type()` 与 `instance.export(..., Type(Eq(n)))` **共享同一个类型索引空间**：`export("env-error", Type(Eq(0)))` 本身**占用一个索引**，后续每个索引整体后移。修正后的 `env_instance_type()`（`tests/env_corpus.rs`）索引空间为：`0` enum `env-error`、`1` `env-error` 导出别名、`2` `option<string>`、`3` `result<option<string>, env-error>`、`4` `get` 函数；`get.result(Some(Type(3)))`、`export("get", Func(4))`（`Func` 导出自身不占类型索引，故 `get` 是 `Func(4)` 而非 `Func(5)`）。
+
+### 根因 2 — `result` 的 `err` 必须引用**导出别名**而非原始 enum id
+
+`result(ok = Type(2), err = Type(1))`：`err` 用别名 `1`，**不是** enum `0`。否则 wasmparser validator 报 `instance not valid to be used as import`。与 `http2.rs` 的 `result(Some(Type(14)), Some(Type(8)))` 模式一致。
+
+### 根因 3 — host 侧 WIT 镜像必须是 `#[component(enum)]` 而非 `#[component(variant)]`
+
+`EnvErrorWit` / `OsWit` / `ArchWit` 原先写成 `#[component(variant)]`，链接期 typecheck 报 `expected 'variant' found 'enum'` → `instance export 'get' has the wrong type` → `component imports instance 'sico:script/env@1.2.0', but a matching implementation was not found in the linker`。三者全部改为 `#[component(enum)]` + `#[repr(u8)]`（照抄 `http2.rs` 的 `HttpError`）。**这是 host 侧实现，不是测试夹具**——WIT `enum` 与 `variant` 在 canonical ABI 里是不同类型。
+
+### 根因 4 — PATH 端到端（本轮唯一卡点）：是**夹具**逻辑反了，不是 host 写错
+
+`guest_visible_granted_value_crosses_the_abi` 断言 stdout = `"0" + PATH + "2"`，实测得 `stdout = [48, 50]` = `"02"`（digit1=0 判定为 some，但**拷贝了 0 字节**）。§2 的探针证明 host 完全正确，根因在夹具的拷贝守卫。
+
+## 2. 根因 4 的证据：原始字节探针
+
+临时探针把 `get` 结果区 `AREA_GET1[0..40]` **原样** `memory.copy` 到 stdout，`grant("PATH")` 后驱动真实 `prepare_program_with_env`，得到 40 字节：
+
+```
+00 00 00 00 | 01 00 00 00 | 0c 20 00 00 | 66 05 00 00 | 00 ...（余 24 字节全零）
+   tag=0        opt=1         ptr=0x200c    len=0x566
+   ok          some          =8204        =1382
+```
+
+结论：`result<option<string>, env-error>` 的 canonical 内存布局**恰是** `tag@0, opt@4, ptr@8, len@12`（`tag`/`opt` 为 i32 判别字节域，字符串为 `(ptr: i32, len: i32)`，整对齐 4），且 `option` 判别约定是 **`1 = some`、`0 = none`**。夹具读取偏移 `0/4/8/12` 与 `opt != 0 → some` 的判定**原本都是对的**；host 侧返回值（含 1382 字节 PATH 与其在 guest 内存中的地址 8204）也完全正确。
+
+**真正的缺陷**在夹具的拷贝守卫（`push_get_digit`，`tests/env_corpus.rs`）：
+
+```rust
+// 修复前：`if tag != 0` 才进拷贝块 —— 反了，ok 分支（tag == 0）整块跳过
+Instruction::LocalGet(tag_local),
+Instruction::If(BlockType::Empty),
+Instruction::LocalGet(opt_local),
+Instruction::If(BlockType::Empty),
+```
+
+同一函数上方的 **digit 判定用了 `If/Else`（正确）**，所以数字是对的（`some` → `0`）；拷贝块却用**无 `Else` 的 `If` 且判定写成 `tag != 0`**，于是 ok 分支永远不会拷贝值。修复为拷贝 `If` 前置 `I32Eqz`（`tag == 0` 才进），单行改动：
+
+```rust
+Instruction::LocalGet(tag_local),
+Instruction::I32Eqz,          // ← 修复
+Instruction::If(BlockType::Empty),
+```
+
+**这不是放宽断言**：断言仍是逐字节相等（`stdout == b"0" + PATH + b"2"`）。断言修好后一次通过，且 `PATH` 为 host 真实多值串，逐字节相等即证明值经 canonical ABI 完整穿越。
+
+## 3. host provider 行为（`EnvHostProvider`，真实 host，MSVC）
+
+| 操作 | 行为 | 类型化 `env-error` |
+|---|---|---|
+| `get(key)` | **唯一**判定是 `EnvGrants::allows`（精确、区分大小写）；无通配、无子串、无前缀、无折叠 | 未授权 → `denied`（**能力缺口**，不是"未设置"）；`KEY` 在 Host 自有 secret 注册表 → `denied`（RFC-0037 注册表优先）；空键 / 键超 256B → `invalid-input` |
+| `get` 命中 | 已授权且已设置 → `some(v)` | 已授权但未设置 → `none`（**不是** `denied`）；值超 `MAX_ENV_VALUE_BYTES` → `resource-limit`（从不截断）；host 读失败 → `io` |
+| `get` 非 UTF-8 值 | 表面为 `none` | 从不做有损转换（两个不同值不可能别名），仅记 diagnostics 事实 |
+| `list-keys()` | 已授权名，字节序排序去重 | 空 allowlist → `[]`（**无 ambient 泄漏**） |
+| `platform()` | 闭集 host 标签，取自编译期 target，与运行时 target 一致且冻结 | `unknown` 是**一等值**而非错误 |
+| `now-monotonic-ms()` | 同一 run-local epoch 起的单调毫秒 | 单调不回退；非墙钟、非本地化、不受时区/NTP/时钟漂移影响 |
+| `elapsed-ms()` | 从本 run 首次调用起算 | 首调为 `0`，随后递增；两次无进展的读可同值（单调 ≠ 严格递增） |
+
+**拒绝消息**（`EnvGrantError`/`EnvError` 的 `message()`）为有界类名串，例如 `env: key is empty`、`env: allowlist bound exceeded`——**不含 key、不含值、不含 host 文本**。
+
+## 4. 拒绝矩阵覆盖（RFC-0062 → 语料用例）
+
+| 矩阵行 | 语料用例 | 证据 |
+|---|---|---|
+| 未授权键 → `denied` | `ungranted_key_is_denied` | ✅ |
+| 通配 / 子串 / 前缀 / 折叠**不**扩展 | `wildcard_attempt_is_denied_not_expanded`、`case_sensitivity_is_exact` | ✅ |
+| 授权名 `KEY=VALUE` / 含 `*` / `?` / NUL / U+FFFD / locale 键 → 授权侧 `Unknown`（拒收，不存） | `grant_refusals_are_typed_and_never_store` | ✅ |
+| 重复键 → `Duplicate`（只精确重复幂等，**静默合并从不发生**） | `grant_refusals_are_typed_and_never_store` | ✅ |
+| 空键 → `Empty`（授权侧）/ `invalid-input`（`get` 侧） | `grant_refusals_are_typed_and_never_store`、`empty_key_is_invalid_input` | ✅ |
+| 键超 `MAX_ENV_KEY_BYTES` → `invalid-input` | `key_over_bound_is_invalid_input` | ✅ |
+| 已授权但未设置 → `none`（**非** `denied`） | `granted_unset_is_none_not_denied` | ✅ |
+| 已授权且已设置 → `some(v)` | `granted_set_is_some` | ✅ |
+| 值超 `MAX_ENV_VALUE_BYTES` → `resource-limit`（不截断） | `value_over_bound_is_resource_limit_never_truncated` | ✅ |
+| 非 UTF-8 值 → `none`，无别名 | `non_utf8_value_is_none_with_no_alias` | ✅ |
+| `MAX_ENV_LIST_KEYS + 1` 个 grant → `Limit`（类型化拒收） | `allowlist_bound_limit_plus_one_is_a_typed_refusal` | ✅ |
+| Host secret 注册表优先于 allowlist → `denied` | `secret_registry_wins_over_allowlist` | ✅ |
+| secret 名在 `list-keys` 中可见但读值仍 `denied` | `secret_names_are_granted_names_but_value_read_still_denies` | ✅ |
+| `list-keys` 空 allowlist → `[]`（无 ambient 泄漏） | `empty_allowlist_list_keys_is_empty_and_never_ambient` | ✅ |
+| `platform()` 与编译 target 一致且冻结 | `platform_tag_matches_compiled_target_and_is_frozen` | ✅ |
+| `elapsed-ms` 首调 `0`、随后递增；`now-monotonic-ms` 单调 | `clock_is_monotonic_and_elapsed_starts_at_zero` | ✅ |
+| 诊断消息**永不**回显 key 或值（observability 事件不可见值） | `refusal_messages_never_echo_key_or_value` | ✅ |
+| **guest-visible**：空 allowlist 下一切 `get` 为 `denied`（无 ambient 泄漏在 WIT 边界） | `guest_visible_empty_allowlist_is_all_denied`（经真实 linker + `run_program_with_env`） | ✅ |
+| **guest-visible**：授权且已设置的值逐字节穿越 ABI | `guest_visible_granted_value_crosses_the_abi`（同上；断言 stdout 逐字节 == `"0"+PATH+"2"`） | ✅ |
+
+## 5. 验证命令与结果（Windows，`1.100.0-x86_64-pc-windows-msvc`，cwd `runner/sico-runner/`）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --test env_corpus` | **19 passed / 0 failed**（17 host 侧 + 2 guest-visible 端到端） |
+| `cargo test --lib` | **54 passed / 0 failed** |
+| `cargo check --all-targets` | Finished，无 error/warning 新增 |
+| `cargo fmt --check` | 本步文件干净（见 §6 边界说明） |
+
+两条端到端都走**真实 `Runner`**：`Runner::new()` → `run_program_with_env(component, input, limits, cancel, fs, net, http, env)`，程序是一个**直接编码**的 Program Component（`ComponentBuilder` 手写 `sico:script/env@1.2.0` 导入 + transport 模块 + guest core 模块 + canonical `lower_func`/`lift_func`），与 `sico:script/http@0.2.0` 的 runner 夹具同一技术路径。
+
+## 6. 未改变（诚实边界）
+
+- **`wit/script-profile-v1/world.wit` 字节未变**：`git diff --stat -- wit/script-profile-v1/world.wit` 为空。`env.wit` 是新增的规格镜像产物，不改既有世界包。
+- **`Cargo.toml`、`crates/*` 零改动**：无编译器侧 env 导入路径在本作用域内。
+- **编译器前端无 `sico.env` 源码绑定**：`crates/sico-package` 的 `capabilities_for_imports` 尚未把 `sico:script/env@1.2.0` 映射为 `env.read`，故在 compiler 侧该 import 现仍按 RFC-0017 默认拒绝（`UnknownCapability`）。这是 `wit/script-env-v0/env.wit` 头部明写的**不是实现声明**，也是端到端证据必须用直接编码 Program Component 的原因。
+- **`--allow-env` 的 CLI 解析不在本步作用域**（在 `main.rs`，非本轮 scope 文件）；本步交付的是 `EnvGrants::grant` 的类型化拒收契约与 provider 行为。
+- **无写、无 ambient 迭代、无 mint、无静默截断**：`env` 是 names-only 表面，值由 Host 解析；超界即类型化拒绝。
+
+## 7. 残余与未证据（不粉饰）
+
+- **`list-keys` / `platform` / `now-monotonic-ms` / `elapsed-ms` 的 guest-visible 端到端未做**：两条端到端只压 `get`（`env_instance_type()` 为**宽度子类型**，仅行使 `get`）。其余四操作在 host 侧（§3 的 17 条用例）有直接驱动证据，但**未经 canonical ABI 端到端**。
+- **`sico:script/env@1.2.0` 的 component 级 import 仍按默认拒绝**：同 §6，需 `crates/sico-package` 的能力映射 + 编译器侧 `sico.env` 源码绑定。
+- **`env-error` 的 `invalid-input` / `resource-limit` / `io` 三个 guest-visible 分支未压**：端到端只压了 `some` 与 `denied`（后者经未授权键）。三个 host 侧拒绝在 `EnvHostProvider` 层有直接证据，但 guest 侧未观察到判别字节。
+- **值恰为 `MAX_ENV_VALUE_BYTES` 边界的 guest 侧穿越未做**：`value_over_bound_is_resource_limit_never_truncated` 压的是 `+1` 字节 → `resource-limit`。
+- **非 Windows 平台未验证**：`platform()` 的 `linux`/`macos`/`unknown` 分支在本机（Windows）未实测，只验证了 `windows`；`unknown` 分支按闭集结构可达但无原生环境证据。
+
+## 8. 收口数据
+
+- 变更文件：`runner/sico-runner/src/env_host.rs`（新增）、`grants.rs`、`limits.rs`、`lib.rs`、`runner/sico-runner/tests/env_corpus.rs`（新增）、`wit/script-env-v0/env.wit`（新增）、`docs/evidence/m27/step-0729-env-1-allowlisted-environment-provider.md`（本文档）。
+- 分支：`feat/m27-h2a-env-1-allowlisted-environment-pr`（worktree `wt-27`），未 push、未合并。
+- 临时探针（`tests/dump_guest.rs`、`tests/dump_walk.rs`）已删除；`link_env` 的临时 `eprintln!` 已移除；`lib.rs` 无残留临时改动。
