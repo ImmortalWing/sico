@@ -1,24 +1,27 @@
 // Draft contract for RFC-0060 (fs-dir), RFC-0061 (process) and RFC-0062 (env).
 // This file is not an implementation claim.
 //
-// Package `sico:script@1.0.0` is ADDITIVE over `sico:script@0.1.0`
-// (wit/script-profile-v0/world.wit), which stays untouched: the buffered
-// fs-read/fs-write@0.1.0, streams@0.1.0 and http@0.2.0 identities remain
-// valid and unmodified, and `1.0.0` imports them rather than redefining
-// them. Only the three new interfaces below are new surface.
+// Package `sico:script@1.1.0` is an additive MINOR over `sico:script@1.0.0`
+// (owned by ui / path-picker, wit/script-ui-v1 + wit/script-path-picker-v0)
+// and over `sico:script@0.1.0` (wit/script-profile-v0/world.wit), which stays
+// untouched: the buffered fs-read/fs-write@0.1.0, streams@0.1.0 and
+// http@0.2.0 identities remain valid and unmodified, and `1.1.0` imports
+// them rather than redefining them. `http@0.2.0` comes from the SEPARATE
+// http package (wit/script-http2-v0), NOT from the 0.1.0 profile. Only the
+// three new interfaces below are new surface.
 //
 // Exact three-component import strings, per the repository's accepted
 // convention (crates/sico-package/src/lib.rs:85-93, 800-816
 // `capabilities_for_imports` matches by exact import string):
-//   sico:script/fs-dir@1.0.0
-//   sico:script/process@1.0.0
-//   sico:script/env@1.0.0
+//   sico:script/fs-dir@1.1.0
+//   sico:script/process@1.1.0
+//   sico:script/env@1.1.0
 // The plan's `fs-dir@1` / `process@1` / `env@1` are shorthand for those.
 //
 // Every capability here is default-deny (ADR-0021 D1-D8): empty grants fail
 // closed, every bound is checked before allocation, and `limit + 1` is a
 // distinct typed refusal rather than a silent truncation.
-package sico:script@1.0.0;
+package sico:script@1.1.0;
 
 // ---------------------------------------------------------------------------
 // fs-dir: RFC-0060. Scoped directory enumeration, stat, mkdir-all,
@@ -89,7 +92,7 @@ interface fs-dir {
   // List the direct children of `dir`, ordered byte-wise by `name`. Uses the
   // granted READ roots. At max-entries + 1 the call refuses; it never
   // truncates.
-  list: func(dir: string, options: list-options) -> result<list<dir-entry>, dir-error>;
+  list-entries: func(dir: string, options: list-options) -> result<list<dir-entry>, dir-error>;
 
   // Metadata below the read roots. A directory reports size 0; no mtime,
   // permissions, uid or gid is exposed in v0.
@@ -104,17 +107,24 @@ interface fs-dir {
   // v0 (the highest-blast-radius operation on this surface).
   remove-file: func(path: string) -> result<_, dir-error>;
 
-  // Rename within the write roots. Cross-root rename is `escape`.
-  rename: func(from: string, to: string) -> result<_, dir-error>;
+  // Rename within the write roots. The path is resolved against the FIRST
+  // granted write root (resolve_write uses roots.first(), grants.rs:208) —
+  // the same rule fs-write uses today; multi-root addressing is not a new
+  // behavior. Cross-root rename is `escape`.
+  rename: func(from-path: string, to-path: string) -> result<_, dir-error>;
 
   // Bounded recursive walk below the read roots: entries ordered
   // lexicographically by relative-path, bounded by max-entries and max-depth
   // (a directory at max-depth is listed but not descended). Each bound that
-  // is exceeded is a typed `resource-limit`.
+  // is exceeded is a typed `resource-limit`. The walk FAILS CLOSED on the
+  // first unreadable or escaping entry with a typed dir-error (never a silent
+  // skip and never a partial listing).
   walk: func(root: string, options: walk-options) -> result<list<walk-entry>, dir-error>;
 
-  // Streaming read handle; the path containment check happens on the first
-  // read, so a handle is never created for an escaping path.
+  // Streaming read handle. The path resolution and containment check happen
+  // at OPEN time: an escaping path is `dir-error::escape` at open and no
+  // handle exists. The returned stream reads without re-checking containment
+  // (stream-error has no escape class).
   open-read: func(path: string) -> result<input-stream, dir-error>;
 
   // Streaming write handle below the WRITE roots; the parent must already
@@ -135,8 +145,9 @@ interface process {
   use sico:script/streams@0.1.0.{input-stream, output-stream};
 
   // Alias/argv/cwd/env options. `argv` slots are literal: the Host never
-  // re-tokenizes, quotes, unquotes or applies a shell grammar. A NUL, an
-  // empty argv, or a count/byte bound over the maximum is `invalid-input`.
+  // re-tokenizes, quotes, unquotes or applies a shell grammar. A NUL or an
+  // empty argv is `invalid-input`; a count/byte bound over the maximum is
+  // `resource-limit` (never a silent truncation).
   record spawn-options {
     alias: string,   // an --allow-exec alias; never a path, never a command
     argv: list<string>,
@@ -196,9 +207,9 @@ interface process {
   resource child {
     // Reap and return the exit record. Cancel-aware: on run cancellation the
     // subtree is torn down and this returns `cancelled`.
-    wait: func(self: borrow<child>) -> result<exit-status, process-error>;
+    wait: func() -> result<exit-status, process-error>;
     // Terminate this child and its descendants (never a detached orphan).
-    kill: func(self: borrow<child>) -> result<_, process-error>;
+    kill: func() -> result<_, process-error>;
   }
 }
 
@@ -212,7 +223,7 @@ interface process {
 // child, so no formatting-dependent behavior leaks between hosts.
 interface env {
   enum os { windows, linux, macos, unknown }
-  enum arch { x86_64, aarch64, unknown }
+  enum arch { x86-64, aarch64, unknown }
   record platform-tag { os: os, cpu: arch }
 
   enum env-error {
@@ -228,7 +239,7 @@ interface env {
   get: func(key: string) -> result<option<string>, env-error>;
 
   // The granted names, sorted and de-duplicated; never the ambient set.
-  list: func() -> list<string>;
+  list-keys: func() -> list<string>;
 
   // Frozen once per run; derived from the runner's compiled target, never an
   // ambient variable.
@@ -242,10 +253,13 @@ interface env {
 }
 
 // ---------------------------------------------------------------------------
-// The world. The buffered @0.1.0 profile is carried forward unchanged and the
-// new interfaces are additive. RFC-0063's harness stdlib (sico/json,
-// sico/path-glob, sico/regex-lite, sico/digest-diff) is pure Sico package
-// surface with no WIT identity, so it has no entry here.
+// The world. The buffered @0.1.0 profile and the http@0.2.0 import (from the
+// separate http package, wit/script-http2-v0) are carried forward unchanged;
+// the new interfaces are additive and are imported UNQUALIFIED (they are in
+// this same package, so an unqualified `import fs-dir;` avoids a self-import
+// cycle). RFC-0063's harness stdlib (sico/json, sico/path-glob,
+// sico/regex-lite, sico/digest-diff) is pure Sico package surface with no WIT
+// identity, so it has no entry here.
 world program {
   use sico:script/types@0.1.0.{script-input, script-output, script-error};
 
@@ -253,12 +267,14 @@ world program {
   import sico:script/fs-read@0.1.0;
   import sico:script/fs-write@0.1.0;
   import sico:script/streams@0.1.0;
+  // From the separate http package (sico:script@0.2.0), not the 0.1.0 profile.
   import sico:script/http@0.2.0;
 
-  // New in 1.0.0 (exact three-component import strings).
-  import sico:script/fs-dir@1.0.0;
-  import sico:script/process@1.0.0;
-  import sico:script/env@1.0.0;
+  // New in 1.1.0 (exact import strings sico:script/fs-dir@1.1.0,
+  // sico:script/process@1.1.0, sico:script/env@1.1.0); imported unqualified.
+  import fs-dir;
+  import process;
+  import env;
 
   export run: func(input: script-input) -> result<script-output, script-error>;
 }

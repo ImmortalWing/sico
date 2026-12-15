@@ -5,7 +5,7 @@
 > - authors: autonomous-agent
 > - target language/platform version: M27 draft (pure-Sico packages, zero host authority)
 > - supersedes: nothing (additive; no host surface, no WIT identity)
-> - depends: ADR-0021 (D7 linear-time regex, D8 bounded-before-allocation), RFC-0029 (Script profile v0), RFC-0038 (application profile value domains), RFC-0045 (stdlib batch 2 byte/text/collections idiom), RFC-0052 (the `sico:user/<name>@<version>` package-identity convention), RFC-0047 (record types), RFC-0056 (payload enums)
+> - depends: ADR-0021 (D7 linear-time regex, D8 bounded-before-allocation), RFC-0029 (Script profile v0), RFC-0038 (application profile value domains), RFC-0045 (stdlib batch 2 byte/text/collections idiom), RFC-0052-A1 (the `sico:user/<name>@<version>` package-identity convention), RFC-0047 (record types), RFC-0056 (payload enums)
 
 ## Summary
 
@@ -27,7 +27,7 @@ Today an AI reaches for a host regex engine or hand-rolled scanning — one of w
 Goals:
 
 - A deterministic, locale-independent JSON subset with canonical emission and typed parse refusals.
-- Cross-platform, normalized relative-path and glob handling with no host wildcard expansion (glob is a *matcher*, not a *directory enumerator* — enumeration stays in `fs-dir@1.0.0`, RFC-0060).
+- Cross-platform, normalized relative-path and glob handling with no host wildcard expansion (glob is a *matcher*, not a *directory enumerator* — enumeration stays in `fs-dir@1.1.0`, RFC-0060).
 - A regex subset that is guaranteed linear in the input, with every backtracking construct a **typed refusal at pattern-parse time**, never a slow match.
 - SHA-256 verification and a bounded, structured line-diff/summary.
 
@@ -41,20 +41,20 @@ Non-goals:
 
 ## Package identities
 
-The M27 plan writes `sico/json`, `sico/path-glob`, `sico/regex-lite`, `sico/digest-diff`. Following the repository's existing package-identity convention (exact three-component names, e.g. `sico:script/ui@1.0.0`, `crates/sico-package/src/lib.rs:91`; and `sico:user/ui@1`/`sico:user/pdf@1`, RFC-0052/RFC-0053), the normative identities are:
+The M27 plan writes `sico/json`, `sico/path-glob`, `sico/regex-lite`, `sico/digest-diff`. Following the repository's existing package-identity convention (exact three-component names, e.g. `sico:script/ui@1.0.0`, `crates/sico-package/src/lib.rs:91`; and the `sico:user/<name>@<version>` convention, RFC-0052-A1/RFC-0053), the normative v0 identities are:
 
 | Plan shorthand | Normative identity | Kind |
 |---|---|---|
-| `sico/json` | `sico:stdlib/json@1.0.0` | pure package |
-| `sico/path-glob` | `sico:stdlib/path-glob@1.0.0` | pure package |
-| `sico/regex-lite` | `sico:stdlib/regex-lite@1.0.0` | pure package |
-| `sico/digest-diff` | `sico:stdlib/digest-diff@1.0.0` | pure package |
+| `sico/json` | `sico:user/json@1.0.0` | pure package |
+| `sico/path-glob` | `sico:user/path-glob@1.0.0` | pure package |
+| `sico/regex-lite` | `sico:user/regex-lite@1.0.0` | pure package |
+| `sico/digest-diff` | `sico:user/digest-diff@1.0.0` | pure package |
 
-The `stdlib` vs `user` namespace choice is an owner ratification item (see §Validation and acceptance criteria); the interface shapes below are namespace-independent.
+These four identities use the existing `sico:user/<name>@<version>` convention, which needs **zero compiler or runtime patches**: package resolution, `use` and `.sapp` verification already accept `sico:user` package names, so the packages are consumable today. The plan's `sico:stdlib` namespace is a **future option only**: introducing it requires a named compiler/runtime change (new namespace handling in package resolution plus `.sapp` manifest acceptance), and this RFC deliberately does not claim it. `sico:stdlib` and a new `sico:harness` are both recorded as revisit options in §Validation and acceptance criteria.
 
 ## Semantics
 
-### `sico:stdlib/json@1.0.0`
+### `sico:user/json@1.0.0`
 
 - **Parse**: a strict JSON subset (object, array, string, number-as-`Int`, `bool`, `null`) with a closed `json-error` class. Refusals are typed and carry a bounded byte offset, never a truncated-then-guessed value.
 - **Boundedness (ADR-0021 D8)**: input bytes, nesting depth, and key count are all checked **before** allocation; the depth bound and `limit + 1` are distinct typed cases (never a silent truncation, never a stack overflow on 100000 nested brackets).
@@ -62,14 +62,14 @@ The `stdlib` vs `user` namespace choice is an owner ratification item (see §Val
 - **Canonical emit**: stable key ordering (byte-wise UTF-8 on object keys), deterministic separators, no floating-point formatting, so the same value always emits the same bytes. This is what makes harness `--json` summaries reproducible (M27 gate 3 "deterministic JSON diagnostics") and locale-independent by construction (RFC-0062).
 - **Pointer/path lookup**: a `get(path, pointer)` style lookup over `/a/b/0/c` style JSON pointer segments, returning `none` on a missing segment and a typed refusal on a malformed pointer — never a panic on a wrong depth.
 
-### `sico:stdlib/path-glob@1.0.0`
+### `sico:user/path-glob@1.0.0`
 
-- **Normalize**: cross-platform relative-path normalization (`.` dropped, `..` resolved within the input, separators unified to `/`). Absolute-path and separator-escape input is a typed refusal, matching the `fs-dir@1.0.0` scoped discipline (RFC-0060).
+- **Normalize**: cross-platform relative-path normalization (`.` dropped, `..` resolved within the input, separators unified to `/`). Absolute-path and separator-escape input is a typed refusal, matching the `fs-dir@1.1.0` scoped discipline (RFC-0060).
 - **Glob match**: `*`, `**`, `?`, and `[...]` against a normalized relative path. Matching is **deterministic and bounded**, and `**` never implies a host directory walk: it is a pure string matcher over a path string, so a harness must enumerate with `fs-dir.walk` (RFC-0060) and then match — authority and matching stay separated, and globbing can never escape the grant.
 - Deterministic in the same ordering contract as RFC-0060 (byte-wise UTF-8), so the same path set matches identically on every host.
-- Non-goals: no `Path.exists`, no `Path.read`, no symlink awareness — those are `fs-dir@1.0.0` concerns.
+- Non-goals: no `Path.exists`, no `Path.read`, no symlink awareness — those are `fs-dir@1.1.0` concerns.
 
-### `sico:stdlib/regex-lite@1.0.0`
+### `sico:user/regex-lite@1.0.0`
 
 - **Linear-time NFA subset (ADR-0021 D7)**: concatenation, alternation, `.` (excluding a newline by default), bounded `*`/`+`/`?`, character classes, anchors `^`/`$`, and grouping. The engine is an explicit NFA with a work queue over the pattern states and the input positions, bounded by an explicit state/step budget.
 - **Complexity contract**: matching is **O(n · m)** in input length `n` and pattern state count `m`, with `m` fixed at parse time. There is no exponential path because no backtracking exists.
@@ -88,7 +88,7 @@ The `stdlib` vs `user` namespace choice is an owner ratification item (see §Val
 - The step/state budget is an additional runtime bound: a pattern that is expressible but would exceed the budget reports a typed `resource-limit` rather than hanging. The hostile `(a+)+b` pattern cannot be expressed at all.
 - No capture-group-count guarantee beyond the pattern's own groups; no submatch back-reference, no substitution engine.
 
-### `sico:stdlib/digest-diff@1.0.0`
+### `sico:user/digest-diff@1.0.0`
 
 - **SHA-256 verification**: verify a `Vec<u8>` against a known SHA-256 hex digest. The digest is computed in the guest (pure), so verification needs no host authority — this is the same primitive that pins content-addressed caches and that RFC-0061's `--exec-sha256` pin uses host-side.
 - **Structured line-diff / summary**: a deterministic, bounded LCS-based line diff over two inputs, returning a typed record `{ added, removed, common, hunks }` under an explicit line-count and total-byte bound (bounded before allocation, `limit + 1` is a typed refusal).
@@ -97,10 +97,10 @@ The `stdlib` vs `user` namespace choice is an owner ratification item (see §Val
 
 ## Syntax candidates
 
-No Sico syntax is proposed. These are packages consumed through the existing source-module/`use` mechanism (RFC-0039), exactly as `sico:user/ui@1` and `sico:user/pdf@1` are consumed — zero syntax growth, zero compiler-core change, and therefore no new host dependency in the compiler crates (AGENTS.md §3 layering, ADR-0009).
+No Sico syntax is proposed. These are packages consumed through the existing source-module/`use` mechanism (RFC-0039), exactly as the other `sico:user/<name>@<version>.0.0` packages are consumed (RFC-0052-A1) — zero syntax growth, zero compiler-core change, and therefore no new host dependency in the compiler crates (AGENTS.md §3 layering, ADR-0009).
 
 - **Candidate A (adopted)**: four separate small packages with narrow, typed surfaces. The harness language stays composable: a harness uses `json` without taking on `regex-lite`.
-- Candidate B: one `sico:stdlib@1.0.0` umbrella package. Rejected: it couples a fast-changing regex subset to a stable JSON contract, forces consumers to import the whole surface, and violates the repository's existing small-package convention (RFC-0045, RFC-0050, RFC-0052).
+- Candidate B: one umbrella package (`sico:user/stdlib@1.0.0`) holding all four interfaces. Rejected: it couples a fast-changing regex subset to a stable JSON contract, forces consumers to import the whole surface, and violates the repository's existing small-package convention (RFC-0045, RFC-0050, RFC-0052).
 
 ## Positive and negative cases
 
@@ -120,7 +120,7 @@ Negative / refusal matrix (the frozen corpus for M27 gate 4):
 | `json` | trailing data after a complete value | `invalid-input` (unknown/trailing refused) |
 | `json` | number not representable as `Int` | `invalid-input` (no lossy widening) |
 | `json` | duplicate/unknown-key handling | typed (stable), never silent |
-| `path-glob` | absolute path input | `invalid-input` (matches `fs-dir@1.0.0` scoped discipline) |
+| `path-glob` | absolute path input | `invalid-input` (matches `fs-dir@1.1.0` scoped discipline) |
 | `path-glob` | `\` separator or `:` in a path | `invalid-input` |
 | `regex-lite` | `\1` backreference | `unsupported-construct` at parse time |
 | `regex-lite` | `(?=…)` lookaround | `unsupported-construct` |
@@ -136,14 +136,14 @@ No AST or IR change. These are pure packages with no new value representation be
 ## Component/WIT mapping
 
 - **No WIT identity.** These are pure-Sico packages: no host interface, no adapter, no runner change, no grant. That is deliberate — a stdlib helper that minted authority would break the "helpers narrow, never widen" rule (AGENTS.md §3).
-- Where a package needs bytes from or to the host, it composes the RFC-0060 `fs-dir@1.0.0` interface (`open-read`/`open-write` + `streams.pump`) rather than importing any filesystem access of its own.
+- Where a package needs bytes from or to the host, it composes the RFC-0060 `fs-dir@1.1.0` interface (`open-read`/`open-write` + `streams.pump`) rather than importing any filesystem access of its own.
 - Consequently the package consumer tests are zero-compiler-patch: the M27 gate 4 "consumed cleanly" criterion is satisfiable with no compiler or runtime change.
 
 ## AI evaluation
 
 - Given a `json` refusal at a byte offset, an AI must fix the *input* (a missing brace), not the parser.
 - Given a `regex-lite` refusal on `(a+)+b`, an AI must restructure the pattern into the supported subset (the refusal names the construct class, so the repair is discoverable), and must not fall back to a host regex engine.
-- Given a `digest-diff` `resource-limit` on a large file, an AI must stream through `fs-dir@1.0.0` instead of loading both files.
+- Given a `digest-diff` `resource-limit` on a large file, an AI must stream through `fs-dir@1.1.0` instead of loading both files.
 - The repair loop is the property: every refusal in these packages points at a construct or a bound, never at an ambiguous runtime state.
 
 ## Compatibility
@@ -161,7 +161,7 @@ No AST or IR change. These are pure packages with no new value representation be
 ## Alternatives
 
 - **Embedding a full regex crate in the host**: rejected — it reintroduces ReDoS via a host engine the harness cannot reason about, and gives the compiler/host a dependency the language contract does not need (ADR-0021 D7).
-- **A single umbrella `sico:stdlib@1.0.0` package**: rejected (see §Syntax candidates) — coupling a fast-changing subset to a stable contract is the wrong blast radius.
+- **A single umbrella package holding all four interfaces**: rejected (see §Syntax candidates) — coupling a fast-changing subset to a stable contract is the wrong blast radius.
 - **Glob as a directory enumerator**: rejected — it would fuse matching with enumeration and let a pattern implicitly reach the host; `fs-dir.walk` + `path-glob.matches` keeps authority and matching separate (RFC-0060).
 - **Full JSON number fidelity (floats, exponents)**: rejected in v0 — it reintroduces locale-dependent formatting and non-determinism; `Int`-only with a typed refusal is the honest bound.
 
@@ -173,12 +173,12 @@ No AST or IR change. These are pure packages with no new value representation be
 4. The path-glob corpus asserts determinism across a Windows-authored and a Unix-authored path set (same matches, same order).
 5. The digest-diff corpus asserts byte-identical diffs and emits on two hosts over the same inputs.
 6. **Owner ratification items**:
-   - the `sico:stdlib` namespace (versus reusing `sico:user` or a new `sico:harness`) for these four packages;
+   - the v0 namespace is fixed to the existing `sico:user/<interface>@<version>.0.0` (zero compiler/runtime patches); `sico:stdlib` and a new `sico:harness` are future options only, each requiring a named compiler/runtime change, so ratification is needed only if the owner wants that change now;
    - the closed `regex-lite` subset table (which constructs are refused and which are accepted), since it is the frozen line between "expressible" and "refused";
    - the JSON number policy (`Int`-only, refuse non-representable).
 
 ## Links
 
-- ADR-0021 (D7 linear-time regex, D8 bounded-before-allocation), RFC-0029 (Script profile v0), RFC-0038 (value domains), RFC-0045 (stdlib batch idiom), RFC-0047 (records), RFC-0052/0053 (`sico:user/<name>@<version>` identity convention), RFC-0060 (`fs-dir@1.0.0` for the bytes these packages consume), RFC-0039 (source modules / `use`).
+- ADR-0021 (D7 linear-time regex, D8 bounded-before-allocation), RFC-0029 (Script profile v0), RFC-0038 (value domains), RFC-0045 (stdlib batch idiom), RFC-0047 (records), RFC-0052/0053 (`sico:user/<name>@<version>` identity convention), RFC-0060 (`fs-dir@1.1.0` for the bytes these packages consume), RFC-0039 (source modules / `use`).
 - M27 plan §4 Phase H3, §6 gate 4.
 - Note: this RFC introduces **no** WIT identity, so it has no entry in `wit/script-profile-v1/world.wit`; it is pure Sico package surface.

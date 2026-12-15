@@ -34,7 +34,7 @@ Every threat below is one that an AI-authored harness can plausibly produce *wit
 |---|---|---|---|
 | T1 | **Symlink / reparse-point escape** | `../../secrets/ssh` resolved through a symlink planted inside a granted root, or a Windows reparse point, so `canonicalize().starts_with(root)` is satisfied before the link is followed | Typed refusal, never a read of the target |
 | T2 | **Command injection** | an AI writes `process.run("git", "status --help; rm -rf /")` expecting shell semantics, or constructs `argv[0]` from issue text | No shell is ever consulted; metacharacters are literal bytes |
-| T3 | **Argument smuggling** | the *argv* vector itself is fine, but an argument carries a leading `-`, a NUL, a newline, a path separator, or a `-e`/`--exec`-style flag that changes the tool's behavior | Arguments are literal, NUL-free, per-slot-bounded, and cannot be re-parsed as options or paths |
+| T3 | **Argument smuggling** | the *argv* vector itself is fine, but an argument carries a leading `-`, a NUL, a newline, a path separator, or a `-e`/`--exec`-style flag that changes the tool's behavior | Arguments are literal bytes (NUL-free, per-slot-bounded); the host never re-tokenizes or re-parses them, and the vector is never re-interpreted as options or paths. The residual — that a tool itself may parse a leading `-` as an option — is a **tool-side** concern recorded in the child's exit-status diagnostic (D3), not a host re-parse |
 | T4 | **Environment / secret leakage** | the host passes `AWS_SECRET_ACCESS_KEY` into a subprocess, or echoes it in a diagnostic, or lets a guest read `PATH` and use it to find an interpreter | Env is an explicit allowlist; secrets stay Host-owned opaque handles; every emitted byte is redacted |
 | T5 | **Orphan processes** | the guest run is cancelled or times out while a child (and its own children) is still running | The whole child tree is terminated and no handle is left open |
 | T6 | **Fork bomb** | a child spawns a child per directory entry found by the harness, or a harness loops on `walk` and spawns per entry | Process count, spawn rate, wall clock, fuel and byte budgets all bound the blast radius |
@@ -87,7 +87,7 @@ There is no host call that accepts a command string. Subprocess execution takes 
 
 ### D2 — Executables are allowlisted by alias with an optional digest pin
 
-An executable is reachable only as `--allow-exec <alias>=<canonical-path>`, optionally `--exec-sha256 <hex>`. The runner validates the path and pin **before** the run begins; a stale pin is a typed refusal at grant time, not at spawn time. PATH resolution is not performed (a harness must not be able to pick up whatever interpreter happens to be first on the machine — T4 and T6 both depend on this).
+An executable is reachable only as `--allow-exec <alias>=<canonical-path>`, optionally pinned with `--exec-sha256 <alias> <hex-digest>`. The **alias allowlist** is checked at grant time — the runner validates the path (and that it is not a directory or reparse point) before the run begins. The **digest pin is re-hashed immediately before each spawn** (the frozen per-spawn policy): a tool replaced between grant and spawn fails closed at spawn as `pin-mismatch`, never as `io` and never as a silent spawn. PATH resolution is not performed (a harness must not be able to pick up whatever interpreter happens to be first on the machine — T4 and T6 both depend on this).
 
 ### D3 — Arguments are literal bytes, not text to be parsed
 
@@ -107,7 +107,7 @@ One Job Object on Windows (and one process group on Unix) per guest run covers e
 
 ### D6 — Directory access is canonical containment plus explicit no-follow
 
-The existing root-canonicalization discipline of `resolve_read`/`resolve_write` (`grants.rs:187-223`) is extended, not replaced: every new path operation re-canonicalizes and re-checks containment **after** each path component it traverses, and any symlink or reparse point that resolves outside the granted root is a typed refusal (T1). `walk` refuses to follow symlinks by default and exposes an explicit `follow: bool` opt-in that the Host still verifies component by component.
+The existing root-canonicalization discipline of `resolve_read`/`resolve_write` (`grants.rs:187-223`) is extended, not replaced: every new path operation re-canonicalizes and re-checks containment **after** each path component it traverses, and any symlink or reparse point that resolves outside the granted root is a typed refusal (T1). `walk` refuses to follow symlinks by default and exposes an explicit `follow-symlinks: bool` opt-in that the Host still verifies component by component.
 
 ### D7 — Regex is linear-time only
 
@@ -122,7 +122,7 @@ Entry counts, depth, path bytes, argv bytes, stdout/stderr bytes, concurrent chi
 Positive:
 
 - The M27 surface inherits the runner's existing evidence surface: `CancelToken`, `CancellationSource`, the epoch deadline, fuel and per-hostcall fuel, and the `RunOutcome`/exit-code taxonomy. No new lifecycle mechanism is needed for cancellation, timeout, or typed failure.
-- The WIT surface stays a small number of interfaces in one package version (`sico:script@1.0.0`), matching the existing `sico:script@0.1.0` layout, so the compiler core gains no OS dependency and ADR-0009's process boundary is preserved.
+- The WIT surface stays a small number of interfaces in one package version (`sico:script@1.1.0`), matching the existing `sico:script@0.1.0` layout, so the compiler core gains no OS dependency and ADR-0009's process boundary is preserved.
 - Every refusal is a stable typed code an AI can act on, which is the property that makes Sico repairable by a model.
 
 Negative / cost:
@@ -131,7 +131,7 @@ Negative / cost:
 - Digest-pinned aliases are unfriendly to hand-edits of a toolchain: a pin forces a deliberate re-grant. That is intentional.
 - No-follow-by-default `walk` changes behavior versus what most shell tools do, so harness scripts ported from `.ps1` may need an explicit `follow: true`.
 
-Migration: none — `sico:script@0.1.0` is untouched, and the new interfaces are additive in `sico:script@1.0.0`.
+Migration: none — `sico:script@0.1.0` is untouched, and the new interfaces are additive in `sico:script@1.1.0`.
 
 New risks:
 
@@ -161,9 +161,9 @@ Each item must run on the required platform (Windows x64) and record its exact c
 ## Links
 
 - M27 plan and Phase H0 scope: `docs/plans/M27-harness-ai-script-orchestration.md` §2 gate 5, §3, §4 Phase H0.
-- RFC-0060 `sico:script/fs-dir@1.0.0` (scoped listing, `stat`, `mkdir-all`, `remove-file`, `rename`, bounded `walk`, streaming open).
-- RFC-0061 `sico:script/process@1.0.0` (alias allowlist, digest pin, typed `argv`, scoped `cwd`, bounded capture, exit record, timeout, cancellation tree).
-- RFC-0062 `sico:script/env@1.0.0` (allowlisted read-only env, canonical platform tag, clock contract).
+- RFC-0060 `sico:script/fs-dir@1.1.0` (scoped listing, `stat`, `mkdir-all`, `remove-file`, `rename`, bounded `walk`, streaming open).
+- RFC-0061 `sico:script/process@1.1.0` (alias allowlist, digest pin, typed `argv`, scoped `cwd`, bounded capture, exit record, timeout, cancellation tree).
+- RFC-0062 `sico:script/env@1.1.0` (allowlisted read-only env, canonical platform tag, clock contract).
 - RFC-0063 harness stdlib batch (`sico/json`, `sico/path-glob`, `sico/regex-lite`, `sico/digest-diff`).
-- Draft WIT: `wit/script-profile-v1/world.wit` (package `sico:script@1.0.0`) — a contract draft, not an implementation claim.
+- Draft WIT: `wit/script-profile-v1/world.wit` (package `sico:script@1.1.0`) — a contract draft, not an implementation claim.
 - Existing grounding: `wit/script-profile-v0/world.wit`, `runner/sico-runner/src/{grants,fs_host,limits,lib,stream_provider}.rs`.
