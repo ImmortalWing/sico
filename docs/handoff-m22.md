@@ -5,8 +5,8 @@
 ## 1. 当前目标
 
 - **总状态**：M22 整体仍 **NO-GO**（唯一真源见 [`docs/STATUS.md`](./STATUS.md) 与 [`docs/plans/M22-compiler-self-host.md`](./plans/M22-compiler-self-host.md)）。依 owner 裁决 O1–O6（STEP-0706）已转 **stop-loss + Route-B**，不再阻塞 v1.0 发布；主线在永久 stop-loss 下**恢复主动推进**（活动性变化，非门变化）。
-- **最新合并**：`STEP-0719`（2026-12-15，commit `5087654`）—— 将 `codegen.sico` 整文件 pin 的 `ERR:E-SH-IR-EXPRESSION` 定位至 `cg_b_string`（`selfhost/codegen.sico:10612-10635`）的 `cg_b_not(host_call)` if 条件。记录见 [`docs/evidence/m22/step-0719-m22-w5-cgb-not-hostcall-if-condition.md`](./evidence/m22/step-0719-m22-w5-cgb-not-hostcall-if-condition.md)。
-- **在飞**：`M14`（攻击 `cg_b_not(host_call)` 形状）；`M13`/W5-18a 已合并（STEP-0720 复检确认 STEP-0719 定位并修正 GNU 失败机制）。
+- **最新合并**：`STEP-0722`（M19，`8c1a6b2`）—— C1 聚类**裁决为真实模块集缺口**：`ERR:E-SH-IR-MODULE` / `ERR:E-SH-IR-CALL-TARGET`，四 pin 全拒限定兄弟调用。见 [`docs/evidence/m22/step-0722-m22-w5-c1-module-set-gap-verdict.md`](./evidence/m22/step-0722-m22-w5-c1-module-set-gap-verdict.md)。
+- **在飞/计划**：`M14`（攻 `codegen.sico` `cg_b_string:10622` `ERR:E-SH-IR-EXPRESSION`）；`M21`（planned，C1 限定兄弟模块调用）；前步 STEP-0719/0720 已合并。
 - **剩余主线（计划 §3）**：(2) 紧凑二进制 IR 传输 → (3) W5 最小自编译子集 → (4) R5 自举闭环 `B == C` → (5) R6 出口审计。
 
 ## 2. 已拍板约束
@@ -20,7 +20,7 @@
 - 计划与真源：`docs/plans/M22-compiler-self-host.md`、`docs/STATUS.md`
 - 核心 guest 源码：`selfhost/codegen.sico`、`selfhost/parser.sico`
 - 冻结语料：`selfhost/corpus-v0.json`、`selfhost/corpus-w1/`
-- 前沿证据：`docs/evidence/m22/step-0719-m22-w5-cgb-not-hostcall-if-condition.md`
+- 前沿证据：`docs/evidence/m22/step-0722-m22-w5-c1-module-set-gap-verdict.md`
 - 流水账：`docs/ledger/m22-plan-log.md`
 - 方向记录：`docs/reports/m22-route-b-rebaseline-register-2026-12-09.md`
 
@@ -33,6 +33,6 @@ $env:Path="$env:USERPROFILE\.cargo\bin;$env:Path"
 cargo test --offline -p sico-runner --test selfhost_compiler sico_compiler_lowers_full_codegen_sico_byte_exactly -- --exact --nocapture
 .\tools\verify.ps1 -Scope docs
 .\tools\verify.ps1 -Scope match
-# 前沿探针（pwsh）
+# 前沿探针（pwsh；无 pwsh 时用 powershell 5.1）
 pwsh -File tools/probe-m22-frontend-frontier.ps1
 ```
