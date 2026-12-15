@@ -17779,14 +17779,115 @@ fn sico_compiler_lowers_full_codegen_sico_byte_exactly() {
     // refusal type (not its line) is what this pin asserts, since the
     // source-length-fragile byte offsets shift with the parser's own size.
     let source = selfhost_module_body(CODEGEN_SOURCE, "codegen");
+    // STEP-0721 frontier pin. STEP-0719 located the previous frontier at a
+    // typed `ERR:E-SH-IR-EXPRESSION` (codegen.sico:10622, `cg_b_string`'s
+    // `cg_b_not(sico.bytes.is_utf8(cgbs_slice))` if-condition): the host call
+    // was used as a *value expression* — the operand of a user call in a
+    // condition — which the parser's condition gate never handled. The
+    // STEP-0721 fail-closed guard in `construct_intrinsic_parts` now makes a
+    // nested call argument whose lowering typed-refuses propagate that
+    // refusal instead of splicing it into the instruction stream as a bare
+    // JSON element; the walk therefore stops at the first such nested shape
+    // with a clean typed refusal rather than leaking a malformed element. The
+    // whole-module frontier advances from `ERR:E-SH-IR-EXPRESSION` to a typed
+    // `ERR:E-SH-IR-CALL-ARGUMENT`. The whole module body does NOT lower
+    // byte-exactly yet — the nested `sico.list.length(...)`-in-call-argument
+    // shape that triggers CALL-ARGUMENT is the next frontier (STEP-0722
+    // candidate), so this pin asserts the typed refusal type, not byte
+    // equality. Note the `sico.bytes.is_utf8` value-expression arm is NOT part
+    // of this commit: it demonstrably breaks the parser arena guard
+    // (sico_guest_arena_accommodates_full_parser_selfhost_input), so it was
+    // held back pending its own source-range root cause.
     assert_eq!(
         run_guest(&source),
         RunOutcome::Domain {
             code: "invalid-input".into(),
-            message: "ERR:E-SH-IR-EXPRESSION".into(),
+            message: "ERR:E-SH-IR-CALL-ARGUMENT".into(),
         },
-        "whole codegen.sico module body must stay a typed refusal"
+        "whole codegen.sico module body must stay a typed refusal at the new frontier"
     );
+}
+
+#[test]
+fn sico_compiler_nested_call_arg_refusal_propagates_instead_of_splicing() {
+    // STEP-0721 fail-closed pin: when a nested call argument inside an
+    // intrinsic call lowers to a typed refusal, that refusal must propagate to
+    // the caller as a `ERR:` domain outcome instead of being spliced into the
+    // instruction stream as a bare JSON element. Before the fix, the
+    // nested-call argument arm of `construct_intrinsic_parts` rebuilt its
+    // pack as `count\nvalue\n<pieces>` from `argument_instructions`, which had
+    // already returned a full `ERR:` string. The `ERR:` text then landed at
+    // line index 2 of that pack — a bare element in the emitted
+    // `"instructions":[ ... ]` array — and `sico.text.starts_with(cip_arg_pack,
+    // "ERR:")` never fired because the pack began with its count. The runner
+    // then parsed malformed IR JSON and reported exit 0 with the diagnostic
+    // leaking out of the emitted text.
+    //
+    // Shape reproduced from `.tmp/m8-frontier/bisect`: `r2` splices
+    // CALL-ARGUMENT and `s1` splices CALL-TARGET; the same shapes exit 0 with
+    // byte-exact IR when the nested call is the return expression itself
+    // (`q1`), so the guard must not over-refuse the non-nested position.
+    let splice_arg = "\
+function cg_leb_hex(n: U64) returns Text:
+  return \"x\"
+end function
+function cg_section_hex(a: U64, b: Text) returns Text:
+  return b
+end function
+function probe(entries: List[Text]) returns Text:
+  return cg_section_hex(U64.literal(6), sico.text.concat(cg_leb_hex(sico.list.length(entries)), \"\"))
+end function
+";
+    assert_eq!(
+        run_guest(splice_arg),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-ARGUMENT".into(),
+        },
+        "a nested call argument that lowers to a typed refusal must propagate \
+         that identity instead of splicing it into the instruction stream"
+    );
+
+    // The same shape with a `sico.u64.to_text` receiver refuses with a
+    // different identity; the identity must survive the propagation intact.
+    let splice_target = "\
+function cg_section_hex(a: U64, b: Text) returns Text:
+  return b
+end function
+function probe(entries: List[Text]) returns Text:
+  return cg_section_hex(U64.literal(6), sico.text.concat(sico.u64.to_text(sico.list.length(entries)), \"\"))
+end function
+";
+    assert_eq!(
+        run_guest(splice_target),
+        RunOutcome::Domain {
+            code: "invalid-input".into(),
+            message: "ERR:E-SH-IR-CALL-TARGET".into(),
+        },
+        "the refusing identity must be preserved on the way out"
+    );
+
+    // The identical nested shape as the return expression is not a refusal:
+    // the guard must stay scoped to the splice, not reject deep nesting.
+    let not_nested = "\
+function cg_leb_hex(n: U64) returns Text:
+  return \"x\"
+end function
+function probe(entries: List[Text]) returns Text:
+  return sico.text.concat(cg_leb_hex(sico.list.length(entries)), \"\")
+end function
+";
+    let outcome = run_guest(not_nested);
+    let RunOutcome::Output(output) = outcome else {
+        panic!("the non-splicing nested shape must still compile: {outcome:?}")
+    };
+    assert_eq!(output.exit_code, 0, "{:?}", output.stderr);
+    let leaked = output.stdout.windows(12).any(|w| w == b"ERR:E-SH-IR-");
+    assert!(
+        !leaked,
+        "no emitted IR may contain a bare diagnostic marker"
+    );
+    assert_bytes_equal(&output.stdout, rust_ir(not_nested).as_bytes());
 }
 
 #[test]
