@@ -17,7 +17,7 @@
 // profile's additive minor is `1.2.0` — the gap is intentional, not a typo.
 //
 // Exact three-component import strings, per the repository's accepted
-// convention (crates/sico-package/src/lib.rs:85-93, 800-816
+// convention (crates/sico-package/src/lib.rs:85-93, 800-819
 // `capabilities_for_imports` matches by exact import string):
 //   sico:script/fs-dir@1.2.0
 //   sico:script/process@1.2.0
@@ -37,13 +37,20 @@
 // storage.write) and one is a types-only arm (`types@0.1.0` continues with no
 // capability), so the implementation STEP MUST add exactly FIVE arms, one per
 // remaining string:
-//   sico:script/streams@0.1.0  -> script.stdio     (existing, lib.rs:89)
-//   sico:script/http@0.2.0     -> network.connect   (existing capability)
+//   sico:script/streams@0.1.0  -> script.stdio
+//   sico:script/http@0.2.0     -> network.connect
 //   sico:script/fs-dir@1.2.0   -> storage.dir
 //   sico:script/process@1.2.0  -> process.spawn
 //   sico:script/env@1.2.0       -> env.read
-// Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build and
-// `:743` v1 verify) refuse an unmapped string, and fs-dir's
+// `script.stdio` (lib.rs:89) and `network.connect` are existing capability
+// NAMES, not existing arms: `capabilities_for_imports` (lib.rs:778-819) maps
+// only fs-read@*/fs-write@*, exact http@0.1.0 (:794), exact types@0.1.0,
+// SCRIPT_UI_INTERFACE_V1 and WASI, so neither `sico:script/streams@0.1.0` nor
+// `sico:script/http@0.2.0` matches today. The implementation STEP MUST add
+// ALL five arms — an implementer who adds only the three new interfaces still
+// leaves the world refusing as UnknownCapability at both gates. Both gates
+// that call `capabilities_for_imports` (`lib.rs:462` v1 build and `:743` v1
+// verify) refuse an unmapped string, and fs-dir's
 // `use sico:script/streams@0.1.0.{input-stream, output-stream}` (below) pulls
 // the streams instance into every component that consumes fs-dir, so an
 // fs-dir-only harness needs the streams arm too. Until all five arms land the
@@ -66,6 +73,13 @@ package sico:script@1.2.0;
 // Capability: `storage.dir` (frozen, ADR-0021). It subsumes the reads that
 // `open-read` performs inside the granted roots, so a guest holding
 // `storage.dir` does not additionally need `storage.read`.
+//
+// Paths are root-relative. The single character `.` is the granted-root
+// spelling for `list-entries`, `stat`, `walk`, `open-read` and `open-write`
+// (the only place a path may be exactly the root; a bare `.` lists/walks the
+// root's own children). An empty path is `invalid-input` — it is NOT the root
+// spelling. The empty string and `.` are therefore different inputs with
+// different codes.
 interface fs-dir {
   // The @0.1.0 stream resources are imported, never redefined: a handle from
   // open-read/open-write flows unchanged into streams.pump.
@@ -79,6 +93,10 @@ interface fs-dir {
     symlink,
   }
 
+  // `name` is UTF-8. A directory entry whose host name is not representable as
+  // UTF-8 (possible on Unix; unpaired surrogates on Windows) is refused for the
+  // WHOLE call as `dir-error::io` — never a lossy replacement character, never a
+  // partial listing — so `list-entries` and `walk` stay deterministic.
   record dir-entry {
     name: string,
     kind: entry-kind,
@@ -150,11 +168,12 @@ interface fs-dir {
   rename: func(from-path: string, to-path: string) -> result<_, dir-error>;
 
   // Bounded recursive walk below the read roots: entries ordered
-  // lexicographically by relative-path, bounded by max-entries and max-depth
-  // (a directory at max-depth is listed but not descended). Each bound that
-  // is exceeded is a typed `resource-limit`. The walk FAILS CLOSED on the
-  // first unreadable or escaping entry with a typed dir-error (never a silent
-  // skip and never a partial listing).
+  // lexicographically by relative-path. `max-entries` is a hard bound: at
+  // max-entries + 1 the walk stops and returns a typed `resource-limit`
+  // (never a silent truncation). `max-depth` is a NORMAL STOP, not a refusal:
+  // a directory at max-depth is listed but not descended, and the walk
+  // succeeds. The walk FAILS CLOSED on the first unreadable or escaping entry
+  // with a typed dir-error (never a silent skip and never a partial listing).
   walk: func(root: string, options: walk-options) -> result<list<walk-entry>, dir-error>;
 
   // Streaming read handle. The path resolution and containment check happen
@@ -194,6 +213,12 @@ interface fs-dir {
 // `kill(-child-pgid)` per live child before closing the handles — an owned
 // registry, not the process-table scan ADR-0021 Option B rejects.
 //
+// Unix residual (v0-accepted): the registry reaches every process that STAYS in
+// its child's process group. A descendant that calls `setsid`/`setpgid` (a
+// daemonizing tool) leaves that group, and `kill(-child-pgid)` cannot reach it;
+// v0 accepts that residual rather than claiming "the entire child tree" on
+// Unix. Windows nested jobs with breakaway disabled have no such hole.
+//
 // Capability: `process.spawn` (frozen, ADR-0021).
 interface process {
   use sico:script/streams@0.1.0.{input-stream, output-stream};
@@ -228,14 +253,17 @@ interface process {
   // The child's own OS exit status, surfaced verbatim and deliberately NOT
   // remapped onto the guest Script exit-code space (valid guest exits are
   // 0..=119, host/tool outcomes 120..=127 in script@0.1.0). A Unix child that
-  // dies by signal has no exit status: `code` then carries the signal NUMBER
-  // (1..=64, `WTERMSIG`), with `timed-out: false`. `timed-out: true` is
-  // reserved for the per-child wall bound firing, and `code` is meaningless
-  // there. This encoding exists so the M27 gate-7 Unix claim is not vacuous;
-  // the required Windows floor has no signal-killed child. `wall-ms` is on
-  // the run's monotonic clock (RFC-0062), never host wall text.
+  // dies by signal has no exit status: `signal = some(n)` (n = the signal
+  // number, 1..=64, `WTERMSIG`) and `code` is UNUSED (0) in that case; a
+  // child that exits normally has `signal = none` and `code` = the exit
+  // status. `timed-out: true` is reserved for the per-child wall bound
+  // firing, when `code` and `signal` are both meaningless. `signal` is what
+  // makes killed-by-SIGTERM distinct from exited-15. The required Windows
+  // floor has no signal-killed child, so `signal` is `none` there. `wall-ms`
+  // is on the run's monotonic clock (RFC-0062), never host wall text.
   record exit-status {
     code: s64,
+    signal: option<u64>,
     stdout: list<u8>,
     stderr: list<u8>,
     wall-ms: u64,
@@ -243,7 +271,9 @@ interface process {
   }
 
   enum process-error {
-    denied,         // alias ungranted OR not a valid alias, or cwd/env violates a grant
+    denied,         // alias ungranted OR not a valid alias (identity is a
+                    // lookup, not a path); env names a key outside --allow-env;
+                    // env would materialize a registered Host secret
     not-found,      // the allowlisted path no longer resolves
     pin-mismatch,   // --exec-sha256 present and the on-disk digest differs
     invalid-input,  // empty argv, NUL byte, non-UTF-8 argv slot
@@ -276,7 +306,10 @@ interface process {
     // Reap and return the exit record. Cancel-aware: on run cancellation the
     // subtree is torn down and this returns `cancelled`.
     wait: func() -> result<exit-status, process-error>;
-    // Terminate this child and its descendants (never a detached orphan).
+    // Terminate this child and its descendants. On Windows the nested job
+    // carries every descendant; on Unix `kill(-child-pgid)` reaches every
+    // descendant that stays in the child's process group (a daemonizing
+    // descendant that calls `setsid`/`setpgid` escapes — see the header).
     kill: func() -> result<_, process-error>;
   }
 }
@@ -321,6 +354,10 @@ interface env {
   // within a run, never locale-formatted, never wall-clock time. Compare as an
   // interval (two reads differ), never across runs.
   now-monotonic-ms: func() -> u64;
+  // 0 at the first call in this run, then increasing: a run-local age measured
+  // from that first call on the monotonic source. NOT elapsed since run start
+  // (which would make the first call non-zero); never wall-clock, never
+  // locale-formatted.
   elapsed-ms: func() -> u64;
 }
 

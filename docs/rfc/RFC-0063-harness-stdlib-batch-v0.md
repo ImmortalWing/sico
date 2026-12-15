@@ -120,7 +120,7 @@ Negative / refusal matrix (the frozen corpus for M27 gate 4; each refusal is a b
 | Package | Case | Refusal class |
 |---|---|---|
 | `json` | truncated object, missing brace | `json.invalid-input` at the byte offset |
-| `json` | nesting depth `> MAX_JSON_DEPTH` | `json.resource-limit` (`limit + 1`, no stack overflow) |
+| `json` | nesting depth `> MAX_JSON_DEPTH` (frozen 256, `runner/sico-runner/src/limits.rs`) | `json.resource-limit` (`limit + 1`, no stack overflow) |
 | `json` | trailing data after a complete value | `json.invalid-input` (unknown/trailing refused) |
 | `json` | number not representable as `Int` | `json.invalid-input` (no lossy widening) |
 | `json` | duplicate/unknown-key handling | `json.invalid-input` (stable), never silent |
@@ -132,8 +132,7 @@ Negative / refusal matrix (the frozen corpus for M27 gate 4; each refusal is a b
 | `regex-lite` | `(?=…)` lookaround | `regex-lite.unsupported-construct` |
 | `regex-lite` | `(a+)+` nested quantifier | `regex-lite.unsupported-construct` (ADR-0021 T7) |
 | `regex-lite` | expressible pattern over a huge input exceeding the step budget | `regex-lite.resource-limit` (never a hang) |
-| `digest-diff` | digest length not 64 hex chars | `digest-diff.invalid-input` |
-| `digest-diff` | input line count `> MAX_DIFF_LINES` | `digest-diff.resource-limit` (`limit + 1`) |
+| `digest-diff` | input line count `> MAX_DIFF_LINES` (frozen 8192, `runner/sico-runner/src/limits.rs`) | `digest-diff.resource-limit` (`limit + 1`) |
 
 ## AST and IR
 
@@ -175,7 +174,7 @@ No AST or IR change. These are pure packages with no new public value representa
 
 1. Consumer tests for all four packages run with **zero compiler or runtime patches** (M27 gate 4 "published/consumed cleanly").
 2. The ReDoS adversarial corpus rejects the backtracking constructs at pattern-compile time and reports the correct construct class; and an expressible-but-budget-exceeding scan returns `regex-lite.resource-limit` rather than hanging.
-3. The JSON corpus (truncated, deep-nested, trailing, non-`Int` number) refuses with the exact typed codes and never overflows the stack on `MAX_JSON_DEPTH + 1` nesting.
+3. The JSON corpus (truncated, deep-nested, trailing, non-`Int` number) refuses with the exact typed codes and never overflows the stack on `MAX_JSON_DEPTH + 1` nesting (frozen 256, `runner/sico-runner/src/limits.rs`).
 4. The path-glob corpus asserts determinism across a Windows-authored and a Unix-authored path set (same matches, same order).
 5. The digest-diff corpus asserts byte-identical diffs and emits on two hosts over the same inputs.
 6. **Owner ratification items**:

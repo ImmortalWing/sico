@@ -43,7 +43,7 @@ Non-goals:
 
 ### Grant surface
 
-The `--allow-env <KEY>` flag freezes one environment key into the per-generation allowlist (the same set RFC-0061 uses for child pass-through). An empty allowlist means the capability is not granted and every read fails closed. A key is matched by exact, case-sensitive name; no prefix or wildcard matching exists.
+The `--allow-env <KEY>` flag freezes one environment key into the per-generation allowlist (the same set RFC-0061 uses for child pass-through). An empty allowlist means the capability is not granted and every *value* read (`get`) fails closed. `list-keys` is not a value read: with an empty allowlist it returns `[]` — the granted set is empty, which is no ambient leak — while `get` on any key still fails closed with `denied`. A key is matched by exact, case-sensitive name; no prefix or wildcard matching exists.
 
 ### Interface shape
 
@@ -156,7 +156,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 - New WIT identity: the `env` interface in `sico:script@1.2.0`, exact import string `sico:script/env@1.2.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
 - Capability mapping (frozen): `sico:script/env@1.2.0` → `env.read`, added to `capabilities_for_imports` (`lib.rs:778-819`) and admitted by `is_supported_capability` (`lib.rs:823-837`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
-- **Full five-string arm set**: the world's import closure is `{fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0, process@1.2.0, env@1.2.0, types@0.1.0}`. `fs-read`/`fs-write` already have `sico:script/fs-read@`/`fs-write@` prefix arms (`storage.read`/`storage.write`) and `types@0.1.0` is a types-only `continue` arm, so the implementation STEP adds **five** arms, one per remaining string: `streams@0.1.0` → `script.stdio` (existing, `lib.rs:89`), `http@0.2.0` → `network.connect` (existing), `fs-dir@1.2.0` → `storage.dir`, `process@1.2.0` → `process.spawn`, `env@1.2.0` → `env.read`. Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build, `:743` v1 verify) refuse an unmapped string, and `fs-dir`'s `use sico:script/streams@0.1.0.{input-stream, output-stream}` pulls the streams instance into every component that consumes it, so the streams arm is needed even for an fs-dir-only harness. The frozen mapping is stated once in the `wit/script-profile-v1/world.wit` header.
+- **Full five-string arm set**: the world's import closure is `{fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0, process@1.2.0, env@1.2.0, types@0.1.0}`. `fs-read`/`fs-write` already have `sico:script/fs-read@`/`fs-write@` prefix arms (`storage.read`/`storage.write`) and `types@0.1.0` is a types-only `continue` arm, so the implementation STEP adds **five** arms, one per remaining string: `streams@0.1.0` → `script.stdio` (capability NAME exists, `lib.rs:89`; the `streams@0.1.0` string has NO arm today), `http@0.2.0` → `network.connect` (capability NAME exists; only `http@0.1.0` is mapped, `lib.rs:794`; the `http@0.2.0` string has NO arm today), `fs-dir@1.2.0` → `storage.dir`, `process@1.2.0` → `process.spawn`, `env@1.2.0` → `env.read`. All five are **new** arms — none of the five strings is mapped by `capabilities_for_imports` today, so an implementer who adds only the three new interfaces still leaves the world refusing as `UnknownCapability` at both gates. Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build, `:743` v1 verify) refuse an unmapped string, and `fs-dir`'s `use sico:script/streams@0.1.0.{input-stream, output-stream}` pulls the streams instance into every component that consumes it, so the streams arm is needed even for an fs-dir-only harness. The frozen mapping is stated once in the `wit/script-profile-v1/world.wit` header.
 - The `env` grant set is the **same** `--allow-env` set that RFC-0061 uses for child pass-through, so one flag governs both read and inherit; a harness cannot grant a key for reading and be surprised it is (or is not) inherited.
 - The adapter (ADR-0009) links the host functions; every call re-checks the allowlist and fails closed with a typed message.
 
@@ -193,7 +193,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 3. The locale corpus: `LC_*`, `LANG`, `LANGUAGE`, `TZ` are not readable, not enumerable, and never appear in a child environment (verified jointly with RFC-0061's env-leakage corpus).
 4. The monotonic corpus: across a run that does real work (host calls, sleeps), `now-monotonic-ms` never goes backward and `elapsed-ms` starts at 0.
 5. The platform corpus: the tag is frozen per run and matches the compiled target, never an ambient variable.
-6. Linux x64 / macOS only with native runner evidence (M27 gate 7).
+6. Linux x64 / macOS only with native runner evidence (M27 plan §4 Phase H5).
 
 ## Links
 

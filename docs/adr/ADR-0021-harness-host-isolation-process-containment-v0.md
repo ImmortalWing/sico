@@ -36,8 +36,8 @@ Every threat below is one that an AI-authored harness can plausibly produce *wit
 | T2 | **Command injection** | an AI writes `process.run("git", "status --help; rm -rf /")` expecting shell semantics, or constructs `argv[0]` from issue text | No shell is ever consulted; metacharacters are literal bytes |
 | T3 | **Argument smuggling** | the *argv* vector itself is fine, but an argument carries a leading `-`, a NUL, a newline, a path separator, or a `-e`/`--exec`-style flag that changes the tool's behavior | Arguments are literal bytes (NUL-free, per-slot-bounded); the host never re-tokenizes or re-parses them, and the vector is never re-interpreted as options or paths. The residual — that a tool itself may parse a leading `-` as an option — is a **tool-side** concern recorded in the child's exit-status diagnostic (D3), not a host re-parse |
 | T4 | **Environment / secret leakage** | the host passes `AWS_SECRET_ACCESS_KEY` into a subprocess, or echoes it in a diagnostic, or lets a guest read `PATH` and use it to find an interpreter | Env is an explicit allowlist; secrets stay Host-owned opaque handles; every emitted byte is redacted |
-| T5 | **Orphan processes** | the guest run is cancelled or times out while a child (and its own children) is still running | The whole child tree is terminated and no handle is left open |
-| T6 | **Fork bomb** | a child spawns a child per directory entry found by the harness, or a harness loops on `walk` and spawns per entry | Process count, spawn rate, wall clock, fuel and byte budgets all bound the blast radius |
+| T5 | **Orphan processes** | the guest run is cancelled or times out while a child (and its own children) is still running | The whole child tree is terminated and no handle is left open (on Unix, for every process that **stayed in a child's group**; a descendant that `setsid`/`setpgid`s itself into its own group — daemonization — escapes the group kill, and v0 accepts that residual as a known boundary rather than claiming an invariant it cannot deliver) |
+| T6 | **Fork bomb** | a child spawns a child per directory entry found by the harness, or a harness loops on `walk` and spawns per entry | Process count, wall clock, fuel and byte budgets all bound the blast radius |
 | T7 | **ReDoS** | an AI writes `(a+)+b` to scan a log file | Linear-time NFA only; backtracking constructs are a typed refusal at parse time |
 
 ### Platform containment question
@@ -50,7 +50,7 @@ This ADR decides which containment mechanism is the contract, and therefore whic
 
 - **Correctness**: the containment mechanism must terminate *descendants*, not just the direct child. A harness whose `cargo test` spawns a test binary that spawns a worker is the representative case.
 - **Safety**: default-deny, explicit minimum authority, no ambient shell escape hatch, no hidden fallback (AGENTS.md §3).
-- **Cross-platform**: Windows x64 is the required platform; Linux x64 and macOS are claimed only with native runner evidence (M27 plan §5 gate 7).
+- **Cross-platform**: Windows x64 is the required platform; Linux x64 and macOS are claimed only with native runner evidence (M27 plan §4 Phase H5).
 - **Determinism**: identical inputs must produce identical diagnostics and exit records, so the containment layer must not depend on scheduling or host clock skew.
 - **Cost**: containment must be a single OS facility per platform, configured once per run, not a watchdog that walks a process table.
 - **Verifiability**: every refusal must be a typed, bounded diagnostic with a stable code, so that an AI can read the reason and repair its script.
@@ -87,7 +87,7 @@ There is no host call that accepts a command string. Subprocess execution takes 
 
 ### D2 — Executables are allowlisted by alias with an optional digest pin
 
-An executable is reachable only as `--allow-exec <alias>=<canonical-path>`, optionally pinned with `--exec-sha256 <alias> <hex-digest>`. The **alias allowlist** is checked at grant time — the runner validates the path (and that it is not a directory or reparse point) before the run begins. The **digest pin is re-hashed immediately before each spawn** (the frozen per-spawn policy): a tool replaced between grant and spawn fails closed at spawn as `pin-mismatch`, never as `io` and never as a silent spawn. PATH resolution is not performed (a harness must not be able to pick up whatever interpreter happens to be first on the machine — T4 and T6 both depend on this).
+An executable is reachable only as `--allow-exec <alias>=<canonical-path>`, optionally pinned with `--exec-sha256 <alias> <hex-digest>`. The **alias allowlist** is checked at grant time — the runner validates the path (and that it is not a directory or reparse point) before the run begins. The **digest pin is re-hashed immediately before each spawn** (the frozen per-spawn policy): a tool replaced between grant and spawn fails closed at spawn as `pin-mismatch`, never as `io` and never as a silent spawn. The pin is a best-effort integrity check against **non-concurrent** replacement, not a guarantee: the hash and the spawn are two separate OS operations, so a concurrent swap between them is not detected (and handle-based exec is not implemented in v0, so there is no atomic hash-and-exec). PATH resolution is not performed (a harness must not be able to pick up whatever interpreter happens to be first on the machine — T4 and T6 both depend on this).
 
 ### D3 — Arguments are literal bytes, not text to be parsed
 
@@ -103,7 +103,7 @@ The outer boundary is one Job Object per guest run on Windows and one process gr
 
 - a wall-clock timeout of one child terminates **exactly that child's subtree** and leaves the guest free to continue or to observe a typed `timeout`;
 - `child.kill` terminates that child's subtree without touching siblings;
-- cancellation of the guest run terminates the *entire* child tree (T5): on Windows by closing the run-level Job Object (nested jobs keep every child associated), and on Unix by iterating the **per-run child handle registry** and issuing `kill(-child-pgid)` for every live entry before closing the handles. **`kill(-run-pgid)` is not a mechanism on Unix**: POSIX process groups are flat, so a child moved into its own group has left the run group and the run-level group signal cannot reach it — killing the guest without the registry loop would orphan the tree. The registry is bounded by `--max-child-procs` and holds handles the runner itself created, so it is not the process-table scan Option B rejects;
+- cancellation of the guest run terminates the *entire* child tree (T5): on Windows by closing the run-level Job Object (nested jobs keep every child associated), and on Unix by iterating the **per-run child handle registry** and issuing `kill(-child-pgid)` for every live entry before closing the handles. **`kill(-run-pgid)` is not a mechanism on Unix**: POSIX process groups are flat, so a child moved into its own group has left the run group and the run-level group signal cannot reach it — killing the guest without the registry loop would orphan the tree. The registry is bounded by `--max-child-procs` and holds handles the runner itself created, so it is not the process-table scan Option B rejects. On Unix the registry reaches every process that **stayed in a child's group**; a descendant that `setsid`/`setpgid`s itself into its own group (daemonization) leaves that group and escapes the tree kill, and v0 accepts that residual as a known boundary rather than claiming an invariant it cannot deliver;
 - `--max-child-procs <N>` is enforced at spawn, and exceeding it is a typed refusal so a loop cannot silently fork-bomb (T6).
 
 Two outcomes stay distinct: a child timeout yields `exit-status { timed-out: true }` for that child; the run-level wall clock being exhausted (before or without a spawn) is a run-level `resource-limit`.
@@ -132,7 +132,7 @@ Positive:
 
 Negative / cost:
 
-- Two platform containment branches must be implemented and evidenced behind one seam. Windows evidence is required; Linux and macOS are explicitly not claimed until native runner evidence exists (M27 gate 7).
+- Two platform containment branches must be implemented and evidenced behind one seam. Windows evidence is required; Linux and macOS are explicitly not claimed until native runner evidence exists (M27 plan §4 Phase H5).
 - Digest-pinned aliases are unfriendly to hand-edits of a toolchain: a pin forces a deliberate re-grant. That is intentional.
 - No-follow-by-default `walk` changes behavior versus what most shell tools do, so harness scripts ported from `.ps1` may need an explicit `follow-symlinks: true`.
 
@@ -147,11 +147,11 @@ New risks:
 
 This ADR is a proposed design; no implementation claim is made by it. The evidence that will settle it (and that gate 3 of the M27 plan requires) is:
 
-1. Real subprocess orchestration against host binaries (`git`, `cargo`, and a fixture helper that spawns a grandchild), asserting **zero orphan processes** and no leaked handles on timeout and on cancellation. The required Windows x64 evidence exercises the nested Job Object path; the Unix claim at M27 gate 7 must satisfy the **same** assertion using the per-run child handle registry — a child in its own process group is still torn down on run cancellation (`kill(-child-pgid)` per live registry entry), which is exactly the flat-group case `kill(-run-pgid)` cannot deliver.
+1. Real subprocess orchestration against host binaries (`git`, `cargo`, and a fixture helper that spawns a grandchild), asserting **zero orphan processes** and no leaked handles on timeout and on cancellation. The required Windows x64 evidence exercises the nested Job Object path; the Unix claim at M27 plan §4 Phase H5 must satisfy the **same** assertion using the per-run child handle registry — a child in its own process group is still torn down on run cancellation (`kill(-child-pgid)` per live registry entry), which is exactly the flat-group case `kill(-run-pgid)` cannot deliver.
 2. A symlink-escape fixture inside a granted read root that resolves outside it, refusing with the typed escape code on Windows (reparse point) and, where claimed, on Unix (symlink).
 3. A **swap-race** fixture: a create-if-missing `open-write` whose parent passes the containment check, then a symlink/reparse point is planted at the final component before the open — asserting the open itself refuses with `escape` (no-follow final component / open-then-verify / reparse-safe create) and never writes outside the root. This is the check-to-use race that a static-symlink fixture (item 2) does not exercise.
 4. A hostile-argv corpus: `;`, `&&`, `|`, `$(...)`, backslash-quoted strings, a leading `-`, a newline, and a NUL — each asserted to be treated as literal bytes with no shell consulted.
-5. A fork-bomb corpus where a child spawns one child per `walk` entry, proving `--max-child-procs` refuses at `N + 1` and the run still terminates.
+5. A fork-bomb corpus in two shapes: (a) a guest loop that spawns a child per `walk` entry, proving `--max-child-procs` refuses at `N + 1` and the run still terminates; (b) a child-side fork bomb — one child spawning descendants of its own — proving the nested Job Object (Windows) / child process group (Unix) tears the tree down on the child's timeout, and that a child's own descendant count is bounded by OS containment, not by the guest-side counter.
 6. An env-leakage corpus asserting that an ungranted key is absent from the child's environment, absent from guest reads, and absent from every emitted observability byte after redaction.
 7. A ReDoS corpus asserting the backtracking constructs are refused at pattern-parse time and that a hostile `(a+)+b`-shaped pattern cannot be expressed in `regex-lite` at all.
 

@@ -99,12 +99,13 @@ interface fs-dir {
 
 Every path is resolved by the same rule as `fs_read`/`fs_write` today (`grants.rs:159-223`):
 
-1. Empty path or path longer than `MAX_FS_PATH_BYTES` (4 KiB, `limits.rs:15`) → typed refusal. The bound applies to the whole guest-supplied path string, before any component is touched.
-2. Split into components; any component that is not `Normal` (i.e. `..` is a refusal, `.` is tolerated and dropped, `RootDir`/`Prefix` are refusals) → typed refusal. **No parent components, no drive letters, no absolute paths.**
-3. **Separators**: the guest writes `/` as the only separator. The Host normalizes it to the native separator before the OS call, so `build/sub` and `build/sub/deep.log` work on every platform. A `\` *inside* a component is refused (it is a Windows separator and therefore an escape vector); `:` is refused likewise. Both refusals are the RFC-0029 discipline, not a new rule.
-4. The cleaned relative path is joined below a granted root; the candidate is canonicalized and must `starts_with(root)`.
-5. A symlink/reparse point that makes the canonical path land outside the granted root → typed refusal (ADR-0021 T1, D6). `walk` verifies this component by component.
-6. **Containment is enforced by the open itself, not only by a pre-check.** For a create-if-missing `open-write` (or any operation whose target does not exist at check time) the final component cannot be canonicalized — only the parent chain can — so the OS open MUST be **no-follow on the final component** (or open-then-verify, or a reparse-safe create): a link/reparse point planted at the final component after the parent check cannot redirect the write out of the root. A check-then-open window is a typed `escape` refusal, never a write (ADR-0021 T1). `mkdir-all` resolves its final component no-follow the same way.
+1. Empty path or path longer than `MAX_FS_PATH_BYTES` (4 KiB, `limits.rs:15`) → typed refusal. The bound applies to the whole guest-supplied path string, before any component is touched. An empty path is `invalid-input` and is **not** the root spelling.
+2. **The granted root spelling is `.`.** A path of exactly `.` addresses the granted root itself for `list-entries`, `stat`, `walk`, `open-read` and `open-write`: a bare `.` lists or walks the root's own children, `stat(".")` reports the root, and `open-read(".")` is `not-directory` because the root is a directory. So `.` survives normalization and never collapses to an empty path, which means the frozen positive case `list-entries(".", { max-entries: 100 })` resolves to the granted read root rather than being refused. `.` and `""` are therefore different inputs with different outcomes.
+3. Split the remaining components; any component that is not `Normal` (i.e. `..` is a refusal, `RootDir`/`Prefix` are refusals) → typed refusal; an interior `.` is tolerated and dropped (`build/sub/./deep.log` ≡ `build/sub/deep.log`). **No parent components, no drive letters, no absolute paths.**
+4. **Separators**: the guest writes `/` as the only separator. The Host normalizes it to the native separator before the OS call, so `build/sub` and `build/sub/deep.log` work on every platform. A `\` *inside* a component is refused (it is a Windows separator and therefore an escape vector); `:` is refused likewise. Both refusals are the RFC-0029 discipline, not a new rule.
+5. The cleaned relative path is joined below a granted root; the candidate is canonicalized and must `starts_with(root)`.
+6. A symlink/reparse point that makes the canonical path land outside the granted root → typed refusal (ADR-0021 T1, D6). `walk` verifies this component by component.
+7. **Containment is enforced by the open itself, not only by a pre-check.** For a create-if-missing `open-write` (or any operation whose target does not exist at check time) the final component cannot be canonicalized — only the parent chain can — so the OS open MUST be **no-follow on the final component** (or open-then-verify, or a reparse-safe create): a link/reparse point planted at the final component after the parent check cannot redirect the write out of the root. A check-then-open window is a typed `escape` refusal, never a write (ADR-0021 T1). `mkdir-all` resolves its final component no-follow the same way.
 
 `list-entries`/`stat`/`walk` use the **read** roots; `mkdir-all`/`remove-file`/`rename`/`open-write` use the **write** roots. `rename` resolves its paths against the **first** granted write root (`resolve_write` uses `roots.first()`, `grants.rs:208`) — the same rule `fs-write` uses today; multi-root addressing is not a new behavior. An empty grant list means the capability is not granted and the call fails closed with the existing `not granted` class. `fs-read.read`/`exists` and `fs-write.write` keep their exact current semantics, including the `resource-limit: file exceeds 8 MiB` / `content exceeds 8 MiB` refusals (`fs_host.rs:25-26,43-44`).
 
@@ -114,8 +115,8 @@ Every path is resolved by the same rule as `fs_read`/`fs_write` today (`grants.r
 |---|---|---|---|
 | Path length | 4 KiB | `MAX_FS_PATH_BYTES`, `limits.rs:15` | `resource-limit` (or `invalid-input` for empty) |
 | Buffered read/write payload | 8 MiB | `MAX_FS_FILE_BYTES == MAX_CHANNEL_BYTES`, `limits.rs:9,16` | `resource-limit` (buffered profile unchanged) |
-| `list-entries`/`walk` entries | `options.max-entries` | guest-specified; the host also caps the entry count absolutely so a walk cannot grow without bound | `resource-limit`, never a truncation |
-| `walk` depth | `options.max-depth` | guest-specified | `resource-limit` (walk stops at the bound) |
+| `list-entries`/`walk` entries | `min(options.max-entries, MAX_FS_DIR_ENTRIES)` | guest-specified, absolutely capped at `MAX_FS_DIR_ENTRIES` = 4096 (`runner/sico-runner/src/limits.rs`) so a walk cannot grow without bound | `resource-limit`, never a truncation |
+| `walk` depth | `options.max-depth` | guest-specified | **none** — a directory at `max-depth` is listed but not descended; the walk succeeds (a normal stop, not a refusal) |
 | `walk` relative-path length | 4 KiB | `MAX_FS_PATH_BYTES` | `resource-limit` |
 | Streaming read chunk | ≤ 64 KiB per call | M9 `streams`, `world.wit:58-61` | Host clamps; never a refusal |
 | Streaming write chunk | ≤ 1 MiB per call | M9 `streams`, `world.wit:64-68` | Host clamps; backpressure blocks |
@@ -124,14 +125,14 @@ Nothing is allocated before its bound is checked (ADR-0021 D8), so `limit + 1` i
 
 ### Determinism
 
-- `list-entries` returns entries ordered by the (byte-wise, UTF-8) `name`; `walk` returns entries ordered lexicographically by `relative-path` so the same tree yields the same result on every run and on every platform.
+- `list-entries` returns entries ordered by the (byte-wise, UTF-8) `name`; `walk` returns entries ordered lexicographically by `relative-path` so the same tree yields the same result on every run and on every platform. A directory entry whose host name is not representable as UTF-8 (possible on Unix; unpaired surrogates on Windows) is a typed `io` refusal for the whole call — never a lossy replacement character, never a partial listing — so the listing is deterministic across hosts.
 - A `walk` never re-reads the directory while it iterates: the entry snapshot is taken once per directory level, then sorted. This keeps a concurrent mutation from producing a non-reproducible ordering (the result may still be a typed `io` error if a directory disappears, never a partial or shuffled listing).
 - `file-info.size` is the plain file length in bytes; `stat` on a directory returns `size: 0` (a directory's size is filesystem-dependent and deliberately not surfaced). No mtime, atime, ctime, uid/gid or permissions are exposed in v0 — those are non-deterministic across hosts and have no v0 consumer.
 
 ### `walk` bounds
 
-- `max-entries`: the total number of entries returned across the whole walk. At `max-entries + 1`, the walk stops and returns a typed `resource-limit` refusal — it never truncates silently (ADR-0021 D8, repository limit discipline).
-- `max-depth`: number of directory levels below the walk root. Level 0 is the root's direct children; a directory at `max-depth` is listed but not descended.
+- `max-entries`: the total number of entries returned across the whole walk. At `max-entries + 1`, the walk stops and returns a typed `resource-limit` refusal — it never truncates silently (ADR-0021 D8, repository limit discipline). The host also caps the total absolutely at `MAX_FS_DIR_ENTRIES` (4096, `limits.rs`), so a guest cannot request an unbounded walk.
+- `max-depth`: number of directory levels below the walk root. Level 0 is the root's direct children; a directory at `max-depth` is listed but **not** descended, and the walk succeeds — this is a normal stop, not a refusal (a deeper tree does not change the outcome).
 - `follow-symlinks: false` (default): a symlink is reported as `kind: symlink`, but is never followed and never yields a `walk-entry` for its target. With `follow-symlinks: true`, each symlink target is resolved component by component; the walk **fails closed** on the first entry that escapes the granted root or is unreadable, returning a typed `dir-error` — never a silent skip and never a partial listing.
 - Path length: every produced `relative-path` is ≤ `MAX_FS_PATH_BYTES`; a path that would exceed it is a typed refusal.
 
@@ -193,14 +194,15 @@ Negative / refusal matrix (each is a typed, stable code — this is the frozen c
 | Link/reparse planted at the final component after the parent check (`open-write`) | create-if-missing final-component swap | `escape` |
 | Non-UTF-8 path byte sequence | invalid input | `invalid-input` |
 | Empty path | empty string | `invalid-input` |
+| `.` (granted-root spelling) | the root itself | no error — `list-entries`/`stat`/`walk` address the root; `open-read(".")` is `not-directory` |
 | `list-entries` on a file, or `stat` on a missing path | wrong kind / missing | `not-directory` / `not-found` |
 | `mkdir-all` where a file exists | kind conflict | `exists` |
 | `remove-file` on a directory (empty or not) | v0 forbids dir deletion | `not-directory` |
 | `rename` to an existing path | target exists | `exists` |
-| `rename` across write roots | cross-root move | `escape` |
 | `walk` with `max-entries = N` on an `N + 1` entry tree | entry bound | `resource-limit` |
-| `walk` with `max-depth = D` and a deeper tree | depth bound | `resource-limit` (the walk stops at the bound, no descent) |
+| `walk` deeper than `max-depth` | normal stop | no error — the directory at `max-depth` is listed and not descended |
 | Path longer than 4 KiB | path bound | `resource-limit` |
+| Directory entry whose name is not representable as UTF-8 (Unix; unpaired surrogates on Windows) | `dir-entry.name: string` cannot represent it | `io` (whole call refused; never a replacement char) |
 | Cancellation during a blocked `read` | M10/M11 token | `cancelled` |
 | Directory disappears mid-walk | race | `io` |
 
@@ -214,7 +216,7 @@ No AST or IR change. The interface is a host capability consumed through the exi
 
 - New WIT identity: the `fs-dir` interface in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/fs-dir@1.2.0`. This matches the repository's accepted convention — `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-819`), and the existing `sico:script/ui@1.0.0` is the same shape (`lib.rs:91`). The plan's `fs-dir@1` is shorthand for `sico:script/fs-dir@1.2.0`; a bare `fs-dir@1` would never match `capabilities_for_imports` and is **not** a valid import string. WIT has no per-interface version, so the package version is the version carrier.
 - Capability mapping (frozen): `sico:script/fs-dir@1.2.0` → `storage.dir`, added to `capabilities_for_imports` (`lib.rs:778-819`) and admitted by `is_supported_capability` (`lib.rs:823-837`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
-- **Full five-string arm set**: the world's import closure is `{fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0, process@1.2.0, env@1.2.0, types@0.1.0}`. `fs-read`/`fs-write` already have `sico:script/fs-read@`/`fs-write@` prefix arms (`storage.read`/`storage.write`) and `types@0.1.0` is a types-only `continue` arm, so the implementation STEP adds **five** arms, one per remaining string: `streams@0.1.0` → `script.stdio` (existing, `lib.rs:89`), `http@0.2.0` → `network.connect` (existing), `fs-dir@1.2.0` → `storage.dir`, `process@1.2.0` → `process.spawn`, `env@1.2.0` → `env.read`. Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build, `:743` v1 verify) refuse an unmapped string, and `fs-dir`'s `use sico:script/streams@0.1.0.{input-stream, output-stream}` pulls the streams instance into every component that consumes it, so the streams arm is needed even for an fs-dir-only harness. The frozen mapping is stated once in the `wit/script-profile-v1/world.wit` header.
+- **Full five-string arm set**: the world's import closure is `{fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0, process@1.2.0, env@1.2.0, types@0.1.0}`. `fs-read`/`fs-write` already have `sico:script/fs-read@`/`fs-write@` prefix arms (`storage.read`/`storage.write`) and `types@0.1.0` is a types-only `continue` arm, so the implementation STEP adds **five** arms, one per remaining string: `streams@0.1.0` → `script.stdio` (capability NAME exists, `lib.rs:89`; the `streams@0.1.0` string has NO arm today), `http@0.2.0` → `network.connect` (capability NAME exists; only `http@0.1.0` is mapped, `lib.rs:794`; the `http@0.2.0` string has NO arm today), `fs-dir@1.2.0` → `storage.dir`, `process@1.2.0` → `process.spawn`, `env@1.2.0` → `env.read`. All five are **new** arms — none of the five strings is mapped by `capabilities_for_imports` today, so an implementer who adds only the three new interfaces still leaves the world refusing as `UnknownCapability` at both gates. Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build, `:743` v1 verify) refuse an unmapped string, and `fs-dir`'s `use sico:script/streams@0.1.0.{input-stream, output-stream}` pulls the streams instance into every component that consumes it, so the streams arm is needed even for an fs-dir-only harness. The frozen mapping is stated once in the `wit/script-profile-v1/world.wit` header.
 - The buffered `fs-read`/`fs-write` and the `streams` resources remain at `@0.1.0` identities; `fs-dir` imports the `@0.1.0` `streams` resource types rather than redefining them, so a `streams` value flows unchanged between `fs-dir.open-read` and `streams.pump`.
 - The adapter (ADR-0009) links the host functions; every host call re-checks the grants and fails closed with a typed message, exactly as `fs_host.rs` does for `fs-read`/`fs-write` today.
 
@@ -251,8 +253,8 @@ The interface is evaluated by whether an AI can repair a harness script from a t
 ## Validation and acceptance criteria
 
 1. `list-entries`/`stat`/`mkdir-all`/`remove-file`/`rename`/`walk` all pass against the real `sico-runner` on a fixture tree below a granted read/write root (positive corpus).
-2. The hostile corpus in §Positive and negative cases passes with the exact typed codes, on Windows x64 (required) — and Linux x64 only with native runner evidence (M27 gate 7).
-3. The `limit + 1` corpus (41-entry walk at `max-entries: 40`, depth `D + 1`) refuses with `resource-limit` and never truncates.
+2. The hostile corpus in §Positive and negative cases passes with the exact typed codes, on Windows x64 (required) — and Linux x64 only with native runner evidence (M27 plan §4 Phase H5).
+3. The `limit + 1` corpus (41-entry walk at `max-entries: 40`) refuses with `resource-limit` and never truncates; a walk deeper than `max-depth` succeeds by listing the directory at `max-depth` and stopping.
 4. The symlink-escape corpus (Windows reparse point; Unix symlink where claimed) refuses with `escape`.
 5. The streaming corpus moves a > 8 MiB file under bounded RSS with `streams.pump` and produces no `resource-limit`.
 6. Determinism: two runs over the same fixture tree produce byte-identical listings and walks.
