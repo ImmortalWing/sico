@@ -46,23 +46,32 @@ pub(crate) fn link_fs(linker: &mut Linker<RunState>, fs: &FsGrants) -> Result<()
     fs_write.func_wrap(
         "write",
         move |_store, (path, content): (String, Vec<u8>)| -> FsWriteOutcome {
-            let outcome = (|| {
-                if content.len() > MAX_FS_FILE_BYTES {
-                    return Err("resource-limit: content exceeds 8 MiB".to_owned());
-                }
-                let resolved = resolve_write(&write_roots, &path)?;
-                // No-follow write: the final segment is opened without
-                // following a symlink/reparse point (ADR-0021 D6), so a T1
-                // payload can no longer redirect the write out of the root.
-                let truncate = std::fs::symlink_metadata(&resolved).is_ok();
-                let mut file = crate::grants::open_nofollow_file(&resolved, truncate)
-                    .map_err(|error| format!("io: {error}"))?;
-                file.write_all(&content).map_err(|error| format!("io: {error}"))
-            })();
+            let outcome = buffered_fs_write(&write_roots, &path, &content);
             Ok((outcome,))
         },
     )?;
     Ok(())
+}
+
+/// The buffered `sico:script/fs-write@0.1.0` `write` body, extracted from the
+/// `link_fs` closure so the no-follow fix is directly testable against the
+/// real path. `resolve_write` refuses a symlink/reparse point in ANY segment
+/// (including the final one), and `open_nofollow_file` opens the final segment
+/// without following a reparse point (ADR-0021 D6) — so a T1 payload can no
+/// longer redirect the write out of the granted root.
+pub(crate) fn buffered_fs_write(
+    write_roots: &[PathBuf],
+    path: &str,
+    content: &[u8],
+) -> Result<(), String> {
+    if content.len() > MAX_FS_FILE_BYTES {
+        return Err("resource-limit: content exceeds 8 MiB".to_owned());
+    }
+    let resolved = resolve_write(write_roots, path)?;
+    let truncate = std::fs::symlink_metadata(&resolved).is_ok();
+    let mut file = crate::grants::open_nofollow_file(&resolved, truncate)
+        .map_err(|error| format!("io: {error}"))?;
+    file.write_all(content).map_err(|error| format!("io: {error}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +292,17 @@ pub(crate) fn walk(fs: &FsGrants, root_path: &str, options: WalkOptions) -> Resu
         return Err(DirError::NotDirectory);
     }
     let effective = effective_entries(options.max_entries);
+    // RFC-0060 walk bounds: containment is against the GRANTED root the walk
+    // operates under, not the walk sub-root. A symlink to a sibling directory
+    // inside the same granted root is traversable; one that leaves the granted
+    // root fails closed. `resolve_read_dir` only returns a path under a
+    // granted read root, so the root below is always found.
+    let granted_root = fs
+        .read_roots
+        .iter()
+        .find(|root| resolved_root.starts_with(root))
+        .cloned();
+    let containment_root = granted_root.as_deref().unwrap_or(&resolved_root);
     let mut result: Vec<WalkEntry> = Vec::new();
     // (absolute directory, "/"-separated relative prefix, depth)
     let mut stack: Vec<(PathBuf, String, u64)> = vec![(resolved_root.clone(), String::new(), 0)];
@@ -311,7 +331,7 @@ pub(crate) fn walk(fs: &FsGrants, root_path: &str, options: WalkOptions) -> Resu
             let (kind, size, descend) = if meta.file_type().is_symlink() {
                 if options.follow_symlinks {
                     let target = entry_abs.canonicalize().map_err(|_| DirError::Io)?;
-                    if !target.starts_with(&resolved_root) {
+                    if !target.starts_with(containment_root) {
                         return Err(DirError::Escape); // fail closed
                     }
                     let target_meta = std::fs::metadata(&target).map_err(|_| DirError::Io)?;
@@ -753,4 +773,121 @@ pub(crate) fn link_fs_dir(
         },
     )?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// The buffered `fs-write` no-follow fix (the path the archived T1 finding
+// sat on) is pinned here against the REAL resolution + open, not a recreated
+// implementation: `buffered_fs_write` is the exact body the `link_fs`
+// `[method]fs-write.write` closure delegates to.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod buffered_write_tests {
+    use super::*;
+    use crate::grants::FsGrants;
+    use std::path::{Path, PathBuf};
+
+    /// One isolated fixture: a canonicalized grant root plus a sibling
+    /// `outside` directory for escape targets.
+    struct TestFixture {
+        base: PathBuf,
+        root: PathBuf,
+        outside: PathBuf,
+    }
+
+    impl TestFixture {
+        fn new(tag: &str) -> Self {
+            let base = std::env::temp_dir().join(format!(
+                "sico-m27-fsdir-buf-{tag}-{}",
+                std::process::id()
+            ));
+            let root = base.join("root");
+            let outside = base.join("outside");
+            let _ = std::fs::remove_dir_all(&base);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::create_dir_all(&outside).unwrap();
+            Self { base, root, outside }
+        }
+
+        fn grants(&self) -> FsGrants {
+            FsGrants {
+                read_roots: vec![self.root.canonicalize().unwrap()],
+                write_roots: vec![self.root.canonicalize().unwrap()],
+            }
+        }
+    }
+
+    impl Drop for TestFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    #[cfg(windows)]
+    fn make_junction(target: &Path, link: &Path) -> bool {
+        std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    }
+
+    #[cfg(windows)]
+    fn make_file_symlink(target: &Path, link: &Path) -> bool {
+        std::os::windows::fs::symlink_file(target, link).is_ok()
+    }
+
+    #[cfg(not(windows))]
+    fn make_junction(target: &Path, link: &Path) -> bool {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+
+    #[cfg(not(windows))]
+    fn make_file_symlink(target: &Path, link: &Path) -> bool {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+
+    /// The buffered `fs-write.write` path refuses a final-segment reparse
+    /// point with the typed `escape` string and never writes outside the
+    /// granted root — the archived T1 finding, pinned on the real path.
+    #[test]
+    fn buffered_fs_write_refuses_final_segment_reparse_point() {
+        let fixture = TestFixture::new("final");
+        let grants = fixture.grants();
+        std::fs::write(fixture.outside.join("target.txt"), b"original").unwrap();
+
+        // A file symlink at the final segment (needs
+        // `SeCreateSymbolicLinkPrivilege`), otherwise a directory junction —
+        // both are reparse points the no-follow write must refuse.
+        let link = fixture.root.join("leak");
+        let created = if make_file_symlink(&fixture.outside.join("target.txt"), &link) {
+            true
+        } else {
+            make_junction(&fixture.outside, &link)
+        };
+        assert!(created, "could not plant a reparse point on this host");
+
+        let error = buffered_fs_write(&grants.write_roots, "leak", b"pwned").unwrap_err();
+        assert!(
+            error.contains("escape"),
+            "the buffered write must refuse with the typed escape code, got: {error}"
+        );
+        assert_eq!(
+            std::fs::read(fixture.outside.join("target.txt")).unwrap(),
+            b"original",
+            "the buffered write must not have followed the reparse point"
+        );
+        assert!(!fixture.outside.join("leak").exists());
+
+        // The happy path still writes through the same real path.
+        buffered_fs_write(&grants.write_roots, "ok.txt", b"fine")
+            .expect("a normal buffered write succeeds");
+        assert_eq!(
+            std::fs::read(fixture.root.join("ok.txt")).unwrap(),
+            b"fine"
+        );
+    }
 }
