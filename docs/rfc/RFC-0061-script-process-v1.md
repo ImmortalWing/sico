@@ -60,7 +60,7 @@ An empty allowlist means the capability is not granted and every call fails clos
 
 ### Interface shape
 
-The `process` interface is additive in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/process@1.2.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `process@1` shorthand is shorthand for `sico:script/process@1.2.0` and a bare `process@1` is **not** a valid import string; WIT carries no per-interface version, so the package version is the version carrier (same convention as RFC-0060 `fs-dir`). The capability name is frozen as **`process.spawn`** (ADR-0021; `crates/sico-package/src/lib.rs:778-816` + `:820-834`). The implementation STEP must add the `process.spawn` arm to `capabilities_for_imports` and `is_supported_capability`; until then the import is refused as `UnknownCapability` (default-deny, RFC-0017).
+The `process` interface is additive in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/process@1.2.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-819`), so the plan's `process@1` shorthand is shorthand for `sico:script/process@1.2.0` and a bare `process@1` is **not** a valid import string; WIT carries no per-interface version, so the package version is the version carrier (same convention as RFC-0060 `fs-dir`). The capability name is frozen as **`process.spawn`** (ADR-0021; `crates/sico-package/src/lib.rs:778-819` + `:823-837`). The implementation STEP must add the `process.spawn` arm to `capabilities_for_imports` and `is_supported_capability`, as one of the **full five-string arm set** the world's import closure requires (enumerated in §Component/WIT mapping); until then the import is refused as `UnknownCapability` (default-deny, RFC-0017).
 
 ```wit
 interface process {
@@ -80,7 +80,7 @@ interface process {
     cwd: string,
     env: list<string>,
     timeout-ms: u64,
-    stdin: list<u8>,
+    stdin: list<u8>,   // bounded by MAX_CHILD_CAPTURE_BYTES (1 MiB), checked before allocation
   }
 
   record exit-status {
@@ -92,10 +92,11 @@ interface process {
   }
 
   enum process-error {
-    denied,           // alias ungranted, cwd/env/argv violates a grant, cwd root absent
+    denied,           // alias ungranted OR not a valid alias (identity is a lookup),
+                      // cwd/env/argv violates a grant, cwd root absent
     not-found,        // allowlisted path no longer resolves
     pin-mismatch,     // --exec-sha256 present and the on-disk digest differs
-    invalid-input,    // empty argv, NUL byte, non-UTF-8, alias not a valid alias
+    invalid-input,    // empty argv, NUL byte, non-UTF-8
     escape,           // cwd leaves the granted root
     resource-limit,   // argv count/bytes, capture bytes, child count, wall clock
     cancelled,        // the run cancellation token fired
@@ -134,7 +135,7 @@ interface process {
 
 ### Executable identity (ADR-0021 D2)
 
-1. The guest supplies an **alias**, never a path. `alias` must be non-empty, contain no path separator or NUL, and be ≤ `MAX_PROCESS_ALIAS_BYTES` (64 bytes).
+1. The guest supplies an **alias**, never a path. `alias` must be non-empty, contain no path separator or NUL, and be ≤ `MAX_PROCESS_ALIAS_BYTES` (64 bytes). A violation is `denied` (never `invalid-input`): an alias identity is a **grant lookup**, not a path, so a path-shaped alias is a capability/grant mismatch — the same code the gate-3 matrix assigns to `"C:\bin\git.exe"` (identity is not a path).
 2. The Host maps alias → canonical path at grant time. A missing alias is `denied` at spawn; the guest cannot probe the filesystem by trying paths.
 3. If `--exec-sha256` pins the alias, the Host re-hashes the on-disk file **immediately before spawn** and a mismatch is `pin-mismatch`, never `io` and never a silent spawn (ADR-0021 §Consequences). A replaced-in-place tool therefore fails closed with a diagnostic that names the pin, not a filesystem error.
 4. PATH is never consulted. The on-disk binary at the pinned path is the only reachable executable.
@@ -143,7 +144,7 @@ interface process {
 
 - `argv` slots are literal. The Host never re-tokenizes, never quotes or unquotes, and never applies a shell grammar. `;`, `&&`, `|`, backticks, `$()`, backslashes and embedded newlines are all **data**.
 - A leading `-` is not treated specially by the Host: whether the *tool* parses it as an option is the tool's business, and the contract records that in the child's exit status rather than trying to police it (ADR-0021 D3).
-- Refusals, checked **before** any process is created (ADR-0021 D8): empty `argv`, any NUL byte, or an alias that is not a valid alias → `invalid-input`; an argv count above `MAX_PROCESS_ARGV_SLOTS` (1024, matching `MAX_ARGUMENTS`, `limits.rs:6`), a slot over `MAX_PROCESS_ARGV_BYTES` (64 KiB, matching `MAX_ARGUMENT_BYTES`, `limits.rs:7`), or total argv over `MAX_PROCESS_ARGV_TOTAL_BYTES` (1 MiB, matching `MAX_TOTAL_ARGUMENT_BYTES`, `limits.rs:8`) → `resource-limit` (never a silent truncation).
+- Refusals, checked **before** any process is created (ADR-0021 D8): empty `argv` or any NUL byte → `invalid-input`; an argv count above `MAX_PROCESS_ARGV_SLOTS` (1024, matching `MAX_ARGUMENTS`, `limits.rs:6`), a slot over `MAX_PROCESS_ARGV_BYTES` (64 KiB, matching `MAX_ARGUMENT_BYTES`, `limits.rs:7`), or total argv over `MAX_PROCESS_ARGV_TOTAL_BYTES` (1 MiB, matching `MAX_TOTAL_ARGUMENT_BYTES`, `limits.rs:8`) → `resource-limit` (never a silent truncation). An alias that is not a valid alias (empty, contains a separator or NUL, over 64 bytes) is `denied`, not `invalid-input` (see §Executable identity).
 
 ### Scoped cwd
 
@@ -168,6 +169,7 @@ interface process {
 ### Exit-status record
 
 - `exit-status.code` is the child's own OS exit status, surfaced verbatim as `s64`. It is **not** remapped onto the guest Script exit-code space: valid Script v0 guest exits are 0..=119 and host/tool outcomes 120..=127 (`wit/script-profile-v0/world.wit:20-21`). A harness that wants a non-zero guest exit must decide that itself from the record; conflating the two would let a tool's exit code silently become a harness failure class.
+- **Signal encoding (M27 gate 7 / Unix)**. A Unix child killed by a signal has no exit status. `code` then carries the signal number (`WTERMSIG`, 1..=64) and `timed-out` is `false`; `timed-out: true` is reserved for the per-child wall bound firing, when `code` is meaningless. This encoding is frozen so the gate-7 Unix claim is not vacuous; on the required Windows floor a signal-killed child does not occur, so the field is unobservable there.
 - `wall-ms` comes from the run's monotonic clock (RFC-0062 `clock` contract), so it is comparable and deterministic in ordering, and is never derived from host wall text or a locale-formatted timestamp.
 - A child killed for timeout reaps with `timed-out: true` and the code it reaped with; the *run* additionally records a cancellation/timeout outcome through the existing `RunOutcome` taxonomy (`lib.rs:77-104`), so a timeout is never silently swallowed.
 
@@ -175,8 +177,8 @@ interface process {
 
 Containment is **per child**, nested inside a per-run outer boundary (ADR-0021 §Decision D5 / Option A):
 
-- Outer boundary (per run): one Job Object per guest run on Windows (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, breakaway disabled) and one process group per guest run on Unix. The run-level wall clock is the outer teardown: run cancellation (any `CancellationSource::{Timer, Signal, Client, Debugger, Host}`, `lib.rs:735-741`) terminates the **entire** child tree and closes the run-level handle; an outstanding `wait` returns `cancelled`.
-- Inner boundary (per child): every spawned child gets its **own** Job Object (Windows **nested** jobs, Windows 8+) and its **own** process group (Unix `setpgid`). A per-child wall-clock timeout (`timeout-ms`, 0 = the `--child-timeout-ms` default, checked **before** spawn against the run's remaining wall clock) and `child.kill` terminate **exactly that child's subtree**; siblings and the guest keep running. The `--max-child-procs` count is enforced at spawn, and `N + 1` is a typed `resource-limit` — a loop cannot fork-bomb (ADR-0021 T6). No child is ever left detached: the per-child job/group kills descendants, with the run-level boundary as the backstop.
+- Outer boundary (per run): one Job Object per guest run on Windows (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, breakaway disabled) and one process group per guest run on Unix (`setpgid(0, 0)` at run start). On Windows the Job Object **is** the run teardown primitive: nested jobs keep every child associated with it, so closing the run job handle terminates the **entire** child tree. **On Unix the run process group is NOT the teardown primitive.** POSIX process groups are flat — a process belongs to exactly one group, so once a child is moved into its own group it is no longer a member of the run group and `kill(-run-pgid)` cannot reach it or its grandchildren; relying on it would orphan the tree when the guest is killed (ADR-0021 T5). The Unix teardown primitive is the **per-run child handle registry** instead: a bounded, deterministically-closed map of live `child` handles for the run (one per spawned child, at most `--max-child-procs` entries). Run cancellation (any `CancellationSource::{Timer, Signal, Client, Debugger, Host}`, `lib.rs:735-741`) iterates that registry and issues `kill(-child-pgid)` for **every live entry** before closing the handles, which terminates the **entire** child tree; an outstanding `wait` returns `cancelled`. This is a registry of **owned handles the runner itself created**, not the process-table scan Option B rejects, and it is already implied by Option A — `--max-child-procs` bounds the registry, so it is bounded before allocation (ADR-0021 D8).
+- Inner boundary (per child): every spawned child gets its **own** Job Object (Windows **nested** jobs, Windows 8+) and its **own** process group (Unix `setpgid`). A per-child wall-clock timeout (`timeout-ms`, 0 = the `--child-timeout-ms` default, checked **before** spawn against the run's remaining wall clock) and `child.kill` terminate **exactly that child's subtree** — the nested job handle on Windows, `kill(-child-pgid)` on Unix — and siblings and the guest keep running. The `--max-child-procs` count is enforced at spawn, and `N + 1` is a typed `resource-limit` — a loop cannot fork-bomb (ADR-0021 T6). No child is ever left detached: on Windows the nested job carries its descendants, and on Unix the registry holds one `kill(-child-pgid)` per live child until it is reaped or torn down. **`kill(-run-pgid)` is never relied on to reach children on Unix** — it cannot, and the registry is what closes that gap.
 - Fail closed: if the platform cannot create a nested job, the runner MUST refuse to enable the process capability **at startup** with a typed error — never silently degrade to run-level teardown. This is a startup precondition, **not** a new per-spawn error variant. The Windows floor is **Windows 8+** (nested Job Objects); below it the capability is unavailable, so no Windows 7-era behaviour is ever claimed.
 - Two outcomes stay distinct: a child that exceeds its per-child `timeout-ms` reaps with `exit-status { timed-out: true }` and only its subtree is torn down; the run-level wall clock being exhausted (before or without a spawn) is a run-level `resource-limit`, surfaced through the `RunOutcome` taxonomy (`lib.rs:77-104`), so a timeout is never silently swallowed.
 - Cancellation-tree wiring reuses the existing M10/M11 primitives verbatim: the child lifecycle does not introduce a second cancellation channel; it only adds a teardown callback to the same token.
@@ -239,7 +241,8 @@ No AST or IR change. The interface is a host capability consumed through the exi
 ## Component/WIT mapping
 
 - New WIT identity: the `process` interface in `sico:script@1.2.0`, exact import string `sico:script/process@1.2.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
-- Capability mapping (frozen): `sico:script/process@1.2.0` → `process.spawn`, added to `capabilities_for_imports` (`lib.rs:778-816`) and admitted by `is_supported_capability` (`lib.rs:820-834`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
+- Capability mapping (frozen): `sico:script/process@1.2.0` → `process.spawn`, added to `capabilities_for_imports` (`lib.rs:778-819`) and admitted by `is_supported_capability` (`lib.rs:823-837`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
+- **Full five-string arm set**: the world's import closure is `{fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0, process@1.2.0, env@1.2.0, types@0.1.0}`. `fs-read`/`fs-write` already have `sico:script/fs-read@`/`fs-write@` prefix arms (`storage.read`/`storage.write`) and `types@0.1.0` is a types-only `continue` arm, so the implementation STEP adds **five** arms, one per remaining string: `streams@0.1.0` → `script.stdio` (existing, `lib.rs:89`), `http@0.2.0` → `network.connect` (existing), `fs-dir@1.2.0` → `storage.dir`, `process@1.2.0` → `process.spawn`, `env@1.2.0` → `env.read`. Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build, `:743` v1 verify) refuse an unmapped string, and `fs-dir`'s `use sico:script/streams@0.1.0.{input-stream, output-stream}` pulls the streams instance into every component that consumes it, so the streams arm is needed even for an fs-dir-only harness. The frozen mapping is stated once in the `wit/script-profile-v1/world.wit` header.
 - The `spawn`/`child` streaming form re-uses the `@0.1.0` `input-stream`/`output-stream` resources by `use`, so a stream value flows unchanged between `streams.pump`, `fs-dir.open-read` (RFC-0060) and `process.spawn` without a redefinition.
 - The adapter (ADR-0009) links the host functions; every host call re-checks the grants and fails closed with a typed message, exactly as `fs_host.rs` does for `fs-read`/`fs-write` today.
 - The Windows Job Object and Unix process-group work lives behind one seam in `runner/sico-runner` (or a dedicated host provider crate), with platform `unsafe` confined there — the same pattern as ADR-0013/ADR-0018 for native automation and rendering.
