@@ -3,13 +3,13 @@
 > - **治理边界**（owner 2026-11-19）：里程碑（M/STEP 共享序列）只记录语言核心；外部应用项目（GUI 格式转换器、PDF 工具等）归外部仓库（如 `../Sico Prism`）或独立 `PRJ-xxxx`，不占 M/STEP。M25 发布门只依赖语言核心（M23 + M24 原生 UI 机制）。
 > - **历史归档**：完整历史状态日志、决策台账、早期原型与 `docs/steps/` 已归档于 Git 分支 `dev0.0.2`。本文件只维护**当前主干状态**；架构主线与踩坑经验见 [`docs/ARCHITECTURE-AND-PITFALLS.md`](./ARCHITECTURE-AND-PITFALLS.md)。
 
-## 当前总览（2026-12-14）
+## 当前总览（2026-12-15）
 
 | 里程碑 / 轨道 | 状态 | 摘要与真实残余 |
 |---|---|---|
 | **M0–M16、M21、M23** | **GO** | 语言基线、Script/并发/HTTP 宿主、DX/stdlib、语言 v1 第三批（STEP-0500）均已达成。 |
 | **M17–M20** | **外部化 / NO-GO** | M17/M18 剩余项挂在外部应用轨；macOS/Android 平台广度不在本阶段发布范围（owner 2026-11-29 裁决）。 |
-| **M22（编译器自举）** | **NO-GO（已止损，Route-B）** | 依 owner 裁决 O1–O6（STEP-0706）转 stop-loss + Route-B，不再阻塞 v1.0 发布；`selfhost/` 账本当前为 546 站 / 136 组，`selfhost_local_bounds` 已修至 busiest=248（STEP-0711），`codegen.sico` 整文件仍停在类型化拒绝前沿（STEP-0712）。 |
+| **M22（编译器自举）** | **NO-GO（已止损，Route-B）** | 依 owner 裁决 O1–O6（STEP-0706）转 stop-loss + Route-B，不再阻塞 v1.0 发布；`selfhost/` 账本当前为 546 站 / 136 组（`epoch=sico-m22-match-harness-v1`），前沿为 STEP-0719（合并 `5087654`）定位的 `codegen.sico` 整文件类型化拒绝 `ERR:E-SH-IR-EXPRESSION`（`cg_b_string`，`selfhost/codegen.sico:10612-10635`，`cg_b_not(host_call)` if 条件），W5-18a/b 在飞；**工具链修正（2026-12-15）**：本机 MSVC 可用（VS 18 Community / MSVC 14.52.37025 / `rustc 1.100.0-x86_64-pc-windows-msvc`），GNU `1.100.0-x86_64-pc-windows-gnu` 不可构建 runner 套件，STEP-0719「无 C 编译器 / BLOCKED-EXTERNAL」声明已作废；主线在永久 stop-loss 下**恢复主动推进**（(2) 紧凑 IR 传输 → (3) W5 最小自编译 → (4) R5 自举闭环 → (5) R6 出口审计），**门值未变**（门 1/5 GO、门 2 PARTIAL、门 3/6/7 NO-GO、门 4 不沿用 GO），overall 仍 NO-GO。 |
 | **M24（原生 UI 机制）** | **进行中（门 5 NO-GO）** | 渲染器令牌集已切换为 `prism-v1`（STEP-0716 / ADR-0020）；`image_preview` 已实现等比缩放与 6px 圆角裁剪（STEP-0717）；`script.ui` → `sico-runner --grant-ui` 双击链路已接线（STEP-0713）；GUI 转换器已迁至同级仓库 `../Sico Prism/apps/converter/`（STEP-0718）。**残余**：组件主/次按钮显式角色、键盘焦点/禁用状态、下拉框文本渲染与 `select` 事件、真双击桌面证据（四项已按 2026-12-14 重定交棒 **M28 U1/U2**）；证据主机由 CI `windows-2025` 迁回本机待 owner 追认（归 **M24/owner**，M28 不吸收）。**2026-12-15 方向闭合**：门 5 四项 UI 残余已交棒 M28 U1/U2，证据主机追认仍属 M24/owner，M24 仍 NO-GO。 |
 | **M25（v1.0 发布门）** | **NO-GO** | 可复现双次 clean 构建已绿（`SOURCE_DATE_EPOCH=1700000000`，STEP-0707）；`SEMANTICS.md` 52 条确认规则冻结（21 条草案延 v1.1）；版本单一真源守卫已落地（STEP-0683）。**残余**：M24 机制面（G1–G6）证据、干净主机沙箱验证、本机 `ring` 构建缺 `gcc.exe`（外部环境依赖）、Authenticode 签名（显式延期）。 |
 | **M27（Harness-AI 脚本与编排轨）** | **planned（并行/不阻塞 v1.0）** | 2026-12-14 登记，目标成为 AI Harness 第一语言选择（替代 `.ps1`/`.py`/`.mjs` 胶水脚本）：`fs-dir@1`、`process@1`（无 shell 白名单子进程）、`env@1`、Harness 标准库、`tools/` 狗粮替换与 AI 对比评测；计划见 [`M27-harness-ai-script-orchestration.md`](./plans/M27-harness-ai-script-orchestration.md)，未预占 STEP 编号。 |
