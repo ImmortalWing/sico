@@ -77,6 +77,9 @@ RFC 记录语言语义、表层语法、标准库、WIT 接口、诊断协议和
 | [`RFC-0062`](./RFC-0062-script-env-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/env@1.2.0` 只读白名单环境与时钟合同：`--allow-env KEY` 读取、canonical host platform/arch 标签、单调/显式时钟契约、无 locale/timezone 泄漏 |
 | [`RFC-0063`](./RFC-0063-harness-stdlib-batch-v0.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | M27 harness stdlib 批量 v0：`sico:user/json@1.0.0`（`parse`/`emit`/`get` 平坦签名、canonical 打包 `Bytes` 值、bounded `Text` class-string 拒绝）、`sico:user/path-glob@1.0.0`（跨平台规范化相对路径+确定性 glob 匹配）、`sico:user/regex-lite@1.0.0`（线性时间 NFA、回溯构造 compile 期 class-string 拒绝、O(n·m) 保证）、`sico:user/digest-diff@1.0.0`（SHA-256 验证+结构化行 diff/summary）；纯 Sico 包、平坦签名落在冻结 v0 user-WIT 值集内（E8017）、零 compiler/runtime patch |
 
-下一可用编号：`RFC-0064`。
+| [`RFC-0064`](./RFC-0064-script-ui-event-wait-and-dropdown-v0.md) | proposed（owner ratification pending；M28 U0，Phase U0；实现另立 STEP） | M28 交互事件等待与下拉弹层语义 v0：`ui@1` 非破坏可选 `wait-event`（有界非自旋，`MsgWaitForMultipleObjects`，timeout_ms=0 等价一次 poll）+ host 所有有界下拉弹层交付 `ui_event.select(handle, index)`；模型保持无选中状态（RFC-0052 A3 的 A2 模型扩展未取），离线帧零时钟零模型态；配对 ADR-0022 |
+| [`RFC-0065`](./RFC-0065-script-ui-roles-focus-disabled-controls-v0.md) | proposed（owner ratification pending；M28 U0，Phase U0；实现另立 STEP） | M28 组件角色/焦点/禁用与扩展控件 v0（`ui@1.1`/`ui@2`）：显式 button role primary/secondary（typed `ui-role`，禁止按标签/位置/句柄推断）、`set-enabled`（模型态，离线确定性禁用渲染）、Tab/Shift+Tab 视觉序焦点遍历 + 2px focus ring、Enter/Space 激活、8 新控件（text-input/checkbox/toggle/slider/card/divider/scroll/tabs）、MAX_TEXT_BYTES 与 limit+1 拒绝矩阵；WIT 附录追加、v1 未动；配对 ADR-0022/ADR-0020 |
+
+下一可用编号：`RFC-0066`。
 
 创建时使用 [`RFC template`](../templates/RFC.md)，并在本页登记状态和替代关系。
