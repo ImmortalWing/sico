@@ -195,8 +195,9 @@ interface ui {
   /// activation (`not-enabled`), is skipped by Tab traversal, and renders a
   /// deterministic disabled identity. `enabled` is guest-declared model state
   /// (default true) so the disabled frame is deterministic offline
-  /// (ADR-0022 decision 2). A leaf (`text`, `divider`, `card`) refuses it
-  /// with `wrong-parent-kind`.
+  /// (ADR-0022 decision 2). A non-interactive kind (`text`, `divider`,
+  /// `card`) refuses it with `wrong-parent-kind`; `card` is a non-interactive
+  /// container, not a leaf (it accepts children, RFC-0065 §S4).
   set-enabled: func(handle: ui-handle, enabled: bool) -> result<bool, ui-error>;
   /// Move keyboard focus to `handle`. Tab/Shift+Tab traversal is host-owned
   /// and follows visual reading order; the focused control draws the 2px
@@ -210,11 +211,11 @@ interface ui {
   set-active-tab: func(handle: ui-handle, index: u64) -> result<bool, ui-error>;
 
   // sico:script/ui@1 additions (RFC-0064 §S1)
-  /// Blocks until at least one event is pending or `timeout_ms` elapses;
+  /// Blocks until at least one event is pending or `timeout-ms` elapses;
   /// returns the next event or `none` on timeout. Never busy-spins (the host
-  /// waits on the window message queue). `timeout_ms = 0` performs exactly
+  /// waits on the window message queue). `timeout-ms = 0` performs exactly
   /// one non-blocking pump, identical to `poll-event`. Returns `none`
   /// immediately when the UI capability is not granted (default-deny). This
   /// is an additive, non-breaking extension of `sico:script/ui@1`.
-  wait-event: func(timeout_ms: u64) -> option<ui-event>;
+  wait-event: func(timeout-ms: u64) -> option<ui-event>;
 }
