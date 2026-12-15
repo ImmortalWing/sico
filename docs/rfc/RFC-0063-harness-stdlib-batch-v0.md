@@ -9,7 +9,7 @@
 
 ## Summary
 
-Freeze the four pure-Sico harness standard-library packages that make Sico a first-choice harness language once the host capabilities of RFC-0060/0061/0062 exist: `json` (typed parse, pointer/path lookup, canonical emit), `path-glob` (cross-platform normalized relative paths and deterministic glob matching), `regex-lite` (a fixed linear-time NFA subset with a typed refusal at parse time for every construct that needs backtracking), and `digest-diff` (SHA-256 verification and structured line-diff/summary). All four are pure packages: they import no host authority, hold no ambient filesystem or environment access, and **narrow, never widen** (AGENTS.md §3).
+Freeze the four pure-Sico harness standard-library packages that make Sico a first-choice harness language once the host capabilities of RFC-0060/0061/0062 exist: `json` (typed parse, pointer/path lookup, canonical emit), `path-glob` (cross-platform normalized relative paths and deterministic glob matching), `regex-lite` (a fixed linear-time NFA subset with a typed refusal at compile time for every construct that needs backtracking), and `digest-diff` (SHA-256 verification and structured line-diff/summary). All four are pure packages: they import no host authority, hold no ambient filesystem or environment access, and **narrow, never widen** (AGENTS.md §3).
 
 ## Problem
 
@@ -28,7 +28,7 @@ Goals:
 
 - A deterministic, locale-independent JSON subset with canonical emission and typed parse refusals.
 - Cross-platform, normalized relative-path and glob handling with no host wildcard expansion (glob is a *matcher*, not a *directory enumerator* — enumeration stays in `fs-dir@1.2.0`, RFC-0060).
-- A regex subset that is guaranteed linear in the input, with every backtracking construct a **typed refusal at pattern-parse time**, never a slow match.
+- A regex subset that is guaranteed linear in the input, with every backtracking construct a **typed refusal at pattern-compile time**, never a slow match.
 - SHA-256 verification and a bounded, structured line-diff/summary.
 
 Non-goals:
@@ -50,30 +50,34 @@ The M27 plan writes `sico/json`, `sico/path-glob`, `sico/regex-lite`, `sico/dige
 | `sico/regex-lite` | `sico:user/regex-lite@1.0.0` | pure package |
 | `sico/digest-diff` | `sico:user/digest-diff@1.0.0` | pure package |
 
-These four identities use the existing `sico:user/<name>@<version>` convention, which needs **zero compiler or runtime patches**: package resolution, `use` and `.sapp` verification already accept `sico:user` package names, so the packages are consumable today. The plan's `sico:stdlib` namespace is a **future option only**: introducing it requires a named compiler/runtime change (new namespace handling in package resolution plus `.sapp` manifest acceptance), and this RFC deliberately does not claim it. `sico:stdlib` and a new `sico:harness` are both recorded as revisit options in §Validation and acceptance criteria.
+These four identities use the existing `sico:user/<name>@<version>` convention, which needs **zero compiler or runtime patches**: package resolution, `use` and `.sapp` verification already accept `sico:user` package names, so the packages are consumable today. That claim is only true because the **public signatures are flattened to the frozen v0 user-WIT value set** (RFC-0039; `crates/sico-semantics/src/resolver.rs:520-560`, E8017): a versioned `sico:user/<name>@<version>.0.0` interface accepts only scalar parameters (`Bool`/`I64`/`U64`/`Text`/`Bytes`) or one level of `List[Text]`, and returns that are level-1, `Unit`, or `Result[level1|Unit|Bool, scalar]`; records, enums, resources and enum-typed errors are refused (E8017, `resolver.rs:277-289`). The frozen v0 surfaces are therefore scalar-in/scalar-out: every structured value crosses the boundary as a **canonical packed `Bytes` value**, and every refusal is a **bounded `Text` class string** from a closed vocabulary. Records and enums remain **internal representation details**, never part of a public signature — the same repair RFC-0050 A1 made for the record/enum-outside-the-value-set defect (accepted, STEP-0330) and RFC-0052 A1 applied by withdrawing `sico:user/ui@1`. The plan's `sico:stdlib` namespace is a **future option only**: introducing it requires a named compiler/runtime change (new namespace handling in package resolution plus `.sapp` manifest acceptance), and this RFC deliberately does not claim it. `sico:stdlib` and a new `sico:harness` are both recorded as revisit options in §Validation and acceptance criteria.
 
 ## Semantics
 
+Every public signature below is scalar-in/scalar-out and within the frozen v0 user-WIT value set (E8017, `resolver.rs:520-560`): parameters are scalar or one level of `List[Text]`, and a return is level-1, `Unit`, or `Result[level1|Unit|Bool, scalar]`. Structured values cross the boundary as a canonical packed `Bytes` value; every refusal is a bounded `Text` class string from the closed vocabulary in §Negative matrix. No record, enum, resource or compiled-pattern type is part of a public signature — those are internal representation details, exactly as RFC-0050 A1 froze the record/enum surfaces to scalars.
+
 ### `sico:user/json@1.0.0`
 
-- **Parse**: a strict JSON subset (object, array, string, number-as-`Int`, `bool`, `null`) with a closed `json-error` class. Refusals are typed and carry a bounded byte offset, never a truncated-then-guessed value.
-- **Boundedness (ADR-0021 D8)**: input bytes, nesting depth, and key count are all checked **before** allocation; the depth bound and `limit + 1` are distinct typed cases (never a silent truncation, never a stack overflow on 100000 nested brackets).
-- **Number discipline**: JSON numbers are accepted only if they round-trip exactly into the Sico `Int` domain (RFC-0038); a number that cannot be represented is a typed `json-error` refusal at that byte offset. No lossy widening, no exponent surprise.
-- **Canonical emit**: stable key ordering (byte-wise UTF-8 on object keys), deterministic separators, no floating-point formatting, so the same value always emits the same bytes. This is what makes harness `--json` summaries reproducible (M27 gate 3 "deterministic JSON diagnostics") and locale-independent by construction (RFC-0062).
-- **Pointer/path lookup**: a `get(path, pointer)` style lookup over `/a/b/0/c` style JSON pointer segments, returning `none` on a missing segment and a typed refusal on a malformed pointer — never a panic on a wrong depth.
+- **Parse**: `parse(data: Bytes) -> Result[Bytes, Text]` — a strict JSON subset (object, array, string, number-as-`Int`, `bool`, `null`) over raw bytes; ok = the canonical packed value, err = a bounded class string (e.g. `json.invalid-input`) carrying the byte offset as text, never a truncated-then-guessed value.
+- **Boundedness (ADR-0021 D8)**: input bytes, nesting depth, and key count are all checked **before** allocation; the depth bound and `limit + 1` are distinct class strings (`json.resource-limit`), never a silent truncation, never a stack overflow on 100000 nested brackets.
+- **Number discipline**: JSON numbers are accepted only if they round-trip exactly into the Sico `Int` domain (RFC-0038); a number that cannot be represented is `json.invalid-input` at that byte offset. No lossy widening, no exponent surprise.
+- **Canonical emit**: `emit(value: Bytes) -> Result[Bytes, Text]` — stable key ordering (byte-wise UTF-8 on object keys), deterministic separators, no floating-point formatting, so the same packed value always emits the same bytes. This is what makes harness `--json` summaries reproducible (M27 gate 3 "deterministic JSON diagnostics") and locale-independent by construction (RFC-0062).
+- **Pointer/path lookup**: `get(data: Bytes, pointer: Text) -> Result[Bytes, Text]` over `/a/b/0/c` style JSON pointer segments. A missing segment is `json.pointer-missing` and a malformed pointer is `json.pointer-malformed` — both class strings, never a `none` (which would conflate missing with absent) and never a panic on a wrong depth.
 
 ### `sico:user/path-glob@1.0.0`
 
-- **Normalize**: cross-platform relative-path normalization (`.` dropped, `..` resolved within the input, separators unified to `/`). Absolute-path and separator-escape input is a typed refusal, matching the `fs-dir@1.2.0` scoped discipline (RFC-0060).
-- **Glob match**: `*`, `**`, `?`, and `[...]` against a normalized relative path. Matching is **deterministic and bounded**, and `**` never implies a host directory walk: it is a pure string matcher over a path string, so a harness must enumerate with `fs-dir.walk` (RFC-0060) and then match — authority and matching stay separated, and globbing can never escape the grant.
+- **Normalize**: `normalize(path: Text) -> Result[Text, Text]` — cross-platform relative-path normalization (`.` dropped, `..` resolved within the input, separators unified to `/`). Absolute-path and separator-escape input is `path-glob.invalid-input`, matching the `fs-dir@1.2.0` scoped discipline (RFC-0060).
+- **Glob match**: `matches(pattern: Text, path: Text) -> Result[Bool, Text]` — `*`, `**`, `?`, and `[...]` against a normalized relative path, returning `Bool`. Matching is **deterministic and bounded**, and `**` never implies a host directory walk: it is a pure string matcher over a path string, so a harness must enumerate with `fs-dir.walk` (RFC-0060) and then match — authority and matching stay separated, and globbing can never escape the grant.
 - Deterministic in the same ordering contract as RFC-0060 (byte-wise UTF-8), so the same path set matches identically on every host.
 - Non-goals: no `Path.exists`, no `Path.read`, no symlink awareness — those are `fs-dir@1.2.0` concerns.
 
 ### `sico:user/regex-lite@1.0.0`
 
+- **Compile**: `compile(pattern: Text) -> Result[Bytes, Text]` — parse the pattern into the packed NFA representation (ok = `Bytes`). A construct that requires backtracking is refused **before any input is scanned** with `regex-lite.unsupported-construct`. The packed NFA is an internal value, never a public type.
+- **Match**: `matches(re: Bytes, input: Bytes) -> Result[Bool, Text]` — run the packed NFA over the input bytes and return `Bool`.
 - **Linear-time NFA subset (ADR-0021 D7)**: concatenation, alternation, `.` (excluding a newline by default), bounded `*`/`+`/`?`, character classes, anchors `^`/`$`, and grouping. The engine is an explicit NFA with a work queue over the pattern states and the input positions, bounded by an explicit state/step budget.
-- **Complexity contract**: matching is **O(n · m)** in input length `n` and pattern state count `m`, with `m` fixed at parse time. There is no exponential path because no backtracking exists.
-- **Typed refusal at parse time** for every construct that requires backtracking (the frozen corpus for M27 gate 4 / ADR-0021 T7):
+- **Complexity contract**: matching is **O(n · m)** in input length `n` and pattern state count `m`, with `m` fixed at compile time. There is no exponential path because no backtracking exists.
+- **Typed refusal at compile time** for every construct that requires backtracking (the frozen corpus for M27 gate 4 / ADR-0021 T7):
 
 | Refused construct | Shape | Reason |
 |---|---|---|
@@ -84,14 +88,14 @@ These four identities use the existing `sico:user/<name>@<version>` convention, 
 | Conditionals / code / recursion | `(?(…)…)`, `(?R)`, `(?1)` | backtracking/non-local |
 | Named-group capture with reuse | `\k<name>` | backreference semantics |
 
-- A pattern that fails the subset is refused **before any input is scanned**, with a typed `regex-lite` refusal naming the offending construct class — so an AI repairs the *pattern*, not the input (ADR-0021 T7: "an AI writes `(a+)+b` to scan a log file").
-- The step/state budget is an additional runtime bound: a pattern that is expressible but would exceed the budget reports a typed `resource-limit` rather than hanging. The hostile `(a+)+b` pattern cannot be expressed at all.
+- A pattern that fails the subset is refused **before any input is scanned**, with the `regex-lite.unsupported-construct` class string naming the offending construct class — so an AI repairs the *pattern*, not the input (ADR-0021 T7: "an AI writes `(a+)+b` to scan a log file").
+- The step/state budget is an additional runtime bound: a pattern that is expressible but would exceed the budget reports `regex-lite.resource-limit` rather than hanging. The hostile `(a+)+b` pattern cannot be expressed at all.
 - No capture-group-count guarantee beyond the pattern's own groups; no submatch back-reference, no substitution engine.
 
 ### `sico:user/digest-diff@1.0.0`
 
-- **SHA-256 verification**: verify a `Vec<u8>` against a known SHA-256 hex digest. The digest is computed in the guest (pure), so verification needs no host authority — this is the same primitive that pins content-addressed caches and that RFC-0061's `--exec-sha256` pin uses host-side.
-- **Structured line-diff / summary**: a deterministic, bounded LCS-based line diff over two inputs, returning a typed record `{ added, removed, common, hunks }` under an explicit line-count and total-byte bound (bounded before allocation, `limit + 1` is a typed refusal).
+- **SHA-256 verification**: `sha256(data: Bytes) -> Result[Text, Text]` — the SHA-256 digest as a 64-hex-char `Text`, checked by the harness against a known digest. The digest is computed in the guest (pure), so verification needs no host authority — this is the same primitive that pins content-addressed caches and that RFC-0061's `--exec-sha256` pin uses host-side.
+- **Structured line-diff / summary**: `diff(a: Bytes, b: Bytes) -> Result[Bytes, Text]` — a deterministic, bounded LCS-based line diff over two inputs, returning the canonical packed diff (ok = `Bytes`, carrying the `{ added, removed, common, hunks }` shape as an internal packed value) under an explicit line-count and total-byte bound (bounded before allocation; `limit + 1` is `digest-diff.resource-limit`).
 - Deterministic: identical inputs produce identical diffs on every host; no host timestamp, no locale, no line-ending normalization surprise (CRLF vs LF is a deliberate, documented decision: both are normalized to LF before diffing, so a CRLF-authored file and its LF twin diff identically).
 - No binary diff, no semantic diff: v0 is line-oriented and bounded.
 
@@ -106,32 +110,34 @@ No Sico syntax is proposed. These are packages consumed through the existing sou
 
 Positive:
 
-- `json.parse(r#"{\"a\":[1,2],\"b\":null}"#)` returns a value; `json.emit(...)` re-emits the canonical bytes on every host.
+- `json.parse(r#"{\"a\":[1,2],\"b\":null}"#.bytes())` returns a packed value whose `emit` is byte-identical on every host.
 - `path-glob.matches("src/**/*.sico", "src/a/b/c.sico")` is `true`; `path-glob.matches("src/*.sico", "src/a/b.sico")` is `false`.
-- `regex-lite.compile("^error: E[0-9]{4}$")` accepts; scanning a hostile log is linear.
-- `digest-diff.sha256(bytes) == digest` verifies; the diff of two 1000-line files returns a bounded structured record.
+- `regex-lite.compile("^error: E[0-9]{4}$")` returns a packed NFA; matching a hostile log is linear.
+- `digest-diff.sha256(bytes) == digest` verifies; the diff of two 1000-line files returns a bounded packed value under the line bound.
 
-Negative / refusal matrix (the frozen corpus for M27 gate 4):
+Negative / refusal matrix (the frozen corpus for M27 gate 4; each refusal is a bounded `Text` class string, not an enum):
 
 | Package | Case | Refusal class |
 |---|---|---|
-| `json` | truncated object, missing brace | `invalid-input` at the byte offset |
-| `json` | nesting depth `> MAX_JSON_DEPTH` | `resource-limit` (`limit + 1`, no stack overflow) |
-| `json` | trailing data after a complete value | `invalid-input` (unknown/trailing refused) |
-| `json` | number not representable as `Int` | `invalid-input` (no lossy widening) |
-| `json` | duplicate/unknown-key handling | typed (stable), never silent |
-| `path-glob` | absolute path input | `invalid-input` (matches `fs-dir@1.2.0` scoped discipline) |
-| `path-glob` | `\` separator or `:` in a path | `invalid-input` |
-| `regex-lite` | `\1` backreference | `unsupported-construct` at parse time |
-| `regex-lite` | `(?=…)` lookaround | `unsupported-construct` |
-| `regex-lite` | `(a+)+` nested quantifier | `unsupported-construct` (ADR-0021 T7) |
-| `regex-lite` | expressible pattern over a huge input exceeding the step budget | `resource-limit` (never a hang) |
-| `digest-diff` | digest length not 64 hex chars | `invalid-input` |
-| `digest-diff` | input line count `> MAX_DIFF_LINES` | `resource-limit` (`limit + 1`) |
+| `json` | truncated object, missing brace | `json.invalid-input` at the byte offset |
+| `json` | nesting depth `> MAX_JSON_DEPTH` | `json.resource-limit` (`limit + 1`, no stack overflow) |
+| `json` | trailing data after a complete value | `json.invalid-input` (unknown/trailing refused) |
+| `json` | number not representable as `Int` | `json.invalid-input` (no lossy widening) |
+| `json` | duplicate/unknown-key handling | `json.invalid-input` (stable), never silent |
+| `json` | pointer segment missing | `json.pointer-missing` (never conflated with absent) |
+| `json` | malformed pointer | `json.pointer-malformed` |
+| `path-glob` | absolute path input | `path-glob.invalid-input` (matches `fs-dir@1.2.0` scoped discipline) |
+| `path-glob` | `\` separator or `:` in a path | `path-glob.invalid-input` |
+| `regex-lite` | `\1` backreference | `regex-lite.unsupported-construct` at compile time |
+| `regex-lite` | `(?=…)` lookaround | `regex-lite.unsupported-construct` |
+| `regex-lite` | `(a+)+` nested quantifier | `regex-lite.unsupported-construct` (ADR-0021 T7) |
+| `regex-lite` | expressible pattern over a huge input exceeding the step budget | `regex-lite.resource-limit` (never a hang) |
+| `digest-diff` | digest length not 64 hex chars | `digest-diff.invalid-input` |
+| `digest-diff` | input line count `> MAX_DIFF_LINES` | `digest-diff.resource-limit` (`limit + 1`) |
 
 ## AST and IR
 
-No AST or IR change. These are pure packages with no new value representation beyond existing records, lists and enums (RFC-0047 records, RFC-0056 payload enums). The compiler core gains no dependency and no host access; consuming them changes nothing about lowering or the boundary validator (AGENTS.md §3).
+No AST or IR change. These are pure packages with no new public value representation beyond scalars, lists and the canonical packed `Bytes` value; records and enums remain internal implementation details and are never part of a public signature (RFC-0047 records and RFC-0056 payload enums exist in the language, but this surface deliberately does not expose them across the versioned-interface boundary — the frozen v0 user-WIT value set refuses them, E8017). The compiler core gains no dependency and no host access; consuming them changes nothing about lowering or the boundary validator (AGENTS.md §3).
 
 ## Component/WIT mapping
 
@@ -143,7 +149,7 @@ No AST or IR change. These are pure packages with no new value representation be
 
 - Given a `json` refusal at a byte offset, an AI must fix the *input* (a missing brace), not the parser.
 - Given a `regex-lite` refusal on `(a+)+b`, an AI must restructure the pattern into the supported subset (the refusal names the construct class, so the repair is discoverable), and must not fall back to a host regex engine.
-- Given a `digest-diff` `resource-limit` on a large file, an AI must stream through `fs-dir@1.2.0` instead of loading both files.
+- Given a `digest-diff.resource-limit` on a large file, an AI must stream through `fs-dir@1.2.0` instead of loading both files.
 - The repair loop is the property: every refusal in these packages points at a construct or a bound, never at an ambiguous runtime state.
 
 ## Compatibility
@@ -153,7 +159,7 @@ No AST or IR change. These are pure packages with no new value representation be
 
 ## Security and privacy
 
-- **ReDoS is closed at parse time**: every backtracking-capable construct is a typed refusal, and the runtime step budget is a backstop (ADR-0021 D7/T7). The adversarial `(a+)+b` case cannot be expressed and cannot hang.
+- **ReDoS is closed at compile time**: every backtracking-capable construct is a typed refusal, and the runtime step budget is a backstop (ADR-0021 D7/T7). The adversarial `(a+)+b` case cannot be expressed and cannot hang.
 - **Bounded before allocation**: JSON depth, key counts, argv-style string bounds, diff line counts and digest bounds are all checked before allocation; `limit + 1` is a distinct typed refusal (ADR-0021 D8).
 - **No authority**: the packages read nothing from the host, write nothing, and touch no environment, so they cannot leak a secret or escape a grant.
 - **Deterministic emission**: canonical JSON and normalized paths are locale- and host-independent, so two runs on two hosts produce byte-identical output (M27 gate 3).
@@ -168,7 +174,7 @@ No AST or IR change. These are pure packages with no new value representation be
 ## Validation and acceptance criteria
 
 1. Consumer tests for all four packages run with **zero compiler or runtime patches** (M27 gate 4 "published/consumed cleanly").
-2. The ReDoS adversarial corpus rejects the backtracking constructs at pattern-parse time and reports the correct construct class; and an expressible-but-budget-exceeding scan returns `resource-limit` rather than hanging.
+2. The ReDoS adversarial corpus rejects the backtracking constructs at pattern-compile time and reports the correct construct class; and an expressible-but-budget-exceeding scan returns `regex-lite.resource-limit` rather than hanging.
 3. The JSON corpus (truncated, deep-nested, trailing, non-`Int` number) refuses with the exact typed codes and never overflows the stack on `MAX_JSON_DEPTH + 1` nesting.
 4. The path-glob corpus asserts determinism across a Windows-authored and a Unix-authored path set (same matches, same order).
 5. The digest-diff corpus asserts byte-identical diffs and emits on two hosts over the same inputs.

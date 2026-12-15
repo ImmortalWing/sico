@@ -26,14 +26,27 @@
 //
 // Capability names are FROZEN, one dotted name per interface (matching the
 // existing `storage.read` / `clock.read` / `network.connect` style), mapped
-// by exact import string in `crates/sico-package/src/lib.rs:778-816`
-// (`capabilities_for_imports`) and admitted in `:820-834`
-// (`is_supported_capability`):
-//   sico:script/fs-dir@1.2.0  -> storage.dir
-//   sico:script/process@1.2.0 -> process.spawn
-//   sico:script/env@1.2.0     -> env.read
-// The implementation STEP MUST add these three arms to
-// `capabilities_for_imports` plus `is_supported_capability`; until then the
+// by exact import string in `crates/sico-package/src/lib.rs:778-819`
+// (`capabilities_for_imports`) and admitted in `:823-837`
+// (`is_supported_capability`).
+//
+// The world's full import closure is
+// {fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0,
+// process@1.2.0, env@1.2.0, types@0.1.0}. Two of those already have arms
+// (the `sico:script/fs-read@` / `fs-write@` prefix arms -> storage.read /
+// storage.write) and one is a types-only arm (`types@0.1.0` continues with no
+// capability), so the implementation STEP MUST add exactly FIVE arms, one per
+// remaining string:
+//   sico:script/streams@0.1.0  -> script.stdio     (existing, lib.rs:89)
+//   sico:script/http@0.2.0     -> network.connect   (existing capability)
+//   sico:script/fs-dir@1.2.0   -> storage.dir
+//   sico:script/process@1.2.0  -> process.spawn
+//   sico:script/env@1.2.0       -> env.read
+// Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build and
+// `:743` v1 verify) refuse an unmapped string, and fs-dir's
+// `use sico:script/streams@0.1.0.{input-stream, output-stream}` (below) pulls
+// the streams instance into every component that consumes fs-dir, so an
+// fs-dir-only harness needs the streams arm too. Until all five arms land the
 // imports below are refused as UnknownCapability (default-deny, RFC-0017).
 //
 // Every capability here is default-deny (ADR-0021 D1-D8): empty grants fail
@@ -168,7 +181,18 @@ interface fs-dir {
 // boundary (ADR-0021 D5): every child owns its own Job Object (Windows nested
 // jobs) or process group (Unix `setpgid`), so a child timeout or `child.kill`
 // terminates exactly that child's subtree while siblings and the guest keep
-// running; run cancellation closes the run-level boundary and the whole tree.
+// running.
+//
+// Run-level teardown differs per platform and must not be conflated. On
+// Windows the run-level Job Object stays outer: nested jobs keep the child
+// associated with it, so closing the run job handle kills the whole tree.
+// On Unix POSIX process groups are FLAT — a process belongs to exactly one
+// group, so once a child is moved into its own group it is no longer a member
+// of the run group and `kill(-run-pgid)` cannot reach it. The Unix run-level
+// mechanism is therefore the per-run child handle registry (bounded by
+// `--max-child-procs`): run cancellation iterates that registry and issues
+// `kill(-child-pgid)` per live child before closing the handles — an owned
+// registry, not the process-table scan ADR-0021 Option B rejects.
 //
 // Capability: `process.spawn` (frozen, ADR-0021).
 interface process {
@@ -188,6 +212,10 @@ interface process {
 
   // The captured form adds a bounded stdin; stdout/stderr are captured under
   // MAX_CHILD_CAPTURE_BYTES and a stream over the bound is `resource-limit`.
+  // `stdin` is bounded by MAX_CHILD_CAPTURE_BYTES (1 MiB), checked BEFORE
+  // allocation (ADR-0021 D8); a `stdin` over the bound is `resource-limit`,
+  // never a truncation and never an unbounded guest allocation. Absent
+  // `stdin` (the streaming form) means the child reads empty stdin.
   record capture-options {
     alias: string,
     argv: list<string>,
@@ -199,7 +227,12 @@ interface process {
 
   // The child's own OS exit status, surfaced verbatim and deliberately NOT
   // remapped onto the guest Script exit-code space (valid guest exits are
-  // 0..=119, host/tool outcomes 120..=127 in script@0.1.0). `wall-ms` is on
+  // 0..=119, host/tool outcomes 120..=127 in script@0.1.0). A Unix child that
+  // dies by signal has no exit status: `code` then carries the signal NUMBER
+  // (1..=64, `WTERMSIG`), with `timed-out: false`. `timed-out: true` is
+  // reserved for the per-child wall bound firing, and `code` is meaningless
+  // there. This encoding exists so the M27 gate-7 Unix claim is not vacuous;
+  // the required Windows floor has no signal-killed child. `wall-ms` is on
   // the run's monotonic clock (RFC-0062), never host wall text.
   record exit-status {
     code: s64,
@@ -210,10 +243,10 @@ interface process {
   }
 
   enum process-error {
-    denied,         // alias ungranted, or cwd/env violates a grant
+    denied,         // alias ungranted OR not a valid alias, or cwd/env violates a grant
     not-found,      // the allowlisted path no longer resolves
     pin-mismatch,   // --exec-sha256 present and the on-disk digest differs
-    invalid-input,  // empty argv, NUL byte, alias not a valid alias
+    invalid-input,  // empty argv, NUL byte, non-UTF-8 argv slot
     escape,         // cwd leaves the granted root
     resource-limit, // argv count/bytes, capture bytes, child count, wall clock
     cancelled,      // the run cancellation token fired

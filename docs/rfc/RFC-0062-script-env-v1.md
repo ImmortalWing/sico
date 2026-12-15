@@ -47,7 +47,7 @@ The `--allow-env <KEY>` flag freezes one environment key into the per-generation
 
 ### Interface shape
 
-The `env` interface is additive in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/env@1.2.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-816`), so the plan's `env@1` shorthand is shorthand for `sico:script/env@1.2.0` and a bare `env@1` is **not** a valid import string. The capability name is frozen as **`env.read`** (ADR-0021; `crates/sico-package/src/lib.rs:778-816` + `:820-834`). Monotonic time is covered here and is deliberately **not** `clock.read`: this surface cannot read wall-clock time, so `clock.read` would over-state it. The implementation STEP must add the `env.read` arm to `capabilities_for_imports` and `is_supported_capability`; until then the import is refused as `UnknownCapability` (default-deny, RFC-0017).
+The `env` interface is additive in `sico:script@1.2.0`, imported by the exact three-component string `sico:script/env@1.2.0`. `capabilities_for_imports` maps imports by **exact** import string (`crates/sico-package/src/lib.rs:800-819`), so the plan's `env@1` shorthand is shorthand for `sico:script/env@1.2.0` and a bare `env@1` is **not** a valid import string. The capability name is frozen as **`env.read`** (ADR-0021; `crates/sico-package/src/lib.rs:778-819` + `:823-837`). Monotonic time is covered here and is deliberately **not** `clock.read`: this surface cannot read wall-clock time, so `clock.read` would over-state it. The implementation STEP must add the `env.read` arm to `capabilities_for_imports` and `is_supported_capability`, as one of the **full five-string arm set** the world's import closure requires (enumerated in §Component/WIT mapping); until then the import is refused as `UnknownCapability` (default-deny, RFC-0017).
 
 ```wit
 interface env {
@@ -78,7 +78,10 @@ interface env {
   // same value after any progress. Not wall-clock time; not locale-formatted.
   now-monotonic-ms: func() -> u64;
 
-  // Milliseconds elapsed since the run started (0 at the first call).
+  // 0 at the first call in this run, then increasing: a run-local age measured
+  // from that first call on the monotonic source. NOT elapsed since run start
+  // (which would make the first call non-zero); never wall-clock, never
+  // locale-formatted.
   elapsed-ms: func() -> u64;
 }
 ```
@@ -102,7 +105,7 @@ interface env {
 ### Clock contract
 
 - `now-monotonic-ms` is **monotonic**: within one run, successive reads never return a smaller value, and any read after observable progress (a host call, a yield, a sleep) returns a strictly greater value. It is never derived from `SystemTime` wall text, never locale-formatted, and never affected by the host's timezone, NTP step, or clock skew.
-- `elapsed-ms` is 0 at the first call and increases; it is the harness's own run age on the same monotonic source.
+- `elapsed-ms` is 0 at the first call and increases: a run-local age measured from that first call on the same monotonic source. It is deliberately NOT "elapsed since run start" — that would make the first call non-zero and break determinism tests that key on it. Two successive reads with no intervening progress may return the same value (monotonic, not strictly increasing, in the idle case).
 - Resolution: both return whole milliseconds on a source that has at least millisecond resolution. Two reads with no intervening progress may return the same value (the contract requires monotonic, not strictly increasing, in the idle case).
 - The epoch is run-local and arbitrary: a harness must treat the value as an **interval** (subtract two reads), never as an absolute timestamp. `now-monotonic-ms` values are not comparable across runs.
 - The RFC-0061 `exit-status.wall-ms` and any `--child-timeout-ms` accounting use this same monotonic source, so child wall time and harness time share one clock (ADR-0021 D5 "not depend on host clock skew").
@@ -152,7 +155,8 @@ No AST or IR change. The interface is a host capability consumed through the exi
 ## Component/WIT mapping
 
 - New WIT identity: the `env` interface in `sico:script@1.2.0`, exact import string `sico:script/env@1.2.0` (`wit/script-profile-v1/world.wit`, a draft contract — not an implementation claim).
-- Capability mapping (frozen): `sico:script/env@1.2.0` → `env.read`, added to `capabilities_for_imports` (`lib.rs:778-816`) and admitted by `is_supported_capability` (`lib.rs:820-834`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
+- Capability mapping (frozen): `sico:script/env@1.2.0` → `env.read`, added to `capabilities_for_imports` (`lib.rs:778-819`) and admitted by `is_supported_capability` (`lib.rs:823-837`) by the implementation STEP. Until that STEP lands, the import returns `UnknownCapability` (default-deny, RFC-0017) — this RFC claims no implementation.
+- **Full five-string arm set**: the world's import closure is `{fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0, process@1.2.0, env@1.2.0, types@0.1.0}`. `fs-read`/`fs-write` already have `sico:script/fs-read@`/`fs-write@` prefix arms (`storage.read`/`storage.write`) and `types@0.1.0` is a types-only `continue` arm, so the implementation STEP adds **five** arms, one per remaining string: `streams@0.1.0` → `script.stdio` (existing, `lib.rs:89`), `http@0.2.0` → `network.connect` (existing), `fs-dir@1.2.0` → `storage.dir`, `process@1.2.0` → `process.spawn`, `env@1.2.0` → `env.read`. Both gates that call `capabilities_for_imports` (`lib.rs:462` v1 build, `:743` v1 verify) refuse an unmapped string, and `fs-dir`'s `use sico:script/streams@0.1.0.{input-stream, output-stream}` pulls the streams instance into every component that consumes it, so the streams arm is needed even for an fs-dir-only harness. The frozen mapping is stated once in the `wit/script-profile-v1/world.wit` header.
 - The `env` grant set is the **same** `--allow-env` set that RFC-0061 uses for child pass-through, so one flag governs both read and inherit; a harness cannot grant a key for reading and be surprised it is (or is not) inherited.
 - The adapter (ADR-0009) links the host functions; every call re-checks the allowlist and fails closed with a typed message.
 

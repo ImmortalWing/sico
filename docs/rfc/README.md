@@ -75,7 +75,7 @@ RFC 记录语言语义、表层语法、标准库、WIT 接口、诊断协议和
 | [`RFC-0060`](./RFC-0060-script-fs-dir-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/fs-dir@1.2.0` 作用域目录与流式文件合同：scoped `list-entries`/`stat`/`mkdir-all`/`remove-file`/`rename`、有界递归 `walk`、经 M9 `streams` 的 `open-read`/`open-write` 抬升 8 MiB 单缓冲上限而不增 guest RAM；完整 negative/`limit+1` typed 拒绝矩阵 |
 | [`RFC-0061`](./RFC-0061-script-process-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/process@1.2.0` 无 shell 子进程编排：alias+可选 SHA-256 pin 白名单、typed `argv: list<string>`、scoped `cwd`、显式 env 白名单、有界捕获+流式 stdio、exit-status 记录、超时、取消树接线；**绝对禁止隐式 shell 调用**（D1） |
 | [`RFC-0062`](./RFC-0062-script-env-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/env@1.2.0` 只读白名单环境与时钟合同：`--allow-env KEY` 读取、canonical host platform/arch 标签、单调/显式时钟契约、无 locale/timezone 泄漏 |
-| [`RFC-0063`](./RFC-0063-harness-stdlib-batch-v0.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | M27 harness stdlib 批量 v0：`sico/json`（typed parse/pointer lookup/canonical emit）、`sico/path-glob`（跨平台规范化相对路径+确定性 glob 匹配）、`sico/regex-lite`（线性时间 NFA、回溯构造 parse 期 typed 拒绝、O(n·m) 保证）、`sico/digest-diff`（SHA-256 验证+结构化行 diff/summary）；纯 Sico 包、零 host authority |
+| [`RFC-0063`](./RFC-0063-harness-stdlib-batch-v0.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | M27 harness stdlib 批量 v0：`sico:user/json@1.0.0`（`parse`/`emit`/`get` 平坦签名、canonical 打包 `Bytes` 值、bounded `Text` class-string 拒绝）、`sico:user/path-glob@1.0.0`（跨平台规范化相对路径+确定性 glob 匹配）、`sico:user/regex-lite@1.0.0`（线性时间 NFA、回溯构造 compile 期 class-string 拒绝、O(n·m) 保证）、`sico:user/digest-diff@1.0.0`（SHA-256 验证+结构化行 diff/summary）；纯 Sico 包、平坦签名落在冻结 v0 user-WIT 值集内（E8017）、零 compiler/runtime patch |
 
 下一可用编号：`RFC-0064`。
 
