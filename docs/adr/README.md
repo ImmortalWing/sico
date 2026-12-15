@@ -26,6 +26,8 @@ ADR 记录工程与架构决定，例如 Component Runtime 引擎、`.sapp` 物�
 | [ADR-0020](./ADR-0020-prism-v1-token-set.md) | **accepted by tower sign-off**（delegated from owner 2026-12-14 direction, pending owner ratification；取代 ADR-0018 §2 令牌表） | M24 Prism v1 令牌集：取代 fluent-subset-v0，色板/字阶/几何变更、重冻结授权与证据主机规则（渲染器架构、绘制栈、确定性合同、授权模型仍归 ADR-0018 §1/§3/§4） |
 | [ADR-0021](./ADR-0021-harness-host-isolation-process-containment-v0.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | M27 Harness-AI host 隔离与进程组/Job Object 包含 v0：T1–T7 威胁模型（symlink 逃逸、命令注入、参数走私、env/secret 泄漏、孤儿进程、fork bomb、ReDoS），D1–D8 冻结决策（无 shell 能力、alias+digest pin 白名单、字面 argv、显式 env 白名单、per-child 嵌套 Job/进程组包含、目录 no-follow、线性时间 regex、先检后分配） |
 
-下一可用编号：`ADR-0022`。
+| [ADR-0022](./ADR-0022-interactive-window-presentation-motion-engine-v0.md) | proposed（owner ratification pending；M28 U0 合同，Phase U0） | M28 交互式窗口呈现与可开关动效引擎 v0：呈现层动画时钟隔离、`SPI_GETCLIENTAREAANIMATION` 降级、交互/无头窗口可见性开关（含 `.sapp` 双击经 sico-desktop-host）、离线帧保持 `(tree, size, tokens)` 纯函数零时钟；配对 RFC-0064/RFC-0065 |
+
+下一可用编号：`ADR-0023`。
 
 创建时使用 [`ADR template`](../templates/ADR.md)，并在本页登记状态和替代关系。
