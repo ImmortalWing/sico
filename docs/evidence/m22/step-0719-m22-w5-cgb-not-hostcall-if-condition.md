@@ -5,7 +5,7 @@
 > 本文件 §5 的「主机无 C 编译器（`gcc.exe`/`as.exe` 均缺，`BLOCKED-EXTERNAL`）」结论**已作废（void）**。原文按纪律保留、不改写历史；以下为复测后的权威结论。
 
 - **前提修正**：主机**有**可用的 C 工具链——Visual Studio 18 Community（`E:/Program Files/Microsoft Visual Studio/18/Community`），MSVC 14.52.37025（`link.exe` 在 `bin/Hostx64/x64/link.exe`），`rustc 1.100.0-x86_64-pc-windows-msvc` 可用。`gcc`/`cc`/`clang` 不在 PATH 属实，但该结论不能推为「无 C 编译器」。
-- **GNU 工具链机制**：`1.100.0-x86_64-pc-windows-gnu` 在本机**无法**构建 runner 测试套件，失败机制是 binutils **`dlltool.exe` 缺失**（`windows-sys` 的 build script 报 `error calling dlltool 'dlltool.exe': program not found`，exit 101），**不是**「没有 C 编译器」。
+- **GNU 工具链机制**：`1.100.0-x86_64-pc-windows-gnu` 在本机**无法**构建 runner 测试套件（exit 101），失败机制是**裸名解析失败**而非文件缺失——首错为 `ring`/cc-rs 的 `failed to find tool "gcc.exe": program not found`，次错为 `windows-sys` 的 `error calling dlltool 'dlltool.exe': program not found`；而 `dlltool.exe` 与 `x86_64-w64-mingw32-gcc.exe` **均存在于** `~/.rustup/toolchains/1.100.0-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/self-contained/`，只是**不在 PATH 上**，故「binutils 不完整 / 缺 dlltool.exe」的说法不成立。
 - **本轮复测实际测量**：以 **MSVC** 重建 oracle 后，
   `cargo test --offline -p sico-runner --test selfhost_compiler sico_compiler_lowers_full_codegen_sico_byte_exactly -- --exact --nocapture`
   → **`1 passed; 0 failed; 0 ignored; 0 measured; 333 filtered out`**（`finished in 31.44s`）。整文件 pin 仍为 `ERR:E-SH-IR-EXPRESSION`（`sico-runner` CLI 复现 exit 122）。

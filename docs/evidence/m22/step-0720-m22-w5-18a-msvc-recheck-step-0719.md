@@ -6,8 +6,8 @@
 
 STEP-0719 §5 载明「主机无 C 编译器（`gcc.exe`/`as.exe` 均缺，`BLOCKED-EXTERNAL`）」。本步验证：
 
-- `gcc`/`cc`/`clang` **均不在 PATH**（`which gcc cc clang` → 无输出）；`/usr/bin/link.exe` 为 Unix `link`，非 MSVC。→ PATH 上**没有** GNU C 编译器，**属实**。
-- GNU 工具链 `1.100.0-x86_64-pc-windows-gnu` **无法**在本机构建 runner 测试套件。**失败机制（非「无 C 编译器」）**：`cargo build --offline` 在 **`windows-sys` 的 build script** 处首先报错 `error: error calling dlltool 'dlltool.exe': program not found` —— 缺的是 **binutils 的 `dlltool.exe`**（GNU 链接工具链的组成部分），`windows-sys` 因此编译失败，exit 101，未产生任何测试二进制。→ 机制是「**GNU binutils 工具链不完整（缺 `dlltool.exe`）**」，而非「没有 C 编译器」；结论「GNU 无法构建本套件」成立且本步独立复现。
+- `gcc`/`cc`/`clang` **均不在 PATH**（`which gcc cc clang` → 无输出）；`/usr/bin/link.exe` 为 Unix `link`，非 MSVC。→ PATH 上**没有**可裸名解析的 GNU C 编译器，**属实**。
+- GNU 工具链 `1.100.0-x86_64-pc-windows-gnu` **无法**在本机构建 runner 测试套件。**失败机制（两个按序报错，均非「文件缺失」）**：`cargo build --offline` 首先在 **`ring v0.17.14` 的 build script（cc-rs）** 处失败——`Compiler family detection failed ... ToolNotFound: failed to find tool "gcc.exe": program not found`（首错，`error occurred in cc-rs`），随后在 **`windows-sys`** 处失败——`error calling dlltool 'dlltool.exe': program not found`（次错），exit 101，未产生任何测试二进制。**二进制并未缺失**：`dlltool.exe` 与 `x86_64-w64-mingw32-gcc.exe` 均存在于 `~/.rustup/toolchains/1.100.0-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/self-contained/`；它们只是**不在 PATH 上**，build script 的裸名 `gcc.exe` / `dlltool.exe` 查找在 CreateProcess 解析处失败。→ 机制是「**GNU 工具链自带的 gcc/dlltool 未上 PATH，裸名解析失败**」，而非「binutils 不完整 / 缺 dlltool.exe」；结论「GNU 无法构建本套件（exit 101）」成立且本步独立复现。
 - **MSVC 工具链可用**：Visual Studio 18 Community 位于 `E:/Program Files/Microsoft Visual Studio/18/Community`；`link.exe` 位于 `.../VC/Tools/MSVC/14.52.37025/bin/Hostx64/x64/link.exe`（存在）；`cl.exe` 版本 `19.52.37029`。`rustc 1.100.0 (0ef1bc386 2026-11-09)` host `x86_64-pc-windows-msvc`（LLVM 23.1.5）。
 
 **结论：STEP-0719 的「无 C 编译器 / BLOCKED-EXTERNAL」前提被推翻（OVERTURNED）。** 主机**有**可用的 MSVC C 工具链；rustc 的 `x86_64-pc-windows-msvc` 目标可用，`selfhost_compiler` 套件可完整重建。状态侧（STATUS.md / M22 plan / handoff / m22-plan-log）的工具链修正已由 **M17**（`docs/evidence/m22/step-0723-*.md`，branch `feat/m22-status-refresh-with-toolchain-correc`，completed）记录，本步不重复编辑这些文件（超出本步 scope），仅引证。
@@ -94,7 +94,7 @@ STEP-0719 §1 记录 (a) `cut=10619` 与 (b) `subject_only` 为 **exit 0**；本
 | STEP-0719 主张 | 判读 | 依据 |
 |---|---|---|
 | 主机无 C 编译器 / `BLOCKED-EXTERNAL` | **OVERTURNED** | MSVC 工具链可用（VS18 Community，link.exe 14.52.37025，cl.exe 19.52.37029）；`x86_64-pc-windows-msvc` 构建/运行成功 |
-| GNU 工具链不可用（无法重建 runner 套件） | **CONFIRMED** | `dlltool.exe` 缺失 → `windows-sys` 编译失败，exit 101 |
+| GNU 工具链不可用（无法重建 runner 套件） | **CONFIRMED** | 首错 cc-rs/ring `failed to find tool "gcc.exe"`，次错 `windows-sys` `error calling dlltool 'dlltool.exe'`，exit 101；二进制在 `self-contained/` 但未上 PATH |
 | 整文件 pin = `ERR:E-SH-IR-EXPRESSION` | **CONFIRMED** | Rust 测试 `ok`（31.44s）+ CLI 复现 exit 122 |
 | 定位到 `cg_b_string`(10612-10635) / guard `cg_b_not(host_call)` at :10622 | **CONFIRMED** | 探针 (c) EXPRESSION、(d) GWPACK-OTHER、(a)/(b) 清除拒绝对 |
 | (a) `cut=10619` → exit 0 | **部分（终端不同）** | 本步 exit 125（hostcall 传输 trap），非 exit 0；定位实质成立 |
