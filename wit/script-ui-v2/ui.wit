@@ -71,9 +71,15 @@ interface ui {
     /// new `text-input` kind: v1 `set-text` on a `text` node over the same
     /// bound keeps `limit` (RFC-0065 §S4).
     text-too-long,
-    /// A role value not in `ui-role` (`button-role`).
+    /// A role value not in `ui-role` (`button-role`). Declared-defensive:
+    /// `ui-role` is a closed enum, so an out-of-set value is not expressible
+    /// at the typed component boundary — only host-side hand-encoded binding
+    /// validation can produce one; no guest-reachable producer (RFC-0065 §S5).
     wrong-role,
-    /// An op targeting a closed popup/overlay.
+    /// An op targeting a closed popup/overlay. Declared-but-unproduced: no op
+    /// in the surface targets an overlay today (RFC-0064 §S2), so there is no
+    /// guest-reachable producer; exempt from the S5 negative-test criterion
+    /// until one exists (RFC-0052 Amendment A2 §1.2 (C-B), line 87).
     closed-overlay,
   }
 
