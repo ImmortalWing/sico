@@ -115,22 +115,49 @@ Instruction::If(BlockType::Empty),
 |---|---|
 | `cargo test --test env_corpus` | **19 passed / 0 failed**（17 host 侧 + 2 guest-visible 端到端） |
 | `cargo test --lib` | **54 passed / 0 failed** |
+| `cargo test --bin sico-runner` | **4 passed / 0 failed**（`--allow-env` 解析单测） |
 | `cargo check --all-targets` | Finished，无 error/warning 新增 |
 | `cargo fmt --check` | 本步文件干净（见 §6 边界说明） |
 
-两条端到端都走**真实 `Runner`**：`Runner::new()` → `run_program_with_env(component, input, limits, cancel, fs, net, http, env)`，程序是一个**直接编码**的 Program Component（`ComponentBuilder` 手写 `sico:script/env@1.2.0` 导入 + transport 模块 + guest core 模块 + canonical `lower_func`/`lift_func`），与 `sico:script/http@0.2.0` 的 runner 夹具同一技术路径。
+两条端到端都走**真实 `Runner`**：`Runner::new()` → `run_program_with_env(component, input, limits, cancel, fs, net, http, env)`，程序是一个**直接编码**的 Program Component（`ComponentBuilder` 手写 `sico:script/env@1.2.0` 导入 + transport 模块 + guest core 模块 + canonical `lower_func`/`lift_func`），与 `sico:script/http@0.2.0` 的 runner 夹具同一技术路径。`--allow-env` 的 CLI 层另经 shipped 二进制实测（见 §7.1）。
 
 ## 6. 未改变（诚实边界）
 
 - **`wit/script-profile-v1/world.wit` 字节未变**：`git diff --stat -- wit/script-profile-v1/world.wit` 为空。`env.wit` 是新增的规格镜像产物，不改既有世界包。
 - **`Cargo.toml`、`crates/*` 零改动**：无编译器侧 env 导入路径在本作用域内。
 - **编译器前端无 `sico.env` 源码绑定**：`crates/sico-package` 的 `capabilities_for_imports` 尚未把 `sico:script/env@1.2.0` 映射为 `env.read`，故在 compiler 侧该 import 现仍按 RFC-0017 默认拒绝（`UnknownCapability`）。这是 `wit/script-env-v0/env.wit` 头部明写的**不是实现声明**，也是端到端证据必须用直接编码 Program Component 的原因。
-- **`--allow-env` 的 CLI 解析不在本步作用域**（在 `main.rs`，非本轮 scope 文件）；本步交付的是 `EnvGrants::grant` 的类型化拒收契约与 provider 行为。
 - **无写、无 ambient 迭代、无 mint、无静默截断**：`env` 是 names-only 表面，值由 Host 解析；超界即类型化拒绝。
 
 ## 7. 残余与未证据（不粉饰）
 
-- **`list-keys` / `platform` / `now-monotonic-ms` / `elapsed-ms` 的 guest-visible 端到端未做**：两条端到端只压 `get`（`env_instance_type()` 为**宽度子类型**，仅行使 `get`）。其余四操作在 host 侧（§3 的 17 条用例）有直接驱动证据，但**未经 canonical ABI 端到端**。
+### 7.1 `--allow-env` CLI 入口（本轮补入，实测）
+
+`runner/sico-runner/src/main.rs` 新增 `--allow-env KEY`（可重复；**裸 `KEY` 只**，`KEY=VALUE` 拒收），经新增的 `parse_env_grant` → `EnvGrants::grant` 类型化解析，随后穿过 `prepare_program_with_debug_packages` / `run_program_with_policy_and_packages` / `watch_program`（三者均新增 `env: &EnvGrants` 参数）→ `prepare_program_inner(..., env, ...)` 进运行路径，与 `FsGrants` 同一模式。`prepare_program_with_packages`（被 `tests/package_*` 使用）签名未动。**默认拒绝**：不给 `--allow-env` 则 `EnvGrants` 为空，一切 `get` 为 `denied`。
+
+**拒绝矩阵（实测，shipped `sico-runner.exe`，MSVC）**：
+
+| 输入 | 退出码 | `detail` |
+|---|---|---|
+| `--allow-env PATH --allow-env PATH` | 121 | `invalid --allow-env 'PATH': env: key already granted` |
+| `--allow-env LANG` | 121 | `invalid --allow-env 'LANG': env: key is not a grantable environment key name` |
+| `--allow-env PATH=secret` | 121 | `invalid --allow-env 'PATH=secret': env: key is not a grantable environment key name` |
+| `--allow-env ""` | 121 | `invalid --allow-env '': env: key is empty` |
+| 先 `MAX_ENV_LIST_KEYS` 个键，再 `--allow-env OVERFLOW`（`limit+1`） | 121 | `invalid --allow-env 'OVERFLOW': env: allowlist bound exceeded` |
+
+五条均为 `{"class":"cli","exit":121}`（`EXIT_TOOL_ERROR`）、**无 panic**、stderr 唯一输出、`detail` 命名具体键。`limit+1`、裸键大小写精确、`KEY=VALUE` 拒收另由 `main.rs` 内 `#[cfg(test)]` 4 条单测钉住（`cargo test --bin sico-runner`）。
+
+**guest-visible 实测（shipped 二进制 + 真实 Program Component，字节精确）**：
+
+| 命令 | 退出码 | guest stdout（hex） | 含义 |
+|---|---|---|---|
+| `FOO=bar sico-runner --allow-env FOO <cmp> -- FOO SICO_ENV_E2E_NOT_GRANTED` | 0 | `3062617232` = `0bar2` | 授权键 `some("bar")` 逐字节穿越 + 未授权键 `denied` |
+| `FOO=bar sico-runner <cmp> -- FOO SICO_ENV_E2E_NOT_GRANTED` | 0 | `3232` = `22` | 未给 `--allow-env` → 默认拒绝，两键皆 `denied` |
+
+授权键可读（值经 canonical ABI 完整）与未授权键被拒在**运行层**另由两条端到端（`guest_visible_granted_value_crosses_the_abi` 逐字节 == `"0"+PATH+"2"`、`guest_visible_empty_allowlist_is_all_denied`）钉住；CLI 与这两条走**同一** `prepare_program_inner(..., env, ...)` 路径。
+
+### 7.2 其余残余
+
+- **`list-keys` / `platform` / `now-monotonic-ms` / `elapsed-ms` 的 guest-visible 端到端未做**：两条端到端只压 `get`（`env_instance_type()` 为**宽度子类型**，仅行使 `get`）。其余四操作在 host 侧（§3 的 17 条用例）有直接驱动证据，但**未经 canonical ABI 端到端**。CLI 层同理：`--allow-env` 只把 grant 集传入运行路径，端到端证据仍在 `get`。
 - **`sico:script/env@1.2.0` 的 component 级 import 仍按默认拒绝**：同 §6，需 `crates/sico-package` 的能力映射 + 编译器侧 `sico.env` 源码绑定。
 - **`env-error` 的 `invalid-input` / `resource-limit` / `io` 三个 guest-visible 分支未压**：端到端只压了 `some` 与 `denied`（后者经未授权键）。三个 host 侧拒绝在 `EnvHostProvider` 层有直接证据，但 guest 侧未观察到判别字节。
 - **值恰为 `MAX_ENV_VALUE_BYTES` 边界的 guest 侧穿越未做**：`value_over_bound_is_resource_limit_never_truncated` 压的是 `+1` 字节 → `resource-limit`。
@@ -138,6 +165,6 @@ Instruction::If(BlockType::Empty),
 
 ## 8. 收口数据
 
-- 变更文件：`runner/sico-runner/src/env_host.rs`（新增）、`grants.rs`、`limits.rs`、`lib.rs`、`runner/sico-runner/tests/env_corpus.rs`（新增）、`wit/script-env-v0/env.wit`（新增）、`docs/evidence/m27/step-0729-env-1-allowlisted-environment-provider.md`（本文档）。
+- 变更文件：`runner/sico-runner/src/env_host.rs`（新增）、`grants.rs`、`limits.rs`、`lib.rs`、`main.rs`、`runner/sico-runner/tests/env_corpus.rs`（新增）、`wit/script-env-v0/env.wit`（新增）、`docs/evidence/m27/step-0729-env-1-allowlisted-environment-provider.md`（本文档）。
 - 分支：`feat/m27-h2a-env-1-allowlisted-environment-pr`（worktree `wt-27`），未 push、未合并。
 - 临时探针（`tests/dump_guest.rs`、`tests/dump_walk.rs`）已删除；`link_env` 的临时 `eprintln!` 已移除；`lib.rs` 无残留临时改动。

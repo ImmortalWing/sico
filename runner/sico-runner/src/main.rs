@@ -1,7 +1,7 @@
 //! `sico-runner`: in-process runner for `sico:script/program@0.1.0` Program
 //! Components with the RFC-0029 exit mapping.
 //!
-//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
+//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
 //!
 //! Guest stdin is the process stdin (bounded, 8 MiB). Guest stdout goes to
 //! process stdout; everything else is a machine-readable JSON diagnostic on
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sico_runner::{
-    CancelToken, CancellationSource, FsGrants, HttpPolicy, NetGrants, ObservationError,
+    CancelToken, CancellationSource, EnvGrants, FsGrants, HttpPolicy, NetGrants, ObservationError,
     ObservedRun, RunOutcome, Runner, RunnerLimits, ScriptInput, apply_cancel_request,
     register_console_cancellation, ui::UiGrants,
 };
@@ -42,6 +42,7 @@ fn run() -> i32 {
     let mut passthrough = false;
     let mut grants = FsGrants::default();
     let mut net = NetGrants::default();
+    let mut env = EnvGrants::default();
     let mut trust_root_paths: Vec<PathBuf> = Vec::new();
     let mut secret_file_path: Option<PathBuf> = None;
     let mut cancel_after_ms = None;
@@ -131,6 +132,13 @@ fn run() -> i32 {
             if let Err(error) = net.grant_secure(&endpoint) {
                 return diagnostic(json, "cli", &format!("invalid --allow-endpoint: {error}"));
             }
+        } else if argument == "--allow-env" {
+            let Some(key) = args.next() else {
+                return diagnostic(json, "cli", "missing key after --allow-env");
+            };
+            if let Err(message) = parse_env_grant(&mut env, &key) {
+                return diagnostic(json, "cli", &message);
+            }
         } else if argument == "--http-trust-roots" {
             let Some(path) = args.next() else {
                 return diagnostic(json, "cli", "missing path after --http-trust-roots");
@@ -174,7 +182,7 @@ fn run() -> i32 {
         return diagnostic(
             json,
             "cli",
-            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... PROGRAM.component.wasm [-- ARGS...]",
+            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... PROGRAM.component.wasm [-- ARGS...]",
         );
     };
     if !watch && watch_runs.is_some() {
@@ -261,7 +269,7 @@ fn run() -> i32 {
             Err(error) => return diagnostic(json, "cli", &error),
         };
         match runner.prepare_program_with_debug_packages(
-            &component, &map, &identity, &grants, &net, &packages,
+            &component, &map, &identity, &grants, &net, &env, &packages,
         ) {
             Ok(prepared) => Some(prepared),
             Err(outcome) => {
@@ -304,6 +312,7 @@ fn run() -> i32 {
             &input,
             &grants,
             &net,
+            &env,
             &packages,
             json,
             watch_runs,
@@ -353,6 +362,7 @@ fn run() -> i32 {
         &grants,
         &net,
         &http_policy,
+        &env,
         &packages,
     ) {
         Ok(outcome) => outcome,
@@ -375,6 +385,7 @@ fn watch_program(
     input: &ScriptInput,
     grants: &FsGrants,
     net: &NetGrants,
+    env: &EnvGrants,
     packages: &[sico_runner::PackageBinary],
     json: bool,
     max_runs: Option<u32>,
@@ -392,7 +403,7 @@ fn watch_program(
         bridge.publish(&session_cancel, "watch", 1);
     }
     let mut prepared =
-        match runner.prepare_program_with_net_packages(&initial, grants, net, packages) {
+        match runner.prepare_program_with_net_packages(&initial, grants, net, env, packages) {
             Ok(prepared) => prepared,
             Err(outcome) => return report(json, &outcome),
         };
@@ -443,7 +454,7 @@ fn watch_program(
         }
         let (candidate, _) = pending.take().expect("stable pending generation");
         accepted.clone_from(&candidate);
-        match runner.prepare_program_with_net_packages(&candidate, grants, net, packages) {
+        match runner.prepare_program_with_net_packages(&candidate, grants, net, env, packages) {
             Ok(next) => prepared = next,
             Err(outcome) => {
                 watch_event("generation-rejected", generation + 1, outcome.exit_code());
@@ -762,4 +773,83 @@ fn build_http_policy(
         policy = policy.with_secrets(std::sync::Arc::new(store));
     }
     Ok(policy)
+}
+
+/// Parses one `--allow-env KEY` grant into `env` (RFC-0062). Accepts a bare
+/// key name only — `KEY=VALUE` is a typed refusal, never a value assignment;
+/// the grant is exact, case-sensitive, and refuses wildcard/spelling that
+/// the provider cannot honour. The refusal message names the offending key
+/// so the operator sees which flag argument was bad; the provider's own
+/// `message()` class string stays key/value-free (ADR-0021 D8 holds for the
+/// provider surface, and CLI stderr is operator-facing).
+fn parse_env_grant(env: &mut EnvGrants, key: &str) -> Result<(), String> {
+    env.grant(key)
+        .map_err(|error| format!("invalid --allow-env '{key}': {}", error.message()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bare_key_grants_and_is_case_exact() {
+        let mut env = EnvGrants::default();
+        assert!(parse_env_grant(&mut env, "PATH").is_ok());
+        assert!(parse_env_grant(&mut env, "HOME").is_ok());
+        // No case folding, no dedup of spellings: `path` is a distinct name.
+        assert!(parse_env_grant(&mut env, "path").is_ok());
+    }
+
+    #[test]
+    fn key_equals_value_is_never_accepted() {
+        let mut env = EnvGrants::default();
+        let error = parse_env_grant(&mut env, "PATH=secret").unwrap_err();
+        assert!(
+            error.contains("PATH=secret"),
+            "must name the offending key, got {error}"
+        );
+        assert!(
+            error.contains("not a grantable"),
+            "typed class, got {error}"
+        );
+    }
+
+    #[test]
+    fn refusals_are_typed_and_name_the_key() {
+        let mut env = EnvGrants::default();
+        let empty = parse_env_grant(&mut env, "").unwrap_err();
+        assert!(empty.contains("empty"), "empty key, got {empty}");
+
+        assert!(parse_env_grant(&mut env, "PATH").is_ok());
+        let dup = parse_env_grant(&mut env, "PATH").unwrap_err();
+        assert!(
+            dup.contains("PATH") && dup.contains("already granted"),
+            "duplicate, got {dup}"
+        );
+
+        let lang = parse_env_grant(&mut env, "LANG").unwrap_err();
+        assert!(
+            lang.contains("LANG") && lang.contains("not a grantable"),
+            "forbidden locale key, got {lang}"
+        );
+        let lc = parse_env_grant(&mut env, "LC_ALL").unwrap_err();
+        assert!(
+            lc.contains("LC_ALL") && lc.contains("not a grantable"),
+            "forbidden LC_ key, got {lc}"
+        );
+    }
+
+    #[test]
+    fn limit_plus_one_is_a_typed_refusal() {
+        let mut env = EnvGrants::default();
+        for i in 0..sico_runner::MAX_ENV_LIST_KEYS {
+            let key = format!("K{i}");
+            assert!(parse_env_grant(&mut env, &key).is_ok(), "grant {i}");
+        }
+        let error = parse_env_grant(&mut env, "OVERFLOW").unwrap_err();
+        assert!(
+            error.contains("OVERFLOW") && error.contains("bound exceeded"),
+            "limit+1, got {error}"
+        );
+    }
 }
