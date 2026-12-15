@@ -4,7 +4,7 @@
 
 ## 1. 当前目标
 
-- **总状态**：M22 整体仍 **NO-GO**（唯一真源见 [`docs/STATUS.md`](./STATUS.md) 与 [`docs/plans/M22-compiler-self-host.md`](./plans/M22-compiler-self-host.md)）。依 owner 裁决 O1–O6（STEP-0706）已转 **stop-loss + Route-B**，不再阻塞 v1.0 发布；主线在永久 stop-loss 下**恢复主动推进**（活动性变化，非门变化）。
+- **总状态**：M22 整体仍 **NO-GO**（唯一真源见 [`docs/STATUS.md`](./STATUS.md) 与 [`docs/plans/M22-compiler-self-host.md`](./plans/M22-compiler-self-host.md)）。依 owner 2026-12-15 裁决，**永久 stop-loss 已取消**，M22 回到普通里程碑（七门 + 出口审计可达 GO），**门值未变**；M20 路线 A–D 重入范围，M21 为路线 A 第一扇门。
 - **最新合并**：`STEP-0722`（M19，`8c1a6b2`）—— C1 聚类**裁决为真实模块集缺口**：`ERR:E-SH-IR-MODULE` / `ERR:E-SH-IR-CALL-TARGET`，四 pin 全拒限定兄弟调用。见 [`docs/evidence/m22/step-0722-m22-w5-c1-module-set-gap-verdict.md`](./evidence/m22/step-0722-m22-w5-c1-module-set-gap-verdict.md)。
 - **在飞/计划**：`M14`（攻 `codegen.sico` `cg_b_string:10622` `ERR:E-SH-IR-EXPRESSION`）；`M21`（planned，C1 限定兄弟模块调用）；前步 STEP-0719/0720 已合并。
 - **剩余主线（计划 §3）**：(2) 紧凑二进制 IR 传输 → (3) W5 最小自编译子集 → (4) R5 自举闭环 `B == C` → (5) R6 出口审计。
