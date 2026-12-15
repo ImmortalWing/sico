@@ -26,5 +26,6 @@
 ```powershell
 git status --short
 .\tools\verify.ps1 -Scope docs
+# 探针按文档以 PowerShell 7（pwsh）运行；本机未装 pwsh，需先安装或用 powershell 5.1 代替
 pwsh -File tools/probe-m22-frontend-frontier.ps1
 ```

@@ -286,12 +286,13 @@ work package maps each concern to its contract home:
 
 > **Superseded (2026-12-15):** the cross-repo acceptance harness described below
 > was removed from `sico` in `b852f4b` (Prism decoupling). The `g6_converter_pilot`
-> runner test, `SICO_PRISM_APP_DIR` and `tools/lib/resolve-prism-app-dir.ps1` no
-> longer exist here; `tools/verify.ps1 -Scope ui` now runs exactly five tests
-> (`ui_guest_visible`, `ui_frame_determinism`, `ui_click_routing`, `ui_authority`,
-> `ui_source`). Converter acceptance is owned and executed inside `Sico_Prism`
+> runner test, `crates/sico-cli/tests/generate_pilot_packages.rs`, `SICO_PRISM_APP_DIR`
+> and `tools/lib/resolve-prism-app-dir.ps1` no longer exist here; `tools/verify.ps1
+> -Scope ui` now runs exactly five tests (`ui_guest_visible`,
+> `ui_frame_determinism`, `ui_click_routing`, `ui_authority`, `ui_source`). Converter
+> acceptance is owned and executed inside the sibling `Sico Prism` repository
 > (`tools/run-app.ps1` + capture), with no reverse dependency from `sico` back into
-> `Sico_Prism`. Everything that follows is retained as historical contract text only.
+> it. Everything that follows is retained as historical contract text only.
 
 > The GUI project proper — the converter reference app (source, staged
 > packages, lock, README) — has **moved out of this repository** into the

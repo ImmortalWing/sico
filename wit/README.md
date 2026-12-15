@@ -7,8 +7,10 @@
 | 子目录 | 接口 |
 |---|---|
 | `script-profile-v0` | Script Profile v0 |
+| `script-profile-v1` | Script Profile v1 草案（H0 威胁模型档）— proposed，未实现 |
 | `script-http2-v0` | HTTP/2 脚本接口 |
 | `script-ui-v1` | UI v1 接口（`ui@1`） |
+| `script-ui-v2` | UI v2 接口草案（`ui@2`，`sico:script@2.0.0`）— proposed，未实现 |
 | `script-path-picker-v0` | 路径选择器 |
 | `async-flow-v0` | 异步流 |
 | `boundary-probe-v0` | 边界探针（模块边界验证） |

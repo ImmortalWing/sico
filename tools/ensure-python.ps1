@@ -1,10 +1,12 @@
 # M19 support (STEP-0196): the Windows console-control fixtures run a
 # stdlib-only Python script (runner/sico-runner/tests/runner.rs). A fresh
-# host without `python` on PATH failed those tests (registered in
+# host without a usable Python on PATH failed those tests (registered in
 # STEP-0195 §5, corrected in STEP-0196). This script mirrors
-# ensure-wasmtime.ps1: reuse an existing python.exe (PATH or
-# target/tooling), otherwise download the pinned embeddable CPython with
-# SHA256 verification. Prints the python.exe path.
+# ensure-wasmtime.ps1: reuse an existing interpreter (the `py` launcher first,
+# then `python.exe` from PATH, then the pinned copy under target/tooling),
+# otherwise download the pinned embeddable CPython with SHA256 verification.
+# Prints the path of the resolved interpreter (`py.exe`, `python.exe` or the
+# pinned `python.exe`).
 param(
     [string]$RepositoryRoot = (Split-Path -Parent $PSScriptRoot)
 )
