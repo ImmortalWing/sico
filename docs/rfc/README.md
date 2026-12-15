@@ -70,6 +70,13 @@ RFC 记录语言语义、表层语法、标准库、WIT 接口、诊断协议和
 | [`RFC-0057`](./RFC-0057-language-v1-batch5-bytes-to-u64-and-i64-cast.md) | **withdrawn（owner 2026-11-20 裁决「3」：回退）** | 语言 v1 batch 5：`sico.bytes.le_u64` + `sico.conv.u64_from_i64`（原为解锁 M24 G6 转换器 PNG 重编码）。**回退理由**：唯一消费者 GUI 转换器已随 gate 5 重定划为**外部项目**（`案例项目/gui-converter/` PRJ-0001）、不再需要该 intrinsic；而其 Rust-oracle 改动一度被误判为 `selfhost_compiler` 56 红根因。**实测更正**：回退后那批红依旧 ⇒ 真根因是已提交的 M24 checkpoint `94ea1fa` 造成的 **guest↔oracle 自举分叉**（guest `selfhost/codegen.sico` 仍冻结 `ScriptErrorCode` enums 发射逻辑、oracle 已停发），属 **M22 自举轨道**、非 M24 缺口。实现已回退（5 个 oracle crate 复原 HEAD、RFC-0057 测试文件删除）；gate 5 GO 证据（UI 机制 G1–G6）不依赖本 RFC |
 | [`RFC-0058`](./RFC-0058-m22-split-scalar-ir-component-axis-v0.md) | proposed（owner 2026-11-20 授权立项；**2026-11-20 规模侦察订正机制**，实现另立 STEP，未开工） | M22 option-C：把 `selfhost/parser.sico:scalar_ir` 体内 **25 个 `match U64.checked_add` 站点物理迁移**进小包裹 helper（改其包围函数），使每站点包围函数闭包脱离 1 MiB closure fixture bound ⇒ 25 站（MS-375..399）组件轴从 `closure-too-large` 转可逐站点实测。**侦察否决原「抽内联逻辑成顶层函数以缩小 `scalar_ir` 闭包」机制**（传递闭包守恒 ⇒ 闭包只增不减；且全模块只有 `scalar_ir` 闭包超界、燃料 311 站全在另外 51 个函数与拆 `scalar_ir` 脱钩）。**不抬任何限额、不收窄语义、不改 `A==B==C` 合同/Rust oracle/出口门判据**；逐字节恒等守卫（whole-file IR pin + 全部 `*_byte_exactly` 组件 pin + formatter 28,459 B）为验收硬条件；备选「紧凑 IR 传输」「上调限额」「按机器族抽函数」均否决 |
 
-下一可用编号：`RFC-0059`。
+| [`RFC-0059`](./RFC-0059-scope-exit-binding-resolution-v0.md) | **accepted（owner 2026-11-20「接受」；实现 2026-11-20 落地）** | M14 gate 1 修复：for 循环绑定出域 `sico check`/`sico build` mismatch 收口（复现真实 mismatch；D1 经实测精化为**仅 for 绑定**的 loop-scoped 语义；实现注记见 §9；证据 `docs/reports/m0-m24-omission-audit-2026-11-20.md` §3/§5） |
+
+| [`RFC-0060`](./RFC-0060-script-fs-dir-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/fs-dir@1.0.0` 作用域目录与流式文件合同：scoped `list`/`stat`/`mkdir-all`/`remove-file`/`rename`、有界递归 `walk`、经 M9 `streams` 的 `open-read`/`open-write` 抬升 8 MiB 单缓冲上限而不增 guest RAM；完整 negative/`limit+1` typed 拒绝矩阵 |
+| [`RFC-0061`](./RFC-0061-script-process-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/process@1.0.0` 无 shell 子进程编排：alias+可选 SHA-256 pin 白名单、typed `argv: list<string>`、scoped `cwd`、显式 env 白名单、有界捕获+流式 stdio、exit-status 记录、超时、取消树接线；**绝对禁止隐式 shell 调用**（D1） |
+| [`RFC-0062`](./RFC-0062-script-env-v1.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | `sico:script/env@1.0.0` 只读白名单环境与时钟合同：`--allow-env KEY` 读取、canonical host platform/arch 标签、单调/显式时钟契约、无 locale/timezone 泄漏 |
+| [`RFC-0063`](./RFC-0063-harness-stdlib-batch-v0.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | M27 harness stdlib 批量 v0：`sico/json`（typed parse/pointer lookup/canonical emit）、`sico/path-glob`（跨平台规范化相对路径+确定性 glob 匹配）、`sico/regex-lite`（线性时间 NFA、回溯构造 parse 期 typed 拒绝、O(n·m) 保证）、`sico/digest-diff`（SHA-256 验证+结构化行 diff/summary）；纯 Sico 包、零 host authority |
+
+下一可用编号：`RFC-0064`。
 
 创建时使用 [`RFC template`](../templates/RFC.md)，并在本页登记状态和替代关系。

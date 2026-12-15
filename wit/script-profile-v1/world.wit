@@ -1,0 +1,264 @@
+// Draft contract for RFC-0060 (fs-dir), RFC-0061 (process) and RFC-0062 (env).
+// This file is not an implementation claim.
+//
+// Package `sico:script@1.0.0` is ADDITIVE over `sico:script@0.1.0`
+// (wit/script-profile-v0/world.wit), which stays untouched: the buffered
+// fs-read/fs-write@0.1.0, streams@0.1.0 and http@0.2.0 identities remain
+// valid and unmodified, and `1.0.0` imports them rather than redefining
+// them. Only the three new interfaces below are new surface.
+//
+// Exact three-component import strings, per the repository's accepted
+// convention (crates/sico-package/src/lib.rs:85-93, 800-816
+// `capabilities_for_imports` matches by exact import string):
+//   sico:script/fs-dir@1.0.0
+//   sico:script/process@1.0.0
+//   sico:script/env@1.0.0
+// The plan's `fs-dir@1` / `process@1` / `env@1` are shorthand for those.
+//
+// Every capability here is default-deny (ADR-0021 D1-D8): empty grants fail
+// closed, every bound is checked before allocation, and `limit + 1` is a
+// distinct typed refusal rather than a silent truncation.
+package sico:script@1.0.0;
+
+// ---------------------------------------------------------------------------
+// fs-dir: RFC-0060. Scoped directory enumeration, stat, mkdir-all,
+// remove-file, rename, a bounded recursive walk, and streaming file open that
+// reuses the @0.1.0 streams resources (so the 8 MiB single-buffer ceiling of
+// fs-read/fs-write is lifted without unbounded guest RAM).
+//
+// No directory deletion, no symlink creation, no cross-root rename, no
+// mtime/permissions (non-deterministic across hosts and consumerless in v0).
+interface fs-dir {
+  // The @0.1.0 stream resources are imported, never redefined: a handle from
+  // open-read/open-write flows unchanged into streams.pump.
+  use sico:script/streams@0.1.0.{input-stream, output-stream};
+
+  enum entry-kind {
+    file,
+    directory,
+    // A symlink/reparse point that is not followed (follow-symlinks is false,
+    // the default): it is reported as a link entry, never resolved.
+    symlink,
+  }
+
+  record dir-entry {
+    name: string,
+    kind: entry-kind,
+  }
+
+  record list-options {
+    max-entries: u64,
+  }
+
+  record file-info {
+    kind: entry-kind,
+    size: u64,
+  }
+
+  record walk-options {
+    max-entries: u64,
+    max-depth: u64,
+    // Default false: a link is never followed and never yields an entry for
+    // its target. True still verifies containment component by component.
+    follow-symlinks: bool,
+  }
+
+  record walk-entry {
+    // Relative to the walk root, '/' separated, bounded by MAX_FS_PATH_BYTES.
+    relative-path: string,
+    kind: entry-kind,
+    size: u64,
+  }
+
+  // Bounded, closed refusal taxonomy; every failure is a typed code. The
+  // diagnostic text is a bounded class string, never a path and never host
+  // text (ADR-0021 D8).
+  enum dir-error {
+    denied,         // the read/write root capability is not granted
+    escape,         // path leaves the granted scope (.., absolute, `:`/`\`, a symlink out)
+    not-found,      // no such file/directory below the granted root
+    not-directory,  // a path expected to be a directory is a file, or vice versa
+    exists,         // mkdir/rename target already exists where the contract forbids it
+    non-empty,      // remove-file on a non-empty directory (no dir deletion in v0)
+    invalid-input,  // empty path, non-UTF-8 path, bad option value
+    resource-limit, // entry count / depth / path length / size bound (incl. limit+1)
+    cancelled,      // the run cancellation token fired during a blocked call
+    io,             // host IO failure (typed, no host text leaked)
+  }
+
+  // List the direct children of `dir`, ordered byte-wise by `name`. Uses the
+  // granted READ roots. At max-entries + 1 the call refuses; it never
+  // truncates.
+  list: func(dir: string, options: list-options) -> result<list<dir-entry>, dir-error>;
+
+  // Metadata below the read roots. A directory reports size 0; no mtime,
+  // permissions, uid or gid is exposed in v0.
+  stat: func(path: string) -> result<file-info, dir-error>;
+
+  // Create `path` and any missing parents below the WRITE roots; idempotent
+  // (a second call is a no-op success). A component that is an existing file
+  // is `exists`, not a silent overwrite.
+  mkdir-all: func(path: string) -> result<_, dir-error>;
+
+  // Remove a single FILE below the write roots. Directories are not removed in
+  // v0 (the highest-blast-radius operation on this surface).
+  remove-file: func(path: string) -> result<_, dir-error>;
+
+  // Rename within the write roots. Cross-root rename is `escape`.
+  rename: func(from: string, to: string) -> result<_, dir-error>;
+
+  // Bounded recursive walk below the read roots: entries ordered
+  // lexicographically by relative-path, bounded by max-entries and max-depth
+  // (a directory at max-depth is listed but not descended). Each bound that
+  // is exceeded is a typed `resource-limit`.
+  walk: func(root: string, options: walk-options) -> result<list<walk-entry>, dir-error>;
+
+  // Streaming read handle; the path containment check happens on the first
+  // read, so a handle is never created for an escaping path.
+  open-read: func(path: string) -> result<input-stream, dir-error>;
+
+  // Streaming write handle below the WRITE roots; the parent must already
+  // exist (mkdir-all is the explicit primitive).
+  open-write: func(path: string) -> result<output-stream, dir-error>;
+}
+
+// ---------------------------------------------------------------------------
+// process: RFC-0061. Allowlisted, shell-free subprocess orchestration.
+//
+// There is NO host call that accepts a command string (ADR-0021 D1): the
+// executable is an --allow-exec alias, argv is a list of literal bytes, cwd is
+// scoped inside a granted root, and env is an explicit allowlist of
+// Host-resolved key names. The child inherits no environment and no PATH
+// resolution. Teardown is per RUN (Windows Job Object / Unix process group,
+// ADR-0021 D5), so timeout and cancellation terminate the whole child tree.
+interface process {
+  use sico:script/streams@0.1.0.{input-stream, output-stream};
+
+  // Alias/argv/cwd/env options. `argv` slots are literal: the Host never
+  // re-tokenizes, quotes, unquotes or applies a shell grammar. A NUL, an
+  // empty argv, or a count/byte bound over the maximum is `invalid-input`.
+  record spawn-options {
+    alias: string,   // an --allow-exec alias; never a path, never a command
+    argv: list<string>,
+    cwd: string,     // root-relative; empty = the granted write root itself
+    env: list<string>, // KEY NAMES from --allow-env; values are Host-resolved
+    timeout-ms: u64, // 0 = the --child-timeout-ms default
+  }
+
+  // The captured form adds a bounded stdin; stdout/stderr are captured under
+  // MAX_CHILD_CAPTURE_BYTES and a stream over the bound is `resource-limit`.
+  record capture-options {
+    alias: string,
+    argv: list<string>,
+    cwd: string,
+    env: list<string>,
+    timeout-ms: u64,
+    stdin: list<u8>,
+  }
+
+  // The child's own OS exit status, surfaced verbatim and deliberately NOT
+  // remapped onto the guest Script exit-code space (valid guest exits are
+  // 0..=119, host/tool outcomes 120..=127 in script@0.1.0). `wall-ms` is on
+  // the run's monotonic clock (RFC-0062), never host wall text.
+  record exit-status {
+    code: s64,
+    stdout: list<u8>,
+    stderr: list<u8>,
+    wall-ms: u64,
+    timed-out: bool,
+  }
+
+  enum process-error {
+    denied,         // alias ungranted, or cwd/env violates a grant
+    not-found,      // the allowlisted path no longer resolves
+    pin-mismatch,   // --exec-sha256 present and the on-disk digest differs
+    invalid-input,  // empty argv, NUL byte, alias not a valid alias
+    escape,         // cwd leaves the granted root
+    resource-limit, // argv count/bytes, capture bytes, child count, wall clock
+    cancelled,      // the run cancellation token fired
+    io,             // host spawn/pipe failure (typed, no host text leaked)
+  }
+
+  // Captured form: bounded stdout/stderr and the exit record.
+  run: func(options: capture-options) -> result<exit-status, process-error>;
+
+  // Streaming form: the harness supplies M9 stream handles so arbitrary tool
+  // output volume flows without growing guest memory (streams.pump is the
+  // intended idiom). Absent handles mean that channel is captured.
+  spawn: func(
+    options: spawn-options,
+    stdin: option<borrow<input-stream>>,
+    stdout: option<borrow<output-stream>>,
+    stderr: option<borrow<output-stream>>,
+  ) -> result<child, process-error>;
+
+  // One owned handle per spawn; handles are per-run and die with the Store.
+  resource child {
+    // Reap and return the exit record. Cancel-aware: on run cancellation the
+    // subtree is torn down and this returns `cancelled`.
+    wait: func(self: borrow<child>) -> result<exit-status, process-error>;
+    // Terminate this child and its descendants (never a detached orphan).
+    kill: func(self: borrow<child>) -> result<_, process-error>;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// env: RFC-0062. Read-only allowlisted environment plus the canonical host
+// tag and the monotonic clock contract. The guest cannot write, cannot
+// iterate the ambient environment, cannot read ungranted keys, and cannot
+// mint a value (env is names-only; values are Host-resolved).
+//
+// Locale/timezone/language keys are never readable and never passed to a
+// child, so no formatting-dependent behavior leaks between hosts.
+interface env {
+  enum os { windows, linux, macos, unknown }
+  enum arch { x86_64, aarch64, unknown }
+  record platform-tag { os: os, cpu: arch }
+
+  enum env-error {
+    denied,         // the key is not in --allow-env (or env is not granted)
+    invalid-input,  // empty/non-UTF-8/over-bound key
+    resource-limit, // a granted value exceeds MAX_ENV_VALUE_BYTES
+    io,             // host environment read failure (typed, no host text leaked)
+  }
+
+  // `denied` for an ungranted key (a capability gap, not "unset"); `none` for
+  // a granted key that is unset; `some(v)` for the value. A key present in
+  // the Host-owned secret registry is `denied` even if allowlisted.
+  get: func(key: string) -> result<option<string>, env-error>;
+
+  // The granted names, sorted and de-duplicated; never the ambient set.
+  list: func() -> list<string>;
+
+  // Frozen once per run; derived from the runner's compiled target, never an
+  // ambient variable.
+  platform: func() -> platform-tag;
+
+  // Monotonic milliseconds on a run-local, arbitrary epoch: never backward
+  // within a run, never locale-formatted, never wall-clock time. Compare as an
+  // interval (two reads differ), never across runs.
+  now-monotonic-ms: func() -> u64;
+  elapsed-ms: func() -> u64;
+}
+
+// ---------------------------------------------------------------------------
+// The world. The buffered @0.1.0 profile is carried forward unchanged and the
+// new interfaces are additive. RFC-0063's harness stdlib (sico/json,
+// sico/path-glob, sico/regex-lite, sico/digest-diff) is pure Sico package
+// surface with no WIT identity, so it has no entry here.
+world program {
+  use sico:script/types@0.1.0.{script-input, script-output, script-error};
+
+  // Carried forward from script@0.1.0, unmodified.
+  import sico:script/fs-read@0.1.0;
+  import sico:script/fs-write@0.1.0;
+  import sico:script/streams@0.1.0;
+  import sico:script/http@0.2.0;
+
+  // New in 1.0.0 (exact three-component import strings).
+  import sico:script/fs-dir@1.0.0;
+  import sico:script/process@1.0.0;
+  import sico:script/env@1.0.0;
+
+  export run: func(input: script-input) -> result<script-output, script-error>;
+}

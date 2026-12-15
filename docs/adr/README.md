@@ -24,7 +24,8 @@ ADR 记录工程与架构决定，例如 Component Runtime 引擎、`.sapp` 物�
 | [ADR-0018](./ADR-0018-native-renderer-fluent-subset-v0.md) | **accepted**（owner directive 2026-09-30 STEP-0323；2026-11-29 owner 复裁确认，两线登记不一致已收口） | M24 原生 renderer 架构：Direct2D+DirectWrite 自绘 Fluent token 子集（非 WinUI3/XAML 运行时），最小隔离 adapter crate 承载平台 unsafe，帧=UI 状态纯函数，UI 能力 default-deny 且不含 capture/input/剪贴板 |
 | [ADR-0019](./ADR-0019-rust-compiled-package-core-production-v0.md) | accepted（2026-09-30，STEP-0330） | Rust 编译的纯计算包核心（digest-pinned `wasm32-unknown-unknown` core module，零 import 纯函数边界，服务 `image-codec` / `image-match` / `image-grid` / `image-contour`） |
 | [ADR-0020](./ADR-0020-prism-v1-token-set.md) | **accepted by tower sign-off**（delegated from owner 2026-12-14 direction, pending owner ratification；取代 ADR-0018 §2 令牌表） | M24 Prism v1 令牌集：取代 fluent-subset-v0，色板/字阶/几何变更、重冻结授权与证据主机规则（渲染器架构、绘制栈、确定性合同、授权模型仍归 ADR-0018 §1/§3/§4） |
+| [ADR-0021](./ADR-0021-harness-host-isolation-process-containment-v0.md) | proposed（owner 批准待定；M27 Phase H0 入口门第 5 项） | M27 Harness-AI host 隔离与进程组/Job Object 包含 v0：T1–T7 威胁模型（symlink 逃逸、命令注入、参数走私、env/secret 泄漏、孤儿进程、fork bomb、ReDoS），D1–D8 冻结决策（无 shell 能力、alias+digest pin 白名单、字面 argv、显式 env 白名单、per-run 包含、目录 no-follow、线性时间 regex、先检后分配） |
 
-下一可用编号：`ADR-0021`。
+下一可用编号：`ADR-0022`。
 
 创建时使用 [`ADR template`](../templates/ADR.md)，并在本页登记状态和替代关系。
