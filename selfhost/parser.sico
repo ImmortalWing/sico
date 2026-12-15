@@ -15004,6 +15004,9 @@ function construct_intrinsic_parts(words: List[Text], src: Bytes, name_idx: U64,
       if cip_nested_supported:
         let cip_nested_count = argument_instruction_count(words, cip_seg_start, cip_seg_end, name_idx, let_names, let_kinds, let_ids, false)
         let cip_nested_instr = argument_instructions(words, src, cip_seg_start, word_span_offset(words, src, anchor_offset, anchor_idx, cip_seg_start), cip_seg_start, cip_seg_end, name_idx, cip_value_base, let_names, let_kinds, let_ids, false)
+        if sico.text.starts_with(cip_nested_instr, "ERR:"):
+          return cip_nested_instr
+        end if
         match U64.checked_add(cip_value_base, cip_nested_count):
           case ok(cip_nested_sum):
             match U64.checked_sub(cip_nested_sum, U64.literal(1)):
