@@ -32,6 +32,14 @@ impl NoShell {
         None
     }
 
+    /// Refuses to block-wait (a non-Windows shell cannot own a message queue).
+    pub(crate) fn wait_pump(
+        &mut self,
+        _timeout_ms: u32,
+    ) -> Result<Option<WindowEvent>, UiBackendError> {
+        Err(UiBackendError::UnsupportedPlatform)
+    }
+
     /// Refuses to drain.
     pub(crate) fn drain(&mut self, _max_events: usize) -> (Vec<WindowEvent>, bool) {
         (Vec::new(), false)
