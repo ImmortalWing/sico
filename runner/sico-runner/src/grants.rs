@@ -615,9 +615,15 @@ impl EnvGrants {
 
     /// True when `key` is a registered Host-owned secret name (RFC-0037
     /// registry wins: the read is `denied` even if the key is allowlisted).
+    /// Compared with ASCII case folding, because the host's own
+    /// `std::env::var` lookup folds case on Windows: an exact comparison
+    /// would let a case-variant grant read the real secret value instead of
+    /// `denied` (folding only ever over-rejects, which is the safe side).
     #[must_use]
     pub(crate) fn is_secret(&self, key: &str) -> bool {
-        self.secret_names.iter().any(|secret| secret == key)
+        self.secret_names
+            .iter()
+            .any(|secret| secret.eq_ignore_ascii_case(key))
     }
 }
 

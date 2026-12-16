@@ -202,6 +202,20 @@ fn run() -> i32 {
             "watch v0 refuses a fixed debug identity across changing generations",
         );
     }
+    // The secret registry is read ONCE, before any prepare (debug or watch):
+    // the registered names must reach `env.secret_names` on every run path so
+    // the RFC-0037 registry-wins rule is honoured even under `--watch` and
+    // `--debug-map` (not only on the plain run path).
+    let secret_store = match secret_file_path.as_deref() {
+        Some(path) => match load_secret_store(path) {
+            Ok((store, names)) => {
+                env.secret_names.extend(names);
+                Some(std::sync::Arc::new(store))
+            }
+            Err(error) => return diagnostic(json, "cli", &error),
+        },
+        None => None,
+    };
     let mut packages = Vec::with_capacity(package_paths.len());
     for path in &package_paths {
         let bytes = match read_component(path) {
@@ -350,11 +364,10 @@ fn run() -> i32 {
             }
         };
     }
-    let http_policy =
-        match build_http_policy(&trust_root_paths, secret_file_path.as_deref(), &mut env) {
-            Ok(policy) => policy,
-            Err(error) => return diagnostic(json, "cli", &error),
-        };
+    let http_policy = match build_http_policy(&trust_root_paths, secret_store) {
+        Ok(policy) => policy,
+        Err(error) => return diagnostic(json, "cli", &error),
+    };
     let outcome = match runner.run_program_with_policy_and_packages(
         &component,
         &input,
@@ -726,16 +739,54 @@ fn diagnostic(json: bool, class: &str, message: &str) -> i32 {
 const MAX_TRUST_ROOTS_BYTES: u64 = 1024 * 1024;
 const MAX_SECRET_FILE_BYTES: u64 = 64 * 1024;
 
+/// Reads `--secret-file` once and builds the Host secret registry (values
+/// enter via a file, never argv, and never reach the guest). Returns the
+/// registry and the registered secret names; the names must reach
+/// `EnvGrants::secret_names` before any program prepare so that a key that is
+/// both `--allow-env`-granted and a Host-owned secret is still `denied` by the
+/// env provider (RFC-0037 registry wins, RFC-0062 §Semantics item 3) — on
+/// every run path, including `--watch` and `--debug-map`.
+fn load_secret_store(
+    path: &Path,
+) -> Result<(sico_http_provider::secrets::SecretStore, Vec<String>), String> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("--secret-file {}: {error}", path.display()))?;
+    if bytes.len() as u64 > MAX_SECRET_FILE_BYTES {
+        return Err("--secret-file exceeds 64 KiB".to_owned());
+    }
+    #[derive(serde::Deserialize)]
+    struct SecretEntry {
+        name: String,
+        value: String,
+        /// Binding identity: `scheme|host|port` (for example
+        /// `https+private|localhost|8443`).
+        endpoint: String,
+        /// Header the Host injects (bearer/basic/header policy follows
+        /// the provider's frozen header-only model).
+        header: String,
+    }
+    let entries: Vec<SecretEntry> =
+        serde_json::from_slice(&bytes).map_err(|error| format!("--secret-file: {error}"))?;
+    let mut store = sico_http_provider::secrets::SecretStore::new();
+    let mut names = Vec::with_capacity(entries.len());
+    for entry in entries {
+        store.insert(&entry.name, &entry.value);
+        store.authorize(sico_http_provider::secrets::SecretBinding {
+            name: entry.name.clone(),
+            endpoint: entry.endpoint,
+            policy: sico_http_provider::secrets::InjectionPolicy::Header { name: entry.header },
+        });
+        names.push(entry.name);
+    }
+    Ok((store, names))
+}
+
 /// Builds the HTTP 0.2.0 policy from Host-provided inputs: pinned PEM trust
-/// roots and an opaque secret registry (values enter via a file, never
-/// argv, and never reach the guest). Each registered secret name is also
-/// pushed into `env.secret_names`, so a key that is both `--allow-env`-granted
-/// and a Host-owned secret is still `denied` by the env provider (RFC-0037
-/// registry wins, RFC-0062 §Semantics item 3).
+/// roots and an opaque secret registry (loaded once by [`load_secret_store`]
+/// before any prepare).
 fn build_http_policy(
     trust_roots: &[PathBuf],
-    secret_file: Option<&Path>,
-    env: &mut EnvGrants,
+    secret_store: Option<std::sync::Arc<sico_http_provider::secrets::SecretStore>>,
 ) -> Result<HttpPolicy, String> {
     let mut pem = Vec::new();
     for path in trust_roots {
@@ -747,36 +798,8 @@ fn build_http_policy(
         pem.extend_from_slice(&bytes);
     }
     let mut policy = HttpPolicy::with_trust_roots(pem);
-    if let Some(path) = secret_file {
-        let bytes = std::fs::read(path)
-            .map_err(|error| format!("--secret-file {}: {error}", path.display()))?;
-        if bytes.len() as u64 > MAX_SECRET_FILE_BYTES {
-            return Err("--secret-file exceeds 64 KiB".to_owned());
-        }
-        #[derive(serde::Deserialize)]
-        struct SecretEntry {
-            name: String,
-            value: String,
-            /// Binding identity: `scheme|host|port` (for example
-            /// `https+private|localhost|8443`).
-            endpoint: String,
-            /// Header the Host injects (bearer/basic/header policy follows
-            /// the provider's frozen header-only model).
-            header: String,
-        }
-        let entries: Vec<SecretEntry> =
-            serde_json::from_slice(&bytes).map_err(|error| format!("--secret-file: {error}"))?;
-        let mut store = sico_http_provider::secrets::SecretStore::new();
-        for entry in entries {
-            store.insert(&entry.name, &entry.value);
-            store.authorize(sico_http_provider::secrets::SecretBinding {
-                name: entry.name.clone(),
-                endpoint: entry.endpoint,
-                policy: sico_http_provider::secrets::InjectionPolicy::Header { name: entry.header },
-            });
-            env.secret_names.push(entry.name);
-        }
-        policy = policy.with_secrets(std::sync::Arc::new(store));
+    if let Some(store) = secret_store {
+        policy = policy.with_secrets(store);
     }
     Ok(policy)
 }
@@ -896,18 +919,26 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("sico-secret-wire-{}.json", std::process::id()));
         std::fs::write(&path, payload).expect("writes the temp secret file");
-        // A name that is BOTH allowlisted and a registered Host secret: the
-        // registry must win, so the name has to reach `env.secret_names`.
+        // The names come out of the single read and reach `env.secret_names`
+        // before any prepare (the `run()` early step extends exactly this).
+        let (store, names) = load_secret_store(&path).expect("the secret file loads");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            names,
+            vec!["SECRET_KEY".to_owned()],
+            "the registered secret name is returned by the load"
+        );
         let mut env = EnvGrants::default();
+        env.secret_names.extend(names);
+        // A name that is BOTH allowlisted and a registered Host secret: the
+        // registry must win, so the grant still lands but the read is denied.
         env.grant("SECRET_KEY")
             .expect("the secret name still grants");
-        let policy = build_http_policy(&[], Some(&path), &mut env).expect("the policy builds");
-        let _ = std::fs::remove_file(&path);
+        // The case-fold of the secret check itself is guarded by the corpus
+        // case `case_variant_of_registered_secret_is_denied` at the provider
+        // level (`is_secret` is lib-private, so it is not called here).
+        let policy =
+            build_http_policy(&[], Some(std::sync::Arc::new(store))).expect("the policy builds");
         assert!(policy.secrets.is_some(), "the secret registry is attached");
-        assert_eq!(
-            env.secret_names,
-            vec!["SECRET_KEY".to_owned()],
-            "registered secret names reach the env grants"
-        );
     }
 }
