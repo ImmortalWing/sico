@@ -22,9 +22,9 @@ step-0721 §9 因果判定实验（第 4 轮）在**干净 dev `cc30a82`**（无
 
 Timeout 由 runner 的 **epoch deadline 看门狗**产生，不在测试 harness，而在 `runner/sico-runner/src/lib.rs`：
 
-- 每个 Store 的 epoch deadline 回调（`lib.rs:2591-2602`）：每过 1 个 epoch，`remaining_ticks -= 1`；当 `remaining_ticks <= 1` 时 `deadline_arbiter.commit(RunOutcome::Timeout)` 并 `Err(Marker("timeout"))` → `classify_error`（`lib.rs:3877`）把它归类为 `RunOutcome::Timeout`。
-- `remaining_ticks` 初值 = `ticks_for(limits.timeout)`（`lib.rs:2584`），其中 `ticks_for(timeout) = timeout.as_millis() / TICK.as_millis()`（`lib.rs:3870`），`TICK = Duration::from_millis(5)`（`lib.rs:3026`）。
-- 看门狗线程（`lib.rs:2603-2609`）每 `TICK`（5ms）`engine.increment_epoch()`，直到 `done` 置位（调用结束）。
+- 每个 Store 的 epoch deadline 回调（`lib.rs:2591-2602`）：每过 1 个 epoch，`remaining_ticks -= 1`；当 `remaining_ticks <= 1` 时 `deadline_arbiter.commit(RunOutcome::Timeout)` 并 `Err(Marker("timeout"))` → `classify_error`（`lib.rs:3901`）把它归类为 `RunOutcome::Timeout`。
+- `remaining_ticks` 初值 = `ticks_for(limits.timeout)`（`lib.rs:2575`），其中 `ticks_for(timeout) = timeout.as_millis() / TICK.as_millis()`（`lib.rs:3870`），`TICK = Duration::from_millis(5)`（`lib.rs:3026`）。
+- 看门狗线程（`lib.rs:2608-2616`）每 `TICK`（5ms）`engine.increment_epoch()`，直到 `done` 置位（调用结束）。
 
 故 **timeout 是墙钟量**：`timeout_ticks = 120_000ms / 5ms = 24_000` 个 epoch ≈ 120s 墙钟。**燃料耗尽是确定性量**：每个 guest 指令按预算扣燃料，`fuel` 用尽即 `RunOutcome::FuelExhausted`。
 
@@ -56,7 +56,7 @@ let limits = RunnerLimits {
 
 **原则**：测量结果必须是**确定性**的（纯燃料/完成判定），永远不是负载相关的 `Timeout`。guest 工作有界（1T 燃料 + `8<<30` hostcall 燃料），故一次测量必以「燃料耗尽」或「完成」终止。
 
-**改动**（仅 `runner/sico-runner/tests/selfhost_compiler.rs`，44 增/4 删）：
+**改动**（仅 `runner/sico-runner/tests/selfhost_compiler.rs`，55 增/4 删）：
 
 1. 新增 `const MATCH_MEASUREMENT_TIMEOUT: Duration = Duration::MAX;` —— 测量路径的墙钟上限被移除（`Duration::MAX` 经 `ticks_for` 饱和到 `u64::MAX` epoch，看门狗在调用结束前永不触发；`done` 置位即退出）。
 2. 把 `run_guest_with_args` 分解为 `run_guest_with_args_timeout(input, args, timeout)`（参数化），共享路径 `run_guest_with_args` 保持 120s（其他所有调用者行为不变）。
@@ -150,7 +150,7 @@ py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 grou
 
 ### 6.1 并行 leg（账本测试配置，`SICO_M22_MATCH_PARALLEL=4`）
 
-- **第一次（修正前账本）**：**exit 101，2961.08s**，在 `selfhost_compiler.rs:12340` 失败——`codegen.sico:cg_b_uleb` verdict 移动（账本 `guest-refused:ERR:E-SH-IR-EXPRESSION` ≠ 实测 `ir-equal+component-refused-guest:unsupported codegen source shape`）。逐组比对全量报告（`%TEMP%\sico-m22-match-coverage\actual.json`）得 **6 组 verdict 移动**（§5.1.1），全部落在 **r1 的 75 组集之外**——**这次失败就是发现受影响集不足的那次**：r1 重冻结集按 digest 判据不足，确定性 harness 抓到了 r1 方法论漏掉的真问题（非测量假象）。
+- **第一次（修正前账本）**：**exit 101，2961.08s**，在 verdict 断言失败（`selfhost_compiler.rs:12343`，即 `assert_eq!(site.verdict, outcome.verdict, ...)`；该次运行日志记录于当时行号 `:12332`，后随守卫注释扩展（r5，+3 行）移至 `:12343`）——`codegen.sico:cg_b_uleb` verdict 移动（账本 `guest-refused:ERR:E-SH-IR-EXPRESSION` ≠ 实测 `ir-equal+component-refused-guest:unsupported codegen source shape`）。逐组比对全量报告（`%TEMP%\sico-m22-match-coverage\actual.json`）得 **6 组 verdict 移动**（§5.1.1），全部落在 **r1 的 75 组集之外**——**这次失败就是发现受影响集不足的那次**：r1 重冻结集按 digest 判据不足，确定性 harness 抓到了 r1 方法论漏掉的真问题（非测量假象）。**日志已持久化**：`docs/evidence/m22/step-0729-run1-parallel-leg.log`（22 行，1127 字节，sha256 `caed96cee3e6c4efac9bea83ee606c7dae916d75921ad006948a1d4df6b0d312`，`test result: FAILED. 0 passed; 1 failed; 334 filtered out; finished in 2961.08s`）。
 - **第二次（全量 136 组重冻结后）**：**exit 0，136 组全绿，2966.94s**（`test result: ok. 1 passed; 0 failed`，`334 filtered out`）。
 
 ### 6.2 串行 leg（12 组边界子集，无 `SICO_M22_MATCH_PARALLEL`）
