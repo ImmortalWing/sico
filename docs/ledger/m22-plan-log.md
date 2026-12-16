@@ -1,6 +1,6 @@
 # M22 plan 历史流水账（当前主干延续）
 
-> **归档说明**：本文件是 `docs/plans/M22-compiler-self-host.md` 审计流水账在当前主干（dev）的延续记录。2026-11-28 冷/热分层瘦身及更早的完整历史（原 §3.1 Historical slice baseline、§3.2 Execution queue、§3.3 S5/S6 闭合阶梯、§8 v1 batch 3 candidates，以及计划头部历史 addenda 与旧状态行，另含 STEP-0389 至 STEP-0672 交接流水账）已随提交 `518f9bc`（"archive historical baggage to dev0.0.2"）逐字归档至分支 `archive-v0.0.2-history` 的 `docs/ledger/`。该分支原名 `dev0.0.2`，后更名为 `archive-v0.0.2-history`，故提交 `518f9bc` 的标题引用保持逐字不变。本文件自当前主干起**只追加、不删除、不改写**。
+> **归档说明**：本文件是 `docs/plans/M22-compiler-self-host.md` 审计流水账在当前主干（dev）的延续记录。2026-11-28 冷/热分层瘦身及更早的完整历史（原 §3.1 Historical slice baseline、§3.2 Execution queue、§3.3 S5/S6 闭合阶梯、§8 v1 batch 3 candidates，以及计划头部历史 addenda 与旧状态行，另含 STEP-0389 至 STEP-0672 交接流水账）已随提交 `518f9bc`（"archive historical baggage to dev0.0.2"）逐字归档至分支 `dev0.0.2` 的 `docs/ledger/`。本文件自当前主干起**只追加、不删除、不改写**。
 
 ---
 
@@ -52,3 +52,11 @@
 ## 2026-12-16 — STEP-0735 W5 前沿复探（C1 合并后，测量步，非翻门）
 
 **复探结论**：以 MSVC 重建 `sico-cli` + `sico-runner` 后，在 `f6475f8` 上重跑 `tools/probe-m22-frontend-frontier.ps1`（71 例）→ 首次运行 **`FRONTIER_MOVED count=6`（exit 1）**；6 例全部为**前端拓宽**（`named-record-return-type-statements`、`record-construct-unsupported-value`、`text-length-as-an-operator-operand`、`text-length-as-an-operator-operand-in-a-match-head`、`text-length-as-a-match-head-operand-in-a-one-parameter-function`、`match-bytes-slice`），由 STEP-0537~0723 的 W5 前端片推进（**非** STEP-0724/0719，两者对这批形状惰性），记录表已对账并二次运行确认；九源整文件 pin 为 **3 byte-exact（`compiler_lexer` / `formatter` / `parser`）/ 6 拒绝**，前沿阻塞器仍为 `codegen.sico` 的 `ERR:E-SH-IR-CALL-ARGUMENT`（`cg_stream_alias_section_hex:279`）；门值未变、账本与冻结语料未触碰。证据见 [`docs/evidence/m22/step-0735-w5-frontier-after-c1.md`](../evidence/m22/step-0735-w5-frontier-after-c1.md)。
+
+---
+
+## 2026-12-16 — 归档分支更名记录（记录步，非翻门）
+
+**事实**：归档分支 `dev0.0.2` 已更名为 `archive-v0.0.2-history`（gitcode / atomgit / github 三远端，`git ls-remote` 实测均 @ `5f6cabb`）；`codex/archive-v0.0.1-development-history` 已更名为 `archive-v0.0.1-history`（三远端均 @ `dd5df41`），旧名已删除。
+
+**对本文的影响**：第 3 行归档说明中的分支名 `dev0.0.2` 与提交 `518f9bc` 的标题引用 `"archive historical baggage to dev0.0.2"` 均为 2026-11-28 归档时的原文，按本文件「只追加、不删除、不改写」保持逐字不变；读取该行时以本记录为准——归档内容现位于 `archive-v0.0.2-history` 的 `docs/ledger/`。
