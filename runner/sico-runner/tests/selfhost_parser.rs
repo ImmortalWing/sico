@@ -69,12 +69,16 @@ fn sico_parser_emits_recursive_return_expression_trees() {
 /// ADR-0015 script-v0 profile fuel budget for the selfhost parser frontend.
 ///
 /// `RunnerLimits::default()` (10_000_000) is below the guest's measured demand
-/// for the widest fixed-width pipeline in this test (STEP-0734 measured
-/// 10_492_213 fuel for the 5-instruction `U64` pipeline below; the sibling
-/// frontend selfhost tests `selfhost_checker`/`selfhost_formatter` use the
-/// same 5e9 budget for this pipeline). The frontend's canonical-IR emission is
-/// a left-fold `sico.text.concat` assembly, so demand grows with instruction
-/// count; 5e9 is 477x the measured worst case here.
+/// for the widest input in this test. STEP-0734 measured the demand with
+/// `PreparedProgram::run_with_fuel` at fuel=1e12: 10_492_213 (consumed readout)
+/// for the 5-instruction `U64` pipeline below, and 11_454_068 (consumed
+/// readout) for the `work(a: I64)` while/continue input — the latter is the
+/// true test maximum, so the default sits 12.7% below demand. The sibling
+/// frontend selfhost tests `selfhost_checker`/`selfhost_formatter` use the same
+/// 5e9 budget. The frontend's canonical-IR emission is a left-fold
+/// `sico.text.concat` assembly, so demand grows with instruction count; 5e9 is
+/// ~436x the measured worst case (>=416x by the (11M,12M] bracket). These are
+/// consumed readouts, not a pass threshold.
 const SELFHOST_PARSER_FUEL: u64 = 5_000_000_000;
 
 fn assert_ir_matches_rust(prepared: &PreparedProgram, source: &[u8]) {
