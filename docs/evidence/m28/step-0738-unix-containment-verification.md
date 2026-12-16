@@ -31,7 +31,7 @@
 - 镜像：`docker.1panel.live/library/rust@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2`（标签 `rust:1.100`）。
 - 容器内核：`Linux 96c184bf88e4 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux`。
 - 工具链：仓库 `rust-toolchain.toml`（`channel = "1.100.0"`，`components = ["clippy","rustfmt"]`，`profile = "minimal"`）在容器内自动安装，实际 `rustc 1.100.0 (0ef1bc386 2026-11-09)`、`cargo 1.100.0 (3acc79c0c 2026-11-05)`。
-- 容器镜像默认工具链为 `rustc 1.100.1`，被 `rust-toolchain.toml` 的 `1.100.0` 覆盖（与 Windows 主机 MSVC 1.100.0 同位）。
+- 容器镜像默认工具链为 `rustc 1.100.1`（`/usr/local/rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu`，容器默认 active-toolchain），但**所有构建均在 `cd /workspace` 下执行**，rustup 由工作区根 `rust-toolchain.toml` 解析到 `1.100.0`：实测 `cd /workspace && rustc --version` → `rustc 1.100.0 (0ef1bc386 2026-11-09)`。故三阶段实际使用 **1.100.0**，与 Windows 主机 MSVC 1.100.0 同位；镜像内的 1.100.1 只在 CWD 不在工作区时被默认选中，未参与本轮任何构建。
 - 编译依赖：`cc (Debian 14.2.0-19) 14.2.0`、`GNU ld 2.44`、`/usr/lib/x86_64-linux-gnu/libc.so.6` 存在。
 
 ## 3. 精确容器命令（复用脚本 `tools/verify-unix-containment.sh`）
@@ -100,39 +100,115 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 
 > 本阶段为 M37 新增的 OS 层残余证明（§9.1(a) 树拆除、§9.2 Drop backstop、§9.6(d) stdin-join / capture-finish 有界性）。因阶段 2 使 `sico-runner` 在 Linux 上不能编译，驱动刻意止步于 **provider 层**（`sico-process-provider`，Linux 可编译），用真实 provider `spawn`（`setpgid(0,0)` pre_exec）+ `Spawned::terminate_tree` + `/proc` 存活探测直接回答残余问题；runner 层后果（`join.join()` 无界 / 捕获永不 EOF）在 §6 推断。
 
-_结果在容器内实跑后填入（见 §5）。_
+**实际结果**：全部在容器内实跑（见 §6 判别性与 §8）。驱动先 `--probe` 验证 pgid 布置：`setpgid(0,0)=true`、in-group 孙进程 `shares_child_group=true`、setsid 孙进程 `escaped_group=true`。随后四相 × 2（in-group / setsid-escape）逐相实跑。完整逐条结果见 §6；判别性翻转见 §8。
 
 ## 5. 工具 crate：`tools/unix-containment-driver/`
 
 - `Cargo.toml`：独立 `[workspace]`（不并入根/runner workspace），依赖 `sico-process-provider`（path）+ `libc = "0.2"`；`Cargo.lock` 已提交（13 包，libc 0.2.191，满足 provider `0.2`）。
 - `src/bin/unix_setsid_helper.rs`：夹具 helper。模式 `--sleep-ms`、`--in-group-grandchild`、`--setsid-grandchild`、`--in-group-grandchild-wait`、`--setsid-grandchild-wait`（后两者保持存活以测 Drop backstop），`--print-pgid` 打印 `pgid=<n>`。无 shell、无 `setsid` CLI 依赖（逃逸用 `libc::setsid` 于孙进程 `pre_exec`）。
-- `src/main.rs`：驱动。`--probe` 验证 pgid 布置；四个阶段（树拆除、stdin-join、capture-finish、Drop backstop）×2（in-group / setsid-escape），每相 8s 看门狗；末尾 `/proc` 扫描存活 `unix_setsid_helper`（判定逃逸后代是否仍存活）。
+- `src/main.rs`：驱动。入口：
+  - `--probe`：验证 pgid 布置（child 自建组、in-group 孙进程同组、setsid 孙进程脱组）。
+  - `--phase=<name>`：**单相隔离运行**（独立进程），`name ∈ {tree, stdin-in-group, stdin-setsid, capture-in-group, capture-setsid, drop-in-group, drop-setsid}`。每相在入口取存活 `unix_setsid_helper` 基线，出口按基线差归因存活/僵尸。
+  - 无参数：四相 × 2 顺序运行（一实验），末尾全表 `/proc` 扫描。
+  - 每 IO 相 8s 看门狗（`bounded_or_hang`，256 KiB stdin 写线程 / stdout 读到 EOF）；`tail_report` 出口前再 settle 1.5s 后归因。
+  - **僵尸判定**：`/proc/<pid>/stat` 字段 3 非 `Z`/`X` 才算存活（僵尸目录仍在 `/proc`，纯存在性误判；首次运行已实测误计）。
+  - **归因**：`LeakTracker`（入口快照 + 出口差分）把逃逸后代归属到创建它的相位（逃逸者存活过其相位，会污染后续相位）。
+  - **Drop 相位先 settle 400ms**：让 child 先 fork 孙进程再 drop，否则 drop 太快会在 fork 前杀死 child（空树拆除，§9.2 测不到已 fork 的后代；首次运行即如此，修复后单相实测见 §6）。
+- 首次运行曾现两处驱动缺陷并已修：① `Child::wait()` 会丢弃未 take 的 stdio，`wait()` 后 `stdin.take()`/`stdout.take()` 返回 `None` → `expect` panic（`src/main.rs:202:48`），改为先 take 后 wait；② `/proc` 存在性存活判定把僵尸计为存活，改为读 state 字段并报告 pid+state+pgid。修复后重跑，全部结果以修复后为准（§6）。
 
-## 6. 四条残余路径：运行/未运行与观察
+## 6. 阶段 3 实测：四条残余路径的运行结果
 
-| 残余 | 路径 | 本次状态 |
-|---|---|---|
-| §9.1(a) `kill(-child-pgid)` 拆除 | provider `Spawned::terminate_tree` + `/proc` 存活探测 | _阶段 3 待填_ |
-| §9.2 `Drop for Spawned` backstop | drop 未 reap 的 `Spawned` 后 `/proc` 存活探测 | _阶段 3 待填_ |
-| §9.1(b) setsid 逃逸 | `--setsid-grandchild` 的 pgid 逃逸 + 存活 | _阶段 3 待填_ |
-| §9.6(d) capture-finish / stdin-join 有界性 | 256 KiB stdin 写线程 join / stdout 读到 EOF，8s 看门狗 | _阶段 3 待填_ |
+> 全部为容器内实跑。**主证据为单相隔离运行**（每相独立进程，入口基线差分归因，无跨相污染）；全程顺序运行为旁证。PID 为容器内核分配值，仅作归因键；`state=Z`=退出未 reap 的僵尸，`state=S`=存活。僵尸持久存在因容器 PID 1 为 `sleep infinity`（无 subreaper，不 reap 孤儿），故 `exited_unreaped` 项稳定、非竞态。
+
+### 6.1 `--probe`（pgid 布置）
+
+```
+[probe] child_pid=1278 child_pgid=1278 setpgid(0,0)=true
+[probe] in-group grandchild_pgid=1279 shares_child_group=true
+[probe] setsid grandchild_pgid=1282 escaped_group=true
+```
+
+### 6.2 单相隔离逐条（`--phase=<name>`，修复后）
+
+| 相位 | 观察 | 输出（容器内实跑） | 判定 |
+|---|---|---|---|
+| `tree`（§9.1(a) in-group） | `kill(-child-pgid)` 拆树，`/proc` 探测孙进程 | `child_pid=1064 child_pgid=1064 child_alive_after_teardown=false descendant_survivor=[]`；`phase-scan live_escaped=[] exited_unreaped=["pid=1065 state=Z pgid=1064"]` | **GREEN**：孙进程（pgid 1064=child 组）被命中、已退出（僵尸未 reap）；无存活孤儿。零孤儿拆除在 OS 层成立。 |
+| `stdin-in-group`（§9.6(d)） | 256 KiB stdin 写线程 join | `stdin-join 256KiB write: bounded (0ms)`；`live_escaped=[] exited_unreaped=["pid=1068 state=Z pgid=1067"]` | **GREEN**：孙进程被拆、读端关闭，写立即解除阻塞。 |
+| `stdin-setsid`（§9.6(d)+§9.1(b)） | 同上 | `stdin-join 256KiB write: HANG (> 8000ms)`；`live_escaped=["pid=1072 state=S pgid=1072"]` | **RED**：孙进程 `setsid` 脱组（pgid=1072=自有 session），`kill(-child-pgid)` 不达；仍持 stdin 读端，256 KiB 写 > 8s 未解除阻塞。 |
+| `capture-in-group`（§9.6(d)） | stdout 读到 EOF | `capture read to EOF: bounded (0ms)`；`live_escaped=[] exited_unreaped=["pid=1076 state=Z pgid=1075"]` | **GREEN**：孙进程被拆、写端关闭，读立即 EOF。 |
+| `capture-setsid`（§9.6(d)+§9.1(b)） | 同上 | `capture read to EOF: HANG (> 8000ms)`；`live_escaped=["pid=1080 state=S pgid=1080"]` | **RED**：逃逸孙进程仍持 stdout 写端，读 > 8s 未 EOF。 |
+| `drop-in-group`（§9.2） | drop 未 reap 的 `Spawned` | `child_pid=1266 exited_within_watchdog=true`；`live_escaped=[] exited_unreaped=["pid=1266 state=Z pgid=1266", "pid=1267 state=Z pgid=1266"]` | **GREEN**：Drop→`kill(-1266)` 命中 child（1266，group leader）与孙进程（1267，pgid 1266），双双退出。 |
+| `drop-setsid`（§9.2+§9.1(b)） | 同上 | `child_pid=1269 exited_within_watchdog=true`；`live_escaped=["pid=1270 state=S pgid=1270"] exited_unreaped=["pid=1269 state=Z pgid=1269"]` | **RED**：Drop 只拆掉 group leader（1269），逃逸孙进程 **1270 存活**（自有 session），与 §9.1(b) 同因——`Drop for Spawned` 调同一 `kill(-child_pgid)`（lib.rs:238-248→212）。 |
+
+### 6.3 全程顺序运行（旁证，修复后）
+
+```
+=== pgid / tree-teardown (residual §9.1(a)) ===
+[in-group-tree-teardown] child_pid=1285 child_pgid=1285 child_alive_after_teardown=false descendant_survivor=[]
+[in-group-tree-teardown] phase-scan live_escaped=[] exited_unreaped=["pid=1286 state=Z pgid=1285"]
+=== stdin-join boundedness (residual §9.6(d)) ===
+[in-group] stdin-join 256KiB write: bounded (0ms)
+[in-group] phase-scan live_escaped=[] exited_unreaped=["pid=1288 state=Z pgid=1287"]
+[setsid-escape] stdin-join 256KiB write: HANG (> 8000ms)
+[setsid-escape] phase-scan live_escaped=["pid=1291 state=S pgid=1291"] exited_unreaped=[]
+=== capture-finish boundedness (residual §9.6(d)) ===
+[in-group] capture read to EOF: bounded (0ms)
+[in-group] phase-scan live_escaped=[] exited_unreaped=["pid=1294 state=Z pgid=1293"]
+[setsid-escape] capture read to EOF: HANG (> 8000ms)
+[setsid-escape] phase-scan live_escaped=["pid=1297 state=S pgid=1297"] exited_unreaped=[]
+=== Drop for Spawned backstop (residual §9.2) ===
+[in-group] child_pid=1299 exited_within_watchdog=true
+[in-group] phase-scan live_escaped=[] exited_unreaped=["pid=1299 state=Z pgid=1299"]
+[setsid-escape] child_pid=1301 exited_within_watchdog=true
+[setsid-escape] phase-scan live_escaped=["pid=1302 state=S pgid=1302"] exited_unreaped=["pid=1301 state=Z pgid=1301"]
+[leak] live surviving unix_setsid_helper processes: pid=1291 state=S pgid=1291, pid=1297 state=S pgid=1297, pid=1302 state=S pgid=1302
+```
+
+与单相一致：§9.1(a)/§9.6(d) in-group 全 GREEN，setsid 全 RED；末尾 3 个存活逃逸者（1291/1297/1302）即本实验三条逃逸后代，全部未被计入（Unix `assigned_process_count()` 恒为 0，§4 阶段 1）。唯一出入：全程 `drop-in-group` 只报 child 1299（孙进程 1300 未出现在扫描——疑为该相在全程负载下的 fork 时序竞态；单相 `--phase=drop-in-group` 稳定报出 child+孙进程双僵尸，故归因以单相为准，此处如实记录差异不掩盖）。
+
+**逐条结论**：
+
+| 残余 | 路径 | 本次状态 | 判定 |
+|---|---|---|---|
+| §9.1(a) `kill(-child-pgid)` 拆除 | provider `Spawned::terminate_tree` + `/proc` 存活探测 | **已运行（provider 层，容器内）**：in-group 孙进程被命中、零存活孤儿（6.2 `tree`）。 | **成立**（OS 层 `/proc` 证据） |
+| §9.2 `Drop for Spawned` backstop | drop 未 reap 的 `Spawned` 后 `/proc` 存活探测 | **已运行**：in-group 拆净；setsid 逃逸孙进程存活（6.2 `drop-*`）。 | **部分成立**（拆 group leader，逃逸后代不可达） |
+| §9.1(b) setsid 逃逸 | `--setsid-grandchild` 的 pgid 逃逸 + 存活 | **已运行**：`escaped_group=true`；逃逸者全程存活，`kill(-pgid)`/Drop 均不达。 | **复现**（RFC-0061 声明 → 运行时实证） |
+| §9.6(d) capture-finish / stdin-join 有界性 | 256 KiB stdin 写线程 join / stdout 读到 EOF，8s 看门狗 | **已运行**：in-group 两相 bounded(0ms)；setsid 两相 HANG(>8s)。 | **违反**（逃逸后代持管 → join/EOF 无界） |
+
+**runner 层后果（推断，非直接运行——sico-runner 在 Linux 不编译，§4 阶段 2）**：provider 层已证逃逸后代使 stdin 写线程与捕获读不解除阻塞；runner 的 `run_captured_for_corpus`（捕获收尾）与三个 stdin join 阻塞点（`process_host.rs`）在 Unix 上无绝对 deadline（step-0730 §9.6(d) 原文），故一旦 `setsid` 逃逸发生：`join.join()` 无界、捕获永不 EOF、`run` 不返回。本轮不编辑 runner（出域，已升级为 finding 2）。
 
 ## 7. 已登记 finding（tower.finding，未修——均出域）
 
 1. **bug / high** — `RFC-0061 zero-orphan proof is Windows-only by construction: Unix RunScope::assigned_process_count is a constant 0`（`crates/sico-process-provider/src/lib.rs:165-178`；provider_corpus 3 条断言对常量 0 断言）。
 2. **bug / high** — `sico-runner does not compile on Linux: ExitStatusExt out of scope in the cfg(unix) signal branch`（`runner/sico-runner/src/process_host.rs:585`；E0599，阻塞阶段 2 与任何 runner 级 Unix 证明）。
+3. **bug / high** — `Unix: a setsid-descendant that inherits the child pipes hangs run completion and the stdin join`（阶段 3 实测：`--phase=stdin-setsid`/`capture-setsid`/`drop-setsid` 均 HANG 或存活逃逸，`--phase=stdin-in-group`/`capture-in-group`/`drop-in-group`/`tree` 均 GREEN；复现与机制见 §6.2 与 §8。tower.finding 已登记，含完整复现命令与建议修复；未修 provider/runner，出域）。
 
-## 8. 判别性（revert-red）
+## 8. 判别性（revert-red / 输入翻转）
 
-> 待填（阶段 3 结果后）：同一观察代码，in-group（包含在力）vs setsid（包含被破）是否翻转判定 —— 若两臂同判定，则驱动不能区分「被包含的后代」与「逃逸的后代」，即不能检测残余缺陷。
+同一观察代码、仅改变**逃逸输入**（helper 模式 `--in-group-grandchild` vs `--setsid-grandchild`），判定翻转如下（§6.2 单相数据）：
+
+| 相位 | in-group（包含在力，绿色臂） | setsid（包含被破，红色臂） | 翻转 |
+|---|---|---|---|
+| stdin-join 256 KiB 写 | bounded (0ms) | HANG (> 8000ms) | ✅ 翻转 |
+| capture read to EOF | bounded (0ms) | HANG (> 8000ms) | ✅ 翻转 |
+| 树拆除孙进程 | 命中、退出（`Z`） | 存活（`S`，自有 session） | ✅ 翻转 |
+| Drop backstop 孙进程 | 命中、退出（`Z`） | 存活（`S`，自有 session） | ✅ 翻转 |
+
+**判别性成立**：驱动能区分「被包含的后代」（拆净/有界）与「逃逸的后代」（存活/HANG），不是恒 GREEN 或恒 RED 的空洞探针。翻转完全由逃逸输入驱动，**未改任何产品代码**（`sico-process-provider`、`sico-runner` 零改动），与「revert-red」同构：把逃逸臂拉回 in-group 即由红转绿，证明红色判定不是产物噪声而是真实机制。
+
+> 注：本夹具的逃逸者 `--sleep-ms 30000`，30s 后自行退出，故单测里 HANG 被逃逸者寿命上界；但真实 daemonize 后代可永不退出，且 runner 侧这些 join/EOF 点无 deadline（§6），故「有界性违反」成立，非夹具伪影。
 
 ## 9. 未验证 / 剩余
 
-- 阶段 2（runner process_corpus）**无法运行**：`sico-runner` 在 Linux 上编译失败（§4 阶段 2）。修复需在 `runner/sico-runner`（出域），已升级。
+- 阶段 2（runner process_corpus）**无法运行**：`sico-runner` 在 Linux 上编译失败（§4 阶段 2）。修复需在 `runner/sico-runner`（出域），已升级为 finding 2。
 - runner 层 run 完成 / stdin-join 有界性**未直接运行**：需 `sico-runner` 编译。§6 给出 provider 层机制证明与 runner 层后果推断。
+- **工具链**：三阶段实际用 `rustc 1.100.0`（工作区 `rust-toolchain.toml` 解析，§2 实测确认）；镜像默认 1.100.1 未参与构建，无偏差。
+- **容器环境伪影（如实声明，不影响结论）**：PID 1 = `sleep infinity`（无 subreaper），被杀/逃逸后代以僵尸形态留存，`exited_unreaped` 由此稳定；僵尸计数是「未 reap」而非「泄漏进程」，逃逸判定以 `state=S`（存活）为准。
 - 全 workspace / selfhost 轨不在本轮范围。
 
 ## 10. 文件清单（本轮提交）
 
 新增：`tools/verify-unix-containment.sh`、`tools/unix-containment-driver/{Cargo.toml, Cargo.lock, src/main.rs, src/bin/unix_setsid_helper.rs}`、本文档。
 未改：`runner/sico-runner/**`、`crates/sico-process-provider/**`（出域，未触碰）。
+
+> 提交说明：初版 commit `9a3eeac` 提交了工具与证据骨架；本文档与 `tools/unix-containment-driver/src/main.rs` 的**阶段 3 实测与驱动修复**（stdin/stdout 取管时机、僵尸判定、单相隔离与归因、Drop 相 fork settle）在本轮第二次提交中落盘。`Cargo.lock` 未因修复变化。`sico-process-provider` 仅编译（依赖），零文件改动。
