@@ -1270,6 +1270,55 @@ fn runner_watch_accepts_generation_bound_client_cancellation() {
 }
 
 #[cfg(windows)]
+fn python_command() -> std::process::Command {
+    // A candidate is a program name plus optional leading arguments, so
+    // `py -3` is one entry. The Microsoft Store App Execution Alias stub for
+    // `python` is indistinguishable from a real interpreter by name, PATH
+    // order or even exit status, so the only dependable signal is what the
+    // candidate actually prints: the probe makes a real interpreter emit the
+    // marker word, and the stub emits nothing.
+    const PROBE: &str = "import sys; print('Python', sys.version)";
+    let candidates: [&[&str]; 3] = [&["python"], &["python3"], &["py", "-3"]];
+    let mut failures = Vec::new();
+    for candidate in candidates {
+        let name = candidate.join(" ");
+        let output = match std::process::Command::new(candidate[0])
+            .args(&candidate[1..])
+            .arg("-c")
+            .arg(PROBE)
+            .output()
+        {
+            Ok(output) => output,
+            Err(err) => {
+                failures.push(format!("{name}: spawn failed ({err})"));
+                continue;
+            }
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let status = output
+            .status
+            .code()
+            .map_or_else(|| "signal-killed".to_string(), |code| code.to_string());
+        if output.status.success() && !stdout.trim().is_empty() && stdout.contains("Python") {
+            let mut command = std::process::Command::new(candidate[0]);
+            command.args(&candidate[1..]);
+            return command;
+        }
+        failures.push(format!(
+            "{name}: exit {status}, stdout {:?}, stderr {}",
+            stdout.trim(),
+            stderr.trim()
+        ));
+    }
+    panic!(
+        "no candidate interpreter reported itself as Python, so the \
+         Windows console-control fixture has nothing to run; probed: {}",
+        failures.join("; ")
+    );
+}
+
+#[cfg(windows)]
 #[test]
 fn runner_cli_observes_real_windows_console_control() {
     let unique = format!(
@@ -1330,7 +1379,7 @@ else:
     sys.stderr.buffer.write(b'console-control fixture never observed a handler-installed run')
     raise SystemExit(1)
 "#;
-    let output = std::process::Command::new("python")
+    let output = python_command()
         .arg("-c")
         .arg(script)
         .arg(env!("CARGO_BIN_EXE_sico-runner"))
@@ -1385,7 +1434,7 @@ else:
     sys.stderr.buffer.write(b'watch console-control fixture never observed a handler-installed run')
     raise SystemExit(1)
 "#;
-    let output = std::process::Command::new("python")
+    let output = python_command()
         .arg("-c")
         .arg(script)
         .arg(env!("CARGO_BIN_EXE_sico-runner"))
