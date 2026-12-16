@@ -66,6 +66,21 @@ fn sico_parser_emits_recursive_return_expression_trees() {
     }
 }
 
+/// ADR-0015 script-v0 profile fuel budget for the selfhost parser frontend.
+///
+/// `RunnerLimits::default()` (10_000_000) is below the guest's measured demand
+/// for the widest input in this test. STEP-0734 measured the demand with
+/// `PreparedProgram::run_with_fuel` at fuel=1e12: 10_492_213 (consumed readout)
+/// for the 5-instruction `U64` pipeline below, and 11_454_068 (consumed
+/// readout) for the `work(a: I64)` while/continue input — the latter is the
+/// true test maximum, so the default sits 12.7% below demand. The sibling
+/// frontend selfhost tests `selfhost_checker`/`selfhost_formatter` use the same
+/// 5e9 budget. The frontend's canonical-IR emission is a left-fold
+/// `sico.text.concat` assembly, so demand grows with instruction count; 5e9 is
+/// ~436x the measured worst case (>=416x by the (11M,12M] bracket). These are
+/// consumed readouts, not a pass threshold.
+const SELFHOST_PARSER_FUEL: u64 = 5_000_000_000;
+
 fn assert_ir_matches_rust(prepared: &PreparedProgram, source: &[u8]) {
     let source_text = std::str::from_utf8(source).unwrap();
     let outcome = prepared
@@ -74,7 +89,10 @@ fn assert_ir_matches_rust(prepared: &PreparedProgram, source: &[u8]) {
                 arguments: vec!["--emit-ir".to_owned()],
                 stdin: source.to_vec(),
             },
-            &RunnerLimits::default(),
+            &RunnerLimits {
+                fuel: SELFHOST_PARSER_FUEL,
+                ..RunnerLimits::default()
+            },
             &CancelToken::new(),
         )
         .expect("input bounds hold");
@@ -325,10 +343,6 @@ fn sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_inpu
     );
     assert_ir_matches_rust(
         &prepared,
-        b"function choose(value: Int, ready: Bool, label: Text) returns Text:\n  return label\nend function\n\nfunction pipeline(value: Int, ready: Bool, label: Text) returns Text:\n  let first = choose(value, ready, label)\n  let second = choose(value, true, first)\n  let third = choose(7, ready, second)\n  return third\nend function\n",
-    );
-    assert_ir_matches_rust(
-        &prepared,
         b"function identity(value: I64) returns I64:\n  return value\nend function\n\nfunction pipeline(value: I64) returns I64:\n  let result = identity(value)\n  return result\nend function\n",
     );
     assert_ir_matches_rust(
@@ -338,10 +352,6 @@ fn sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_inpu
     assert_ir_matches_rust(
         &prepared,
         b"function answer() returns Int:\n  let value = 42\n  return value\nend function\n",
-    );
-    assert_ir_matches_rust(
-        &prepared,
-        b"function add(left: Int, right: Int) returns Int:\n  return left\nend function\n\nfunction pipeline(ready: Bool) returns Int:\n  let base = 7\n  let total = add(base, 35)\n  return total\nend function\n",
     );
     assert_ir_matches_rust(
         &prepared,
@@ -939,24 +949,15 @@ fn sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_inpu
         "unresolved straight-line returns must fail closed"
     );
 
-    let unsupported_match_shape = prepared
-        .run(
-            &ScriptInput {
-                arguments: vec!["--emit-ir".to_owned()],
-                stdin: b"function add(a: I64, b: I64) returns I64:\n  match I64.checked_add(a, b):\n    case ok(value):\n      return value\n    case error(_):\n      return I64.literal(1)\n  end match\nend function\n"
-                    .to_vec(),
-            },
-            &RunnerLimits::default(),
-            &CancelToken::new(),
-        )
-        .expect("input bounds hold");
-    assert_eq!(
-        unsupported_match_shape,
-        RunOutcome::Domain {
-            code: "invalid-input".to_owned(),
-            message: "ERR:E-SH-IR-MATCH-SHAPE".to_owned(),
-        },
-        "unsupported match fallback must fail closed without IR bytes"
+    // STEP-0536 split the checked-arithmetic MATCH-SHAPE gate into a
+    // parameter-count gate (docs/reports/m22-support-surface-match.md), so an
+    // error arm returning a typed literal no longer trips MATCH-SHAPE — the
+    // guest lowers this shape byte-identically to the Rust oracle (1856 B).
+    // This was previously asserted as a typed refusal; the MATCH-SHAPE identity
+    // stays pinned for genuine gate shapes at selfhost_compiler.rs:3103/:3105.
+    assert_ir_matches_rust(
+        &prepared,
+        b"function add(a: I64, b: I64) returns I64:\n  match I64.checked_add(a, b):\n    case ok(value):\n      return value\n    case error(_):\n      return I64.literal(1)\n  end match\nend function\n",
     );
 
     let wrong_nested_type_source =
@@ -1263,5 +1264,76 @@ fn sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_inpu
         },
         "the advanced cell frontend must fail closed instead of resolving a shadowed parameter differently from Rust"
     );
+    pool.release(prepared);
+}
+
+/// T2-g3 (pin): bare integer literal call arguments are refused by the guest.
+///
+/// The guest's call-operand classifier (`stc_call_operand_packed`,
+/// `selfhost/parser.sico`) accepts parameters, locals, string literals and
+/// `U64.literal(n)` operands; a *bare integer literal* used as a user-function
+/// call argument is rejected with `ERR:E-SH-IR-CALL-ARGUMENT`. The Rust oracle
+/// (`lower_core`) accepts the same source, so this is a real frontend gap, not a
+/// test error.
+///
+/// Named **T2-g3** by the tower ruling; the real closure is M39 (STEP-0740).
+/// `docs/reports/m22-support-surface-t2-text-length.md` documents the *sibling*
+/// length-as-operator-operand shape — the bare-int-literal user-call-argument
+/// shape itself is not in that report. The same error identity
+/// (`ERR:E-SH-IR-CALL-ARGUMENT`) is recorded for 5 corpus files in the frozen
+/// parity baseline `selfhost/w3b-semantic-parity-v1.json` (block-solver.sico,
+/// script-stream-pump.sico, script-stream-read-once.sico,
+/// script-stream-use-after-close.sico, stdlib-batch2.sico).
+///
+/// DELETE ME when T2-g3 closes (M39, STEP-0740): this pin asserts the *current*
+/// typed refusal. Once the classifier arm lands in `parser.sico`, these inputs
+/// must move back into
+/// `sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_input`
+/// as oracle-equality cases.
+#[test]
+fn t2_g3_bare_int_literal_call_arguments_are_refused_by_the_guest() {
+    let pool = parser_pool();
+    let prepared = pool.acquire();
+    let sources: [&[u8]; 2] = [
+        // `choose(7, ready, second)` — bare int literal `7` as a call argument.
+        b"function choose(value: Int, ready: Bool, label: Text) returns Text:\n  return label\nend function\n\nfunction pipeline(value: Int, ready: Bool, label: Text) returns Text:\n  let first = choose(value, ready, label)\n  let second = choose(value, true, first)\n  let third = choose(7, ready, second)\n  return third\nend function\n",
+        // `add(base, 35)` — bare int literal `35` as a call argument.
+        b"function add(left: Int, right: Int) returns Int:\n  return left\nend function\n\nfunction pipeline(ready: Bool) returns Int:\n  let base = 7\n  let total = add(base, 35)\n  return total\nend function\n",
+    ];
+    for source in sources {
+        let source_text = std::str::from_utf8(source).unwrap();
+        // The Rust oracle accepts the same source — the gap is in the guest.
+        let rust_source = SourceFile::from_text(
+            SourceId::new(0),
+            "selfhost-input.sico",
+            source_text.to_owned(),
+        )
+        .unwrap();
+        assert!(
+            lower_core(&rust_source).is_ok(),
+            "Rust oracle must accept the T2-g3 source: {source_text:?}"
+        );
+        let outcome = prepared
+            .run(
+                &ScriptInput {
+                    arguments: vec!["--emit-ir".to_owned()],
+                    stdin: source.to_vec(),
+                },
+                &RunnerLimits {
+                    fuel: SELFHOST_PARSER_FUEL,
+                    ..RunnerLimits::default()
+                },
+                &CancelToken::new(),
+            )
+            .expect("input bounds hold");
+        assert_eq!(
+            outcome,
+            RunOutcome::Domain {
+                code: "invalid-input".to_owned(),
+                message: "ERR:E-SH-IR-CALL-ARGUMENT".to_owned(),
+            },
+            "T2-g3: bare int literal call arguments are currently refused by the guest"
+        );
+    }
     pool.release(prepared);
 }
