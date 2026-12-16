@@ -1,0 +1,1320 @@
+//! RFC-0061 `sico:script/process@1.2.0` host provider (M28, H2b).
+//!
+//! Allowlisted, shell-free subprocess orchestration behind the `process.spawn`
+//! capability (ADR-0021 D1–D8). The operation surface is the typed,
+//! directly-testable security surface: every bound is checked before the
+//! process is created (D8), every refusal is a typed [`ProcessError`] code,
+//! every message is a bounded class string (never a path, never host text,
+//! never a secret value). The actual spawn and containment live in
+//! `sico-process-provider` (the architecture-sanctioned unsafe home); this
+//! module stays `forbid(unsafe_code)` and composes only safe operations.
+//!
+//! Literal argv: `argv` slots are passed verbatim through
+//! [`std::process::Command::arg`], which never consults a shell and never
+//! re-tokenizes — `;`, `&&`, `|`, backticks, `$()`, backslashes and embedded
+//! newlines are data. There is no `cmd /c`, `powershell -Command` or `sh -c`
+//! reachable from Sico source (ADR-0021 D1).
+//!
+//! Containment: one per-run scope (a Job Object on Windows with
+//! `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; a per-run child-handle registry on
+//! Unix) and one per-child nested scope, created suspended and resumed only
+//! after assignment, so timeout and cancellation terminate the whole child
+//! subtree with zero orphans among processes that stay in the child's group
+//! (RFC-0061 §Timeout, cancellation and tree teardown). The capability is
+//! probed at prepare time and refused (fail-closed) if the platform cannot
+//! create the run scope — it never silently degrades to run-level teardown.
+
+use std::io::{Read, Write as _};
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+use sha2::{Digest as _, Sha256};
+use wasmtime::component::{ComponentType, Linker, Lift, Lower, Resource, ResourceType};
+use wasmtime::AsContextMut as _;
+
+use crate::stream_provider::StreamTransportFactory as _;
+
+use crate::grants::{
+    ExecEntry, ExecGrants, EnvGrants, FsGrants, ProcessError, resolve_process_cwd,
+    resolve_process_env, validate_exec_alias,
+};
+use crate::limits::{
+    DEFAULT_CHILD_TIMEOUT_MS, DEFAULT_MAX_CHILD_PROCS, MAX_CHILD_CAPTURE_BYTES,
+    MAX_PROCESS_ARGV_BYTES, MAX_PROCESS_ARGV_SLOTS, MAX_PROCESS_ARGV_TOTAL_BYTES,
+};
+use crate::{HostInputStream, HostOutputStream, RunState};
+
+/// Read chunk size for the drain threads (the M9 stream read clamp).
+const STREAM_CHUNK: usize = 64 * 1024;
+/// Bounded backpressure queue depth for streamed child output. At 64 KiB per
+/// chunk at most ~512 KiB is in flight per channel — the backpressure that
+/// bounds a child writing faster than the guest reads (RFC-0030 "blocks on
+/// backpressure, never drops").
+const STREAM_CHANNEL_DEPTH: usize = 8;
+
+/// The frozen per-run `process@1.2.0` policy (default-deny: an empty
+/// `--allow-exec` list means the capability is not granted and every call
+/// fails closed with `denied`).
+#[derive(Clone, Debug)]
+pub struct ProcessHostConfig {
+    /// The `--allow-exec` alias allowlist.
+    pub exec: ExecGrants,
+    /// `--max-child-procs`: the maximum concurrently live children of one run.
+    pub max_child_procs: usize,
+    /// `--child-timeout-ms`: the per-child wall-clock default (applied when a
+    /// `timeout-ms` of 0 is supplied).
+    pub default_timeout_ms: u64,
+}
+
+impl Default for ProcessHostConfig {
+    fn default() -> Self {
+        Self {
+            exec: ExecGrants::default(),
+            max_child_procs: DEFAULT_MAX_CHILD_PROCS,
+            default_timeout_ms: DEFAULT_CHILD_TIMEOUT_MS,
+        }
+    }
+}
+
+impl ProcessHostConfig {
+    /// Probes the platform containment primitive at prepare time (RFC-0061
+    /// fail-closed startup precondition). An empty allowlist needs no
+    /// containment, so it probes successfully (default-deny).
+    ///
+    /// # Errors
+    ///
+    /// A typed message when the platform cannot create the run scope — the
+    /// caller refuses `process.spawn` at startup rather than degrading.
+    pub fn probe(&self) -> Result<(), String> {
+        if self.exec.entries.is_empty() {
+            return Ok(());
+        }
+        sico_process_provider::RunScope::create()
+            .map(|_| ())
+            .map_err(|error| format!("process containment unavailable: {error}"))
+    }
+}
+
+/// Per-Store process state: the run containment scope (lazily created on the
+/// first spawn) and the bounded child-handle registry (RFC-0061: the per-run
+/// teardown primitive on Unix; on Windows the run Job Object is the primitive
+/// and this registry is the cancel-observation index).
+#[derive(Default)]
+pub(crate) struct ProcessRunState {
+    pub(crate) scope: Option<sico_process_provider::RunScope>,
+    /// Live child resource reps (the registry), bounded by `max_child_procs`.
+    pub(crate) registry: Vec<u32>,
+    pub(crate) max_child_procs: usize,
+    pub(crate) default_timeout_ms: u64,
+}
+
+impl ProcessRunState {
+    /// A per-Store state pre-loaded from the frozen run policy (the
+    /// `--max-child-procs` and `--child-timeout-ms` bounds). The scope is
+    /// still created lazily on the first spawn.
+    #[must_use]
+    pub(crate) fn with_config(config: &ProcessHostConfig) -> Self {
+        Self {
+            scope: None,
+            registry: Vec::new(),
+            max_child_procs: config.max_child_procs,
+            default_timeout_ms: config.default_timeout_ms,
+        }
+    }
+
+    /// Ensures the per-run containment scope exists (created on the first
+    /// spawn; the capability was already probed at prepare).
+    fn ensure_scope(&mut self) -> Result<(), ProcessError> {
+        if self.scope.is_none() {
+            self.scope = Some(
+                sico_process_provider::RunScope::create().map_err(|_| ProcessError::Io)?,
+            );
+        }
+        Ok(())
+    }
+
+    fn live_children(&self) -> usize {
+        self.registry.len()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Typed validation (bounded before any process is created, ADR-0021 D8).
+// ---------------------------------------------------------------------------
+
+/// A fully validated, ready-to-spawn request.
+struct Prepared {
+    entry: ExecEntry,
+    argv: Vec<String>,
+    cwd: Option<PathBuf>,
+    env: Vec<(String, String)>,
+    timeout: Duration,
+}
+
+/// Validates alias identity, digest pin, argv bounds, cwd scope and env
+/// allowlist. Returns the typed refusal without creating any process.
+fn validate(
+    config: &ProcessHostConfig,
+    fs: &FsGrants,
+    env_grants: &EnvGrants,
+    alias: &str,
+    argv: &[String],
+    cwd: &str,
+    env: &[String],
+    timeout_ms: u64,
+) -> Result<Prepared, ProcessError> {
+    // Identity is a grant lookup, not a path: an ungranted alias or a
+    // path-shaped alias is `denied` (RFC-0061 §Executable identity item 1).
+    let entry = config.exec.resolve(alias).ok_or(ProcessError::Denied)?;
+    validate_exec_alias(alias).map_err(|_| ProcessError::Denied)?;
+    // The allowlisted path must still resolve.
+    if !entry.path.is_file() {
+        return Err(ProcessError::NotFound);
+    }
+    // Digest pin: re-hash the on-disk file immediately before spawn. A
+    // mismatch is `pin-mismatch`, never `io` and never a silent spawn.
+    if let Some(pin) = &entry.sha256 {
+        let bytes = std::fs::read(&entry.path).map_err(|_| ProcessError::NotFound)?;
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        if !hex_digest(&hasher.finalize()).eq_ignore_ascii_case(pin) {
+            return Err(ProcessError::PinMismatch);
+        }
+    }
+    // Literal argv: empty or NUL is `invalid-input`; a bound over the maximum
+    // is `resource-limit` (never a silent truncation).
+    if argv.is_empty() {
+        return Err(ProcessError::InvalidInput);
+    }
+    if argv.len() > MAX_PROCESS_ARGV_SLOTS {
+        return Err(ProcessError::ResourceLimit);
+    }
+    let mut total = 0_usize;
+    for slot in argv {
+        if slot.contains('\0') {
+            return Err(ProcessError::InvalidInput);
+        }
+        if slot.len() > MAX_PROCESS_ARGV_BYTES {
+            return Err(ProcessError::ResourceLimit);
+        }
+        total = total.saturating_add(slot.len());
+        if total > MAX_PROCESS_ARGV_TOTAL_BYTES {
+            return Err(ProcessError::ResourceLimit);
+        }
+    }
+    // Scoped cwd: write-scoped (a working directory is where the child
+    // writes); empty = the granted write root itself.
+    let cwd_path = resolve_process_cwd(&fs.write_roots, cwd)?;
+    // Explicit env allowlist (names only; values Host-resolved).
+    let env_resolved = resolve_process_env(env_grants, env)?;
+    let timeout = if timeout_ms == 0 {
+        Duration::from_millis(config.default_timeout_ms)
+    } else {
+        Duration::from_millis(timeout_ms)
+    };
+    Ok(Prepared {
+        entry: entry.clone(),
+        argv: argv.to_vec(),
+        cwd: Some(cwd_path),
+        env: env_resolved,
+        timeout,
+    })
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
+// ---------------------------------------------------------------------------
+// Per-channel child stdio state.
+// ---------------------------------------------------------------------------
+
+enum StreamDest {
+    /// A file-backed (fs-dir `open-write`) output stream.
+    File(std::fs::File),
+    /// The runner's own process stdout/stderr channel.
+    Process { stderr: bool },
+}
+
+enum ChildChannel {
+    /// The captured `run` form: a bounded buffer returned in the exit record;
+    /// an over-bound sets `overflow` and the run refuses with `resource-limit`
+    /// (the exit record is not returned and nothing is truncated).
+    Captured {
+        rx: mpsc::Receiver<Vec<u8>>,
+        overflow: Arc<AtomicBool>,
+    },
+    /// Streaming form with an ABSENT handle (CAPTURED-BUT-DISCARDED): drain to
+    /// EOF counting bytes; an over-bound sets `overflow` (typed
+    /// `resource-limit`, never a silent truncation).
+    Discard {
+        overflow: Arc<AtomicBool>,
+        done: Arc<AtomicBool>,
+    },
+    /// Streaming form with a PRESENT handle: drain to a bounded backpressure
+    /// channel; `wait` writes each chunk to the destination.
+    Stream {
+        rx: mpsc::Receiver<Vec<u8>>,
+        dest: StreamDest,
+    },
+}
+
+impl ChildChannel {
+    fn has_overflow(&self) -> bool {
+        match self {
+            ChildChannel::Captured { overflow, .. } | ChildChannel::Discard { overflow, .. } => {
+                overflow.load(Ordering::Relaxed)
+            }
+            ChildChannel::Stream { .. } => false,
+        }
+    }
+
+    /// Blocks until a CAPTURED-BUT-DISCARDED channel's reader reached EOF, so
+    /// its overflow flag is final before the wait path decides `resource-limit`.
+    /// A `Stream` channel has no bound and its reader is released by draining
+    /// (backpressure), so this is a no-op for it. A `Captured` channel is
+    /// finalized by [`read_captured`]'s blocking `recv`, so it is a no-op too.
+    fn drain_done(&self) {
+        if let ChildChannel::Discard { done, .. } = self {
+            while !done.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    /// Moves a `Stream` channel out (leaving a `Discard` placeholder), so the
+    /// destination can be drained without holding the resource-table borrow.
+    fn take_stream(&mut self) -> Option<(mpsc::Receiver<Vec<u8>>, StreamDest)> {
+        let placeholder = ChildChannel::Discard {
+            overflow: Arc::new(AtomicBool::new(false)),
+            done: Arc::new(AtomicBool::new(false)),
+        };
+        if let ChildChannel::Stream { rx, dest } = std::mem::replace(self, placeholder) {
+            Some((rx, dest))
+        } else {
+            None
+        }
+    }
+}
+
+/// One channel drain thread that reads `reader` to EOF, buffering under
+/// `MAX_CHILD_CAPTURE_BYTES` and setting `overflow` (and keeping the pipe
+/// drained so the child never blocks) when the bound is exceeded. Returns the
+/// [`ChildChannel::Captured`] state the captured `run` path reads. The final
+/// `tx.send(bytes)` blocks the reader until [`read_captured`] consumes it, so
+/// the caller observes the exact buffered prefix.
+fn drain_captured(mut reader: impl Read + Send + 'static) -> ChildChannel {
+    let (tx, rx) = mpsc::channel();
+    let overflow = Arc::new(AtomicBool::new(false));
+    let overflow_writer = overflow.clone();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut buffer = vec![0_u8; STREAM_CHUNK];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => {
+                    if !overflow_writer.load(Ordering::Relaxed) {
+                        if bytes.len() + count > MAX_CHILD_CAPTURE_BYTES {
+                            overflow_writer.store(true, Ordering::Relaxed);
+                            // Keep draining (discard) so the child never
+                            // blocks; the run refuses resource-limit and the
+                            // exit record is not returned.
+                        } else {
+                            bytes.extend_from_slice(&buffer[..count]);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = tx.send(bytes);
+    });
+    ChildChannel::Captured { rx, overflow }
+}
+
+/// Host payload behind a `child` resource handle.
+pub(crate) struct HostChild {
+    spawned: Option<sico_process_provider::Spawned>,
+    stdout: ChildChannel,
+    stderr: ChildChannel,
+    stdin_join: Option<std::thread::JoinHandle<()>>,
+    timeout: Duration,
+    start_ms: u64,
+    /// The cached wait result, so `wait` is idempotent (a second `wait` on a
+    /// reaped child returns the same record / the same typed refusal).
+    outcome: Option<Result<ExitStatusWit, ProcessError>>,
+}
+
+impl HostChild {
+    fn terminate_tree(&self) {
+        if let Some(spawned) = &self.spawned {
+            spawned.terminate_tree();
+        }
+    }
+
+    fn join_channels(&mut self) {
+        if let Some(join) = self.stdin_join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Spawn + wait primitives.
+// ---------------------------------------------------------------------------
+
+fn provider_options(
+    prepared: &Prepared,
+    stdin: Stdio,
+    stdout: Stdio,
+    stderr: Stdio,
+) -> sico_process_provider::SpawnOptions {
+    sico_process_provider::SpawnOptions {
+        program: prepared.entry.path.clone(),
+        argv: prepared.argv.clone(),
+        cwd: prepared.cwd.clone(),
+        env: prepared.env.clone(),
+        stdin,
+        stdout,
+        stderr,
+        hidden_window: true,
+    }
+}
+
+fn spawn_contained(
+    state: &mut ProcessRunState,
+    prepared: &Prepared,
+) -> Result<
+    (
+        sico_process_provider::Spawned,
+        std::process::ChildStdout,
+        std::process::ChildStderr,
+    ),
+    ProcessError,
+> {
+    state.ensure_scope()?;
+    let scope = state.scope.as_ref().ok_or(ProcessError::Io)?;
+    let options = provider_options(prepared, Stdio::piped(), Stdio::piped(), Stdio::piped());
+    let mut spawned =
+        sico_process_provider::spawn(options, scope).map_err(|_| ProcessError::Io)?;
+    let stdout = spawned.child.stdout.take().ok_or(ProcessError::Io)?;
+    let stderr = spawned.child.stderr.take().ok_or(ProcessError::Io)?;
+    Ok((spawned, stdout, stderr))
+}
+
+/// The outcome of [`wait_child`]. `Exited` carries the reaped status verbatim:
+/// a timeout kill still reaps, so the record surfaces `timed-out: true` with
+/// the code the OS reported (RFC-0061 §Exit-status record).
+enum WaitOutcome {
+    Exited {
+        status: std::process::ExitStatus,
+        timed_out: bool,
+    },
+    /// The run cancellation token fired.
+    Cancelled,
+    /// A host reap failure (typed, no host text leaked).
+    Io,
+}
+
+/// Blocks until the child exits, the per-child timeout fires, or the run is
+/// cancelled. On timeout or cancel the subtree is torn down FIRST (nested job
+/// on Windows, `kill(-child-pgid)` on Unix) and the child is reaped, so no
+/// live orphan and no un-reaped child remains.
+fn wait_child(
+    child: &mut sico_process_provider::Spawned,
+    cancel: &crate::CancelToken,
+    timeout: Duration,
+) -> WaitOutcome {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.child.try_wait() {
+            Ok(Some(status)) => {
+                return WaitOutcome::Exited {
+                    status,
+                    timed_out: false,
+                }
+            }
+            Ok(None) => {}
+            Err(_) => return WaitOutcome::Io,
+        }
+        if cancel.is_cancelled() {
+            child.terminate_tree();
+            let _ = child.child.wait();
+            return WaitOutcome::Cancelled;
+        }
+        if Instant::now() >= deadline {
+            child.terminate_tree();
+            match child.child.wait() {
+                Ok(status) => {
+                    return WaitOutcome::Exited {
+                        status,
+                        timed_out: true,
+                    }
+                }
+                Err(_) => return WaitOutcome::Io,
+            }
+        }
+        // The 2 ms cancel-check loop keeps a blocked reap interruptible,
+        // matching the M10 stream worker loop.
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn read_captured(channel: &ChildChannel) -> (Vec<u8>, bool) {
+    match channel {
+        ChildChannel::Captured { rx, overflow } => {
+            (rx.recv().unwrap_or_default(), overflow.load(Ordering::Relaxed))
+        }
+        _ => (Vec::new(), false),
+    }
+}
+
+/// The WIT `signal` field (RFC-0061 §Exit-status record): `some(n)` when a
+/// Unix child died by signal `n`; `none` on the Windows floor (a signal-killed
+/// child does not occur there).
+fn signal_of(status: &std::process::ExitStatus) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        status.signal().map(u64::from)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WIT ABI types.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, ComponentType, Lift, Lower)]
+#[component(record)]
+struct SpawnOptionsWit {
+    alias: String,
+    argv: Vec<String>,
+    cwd: String,
+    env: Vec<String>,
+    #[component(name = "timeout-ms")]
+    timeout_ms: u64,
+}
+
+#[derive(Clone, Debug, ComponentType, Lift, Lower)]
+#[component(record)]
+struct CaptureOptionsWit {
+    alias: String,
+    argv: Vec<String>,
+    cwd: String,
+    env: Vec<String>,
+    #[component(name = "timeout-ms")]
+    timeout_ms: u64,
+    stdin: Vec<u8>,
+}
+
+#[derive(Clone, Debug, ComponentType, Lift, Lower)]
+#[component(record)]
+struct ExitStatusWit {
+    code: i64,
+    signal: Option<u64>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    #[component(name = "wall-ms")]
+    wall_ms: u64,
+    #[component(name = "timed-out")]
+    timed_out: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ComponentType, Lower)]
+#[component(enum)]
+#[repr(u8)]
+enum ProcessErrorWit {
+    #[component(name = "denied")]
+    Denied,
+    #[component(name = "not-found")]
+    NotFound,
+    #[component(name = "pin-mismatch")]
+    PinMismatch,
+    #[component(name = "invalid-input")]
+    InvalidInput,
+    #[component(name = "escape")]
+    Escape,
+    #[component(name = "resource-limit")]
+    ResourceLimit,
+    #[component(name = "cancelled")]
+    Cancelled,
+    #[component(name = "io")]
+    Io,
+}
+
+impl From<ProcessError> for ProcessErrorWit {
+    fn from(error: ProcessError) -> Self {
+        match error {
+            ProcessError::Denied => ProcessErrorWit::Denied,
+            ProcessError::NotFound => ProcessErrorWit::NotFound,
+            ProcessError::PinMismatch => ProcessErrorWit::PinMismatch,
+            ProcessError::InvalidInput => ProcessErrorWit::InvalidInput,
+            ProcessError::Escape => ProcessErrorWit::Escape,
+            ProcessError::ResourceLimit => ProcessErrorWit::ResourceLimit,
+            ProcessError::Cancelled => ProcessErrorWit::Cancelled,
+            ProcessError::Io => ProcessErrorWit::Io,
+        }
+    }
+}
+
+impl From<ProcessErrorWit> for ProcessError {
+    fn from(error: ProcessErrorWit) -> Self {
+        match error {
+            ProcessErrorWit::Denied => ProcessError::Denied,
+            ProcessErrorWit::NotFound => ProcessError::NotFound,
+            ProcessErrorWit::PinMismatch => ProcessError::PinMismatch,
+            ProcessErrorWit::InvalidInput => ProcessError::InvalidInput,
+            ProcessErrorWit::Escape => ProcessError::Escape,
+            ProcessErrorWit::ResourceLimit => ProcessError::ResourceLimit,
+            ProcessErrorWit::Cancelled => ProcessError::Cancelled,
+            ProcessErrorWit::Io => ProcessError::Io,
+        }
+    }
+}
+
+type ProcessOutcome<T> = Result<(Result<T, ProcessErrorWit>,), wasmtime::Error>;
+
+/// Wires the `sico:script/process@1.2.0` host functions (RFC-0061). The
+/// instance always exists so a component built with process imports links;
+/// every call re-checks the grants and fails closed with a typed code. The
+/// `--allow-exec` allowlist, the `fs` write roots and the env allowlist are
+/// frozen into this prepared generation; the run scope is probed here
+/// (fail-closed startup).
+pub(crate) fn link_process(
+    linker: &mut Linker<RunState>,
+    config: &ProcessHostConfig,
+    fs: &FsGrants,
+    env: &EnvGrants,
+) -> Result<(), wasmtime::Error> {
+    config
+        .probe()
+        .map_err(|message| wasmtime::Error::msg(format!("process capability unavailable: {message}")))?;
+    let mut instance = linker.instance("sico:script/process@1.2.0")?;
+
+    let run_config = config.clone();
+    let run_fs = fs.clone();
+    let run_env = env.clone();
+    instance.func_wrap(
+        "run",
+        move |mut store: wasmtime::StoreContextMut<'_, RunState>,
+              (options,): (CaptureOptionsWit,)|
+              -> ProcessOutcome<ExitStatusWit> {
+            run_capture(&mut store, &run_config, &run_fs, &run_env, options)
+        },
+    )?;
+
+    let spawn_config = config.clone();
+    let spawn_fs = fs.clone();
+    let spawn_env = env.clone();
+    instance.func_wrap(
+        "spawn",
+        move |mut store: wasmtime::StoreContextMut<'_, RunState>,
+              (options, stdin, stdout, stderr): (
+                SpawnOptionsWit,
+                Option<Resource<HostInputStream>>,
+                Option<Resource<HostOutputStream>>,
+                Option<Resource<HostOutputStream>>,
+              )|
+              -> ProcessOutcome<Resource<HostChild>> {
+            spawn_stream(
+                &mut store,
+                &spawn_config,
+                &spawn_fs,
+                &spawn_env,
+                options,
+                stdin,
+                stdout,
+                stderr,
+            )
+        },
+    )?;
+
+    instance.func_wrap(
+        "[method]child.wait",
+        |mut store: wasmtime::StoreContextMut<'_, RunState>,
+         (rep,): (Resource<HostChild>,)|
+         -> ProcessOutcome<ExitStatusWit> {
+            child_wait(&mut store, &rep)
+        },
+    )?;
+    instance.func_wrap(
+        "[method]child.kill",
+        |mut store: wasmtime::StoreContextMut<'_, RunState>,
+         (rep,): (Resource<HostChild>,)|
+         -> ProcessOutcome<()> {
+            child_kill(&mut store, &rep)
+        },
+    )?;
+
+    instance.resource(
+        "child",
+        ResourceType::host::<HostChild>(),
+        |mut cx, rep| {
+            let state = cx.data_mut();
+            let mut child = state.table.delete(Resource::<HostChild>::new_own(rep))?;
+            // Drop = close. Terminate the subtree (best-effort) so no child is
+            // left behind when the handle dies unreaped; the run scope (Store
+            // drop) is the backstop.
+            child.terminate_tree();
+            child.join_channels();
+            state
+                .process
+                .registry
+                .retain(|registered| *registered != rep);
+            Ok(())
+        },
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Captured `run`.
+// ---------------------------------------------------------------------------
+
+fn run_capture(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    config: &ProcessHostConfig,
+    fs: &FsGrants,
+    env_grants: &EnvGrants,
+    options: CaptureOptionsWit,
+) -> ProcessOutcome<ExitStatusWit> {
+    let prepared = match validate(
+        config,
+        fs,
+        env_grants,
+        &options.alias,
+        &options.argv,
+        &options.cwd,
+        &options.env,
+        options.timeout_ms,
+    ) {
+        Ok(prepared) => prepared,
+        Err(error) => return Ok((Err(error.into()),)),
+    };
+    if options.stdin.len() > MAX_CHILD_CAPTURE_BYTES {
+        return Ok((Err(ProcessErrorWit::ResourceLimit),));
+    }
+    if store.data().process.live_children() >= config.max_child_procs {
+        return Ok((Err(ProcessErrorWit::ResourceLimit),));
+    }
+    let start_ms = store.data().env.now_monotonic_ms();
+    let (mut spawned, stdout, stderr) =
+        match spawn_contained(&mut store.data_mut().process, &prepared) {
+            Ok(value) => value,
+            Err(error) => return Ok((Err(error.into()),)),
+        };
+    let cancel = store.data().cancel.clone();
+    // Write stdin, then close it (EOF).
+    if !options.stdin.is_empty() {
+        if let Some(mut stdin) = spawned.child.stdin.take() {
+            let _ = stdin.write_all(&options.stdin);
+        }
+    }
+    let stdout_channel = drain_captured(stdout);
+    let stderr_channel = drain_captured(stderr);
+    let outcome = wait_child(&mut spawned, &cancel, prepared.timeout);
+    let (stdout_bytes, stdout_overflow) = read_captured(&stdout_channel);
+    let (stderr_bytes, stderr_overflow) = read_captured(&stderr_channel);
+    let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(start_ms);
+    match outcome {
+        WaitOutcome::Cancelled => Ok((Err(ProcessErrorWit::Cancelled),)),
+        WaitOutcome::Io => Ok((Err(ProcessErrorWit::Io),)),
+        WaitOutcome::Exited { status, timed_out } => {
+            if stdout_overflow || stderr_overflow {
+                // The exit record is not returned and nothing is truncated.
+                return Ok((Err(ProcessErrorWit::ResourceLimit),));
+            }
+            Ok((Ok(ExitStatusWit {
+                code: status.code().map_or(0, i64::from),
+                signal: signal_of(&status),
+                stdout: stdout_bytes,
+                stderr: stderr_bytes,
+                wall_ms,
+                timed_out,
+            }),))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Streaming `spawn` + `child.wait` / `child.kill`.
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_stream(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    config: &ProcessHostConfig,
+    fs: &FsGrants,
+    env_grants: &EnvGrants,
+    options: SpawnOptionsWit,
+    stdin: Option<Resource<HostInputStream>>,
+    stdout: Option<Resource<HostOutputStream>>,
+    stderr: Option<Resource<HostOutputStream>>,
+) -> ProcessOutcome<Resource<HostChild>> {
+    let prepared = match validate(
+        config,
+        fs,
+        env_grants,
+        &options.alias,
+        &options.argv,
+        &options.cwd,
+        &options.env,
+        options.timeout_ms,
+    ) {
+        Ok(prepared) => prepared,
+        Err(error) => return Ok((Err(error.into()),)),
+    };
+    if store.data().process.live_children() >= config.max_child_procs {
+        return Ok((Err(ProcessErrorWit::ResourceLimit),));
+    }
+    let start_ms = store.data().env.now_monotonic_ms();
+    let (spawned, stdout_pipe, stderr_pipe) =
+        match spawn_contained(&mut store.data_mut().process, &prepared) {
+            Ok(value) => value,
+            Err(error) => return Ok((Err(error.into()),)),
+        };
+    // The stream destination is captured at spawn time (the resource may be
+    // dropped before `wait`).
+    let stdout_dest = stream_destination(store, stdout);
+    let stderr_dest = stream_destination(store, stderr);
+    let rep = match store.data_mut().table.push(HostChild {
+        spawned: None,
+        stdout: ChildChannel::Captured {
+            rx: mpsc::channel().1,
+            overflow: Arc::new(AtomicBool::new(false)),
+        },
+        stderr: ChildChannel::Captured {
+            rx: mpsc::channel().1,
+            overflow: Arc::new(AtomicBool::new(false)),
+        },
+        stdin_join: None,
+        timeout: prepared.timeout,
+        start_ms,
+        outcome: None,
+    }) {
+        Ok(resource) => resource,
+        Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+    };
+    {
+        let child = match store.data_mut().table.get_mut(&rep) {
+            Ok(child) => child,
+            Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+        };
+        child.spawned = Some(spawned);
+        child.stdout = route_channel(stdout_pipe, stdout_dest);
+        child.stderr = route_channel(stderr_pipe, stderr_dest);
+    }
+    store.data_mut().process.registry.push(rep.rep());
+    // Streaming stdin: pump the input stream source into the child (bounded).
+    if let Some(input) = stdin {
+        pump_stdin(store, &rep, input);
+    }
+    Ok((Ok(rep),))
+}
+
+/// Resolves the M9 stream destination for a child channel at spawn time.
+fn stream_destination(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    handle: Option<Resource<HostOutputStream>>,
+) -> Option<StreamDest> {
+    let handle = handle?;
+    let stream = store.data().table.get(&handle).ok()?;
+    if let Some(file) = &stream.file {
+        if let Ok(shared) = file.try_clone() {
+            return Some(StreamDest::File(shared));
+        }
+    }
+    Some(StreamDest::Process {
+        stderr: stream.stderr,
+    })
+}
+
+/// Routes a child pipe to its destination: present handle -> backpressure
+/// channel; absent handle -> discard-with-bound.
+fn route_channel(mut pipe: impl Read + Send + 'static, dest: Option<StreamDest>) -> ChildChannel {
+    match dest {
+        Some(dest) => {
+            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(STREAM_CHANNEL_DEPTH);
+            std::thread::spawn(move || {
+                let mut buffer = vec![0_u8; STREAM_CHUNK];
+                loop {
+                    match pipe.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(count) => {
+                            if tx.send(buffer[..count].to_vec()).is_err() {
+                                break; // destination dropped: stop draining
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            ChildChannel::Stream { rx, dest }
+        }
+        None => {
+            // CAPTURED-BUT-DISCARDED: drain to EOF, count bytes, and never
+            // block the child. An over-bound sets `overflow`; `done` marks the
+            // EOF so the wait path can read a final flag.
+            let overflow = Arc::new(AtomicBool::new(false));
+            let overflow_writer = overflow.clone();
+            let done = Arc::new(AtomicBool::new(false));
+            let done_writer = done.clone();
+            std::thread::spawn(move || {
+                let mut total = 0_usize;
+                let mut buffer = vec![0_u8; STREAM_CHUNK];
+                loop {
+                    match pipe.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(count) => {
+                            total = total.saturating_add(count);
+                            if total > MAX_CHILD_CAPTURE_BYTES {
+                                overflow_writer.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                done_writer.store(true, Ordering::Relaxed);
+            });
+            ChildChannel::Discard { overflow, done }
+        }
+    }
+}
+
+/// Pumps the input-stream source into the child's stdin (bounded handoff).
+fn pump_stdin(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    rep: &Resource<HostChild>,
+    input: Resource<HostInputStream>,
+) {
+    let bytes = {
+        let source = store.data().table.get(&input).ok().and_then(|stream| {
+            stream.file.as_ref().and_then(|file| file.try_clone().ok())
+        });
+        match source {
+            Some(mut file) => {
+                let mut buffer = Vec::new();
+                let mut chunk = vec![0_u8; STREAM_CHUNK];
+                loop {
+                    match file.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(count) => {
+                            if buffer.len() + count > MAX_CHILD_CAPTURE_BYTES {
+                                break;
+                            }
+                            buffer.extend_from_slice(&chunk[..count]);
+                        }
+                        Err(_) => break,
+                    }
+                }
+                buffer
+            }
+            None => Vec::new(),
+        }
+    };
+    if let Some(mut stdin) = store.data_mut().table.get_mut(rep).ok().and_then(|child| {
+        child
+            .spawned
+            .as_mut()
+            .and_then(|spawned| spawned.child.stdin.take())
+    }) {
+        let _ = stdin.write_all(&bytes);
+    }
+}
+
+/// Writes each streamed chunk to its spawn-time destination. Called after the
+/// child is reaped, with no resource-table borrow held, so a destination write
+/// can never deadlock against the resource table. A write failure is a typed
+/// `io` (the chunk is dropped; the child is already reaped).
+fn drain_streamed(
+    store: &wasmtime::StoreContextMut<'_, RunState>,
+    routes: Vec<(mpsc::Receiver<Vec<u8>>, StreamDest)>,
+) -> Result<(), ProcessError> {
+    for (rx, dest) in routes {
+        match dest {
+            StreamDest::File(mut file) => {
+                while let Ok(chunk) = rx.recv() {
+                    if file.write_all(&chunk).is_err() {
+                        return Err(ProcessError::Io);
+                    }
+                }
+            }
+            StreamDest::Process { stderr } => {
+                while let Ok(chunk) = rx.recv() {
+                    let io = store.data();
+                    if io.io.write_output(stderr, chunk, &io.cancel).is_err() {
+                        return Err(ProcessError::Io);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `child.wait`: reaps the child (tearing the subtree down first on
+/// timeout/cancel), drains any streamed output to its destination, and returns
+/// the exit record. Idempotent: a second `wait` returns the cached record.
+fn child_wait(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    rep: &Resource<HostChild>,
+) -> ProcessOutcome<ExitStatusWit> {
+    let cancel = store.data().cancel.clone();
+    let start_ms = store.data().env.now_monotonic_ms();
+    // Already reaped: return the cached record (wait is idempotent).
+    if let Some(cached) = store
+        .data()
+        .table
+        .get(rep)
+        .ok()
+        .and_then(|child| child.outcome.clone())
+    {
+        return Ok((cached.map_err(ProcessErrorWit::from),));
+    }
+    // Reap, then finalize the discard channels, then move the stream routes
+    // out — all inside one short table borrow. `take_stream` leaves a
+    // `Discard` placeholder so the stream reader is released only by
+    // `drain_streamed`, never by the resource-table borrow.
+    let (outcome, routes, discard_overflow) = {
+        let child = match store.data_mut().table.get_mut(rep) {
+            Ok(child) => child,
+            Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+        };
+        let outcome = match child.spawned.take() {
+            Some(mut spawned) => wait_child(&mut spawned, &cancel, child.timeout),
+            // Already torn down by the resource drop (the guest dropped the
+            // handle without `wait`): the run is gone, so report cancellation.
+            None => WaitOutcome::Cancelled,
+        };
+        // The child is reaped (or its pipes closed by the teardown), so the
+        // discard readers reach EOF and their overflow flags are final.
+        child.stdout.drain_done();
+        child.stderr.drain_done();
+        let discard_overflow =
+            child.stdout.has_overflow() || child.stderr.has_overflow();
+        let stdout_route = child.stdout.take_stream();
+        let stderr_route = child.stderr.take_stream();
+        (
+            outcome,
+            [stdout_route, stderr_route].into_iter().flatten().collect(),
+            discard_overflow,
+        )
+    };
+    // No table borrow is held during the destination writes.
+    let drain_result = drain_streamed(store, routes);
+    let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(start_ms);
+    let result = match outcome {
+        WaitOutcome::Cancelled => Err(ProcessError::Cancelled),
+        WaitOutcome::Io => Err(ProcessError::Io),
+        WaitOutcome::Exited { status, timed_out } => {
+            if let Err(error) = drain_result {
+                Err(error)
+            } else if discard_overflow {
+                // CAPTURED-BUT-DISCARDED over its bound: typed refusal, never
+                // a silent truncation.
+                Err(ProcessError::ResourceLimit)
+            } else {
+                Ok(ExitStatusWit {
+                    code: status.code().map_or(0, i64::from),
+                    signal: signal_of(&status),
+                    // Streaming: bytes went to the destination (or were
+                    // discarded), so the record's buffers are empty (RFC-0061
+                    // §Interface shape / streaming form).
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                    wall_ms,
+                    timed_out,
+                })
+            }
+        }
+    };
+    if let Ok(record) = &result {
+        if let Ok(child) = store.data_mut().table.get_mut(rep) {
+            child.outcome = Some(Ok(record.clone()));
+        }
+    }
+    // The child is reaped: it is no longer a live registry entry.
+    store
+        .data_mut()
+        .process
+        .registry
+        .retain(|registered| *registered != rep.rep());
+    Ok((result.map_err(ProcessErrorWit::from),))
+}
+
+/// `child.kill`: terminates this child's subtree (nested job / `kill(-pgid)`).
+fn child_kill(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    rep: &Resource<HostChild>,
+) -> ProcessOutcome<()> {
+    let child = match store.data_mut().table.get(rep) {
+        Ok(child) => child,
+        Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+    };
+    child.terminate_tree();
+    Ok((Ok(()),))
+}
+
+// ---------------------------------------------------------------------------
+// Typed, directly-testable corpus surface (RFC-0061 §Validation).
+//
+// The corpus drives the host side through the same typed path the WIT `run`
+// function wires (`validate` -> spawn -> drain -> wait) and pins every refusal
+// by its exact `process-error` code — the same technique `env_corpus.rs` and
+// `fs_dir_corpus.rs` use for their host surfaces. These items are
+// `#[doc(hidden)]`: they exist to prove the frozen negative corpus and are not
+// part of the stable runner API.
+// ---------------------------------------------------------------------------
+
+/// A captured `run` request in the corpus-facing shape (the WIT
+/// `capture-options` record; the WIT types themselves stay module-private).
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct CorpusSpawnRequest {
+    pub alias: String,
+    pub argv: Vec<String>,
+    pub cwd: String,
+    pub env: Vec<String>,
+    pub timeout_ms: u64,
+    pub stdin: Vec<u8>,
+    /// When true, the run's cancellation token is fired BEFORE the spawn, so
+    /// the blocked `wait` observes it and returns `cancelled`.
+    pub pre_cancel: bool,
+}
+
+/// The captured exit record (the WIT `exit-status` record).
+#[doc(hidden)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CorpusStatus {
+    pub code: i64,
+    pub signal: Option<u64>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub wall_ms: u64,
+    pub timed_out: bool,
+    /// The run scope's live process count after the run: the zero-orphan
+    /// assertion (`0` = nothing leaked out of the run boundary).
+    pub run_live_processes: u32,
+}
+
+/// Runs one captured `run` through the full typed path with a real Store, and
+/// returns the exit record or the typed refusal, plus the run scope's live
+/// process count afterwards (the zero-orphan proof). A `denied`/`escape`/
+/// `resource-limit` refusal never creates a process, so the scope is empty.
+#[doc(hidden)]
+pub fn run_captured_for_corpus(
+    config: &ProcessHostConfig,
+    fs: &FsGrants,
+    env_grants: &EnvGrants,
+    request: &CorpusSpawnRequest,
+) -> Result<CorpusStatus, ProcessError> {
+    let engine = wasmtime::Engine::default();
+    let mut store = wasmtime::Store::new(
+        &engine,
+        crate::RunState {
+            memory_ceiling: crate::RunnerLimits::default().memory_bytes,
+            denied: false,
+            table: wasmtime::component::ResourceTable::new(),
+            streams_live: 0,
+            http_abandoned: false,
+            cancel: crate::CancelToken::new(),
+            io: crate::RealStreamTransportFactory.spawn_transport(),
+            http2: crate::http2::Http2State::new(&crate::HttpPolicy::default()),
+            ui: crate::ui::UiHost::default().state(),
+            picker: crate::picker::PickerHost::default().state(),
+            env: crate::EnvClockState::new(),
+            process: ProcessRunState::with_config(config),
+            scheduler: crate::SchedulerCore::new(crate::RunIdentity {
+                run_id: "process-corpus".to_owned(),
+                generation_id: 1,
+            }),
+            package_instances: Vec::new(),
+            package_instances_capacity: 0,
+        },
+    );
+    let options = CaptureOptionsWit {
+        alias: request.alias.clone(),
+        argv: request.argv.clone(),
+        cwd: request.cwd.clone(),
+        env: request.env.clone(),
+        timeout_ms: request.timeout_ms,
+        stdin: request.stdin.clone(),
+    };
+    if request.pre_cancel {
+        store.data().cancel.request(crate::CancellationSource::Client);
+    }
+    let live_after = |scope_store: &wasmtime::Store<RunState>| -> u32 {
+        scope_store
+            .data()
+            .process
+            .scope
+            .as_ref()
+            .and_then(|scope| scope.assigned_process_count().ok())
+            .unwrap_or(0)
+    };
+    let outcome = run_capture(&mut store.as_context_mut(), config, fs, env_grants, options);
+    // The live count is queried after the run returns, when the run scope
+    // has already torn any timed-out subtree down: 0 is the zero-orphan proof.
+    let live_now = live_after(&store);
+    match outcome {
+        Ok((Ok(status),)) => Ok(CorpusStatus {
+            code: status.code,
+            signal: status.signal,
+            stdout: status.stdout,
+            stderr: status.stderr,
+            wall_ms: status.wall_ms,
+            timed_out: status.timed_out,
+            run_live_processes: live_now,
+        }),
+        Ok((Err(code),)) => Err(code.into()),
+        Err(_) => Err(ProcessError::Io),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ping_exe() -> PathBuf {
+        let system_root = std::env::var("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from(r"C:\Windows"));
+        system_root.join("System32").join("ping.exe")
+    }
+
+    fn test_config(alias: &str, program: &PathBuf, max_child_procs: usize) -> ProcessHostConfig {
+        let mut exec = ExecGrants::default();
+        exec.grant(alias, program.to_str().expect("utf-8 path"))
+            .expect("grant");
+        ProcessHostConfig {
+            exec,
+            max_child_procs,
+            default_timeout_ms: 60000,
+        }
+    }
+
+    fn test_fs() -> FsGrants {
+        let root = std::env::temp_dir().join(format!("sico-process-lib-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        FsGrants {
+            write_roots: vec![root],
+            ..FsGrants::default()
+        }
+    }
+
+    fn test_store(config: &ProcessHostConfig) -> wasmtime::Store<RunState> {
+        wasmtime::Store::new(
+            &wasmtime::Engine::default(),
+            RunState {
+                memory_ceiling: crate::RunnerLimits::default().memory_bytes,
+                denied: false,
+                table: wasmtime::component::ResourceTable::new(),
+                streams_live: 0,
+                http_abandoned: false,
+                cancel: crate::CancelToken::new(),
+                io: crate::RealStreamTransportFactory.spawn_transport(),
+                http2: crate::http2::Http2State::new(&crate::HttpPolicy::default()),
+                ui: crate::ui::UiHost::default().state(),
+                picker: crate::picker::PickerHost::default().state(),
+                env: crate::EnvClockState::new(),
+                process: ProcessRunState::with_config(config),
+                scheduler: crate::SchedulerCore::new(crate::RunIdentity {
+                    run_id: "process-lib-corpus".to_owned(),
+                    generation_id: 1,
+                }),
+                package_instances: Vec::new(),
+                package_instances_capacity: 0,
+            },
+        )
+    }
+
+    fn spawn_options_wit(alias: &str, argv: &[&str], timeout_ms: u64) -> SpawnOptionsWit {
+        SpawnOptionsWit {
+            alias: alias.to_owned(),
+            argv: argv.iter().map(|s| (*s).to_owned()).collect(),
+            cwd: String::new(),
+            env: Vec::new(),
+            timeout_ms,
+        }
+    }
+
+    /// The `--max-child-procs` cap is a typed `resource-limit` at `N + 1`
+    /// concurrent live children (RFC-0061 §Timeout, cancellation and tree
+    /// teardown / ADR-0021 T6): a loop cannot fork-bomb.
+    #[test]
+    fn max_child_procs_cap_refuses_at_n_plus_one() {
+        let config = test_config("ping", &ping_exe(), 1);
+        let fs = test_fs();
+        let env = EnvGrants::default();
+        let mut store = test_store(&config);
+        // One live child is already in the registry (a previous spawn that was
+        // not yet reaped).
+        store.data_mut().process.registry.push(7);
+        let options = spawn_options_wit("ping", &["-n", "1", "127.0.0.1"], 0);
+        let outcome = spawn_stream(
+            &mut store.as_context_mut(),
+            &config,
+            &fs,
+            &env,
+            options,
+            None,
+            None,
+            None,
+        );
+        // The N+1-th concurrent spawn is a typed refusal, never a silent drop.
+        assert!(matches!(
+            outcome,
+            Ok((Err(ProcessErrorWit::ResourceLimit),))
+        ));
+    }
+
+    /// A real streaming spawn registers its child in the run registry and a
+    /// `wait` reaps it (registry returns to empty) — the bounded per-run
+    /// child-handle registry lifecycle (RFC-0061).
+    #[test]
+    fn spawn_registers_and_wait_reaps() {
+        let config = test_config("ping", &ping_exe(), 8);
+        let fs = test_fs();
+        let env = EnvGrants::default();
+        let mut store = test_store(&config);
+        let options = spawn_options_wit("ping", &["-n", "1", "127.0.0.1"], 0);
+        let rep = match spawn_stream(
+            &mut store.as_context_mut(),
+            &config,
+            &fs,
+            &env,
+            options,
+            None,
+            None,
+            None,
+        ) {
+            Ok((Ok(rep),)) => rep,
+            other => panic!("spawn failed: {other:?}"),
+        };
+        assert_eq!(store.data().process.registry.len(), 1, "spawn registers the child");
+        let status = match child_wait(&mut store.as_context_mut(), &rep) {
+            Ok((Ok(status),)) => status,
+            other => panic!("wait failed: {other:?}"),
+        };
+        assert_eq!(status.code, 0, "ping -n 1 127.0.0.1 exits 0");
+        assert!(!status.timed_out);
+        assert_eq!(
+            store.data().process.registry.len(),
+            0,
+            "wait reaps the child from the registry"
+        );
+    }
+}

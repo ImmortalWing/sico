@@ -1,0 +1,57 @@
+[package]
+name = "sico-process-provider"
+description = "Native process-containment primitive (Windows Job Object / Unix process group) for sico:script/process@1.2.0 (RFC-0061, ADR-0021 D5)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+# The `windows` bindings are pinned to the 0.52 generation on purpose: the
+# 0.5x line resolves through `windows-targets` 0.52 and the prebuilt
+# `libwindows.0.52.0.a` import library, so the build needs no `dlltool`/`as`
+# toolchain (the same constraint `sico-ui-renderer-d2d` records). Only the
+# Job Object, ToolHelp and Threading surface is pulled in — nothing else.
+windows = { version = "0.52", features = [
+    "Foundation",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dependencies]
+# `setpgid` / `kill(-pgid)` are the Unix containment primitives (RFC-0061).
+libc = "0.2"
+
+# A tiny fixture binary that prints its argv length-prefixed, used by the M28
+# literal-argv corpus to prove that shell metacharacters stay literal bytes
+# (there is no shell in the path; the executable is the alias's binary).
+[[bin]]
+name = "argv_probe"
+path = "src/bin/argv_probe.rs"
+
+# The M28 lifecycle fixture: a real child that can sleep, exit with a code,
+# spawn a grandchild that stays in its job, emit N bytes of stdout/stderr,
+# echo its stdin, print one env value, or print its cwd. It is spawned only by
+# tests (never reachable from Sico source) and is the "host binary" the
+# zero-orphan and timeout corpora run against (RFC-0061 Validation item 1).
+[[bin]]
+name = "process_helper"
+path = "src/bin/process_helper.rs"
+
+# The Job Object / process-group FFI is the architecture-sanctioned home for
+# the native process-containment unsafe (ADR-0021 D5; the same pattern as
+# ADR-0013 `sico-automation-host` and ADR-0018 `sico-ui-renderer-d2d`). The
+# public surface of this crate is SAFE (no raw handle, no `unsafe fn`, no
+# Win32 type leaks) — `runner/sico-runner` keeps `#![forbid(unsafe_code)]`
+# and consumes only these safe operations.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"

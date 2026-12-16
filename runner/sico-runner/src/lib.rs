@@ -18,6 +18,7 @@ pub mod http2;
 mod limits;
 pub mod picker;
 pub mod picker_d2d;
+pub mod process_host;
 pub mod scheduler;
 pub mod stream_provider;
 pub mod ui;
@@ -26,17 +27,21 @@ pub use dap::{RuntimeDapBackend, RuntimeDapConfig};
 use env_host::link_env;
 pub use env_host::{EnvArch, EnvClockState, EnvHostProvider, EnvOs, PlatformTag};
 use fs_host::{link_fs, link_fs_dir};
+use process_host::link_process;
 pub use fs_host::{DirEntry, FileInfo, FsDirProvider, WalkEntry, WalkOptions};
 pub use grants::{
-    DirError, EntryKind, EnvError, EnvGrantError, EnvGrants, FsGrants, HttpPolicy, NetGrants,
-    SecureEndpoint,
+    DirError, EntryKind, EnvError, EnvGrantError, EnvGrants, ExecGrantError, ExecGrants, FsGrants,
+    HttpPolicy, NetGrants, ProcessError, SecureEndpoint,
 };
 pub use limits::{
-    InputViolation, MAX_ARGUMENT_BYTES, MAX_ARGUMENTS, MAX_CHANNEL_BYTES, MAX_ENV_KEY_BYTES,
-    MAX_ENV_LIST_KEYS, MAX_ENV_VALUE_BYTES, MAX_ERROR_MESSAGE_BYTES, MAX_FS_DIR_ENTRIES,
-    MAX_FS_FILE_BYTES, MAX_FS_PATH_BYTES, MAX_GUEST_EXIT, MAX_HTTP_BODY_BYTES,
-    MAX_HTTP_HEADER_BYTES, MAX_HTTP_URL_BYTES, MAX_TOTAL_ARGUMENT_BYTES, RunnerLimits,
+    InputViolation, MAX_ARGUMENT_BYTES, MAX_ARGUMENTS, MAX_CHANNEL_BYTES, MAX_CHILD_CAPTURE_BYTES,
+    MAX_ENV_KEY_BYTES, MAX_ENV_LIST_KEYS, MAX_ENV_VALUE_BYTES, MAX_ERROR_MESSAGE_BYTES,
+    MAX_EXEC_ALIASES, MAX_FS_DIR_ENTRIES, MAX_FS_FILE_BYTES, MAX_FS_PATH_BYTES, MAX_GUEST_EXIT,
+    MAX_HTTP_BODY_BYTES, MAX_HTTP_HEADER_BYTES, MAX_HTTP_URL_BYTES, MAX_PROCESS_ALIAS_BYTES,
+    MAX_PROCESS_ARGV_BYTES, MAX_PROCESS_ARGV_SLOTS, MAX_PROCESS_ARGV_TOTAL_BYTES,
+    MAX_TOTAL_ARGUMENT_BYTES, RunnerLimits,
 };
+pub use process_host::ProcessHostConfig;
 use scheduler::{ReadinessClass, RunIdentity, SchedulerCore, TerminalKind};
 pub use stream_provider::{StreamTransport, StreamTransportFactory};
 
@@ -1044,6 +1049,10 @@ struct RunState {
     /// monotonic epoch and the first-call instant behind `elapsed-ms`; dies
     /// with the Store.
     env: EnvClockState,
+    /// Per-Store `process@1.2.0` state (RFC-0061): the run containment scope
+    /// and the bounded child-handle registry; dies with the Store (the run
+    /// scope Drop terminates the whole child tree).
+    process: crate::process_host::ProcessRunState,
     /// Per-run stream provider transport (RFC-0030): the real stdio workers
     /// by default, or a caller-substituted typed transport through the
     /// [`StreamTransportFactory`] seam (STEP-0587).
@@ -1348,6 +1357,11 @@ pub struct Runner {
     /// importing it fails to instantiate (an honest "picker backend
     /// unavailable" outcome).
     picker: crate::picker::PickerHost,
+    /// Host-level `process@1.2.0` capability (RFC-0061, M28): the frozen
+    /// `--allow-exec` alias allowlist plus the per-run child/timeout bounds.
+    /// The default is default-deny (an empty allowlist), so `process.spawn`
+    /// fails closed with `denied` until grants are configured.
+    process: crate::process_host::ProcessHostConfig,
     /// Stream-provider transport factory (RFC-0030, STEP-0587): the default is
     /// the real stdio [`RealStreamTransportFactory`]; a caller may substitute
     /// a typed implementation through [`Runner::with_stream_transport`]. This
@@ -1470,6 +1484,7 @@ impl Runner {
             run_counter: Arc::new(AtomicU64::new(0)),
             ui: crate::ui::UiHost::default(),
             picker: crate::picker::PickerHost::default(),
+            process: crate::process_host::ProcessHostConfig::default(),
             stream_factory: Arc::new(RealStreamTransportFactory),
         })
     }
@@ -1484,6 +1499,21 @@ impl Runner {
     #[must_use]
     pub fn with_stream_transport(mut self, factory: Arc<dyn StreamTransportFactory>) -> Self {
         self.stream_factory = factory;
+        self
+    }
+
+    /// Returns a runner with the `sico:script/process@1.2.0` capability
+    /// configured (RFC-0061, M28): the `--allow-exec` alias allowlist plus the
+    /// per-run child/timeout bounds. The default (`ProcessHostConfig::default()`)
+    /// is default-deny: an empty allowlist means `process.spawn` is refused
+    /// with `denied`, so `Runner::new()` never enables subprocess execution.
+    ///
+    /// The containment primitive is probed when a prepared generation links the
+    /// process instance, and the capability is refused at prepare time (fail
+    /// closed) when the platform cannot create the run scope.
+    #[must_use]
+    pub fn with_process_config(mut self, config: ProcessHostConfig) -> Self {
+        self.process = config;
         self
     }
 
@@ -1984,6 +2014,18 @@ impl Runner {
                 "env host setup failed: {error}"
             )));
         }
+        // RFC-0061 `process@1.2.0` (M28): allowlisted, shell-free subprocess
+        // orchestration. The instance always exists so a component built with
+        // process imports links; every call re-checks the `--allow-exec`
+        // allowlist, the scoped cwd and the env allowlist and fails closed with
+        // a typed `process-error`. The run containment scope is probed here
+        // (fail-closed startup: a platform that cannot create the job refuses
+        // the capability rather than degrading to run-level teardown).
+        if let Err(error) = link_process(&mut linker, &self.process, fs, env) {
+            return Err(RunOutcome::Launch(format!(
+                "process host setup failed: {error}"
+            )));
+        }
         if let Err(error) = link_http(&mut linker, net) {
             return Err(RunOutcome::Launch(format!(
                 "http host setup failed: {error}"
@@ -2362,6 +2404,7 @@ impl PreparedProgram {
                 ui: self.runner.ui.state(),
                 picker: self.runner.picker.state(),
                 env: EnvClockState::new(),
+                process: crate::process_host::ProcessRunState::with_config(&self.runner.process),
                 package_instances: Vec::new(),
                 package_instances_capacity: self.packages.len(),
             },
@@ -2650,6 +2693,7 @@ impl PreparedProgram {
                 ui: self.runner.ui.state(),
                 picker: self.runner.picker.state(),
                 env: EnvClockState::new(),
+                process: crate::process_host::ProcessRunState::with_config(&self.runner.process),
                 package_instances: Vec::new(),
                 package_instances_capacity: self.packages.len(),
             },
@@ -4475,6 +4519,7 @@ mod tests {
                 ui: crate::ui::UiHost::default().state(),
                 picker: crate::picker::PickerHost::default().state(),
                 env: EnvClockState::new(),
+                process: crate::process_host::ProcessRunState::default(),
                 scheduler: SchedulerCore::new(RunIdentity {
                     run_id: "debug-probe".to_owned(),
                     generation_id: 1,
@@ -4876,6 +4921,7 @@ mod tests {
                 ui: crate::ui::UiHost::default().state(),
                 picker: crate::picker::PickerHost::default().state(),
                 env: EnvClockState::new(),
+                process: crate::process_host::ProcessRunState::default(),
                 scheduler: SchedulerCore::new(RunIdentity {
                     run_id: "pump-dispatch".to_owned(),
                     generation_id: 1,
