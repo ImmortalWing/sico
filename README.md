@@ -1,13 +1,30 @@
-# Sico 用户手册
+<p align="center">
+  <img src="./assets/brand/woodpecker/app-icon.png" alt="Sico" width="140" />
+</p>
 
-Sico（Simple Coding）是一门面向 AI 理解、生成、检查和修复代码的编程语言。`main` 采用类似 OpenJDK 的模块化单仓库：语言编译器、应用 Runtime 和平台 Host 同仓开发，但具有独立依赖边界、命令和发布物。
+<h1 align="center">Sico</h1>
 
-> - 当前开发版本：`0.1.0`
-> - 已归档版本：`v0.0.1`
-> - 当前 runtime-verified 平台：Windows x86_64 与 Linux x64（runner 已在这两个平台实证：STEP-0126 WSL2 Ubuntu-24.04 全量语料重跑、STEP-0127 M12 完整 GO 的 Windows x64 + Linux x64 native runtime evidence、STEP-0141 Linux 14/14 套件）+ Wasmtime 46.0.1
-> - Android、HarmonyOS/OpenHarmony 与 Linux Desktop Host 尚未完成运行时验证（Linux runner 已验证不代表 Linux Desktop Host 存在）
+<p align="center">Sico（Simple Coding）是一门面向 AI 理解、生成、检查和修复代码的编程语言。</p>
 
-需要复现 `v0.0.1` 的原始开发流程时，请检出标签 `v0.0.1` 或分支 `codex/archive-v0.0.1-development-history`。以下文档描述当前 `main`。
+<p align="center">
+  <img src="https://img.shields.io/badge/version-0.1.0-07162f" alt="version 0.1.0" />
+  <img src="https://img.shields.io/badge/rust-1.100.0-21dce5" alt="Rust 1.100.0" />
+  <img src="https://img.shields.io/badge/license-BSD--3--Clause-ffb547" alt="license BSD-3-Clause" />
+  <img src="https://img.shields.io/badge/platform-Windows_x86__64_%7C_Linux_x64-16bfcb" alt="Windows x86_64 | Linux x64" />
+</p>
+
+| 状态 | 内容 |
+|---|---|
+| 当前开发版本 | `0.1.0` |
+| 已归档版本 | `v0.0.1` |
+| runtime-verified 平台 | Windows x86_64 与 Linux x64（runner 已在这两个平台实证：STEP-0126 WSL2 Ubuntu-24.04 全量语料重跑、STEP-0127 M12 完整 GO 的 Windows x64 + Linux x64 native runtime evidence、STEP-0141 Linux 14/14 套件）+ Wasmtime 46.0.1 |
+| 尚未完成运行时验证 | Android、HarmonyOS/OpenHarmony 与 Linux Desktop Host |
+
+> Linux runner 已验证不代表 Linux Desktop Host 存在。
+
+`main` 采用类似 OpenJDK 的模块化单仓库：语言编译器、应用 Runtime 和平台 Host 同仓开发，但具有独立依赖边界、命令和发布物。
+
+需要复现 `v0.0.1` 的原始开发流程时，请检出标签 `v0.0.1` 或分支 `codex/archive-v0.0.1-history`。以下文档描述当前 `main`。
 
 ## 快速开始
 
@@ -109,6 +126,28 @@ sico-app run --allow-unsigned-dev hello.sapp
 - [项目状态与审计记录](./docs/README.md)
 
 根 README 与用户手册只描述当前 `main` 的可执行界面；历史设计与旧命令请从归档分支读取。
+
+## 品牌与视觉资产
+
+品牌标记使用 [assets/brand/woodpecker/](./assets/brand/woodpecker/README.md) 下的啄木鸟方案：一套由现有桌面图标作为色彩参考生成的图标系统与吉祥物姿势。色板与文件说明以该目录的 README 为准。
+
+### 色板
+
+| 角色 | 色值 |
+| --- | --- |
+| Midnight Navy | `#07162F` |
+| Electric Cyan | `#21DCE5` |
+| Bright Teal | `#16BFCB` |
+| Diagnostic Gold | `#FFB547` |
+| Warm White | `#FFFFFF` |
+
+### 文件分组
+
+- 总览（2 张）：`sico-woodpecker-icon-system.png`（六款图标）、`sico-woodpecker-mascot-sheet.png`（六个姿势和五种表情）；
+- 图标（6 款）：`app-icon.png`、`avatar.png`、`diagnostics.png`、`code-repair.png`、`runtime-package.png`、`monochrome-mark.png`；
+- 吉祥物（7 款）：`mascot-hero.png`、`mascot-bug-hunt.png`、`mascot-code-check.png`、`mascot-success.png`、`mascot-thinking.png`、`mascot-avatar.png`、`mascot-expressions.png`。
+
+> 诚实性说明：这些文件是品牌概念阶段的栅格稿，属于概念设计而非最终标识。进入正式发布前，建议按这些几何轮廓重绘 SVG，统一曲线、网格、留白和小尺寸像素对齐。
 
 ## 常用名词解释
 
