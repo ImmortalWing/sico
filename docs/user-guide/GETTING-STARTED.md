@@ -1,3 +1,5 @@
+中文 | [English](./GETTING-STARTED.en.md)
+
 # 五分钟入门
 
 完成[安装与构建](./INSTALLATION.md)后，在空目录创建 UTF-8（无 BOM）的 `hello.sico`：
