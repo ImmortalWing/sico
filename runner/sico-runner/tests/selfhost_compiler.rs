@@ -11732,11 +11732,14 @@ fn match_compare_site(
         RunOutcome::Domain { message, .. } => (None, Some(message)),
         other => (None, Some(format!("{other:?}"))),
     };
-    // STEP-0729: assert on the guest outcome where it is built, so no branch —
-    // including `both-refused`, whose verdict carries only the Rust reason —
-    // can freeze a load-dependent `Timeout` sample. The guest refusal is
-    // present in every refusal branch (both-refused / guest-refused /
-    // rust-refused); only the completed-guest case has none.
+    // STEP-0729: assert on the guest outcome where it is built. `guest_refusal`
+    // is `Some` exactly when the guest did not complete with exit 0 — i.e.
+    // every branch that reports a guest refusal: both-refused, guest-refused,
+    // and any other guest-refusal path. A load-dependent `Timeout` verdict
+    // therefore cannot be frozen through any of them. `rust-refused` is the
+    // completed-guest case (`guest_ir` is `Some`), so `guest_refusal` is `None`
+    // there and the guard correctly does not fire — a completed guest cannot
+    // have timed out.
     if let Some(refusal) = &guest_refusal {
         match_assert_deterministic(refusal);
     }
