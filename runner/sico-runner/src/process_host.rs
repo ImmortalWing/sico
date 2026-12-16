@@ -393,8 +393,15 @@ pub(crate) struct HostChild {
     spawned: Option<sico_process_provider::Spawned>,
     stdout: ChildChannel,
     stderr: ChildChannel,
+    /// The stdin writer thread. The write runs off the host call so a child
+    /// that never reads stdin cannot block the host past its timeout/cancel;
+    /// the write unblocks when the teardown closes the read end, so the join
+    /// in `wait` / the resource drop is bounded.
     stdin_join: Option<std::thread::JoinHandle<()>>,
-    timeout: Duration,
+    /// The child's absolute deadline (spawn + effective timeout, clamped by the
+    /// run clock). Saved at spawn so a late `wait` cannot re-base the timeout
+    /// on its own call time.
+    spawn_deadline: Instant,
     start_ms: u64,
     /// The cached wait result, so `wait` is idempotent (a second `wait` on a
     /// reaped child returns the same record / the same typed refusal).
@@ -470,6 +477,25 @@ enum WaitOutcome {
     Cancelled,
     /// A host reap failure (typed, no host text leaked).
     Io,
+}
+
+/// The child's absolute deadline (RFC-0061 §Timeout/cancellation): now plus
+/// the effective per-child timeout, clamped by the run clock. Saved with the
+/// `child` handle at spawn so a late `wait` never re-bases the timeout on its
+/// own call time, and so a blocking `wait` cannot run past the run clock.
+fn child_deadline(
+    store: &wasmtime::StoreContextMut<'_, RunState>,
+    effective_timeout: Duration,
+) -> Instant {
+    let child_deadline = Instant::now() + effective_timeout;
+    match store.data().process.run_budget_ms {
+        Some(budget) => {
+            let remaining = budget.saturating_sub(store.data().env.now_monotonic_ms());
+            let run_deadline = Instant::now() + Duration::from_millis(remaining);
+            child_deadline.min(run_deadline)
+        }
+        None => child_deadline,
+    }
 }
 
 /// Blocks until the child exits, the per-child timeout fires, or the run is
@@ -789,25 +815,46 @@ fn run_capture(
             Err(error) => return Ok((Err(error.into()),)),
         };
     let cancel = store.data().cancel.clone();
+    // The child's absolute deadline: a late reaping (or a blocking wait) must
+    // never re-base the timeout, and the run clock stays an upper bound.
+    let deadline = child_deadline(store, prepared.timeout);
     // Start the stdout/stderr drain threads BEFORE writing stdin (ADR-0021
     // D8): a child that writes stdout before reading stdin fills the pipe
     // buffer (~4 KiB on Windows) and would otherwise deadlock against a
     // blocking stdin write, with no timeout/cancel in effect yet.
     let stdout_channel = drain_captured(stdout);
     let stderr_channel = drain_captured(stderr);
-    // Write stdin, then close it (EOF).
-    if !options.stdin.is_empty() {
-        if let Some(mut stdin) = spawned.child.stdin.take() {
-            let _ = stdin.write_all(&options.stdin);
-        }
-    }
-    let outcome = wait_child(&mut spawned, &cancel, prepared.timeout);
+    // Write stdin on its own thread, then close it (EOF). The write can block
+    // indefinitely when the child never reads stdin (the pipe buffer is ~64
+    // KiB), so it must not run inline before `wait_child` — timeout and cancel
+    // are only evaluated there. It is joined after the reap, when the teardown
+    // has closed the read end and the write has unblocked.
+    let stdin_join = if !options.stdin.is_empty() {
+        let stdin = spawned.child.stdin.take();
+        Some(std::thread::spawn(move || {
+            if let Some(mut stdin) = stdin {
+                let _ = stdin.write_all(&options.stdin);
+            }
+        }))
+    } else {
+        None
+    };
+    let outcome = wait_child(
+        &mut spawned,
+        &cancel,
+        deadline.saturating_duration_since(Instant::now()),
+    );
     // Guarantee pipe EOF before the captured readers finalise: a descendant
     // that inherited the write ends keeps them open past the child's reap, so
     // the drain threads reach EOF only when every handle closes. The captured
     // run owns its whole subtree, so it is torn down now (idempotent on an
     // already-exited child; the nested job carries every descendant).
     spawned.terminate_tree();
+    // The stdin writer unblocked once the teardown closed the read end; join
+    // it so its resources are released before the capture is finalised.
+    if let Some(join) = stdin_join {
+        let _ = join.join();
+    }
     let (stdout_bytes, stdout_overflow, capture_cancelled) =
         read_captured(&stdout_channel, &cancel);
     let (stderr_bytes, stderr_overflow, _) = read_captured(&stderr_channel, &cancel);
@@ -882,6 +929,9 @@ fn spawn_stream(
     // dropped before `wait`).
     let stdout_dest = stream_destination(store, stdout);
     let stderr_dest = stream_destination(store, stderr);
+    // The child's absolute deadline (spawn + effective timeout, clamped by the
+    // run clock), so a late `wait` cannot re-base the timeout.
+    let spawn_deadline = child_deadline(store, prepared.timeout);
     let rep = match store.data_mut().table.push(HostChild {
         spawned: None,
         stdout: ChildChannel::Captured {
@@ -893,7 +943,7 @@ fn spawn_stream(
             overflow: Arc::new(AtomicBool::new(false)),
         },
         stdin_join: None,
-        timeout: prepared.timeout,
+        spawn_deadline,
         start_ms,
         outcome: None,
     }) {
@@ -1034,13 +1084,25 @@ fn pump_stdin(
             None => Vec::new(),
         }
     };
-    if let Some(mut stdin) = store.data_mut().table.get_mut(rep).ok().and_then(|child| {
+    // Take the child's stdin out BEFORE spawning the writer thread, so the
+    // write_all cannot block this host call: the child may never read stdin,
+    // and the write blocks past the ~64 KiB pipe buffer. `child_wait` joins
+    // the thread after the reap (the write unblocks when the teardown closes
+    // the read end), and the resource-drop hook joins it too.
+    let mut stdin = match store.data_mut().table.get_mut(rep).ok().and_then(|child| {
         child
             .spawned
             .as_mut()
             .and_then(|spawned| spawned.child.stdin.take())
     }) {
+        Some(stdin) => stdin,
+        None => return Ok(()),
+    };
+    let join = std::thread::spawn(move || {
         let _ = stdin.write_all(&bytes);
+    });
+    if let Ok(child) = store.data_mut().table.get_mut(rep) {
+        child.stdin_join = Some(join);
     }
     Ok(())
 }
@@ -1097,7 +1159,7 @@ fn child_wait(
     // out — all inside one short table borrow. `take_stream` leaves a
     // `Discard` placeholder so the stream reader is released only by
     // `drain_streamed`, never by the resource-table borrow.
-    let (outcome, routes, discard_overflow, child_start_ms) = {
+    let (outcome, routes, discard_overflow, child_start_ms, stdin_join) = {
         let child = match store.data_mut().table.get_mut(rep) {
             Ok(child) => child,
             Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
@@ -1107,7 +1169,16 @@ fn child_wait(
         // streaming child that ran for a while reports its real duration.
         let child_start_ms = child.start_ms;
         let outcome = match child.spawned.take() {
-            Some(mut spawned) => wait_child(&mut spawned, &cancel, child.timeout),
+            Some(mut spawned) => wait_child(
+                &mut spawned,
+                &cancel,
+                // The absolute spawn deadline, not a fresh per-wait timeout: a
+                // late `wait` must not re-base the per-child wall-clock bound,
+                // and a blocking `wait` must not run past the run clock.
+                child
+                    .spawn_deadline
+                    .saturating_duration_since(Instant::now()),
+            ),
             // Already torn down by the resource drop (the guest dropped the
             // handle without `wait`): the run is gone, so report cancellation.
             None => WaitOutcome::Cancelled,
@@ -1120,13 +1191,21 @@ fn child_wait(
             child.stdout.has_overflow() || child.stderr.has_overflow();
         let stdout_route = child.stdout.take_stream();
         let stderr_route = child.stderr.take_stream();
+        let stdin_join = child.stdin_join.take();
         (
             outcome,
             [stdout_route, stderr_route].into_iter().flatten().collect(),
             discard_overflow,
             child_start_ms,
+            stdin_join,
         )
     };
+    // The stdin writer unblocked once the teardown closed the read end; join
+    // it with no table borrow held so a blocked write cannot deadlock the
+    // resource table.
+    if let Some(join) = stdin_join {
+        let _ = join.join();
+    }
     // No table borrow is held during the destination writes.
     let drain_result = drain_streamed(store, routes);
     let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(child_start_ms);
@@ -1484,6 +1563,66 @@ mod tests {
                 .and_then(|scope| scope.assigned_process_count().ok())
                 .unwrap_or(0)
                 == 0
+        );
+    }
+
+    /// P1-1 (r2): a `spawn` with a large stdin the child never reads must not
+    /// hang the `spawn` call — the write runs off-thread, and the per-child
+    /// timeout still fires and reaps (zero registry residue).
+    #[test]
+    fn spawn_large_stdin_never_read_is_timed_out_not_hung() {
+        let config = test_config("ping", &ping_exe(), 8);
+        let fs = test_fs();
+        let env = EnvGrants::default();
+        let mut store = test_store(&config);
+        // A 256 KiB file-backed input stream (the child never reads it).
+        let file = std::fs::File::create(
+            std::env::temp_dir().join(format!(
+                "sico-spawn-stdin-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| elapsed.as_nanos())
+            )),
+        )
+        .expect("create stdin fixture");
+        let mut writer = std::io::BufWriter::new(file);
+        let chunk = [b'z'; 4096];
+        for _ in 0..64 {
+            writer.write_all(&chunk).expect("write fixture");
+        }
+        writer.flush().expect("flush fixture");
+        let file = writer.into_inner().expect("into inner");
+        let input = match store.data_mut().table.push(HostInputStream {
+            terminal: false,
+            file: Some(file),
+        }) {
+            Ok(resource) => resource,
+            Err(_) => panic!("push input stream"),
+        };
+        // ping sleeps 30 s and never reads stdin; the 300 ms bound fires.
+        let rep = match spawn_stream(
+            &mut store.as_context_mut(),
+            &config,
+            &fs,
+            &env,
+            spawn_options_wit("ping", &["-n", "30", "127.0.0.1"], 300),
+            Some(input),
+            None,
+            None,
+        ) {
+            Ok((Ok(rep),)) => rep,
+            other => panic!("spawn failed: {other:?}"),
+        };
+        let status = match child_wait(&mut store.as_context_mut(), &rep) {
+            Ok((Ok(status),)) => status,
+            other => panic!("wait failed: {other:?}"),
+        };
+        assert!(status.timed_out, "the per-child wall bound fired");
+        assert_eq!(
+            store.data().process.registry.len(),
+            0,
+            "wait reaps the child from the registry"
         );
     }
 }

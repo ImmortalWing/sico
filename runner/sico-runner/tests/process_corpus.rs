@@ -433,6 +433,37 @@ fn timeout_tears_down_subtree_and_reports_timed_out() {
     );
 }
 
+/// P1-1 (r2): a large stdin to a child that NEVER reads it must not hang the
+/// run. The write blocks past the ~64 KiB pipe buffer, so it runs on its own
+/// thread and the per-child timeout (300 ms) still fires: the subtree is torn
+/// down, the run returns a timed-out record, and nothing is left behind.
+#[test]
+fn large_stdin_never_read_is_timed_out_not_hung() {
+    let config = config_with(grants_with("helper", &helper_bin()));
+    let fs = FsGrants {
+        write_roots: vec![write_root()],
+        ..FsGrants::default()
+    };
+    let env = EnvGrants::default();
+    // 256 KiB of stdin, four times the ~64 KiB pipe buffer: a blocking write
+    // to a child that never reads it.
+    let stdin = vec![b'z'; 262144];
+    let status = run(
+        &config,
+        &fs,
+        &env,
+        "helper",
+        &["--sleep-ms", "30000"],
+        "",
+        &[],
+        300,
+        &stdin,
+    )
+    .expect("the timeout fires and reaps — never a hang");
+    assert!(status.timed_out, "the per-child wall bound fired");
+    assert_eq!(status.run_live_processes, 0, "zero orphans");
+}
+
 #[test]
 fn pre_cancelled_run_returns_cancelled() {
     let config = config_with(grants_with("ping", &ping_exe()));
