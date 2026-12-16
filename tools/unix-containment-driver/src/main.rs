@@ -180,7 +180,10 @@ fn phase_tree_teardown_in_group(tag: &str) {
     let _ = spawned.child.wait();
     spawned.terminate_tree();
     let _ = spawned.child.wait();
-    let survivor = process_surviving(&spawned.child);
+    // Baseline-diffed against this phase's entry, so a live escapee left by a
+    // *previous* run cannot pollute the survivor report (a global /proc scan
+    // would report it; see evidence §6.2 note).
+    let survivor = leak.new_live_survivors();
     let alive = process_alive(child_pid);
     println!(
         "[{tag}] child_pid={child_pid} child_pgid={child_pid} child_alive_after_teardown={alive} descendant_survivor={survivor:?}",
@@ -276,14 +279,6 @@ fn phase_drop_backstop(tag: &str, mode: &str) {
     println!("[{tag}] child_pid={child_pid} exited_within_watchdog={exited}");
     tail_report(tag, Duration::from_millis(1500), &leak);
     let _ = scope.teardown();
-}
-
-/// A descendant still alive after teardown, found by `/proc` (comm is
-/// truncated to 15 bytes, so match the truncated prefix). Reports pid +
-/// state + pgid. Zombies are not survivors: a `Z`/`X` entry still has a
-/// `/proc/<pid>` directory but has exited.
-fn process_surviving(_child: &std::process::Child) -> Vec<String> {
-    live_helper_processes()
 }
 
 /// Reads the kernel process state from `/proc/<pid>/stat` (field 3), i.e.
