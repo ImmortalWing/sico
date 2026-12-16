@@ -17,43 +17,43 @@
 - **infer_stdlib_call（arm @3372-3375）**：`sico.env.now_monotonic_ms`（@3374）/ `sico.env.elapsed_ms`
   （@3375）并入 `([], named("U64"))` 臂。与既存 `sico.arena.enter_scratch`/`exit_scratch` 臂同体
   （clippy `match_same_arms` 合并，各自注释保留）。**未实现**的 `get`/`list_keys`/`platform` 不入表 →
-  回落 `E2031 UNRESOLVED_CALL_TARGET`（@2797-2805）类型化拒绝。
-- **`#[cfg(test)] mod tests`（@3887-3920）**：`env_clock_pair_types_as_u64`（两函数 → `U64`）、
-  `unimplemented_env_functions_stay_typed_refusals`（get/list_keys/platform/bogus → `None`）。
+  回落 `E2031 UNRESOLVED_CALL_TARGET`（@2794-2801，`push_diagnostic` 调用）类型化拒绝。
+- **`#[cfg(test)] mod tests`（@3887-3925）**：`env_clock_pair_types_as_u64`（@3899，两函数 → `U64`）、
+  `unimplemented_env_functions_stay_typed_refusals`（@3915，get/list_keys/platform/bogus → `None`）。
 
 ### `crates/sico-ir/src/lib.rs`
 
 - **intrinsic_signature（arm @1544-1547）**：同两名字并入 `([], Type::U64)` 臂（与 arena 臂合并，
   clippy 同因）。未实现三函数保持 `None` → 类型化拒绝（lowering 无静默非导入）。
-- **`#[cfg(test)] mod env_clock_tests`（@2183-2214）**：`env_clock_pair_signature_is_u64`、
-  `unimplemented_env_functions_stay_typed_refusals`。
+- **`#[cfg(test)] mod env_clock_tests`（@2186-2222）**：`env_clock_pair_signature_is_u64`（@2193）、
+  `unimplemented_env_functions_stay_typed_refusals`（@2208）。
 
 ### `crates/sico-codegen-wasm/src/canonical.rs`
 
 - `ENV_INTERFACE = "sico:script/env@1.2.0"`（@175）。
-- `ENV_IMPORTS`（@523-546）：两个 `StreamImport`，wire `now-monotonic-ms`/`elapsed-ms`，
+- `ENV_IMPORTS`（@523-536）：两个 `StreamImport`，wire `now-monotonic-ms`/`elapsed-ms`，
   `core_params: &[]`、`core_results: &[Flat::I64]` —— canonical ABI 对单平坦 `u64` 结果**直接返回**
   （`() -> i64`，无 caller-allocated return area；与 picker/http2 的 retptr 形态不同，后者结果非平坦）。
-- `env_instance()`（@1714-1731）：`now-monotonic-ms`/`elapsed-ms` 两个 `func() -> u64` 导出，
+- `env_instance()`（@1714-1725）：`now-monotonic-ms`/`elapsed-ms` 两个 `func() -> u64` 导出，
   索引空间 0/1。镜像 `runner/sico-runner/tests/env_corpus.rs:455 env_instance_type()` 的宽度子类型模式，
   但只含时钟两函数（`env-error`/`option`/`platform-tag` 属 S2/S3/S4，不在此片）。
-- `wrap_script_component` 参数 `env: bool`（@1881）；import 分支（@1939-1943）；
-  transport 条件含 `env`（@1972-1976）；lower wiring（@2082-2098，`lower_func` 逐 `ENV_IMPORTS`）。
+- `wrap_script_component` 参数 `env: bool`（@1881）；import 分支（@1940-1943，`if env` 块）；
+  transport 条件含 `env`（@1965）；lower wiring（@2082-2101，`lower_func` 逐 `ENV_IMPORTS`）。
 - **`#[cfg(test)] mod tests` 追加**：`env_clock_source_produces_env_import_that_validates`（@2311）
   与 `env_clock_wire_names_match_the_wit_and_host_registration`（@2464）。
 
 ### `crates/sico-codegen-wasm/src/script_emit.rs`
 
 - `ScriptEmit` 字段 `env: bool` / `env_indices`（@73/@75）；局部 `let mut env = false`（@120）。
-- 扫描臂（@157-159）：`sico.env.now_monotonic_ms` | `sico.env.elapsed_ms` → `env = true`。
-- `import_count`（build_script @302-321 与 build_script_core @505-540）：首项含 `env`、
-  追加 `ENV_IMPORTS.len() * u32::from(env)`（transport realloc 由首项覆盖，不再加 1）。
-- `env_indices` 分配（@388-395）；`ScriptEmit` 构造（@453）；`wrap_script_component` 传 `env`（@458）。
-- import type 声明（@574-592，**core_results 也映射**——初版误写 `[]` 被 validator 捕获后修正）
-  与 import section（@1020-1030）。
+- 扫描臂（@158）：`sico.env.now_monotonic_ms` | `sico.env.elapsed_ms` → `env = true`。
+- `import_count`（build_script @302-324 与 build_script_core @523-552）：首项含 `env`、
+  追加 `ENV_IMPORTS.len() * u32::from(env)`（@321-323 / @544-547；transport realloc 由首项覆盖，不再加 1）。
+- `env_indices` 分配（@389-397）；`ScriptEmit` 构造（@452-453）；`wrap_script_component` 传 `env`（@473）。
+- import type 声明（@653-674，**core_results 也映射**——初版误写 `[]` 被 validator 捕获后修正）
+  与 import section（@1058-1067）。
 - transport 相关 5 处条件均含 `emit.env`（@530、@559、@791、@873、@902）——初版漏 3 处导致
   "exported function index out of bounds" 后补齐。
-- `emit_env_clock_call`（@3712-3733）：直接 `Call(import)` + `LocalSet(result)`，无 alloc/retptr。
+- `emit_env_clock_call`（@3712-3739）：`Call(import)`（@3736）+ `LocalSet(result)`（@3737），无 alloc/retptr。
   分派臂（@4424-4428）。
 
 ## 2. 测试命令与计数（MSVC 1.100.0，worktree 独立 workspace）
@@ -97,7 +97,7 @@ Script IR → `compile_script_program` → 组件通过真实 `wasmparser::Valid
 ## 4. 诚实性：未实现函数保持类型化拒绝
 
 `get`/`list_keys`/`platform` 与未知名 `sico.env.bogus`：
-- checker `infer_stdlib_call` 返回 `None` → `E2031 UNRESOLVED_CALL_TARGET`（@2797-2805，稳定诊断码）。
+- checker `infer_stdlib_call` 返回 `None` → `E2031 UNRESOLVED_CALL_TARGET`（@2794-2801，稳定诊断码）。
 - sico-ir `intrinsic_signature` 返回 `None` → lowering 拒绝。
 - 两者均非静默非导入、非文本别名。`env_clock_wire_names_*` 之外的任何 `sico.env.*` 扫描臂不存在，
   故 codegen 不会为它们生成 import。
@@ -110,7 +110,7 @@ Script IR → `compile_script_program` → 组件通过真实 `wasmparser::Valid
   含 `elapsed-ms` 首调 0、单调不回退断言）——需要 runner workspace 与 end-to-end 夹具，属 S6 片，
   超出本片文件范围。本片以 codegen 结构断言（import `env@1.2.0` + wire 名与 `link_env` 一致）闭环
   "guest 调达 host" 的可达性主张。
-- **S5 能力臂 + S7 后端拒绝语料/支持矩阵**——S5 已有零改动（`lib.rs:856-857` 臂已落地）；
+- **S5 能力臂 + S7 后端拒绝语料/支持矩阵**——S5 已有零改动（`crates/sico-package/src/lib.rs:856-857` 臂已落地）；
   S7 语料测试在 S1-S4 落地时同步（审计 §S7），本片未新增拒绝语料测试（`sico.env.*` 未知名拒绝
   已由 checker/IR 单测覆盖）。
 
