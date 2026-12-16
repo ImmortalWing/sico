@@ -807,6 +807,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sico-process-provider"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows",
+]
+
+[[package]]
 name = "sico-registry-server"
 version = "0.1.0"
 dependencies = [
