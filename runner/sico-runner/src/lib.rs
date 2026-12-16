@@ -11,6 +11,7 @@
 
 pub mod bootstrap;
 mod dap;
+mod env_host;
 mod fs_host;
 mod grants;
 pub mod http2;
@@ -22,14 +23,19 @@ pub mod stream_provider;
 pub mod ui;
 
 pub use dap::{RuntimeDapBackend, RuntimeDapConfig};
+use env_host::link_env;
+pub use env_host::{EnvArch, EnvClockState, EnvHostProvider, EnvOs, PlatformTag};
 use fs_host::{link_fs, link_fs_dir};
 pub use fs_host::{DirEntry, FileInfo, FsDirProvider, WalkEntry, WalkOptions};
-pub use grants::{DirError, EntryKind, FsGrants, HttpPolicy, NetGrants, SecureEndpoint};
+pub use grants::{
+    DirError, EntryKind, EnvError, EnvGrantError, EnvGrants, FsGrants, HttpPolicy, NetGrants,
+    SecureEndpoint,
+};
 pub use limits::{
-    InputViolation, MAX_ARGUMENT_BYTES, MAX_ARGUMENTS, MAX_CHANNEL_BYTES, MAX_ERROR_MESSAGE_BYTES,
-    MAX_FS_DIR_ENTRIES, MAX_FS_FILE_BYTES, MAX_FS_PATH_BYTES, MAX_GUEST_EXIT,
-    MAX_HTTP_BODY_BYTES, MAX_HTTP_HEADER_BYTES, MAX_HTTP_URL_BYTES, MAX_TOTAL_ARGUMENT_BYTES,
-    RunnerLimits,
+    InputViolation, MAX_ARGUMENT_BYTES, MAX_ARGUMENTS, MAX_CHANNEL_BYTES, MAX_ENV_KEY_BYTES,
+    MAX_ENV_LIST_KEYS, MAX_ENV_VALUE_BYTES, MAX_ERROR_MESSAGE_BYTES, MAX_FS_DIR_ENTRIES,
+    MAX_FS_FILE_BYTES, MAX_FS_PATH_BYTES, MAX_GUEST_EXIT, MAX_HTTP_BODY_BYTES,
+    MAX_HTTP_HEADER_BYTES, MAX_HTTP_URL_BYTES, MAX_TOTAL_ARGUMENT_BYTES, RunnerLimits,
 };
 use scheduler::{ReadinessClass, RunIdentity, SchedulerCore, TerminalKind};
 pub use stream_provider::{StreamTransport, StreamTransportFactory};
@@ -1034,6 +1040,10 @@ struct RunState {
     /// default-deny picker capability plus the shared dialog backend; dies
     /// with the Store.
     picker: crate::picker::PickerState,
+    /// Per-Store `env@1.2.0` clock (RFC-0062 §Clock contract): the run-local
+    /// monotonic epoch and the first-call instant behind `elapsed-ms`; dies
+    /// with the Store.
+    env: EnvClockState,
     /// Per-run stream provider transport (RFC-0030): the real stdio workers
     /// by default, or a caller-substituted typed transport through the
     /// [`StreamTransportFactory`] seam (STEP-0587).
@@ -1697,7 +1707,15 @@ impl Runner {
         fs: &FsGrants,
         net: &NetGrants,
     ) -> Result<PreparedProgram, RunOutcome> {
-        self.prepare_program_inner(component, fs, net, None, &HttpPolicy::default(), &[])
+        self.prepare_program_inner(
+            component,
+            fs,
+            net,
+            None,
+            &HttpPolicy::default(),
+            &EnvGrants::default(),
+            &[],
+        )
     }
 
     /// Debug-enabled variant of [`Runner::prepare_program_with_packages`].
@@ -1712,6 +1730,7 @@ impl Runner {
         debug_identity: &[u8],
         fs: &FsGrants,
         net: &NetGrants,
+        env: &EnvGrants,
         packages: &[PackageBinary],
     ) -> Result<PreparedProgram, RunOutcome> {
         let (map, _) = verify_debug_artifacts(component, debug_map, debug_identity)
@@ -1724,6 +1743,7 @@ impl Runner {
             net,
             Some((Arc::new(map), core_base)),
             &HttpPolicy::default(),
+            env,
             packages,
         )
     }
@@ -1743,7 +1763,15 @@ impl Runner {
         net: &NetGrants,
         packages: &[PackageBinary],
     ) -> Result<PreparedProgram, RunOutcome> {
-        self.prepare_program_inner(component, fs, net, None, &HttpPolicy::default(), packages)
+        self.prepare_program_inner(
+            component,
+            fs,
+            net,
+            None,
+            &HttpPolicy::default(),
+            &EnvGrants::default(),
+            packages,
+        )
     }
 
     /// [`Runner::run_program_with_policy`] with RFC-0039 §2.3 packages
@@ -1764,9 +1792,10 @@ impl Runner {
         fs: &FsGrants,
         net: &NetGrants,
         policy: &HttpPolicy,
+        env: &EnvGrants,
         packages: &[PackageBinary],
     ) -> Result<RunOutcome, InputViolation> {
-        match self.prepare_program_inner(component, fs, net, None, policy, packages) {
+        match self.prepare_program_inner(component, fs, net, None, policy, env, packages) {
             Ok(prepared) => prepared.run(input, limits, cancel),
             Err(outcome) => Ok(outcome),
         }
@@ -1782,9 +1811,18 @@ impl Runner {
         component: &[u8],
         fs: &FsGrants,
         net: &NetGrants,
+        env: &EnvGrants,
         packages: &[PackageBinary],
     ) -> Result<PreparedProgram, RunOutcome> {
-        self.prepare_program_inner(component, fs, net, None, &HttpPolicy::default(), packages)
+        self.prepare_program_inner(
+            component,
+            fs,
+            net,
+            None,
+            &HttpPolicy::default(),
+            env,
+            packages,
+        )
     }
 
     /// Compiles and links a Program with an explicit HTTP 0.2.0 policy
@@ -1800,7 +1838,51 @@ impl Runner {
         net: &NetGrants,
         policy: &HttpPolicy,
     ) -> Result<PreparedProgram, RunOutcome> {
-        self.prepare_program_inner(component, fs, net, None, policy, &[])
+        self.prepare_program_inner(component, fs, net, None, policy, &EnvGrants::default(), &[])
+    }
+
+    /// Compiles and links a Program with an explicit HTTP 0.2.0 policy and an
+    /// explicit RFC-0062 `env@1.2.0` allowlist. Provider grants (filesystem,
+    /// network, env) are frozen into this prepared generation; callers must
+    /// prepare a new generation to change authority.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed [`RunOutcome::Launch`]/`Incompatible` failure.
+    pub fn prepare_program_with_env(
+        &self,
+        component: &[u8],
+        fs: &FsGrants,
+        net: &NetGrants,
+        policy: &HttpPolicy,
+        env: &EnvGrants,
+    ) -> Result<PreparedProgram, RunOutcome> {
+        self.prepare_program_inner(component, fs, net, None, policy, env, &[])
+    }
+
+    /// [`Runner::prepare_program_with_env`] plus one run: compiles, links and
+    /// executes a Program with explicit filesystem/network/env grants.
+    ///
+    /// # Errors
+    ///
+    /// Returns input violations; launch/compatibility failures surface as
+    /// typed [`RunOutcome`] values.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_program_with_env(
+        &self,
+        component: &[u8],
+        input: &ScriptInput,
+        limits: &RunnerLimits,
+        cancel: &CancelToken,
+        fs: &FsGrants,
+        net: &NetGrants,
+        policy: &HttpPolicy,
+        env: &EnvGrants,
+    ) -> Result<RunOutcome, InputViolation> {
+        match self.prepare_program_with_env(component, fs, net, policy, env) {
+            Ok(prepared) => prepared.run(input, limits, cancel),
+            Err(outcome) => Ok(outcome),
+        }
     }
 
     /// Compiles and links a debuggable Program with an explicit HTTP 0.2.0
@@ -1829,6 +1911,7 @@ impl Runner {
             net,
             Some((Arc::new(map), core_base)),
             policy,
+            &EnvGrants::default(),
             &[],
         )
     }
@@ -1860,6 +1943,7 @@ impl Runner {
         net: &NetGrants,
         debug: Option<(Arc<DebugMap>, u64)>,
         policy: &HttpPolicy,
+        env: &EnvGrants,
         packages: &[PackageBinary],
     ) -> Result<PreparedProgram, RunOutcome> {
         let component = match self.compile_cached(component) {
@@ -1889,6 +1973,15 @@ impl Runner {
         if let Err(error) = link_fs_dir(&mut linker, fs) {
             return Err(RunOutcome::Launch(format!(
                 "fs-dir host setup failed: {error}"
+            )));
+        }
+        // RFC-0062 `env@1.2.0` (M27 gate 3): read-only allowlisted
+        // environment plus the canonical platform tag and the monotonic
+        // clock contract. The instance always exists; every call re-checks
+        // the grants and fails closed with a typed `env-error`.
+        if let Err(error) = link_env(&mut linker, env) {
+            return Err(RunOutcome::Launch(format!(
+                "env host setup failed: {error}"
             )));
         }
         if let Err(error) = link_http(&mut linker, net) {
@@ -2268,6 +2361,7 @@ impl PreparedProgram {
                 http2: crate::http2::Http2State::new(&self.http_policy),
                 ui: self.runner.ui.state(),
                 picker: self.runner.picker.state(),
+                env: EnvClockState::new(),
                 package_instances: Vec::new(),
                 package_instances_capacity: self.packages.len(),
             },
@@ -2555,6 +2649,7 @@ impl PreparedProgram {
                 http2: crate::http2::Http2State::new(&self.http_policy),
                 ui: self.runner.ui.state(),
                 picker: self.runner.picker.state(),
+                env: EnvClockState::new(),
                 package_instances: Vec::new(),
                 package_instances_capacity: self.packages.len(),
             },
@@ -4379,6 +4474,7 @@ mod tests {
                 http2: crate::http2::Http2State::new(&HttpPolicy::default()),
                 ui: crate::ui::UiHost::default().state(),
                 picker: crate::picker::PickerHost::default().state(),
+                env: EnvClockState::new(),
                 scheduler: SchedulerCore::new(RunIdentity {
                     run_id: "debug-probe".to_owned(),
                     generation_id: 1,
@@ -4779,6 +4875,7 @@ mod tests {
                 http2: crate::http2::Http2State::new(&HttpPolicy::default()),
                 ui: crate::ui::UiHost::default().state(),
                 picker: crate::picker::PickerHost::default().state(),
+                env: EnvClockState::new(),
                 scheduler: SchedulerCore::new(RunIdentity {
                     run_id: "pump-dispatch".to_owned(),
                     generation_id: 1,
