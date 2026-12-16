@@ -257,6 +257,34 @@ fn secret_names_are_granted_names_but_value_read_still_denies() {
 }
 
 #[test]
+fn case_variant_of_registered_secret_is_denied() {
+    // The host's own `std::env::var` lookup folds case on Windows, so an exact
+    // `secret == key` comparison would let a case-variant grant read the real
+    // secret value instead of `denied`. Folding is the safe direction: it only
+    // ever over-rejects. All three spellings below must deny.
+    let mut variant = grants_with(&["secret_key"]);
+    variant.secret_names.push("SECRET_KEY".to_owned());
+    assert_eq!(
+        PROVIDER.get(&variant, "secret_key"),
+        Err(EnvError::Denied),
+        "the lower-case grant of a registered secret denies"
+    );
+    assert_eq!(
+        PROVIDER.get(&variant, "Secret_Key"),
+        Err(EnvError::Denied),
+        "a mixed-case spelling denies too"
+    );
+    // And the exact spelling still denies, as before the folding.
+    let mut exact = grants_with(&["SECRET_KEY"]);
+    exact.secret_names.push("SECRET_KEY".to_owned());
+    assert_eq!(
+        PROVIDER.get(&exact, "SECRET_KEY"),
+        Err(EnvError::Denied),
+        "the exact spelling still denies"
+    );
+}
+
+#[test]
 fn platform_tag_matches_compiled_target_and_is_frozen() {
     let tag = PROVIDER.platform();
     // The required host: Windows x64. `unknown` would fail the closed-set
@@ -976,6 +1004,20 @@ fn platform_guest_module() -> Vec<u8> {
 fn platform_run_body() -> Function {
     let mut function = Function::new(vec![(1, ValType::I64)]);
     let mut instructions: Vec<Instruction<'static>> = Vec::new();
+    // Pre-fill the retptr area with 0xFF: on Windows x64 the record is
+    // `[os, cpu] = [0, 0]`, which would be indistinguishable from a
+    // zero-initialised linear memory if the host failed to write. `0xFF` is
+    // not a discriminant, so a silent non-write shows up as `[255, 255]`.
+    for instruction in [
+        Instruction::I32Const(SCRATCH as i32),
+        Instruction::I32Const(0xFF),
+        store8(0),
+        Instruction::I32Const(SCRATCH as i32),
+        Instruction::I32Const(0xFF),
+        store8(1),
+    ] {
+        instructions.push(instruction);
+    }
     // `platform(retptr) -> ()`: host writes the record into guest memory.
     instructions.push(Instruction::I32Const(SCRATCH as i32));
     instructions.push(Instruction::Call(1));

@@ -109,7 +109,8 @@ Instruction::If(BlockType::Empty),
 | 值超 `MAX_ENV_VALUE_BYTES` → `resource-limit`（不截断） | `value_over_bound_is_resource_limit_never_truncated` | ✅ |
 | 非 UTF-8 值 → `none`，无别名 | `non_utf8_value_is_none_with_no_alias` | ✅ |
 | `MAX_ENV_LIST_KEYS + 1` 个 grant → `Limit`（类型化拒收） | `allowlist_bound_limit_plus_one_is_a_typed_refusal` | ✅ |
-| Host secret 注册表优先于 allowlist → `denied` | `secret_registry_wins_over_allowlist` | ✅ |
+| Host secret 注册表优先于 allowlist → `denied`（**精确拼写**口径） | `secret_registry_wins_over_allowlist` | ✅ |
+| Host secret 注册表优先于 allowlist → `denied`（**大小写变体**口径：`secret_key`/`Secret_Key` 授权 + 已注册 `SECRET_KEY` 仍拒；ASCII 折叠，匹配 Windows 上 host 自身的 env-var 查找） | `case_variant_of_registered_secret_is_denied` | ✅ |
 | secret 名在 `list-keys` 中可见但读值仍 `denied` | `secret_names_are_granted_names_but_value_read_still_denies` | ✅ |
 | `list-keys` 空 allowlist → `[]`（无 ambient 泄漏） | `empty_allowlist_list_keys_is_empty_and_never_ambient` | ✅ |
 | `platform()` 与编译 target 一致且冻结 | `platform_tag_matches_compiled_target_and_is_frozen` | ✅ |
@@ -123,7 +124,7 @@ Instruction::If(BlockType::Empty),
 
 | 命令 | 结果 |
 |---|---|
-| `cargo test --test env_corpus` | **21 passed / 0 failed**（18 host 侧 + 3 guest-visible 端到端） |
+| `cargo test --test env_corpus` | **22 passed / 0 failed**（19 host 侧 + 3 guest-visible 端到端） |
 | `cargo test --lib` | **54 passed / 0 failed** |
 | `cargo test --bin sico-runner` | **5 passed / 0 failed**（`--allow-env` 解析 + secret 接线单测） |
 | `cargo check --all-targets` | Finished，无 error/warning 新增 |
@@ -165,7 +166,9 @@ Instruction::If(BlockType::Empty),
 
 授权键可读（值经 canonical ABI 完整）与未授权键被拒在**运行层**另由三条端到端（`guest_visible_granted_value_crosses_the_abi` 逐字节 == `"0"+PATH+"2"`、`guest_visible_empty_allowlist_is_all_denied`、`platform_import_is_a_record_with_os_cpu`）钉住；CLI 与这三条走**同一** `prepare_program_inner(..., env, ...)` 路径。
 
-**`--secret-file` 接线（P1-2，实测口径）**：`build_http_policy` 现把每个 `--secret-file` 条目的名字压入 `env.secret_names`（不压值、不压 endpoint/header），使 RFC-0037「Host secret 注册表优先于 allowlist」的判定在 CLI 层真实生效。此前名字只进 `HttpPolicy::secrets`，**未**进 `EnvGrants::secret_names`——故一个既被 allowlist 又被 `--secret-file` 注册的键，在 `env.get` 层并不被当 secret 拒绝。现由 `main.rs` 单测 `secret_file_names_are_wired_into_env_grants` 钉住：`--secret-file` 一个条目 `SECRET_KEY` 后，`env.secret_names == ["SECRET_KEY"]`（同时 `policy.secrets` 仍为 `Some`）。
+**`--secret-file` 接线（P1-2，r3 提前到任何 prepare 之前）**：`load_secret_store` 在**任何 prepare 之前**（`--debug-map` 的 `prepare_program_with_debug_packages` 与 `--watch` 的 `watch_program` 之前）把 `--secret-file` 读**一次**，返回注册表与名字；名字随即 `env.secret_names.extend(...)`，注册表以 `Arc<SecretStore>` 传给 `build_http_policy`（后者不再自行读文件）。这使 RFC-0037「Host secret 注册表优先于 allowlist」的判定在 CLI 层**所有**运行路径真实生效——此前名字只在普通 run 路径的 `build_http_policy` 里压入，`--watch`/`--debug-map` 提前返回、**从不**填 `secret_names`，`--allow-env SECRET_KEY` 会直接读到宿主值。单测 `secret_file_names_are_wired_into_env_grants` 钉住：`load_secret_store` 返回 `["SECRET_KEY"]`，`policy.secrets` 为 `Some`。
+
+**secret 判定的大小写折叠（r3）**：`EnvGrants::is_secret` 改为 ASCII 大小写折叠比较（`eq_ignore_ascii_case`）。原因：Windows 上 host 自身的 `std::env::var(key)` 折叠大小写，而 r2 的 `is_secret` 是 `secret == key` 精确比较——于是 `--secret-file` 注册 `SECRET_KEY`、`--allow-env secret_key` 授权变体时，guest 的 `get("secret_key")` 会拿到**真实 secret 值**而非 `denied`（正是 P1-2 要闭掉的那条保证）。折叠永远只多拒、不少拒，是安全方向。语料 `case_variant_of_registered_secret_is_denied` 钉住：授权 `secret_key`/`Secret_Key` + 已注册 `SECRET_KEY`，三拼写（含精确）全部 `denied`。此前两条 secret 语料的授权名与 secret 名拼写完全相同，抓不到该绕过。
 
 **`platform` record 端到端（P1-1，guest-visible）**：`platform_import_is_a_record_with_os_cpu` 以直接编码 Program Component 导入**精确** record 形状 `platform-tag { os, cpu }`，经真实 wasmtime linker 实例化并运行，两个判别字节穿越 ABI，stdout == `[os, cpu]` 且与编译 target 一致（Windows→0、macos→2、linux→1；x86-64→0、aarch64→1、unknown→2）。该用例同时钉住 host 侧实现必须是 `#[component(record)] struct PlatformTagWit { os, cpu }`：host 的 tuple 形状在**同型**实例类型上会以 `a matching implementation was not found in the linker` 失败（reviewer 用 wit-parser/wasmtime 0.253.0 的独立 /tmp 验证；本语料钉住的是 record 形状**可链接且判别字节正确**，tuple 形状的失败未在本仓库复刻）。
 
@@ -187,3 +190,4 @@ Instruction::If(BlockType::Empty),
 - 分支：`feat/m27-h2a-env-1-allowlisted-environment-pr`（worktree `wt-27`），未 push、未合并。
 - 临时探针（`tests/dump_guest.rs`、`tests/dump_walk.rs`）已删除；`link_env` 的临时 `eprintln!` 已移除；`lib.rs` 无残留临时改动。
 - **r2 复审修复轮**（本 commit）：改 `env_host.rs`（`platform` 返回 `#[component(record)] PlatformTagWit`，非 tuple）、`grants.rs`（`is_forbidden_env_key` 改 ASCII 大写判定，禁大小写绕过）、`lib.rs`（`pub use` 排序 + 删多余空行）、`main.rs`（`build_http_policy` 把 `--secret-file` 名字压入 `env.secret_names`；`parse_env_grant` 对 `KEY=VALUE` 只命名键名、值永不回显）、`tests/env_corpus.rs`（新增 `platform_import_is_a_record_with_os_cpu` 与 `case_variant_of_forbidden_key_is_refused_at_grant`；临时 `dump_platform_component_bytes` 及其 `target/*.wasm` 产物已删）、`wit/script-env-v0/env.wit`（`env-error` 注释移到变体上方；`get` 文档删除"记入 diagnostics"声称）、本文档。
+- **r3 复审修复轮**（本 commit）：改 `grants.rs`（`is_secret` 改 ASCII 大小写折叠，闭掉 secret 大小写绕过）、`main.rs`（新增 `load_secret_store`，把 `--secret-file` 的读取与 secret 名收集**提前到任何 prepare 之前**，`build_http_policy` 改收 `Arc<SecretStore>`，使 `--watch`/`--debug-map` 路径也真实生效）、`tests/env_corpus.rs`（新增 `case_variant_of_registered_secret_is_denied`；`platform_run_body` 调用前把 `SCRATCH` 预填 `0xFF`，使 host 未写可被观察）、本文档。
