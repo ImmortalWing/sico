@@ -209,7 +209,7 @@ fn run() -> i32 {
     let secret_store = match secret_file_path.as_deref() {
         Some(path) => match load_secret_store(path) {
             Ok((store, names)) => {
-                env.secret_names.extend(names);
+                apply_secret_names(&mut env, names);
                 Some(std::sync::Arc::new(store))
             }
             Err(error) => return diagnostic(json, "cli", &error),
@@ -781,6 +781,13 @@ fn load_secret_store(
     Ok((store, names))
 }
 
+/// Wires the registered secret names into the env grants (RFC-0037 registry
+/// wins). Split out so the `run()` wiring is unit-testable: deleting this
+/// call in `run()` must fail `secret_file_names_are_wired_into_env_grants`.
+fn apply_secret_names(env: &mut EnvGrants, names: Vec<String>) {
+    env.secret_names.extend(names);
+}
+
 /// Builds the HTTP 0.2.0 policy from Host-provided inputs: pinned PEM trust
 /// roots and an opaque secret registry (loaded once by [`load_secret_store`]
 /// before any prepare).
@@ -929,7 +936,12 @@ mod tests {
             "the registered secret name is returned by the load"
         );
         let mut env = EnvGrants::default();
-        env.secret_names.extend(names);
+        apply_secret_names(&mut env, names);
+        assert_eq!(
+            env.secret_names,
+            vec!["SECRET_KEY".to_owned()],
+            "the run() wiring reaches env.secret_names"
+        );
         // A name that is BOTH allowlisted and a registered Host secret: the
         // registry must win, so the grant still lands but the read is denied.
         env.grant("SECRET_KEY")

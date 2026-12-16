@@ -258,10 +258,12 @@ fn secret_names_are_granted_names_but_value_read_still_denies() {
 
 #[test]
 fn case_variant_of_registered_secret_is_denied() {
-    // The host's own `std::env::var` lookup folds case on Windows, so an exact
-    // `secret == key` comparison would let a case-variant grant read the real
-    // secret value instead of `denied`. Folding is the safe direction: it only
-    // ever over-rejects. All three spellings below must deny.
+    // The host's own `std::env::var` lookup folds case on Windows by Unicode,
+    // not by ASCII, so an exact or ASCII-only `secret == key` comparison would
+    // let a case-variant grant read the real secret value instead of `denied`.
+    // Folding is the safe direction: it only ever over-rejects (and Unicode
+    // folding is the only faithful match for the host lookup). All spellings
+    // below must deny.
     let mut variant = grants_with(&["secret_key"]);
     variant.secret_names.push("SECRET_KEY".to_owned());
     assert_eq!(
@@ -281,6 +283,20 @@ fn case_variant_of_registered_secret_is_denied() {
         PROVIDER.get(&exact, "SECRET_KEY"),
         Err(EnvError::Denied),
         "the exact spelling still denies"
+    );
+    // Non-ASCII case variant: the Windows lookup folds Unicode, not just
+    // ASCII, so `töken` against a registered `TÖKEN` must also deny.
+    let mut non_ascii = grants_with(&["töken"]);
+    non_ascii.secret_names.push("TÖKEN".to_owned());
+    assert_eq!(
+        PROVIDER.get(&non_ascii, "töken"),
+        Err(EnvError::Denied),
+        "the lower-case non-ASCII grant of a registered secret denies"
+    );
+    assert_eq!(
+        PROVIDER.get(&non_ascii, "TÖKEN"),
+        Err(EnvError::Denied),
+        "the exact non-ASCII spelling denies too"
     );
 }
 
