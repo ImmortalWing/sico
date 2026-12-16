@@ -782,8 +782,10 @@ fn load_secret_store(
 }
 
 /// Wires the registered secret names into the env grants (RFC-0037 registry
-/// wins). Split out so the `run()` wiring is unit-testable: deleting this
-/// call in `run()` must fail `secret_file_names_are_wired_into_env_grants`.
+/// wins). Split out so the `run()` wiring is exercised directly by the bin
+/// unit test and, across `run()`, by the spawn-level corpus test
+/// `run_wires_registered_secret_names_before_any_prepare`, which drives the
+/// shipped binary and fails if this call is removed from `run()`.
 fn apply_secret_names(env: &mut EnvGrants, names: Vec<String>) {
     env.secret_names.extend(names);
 }

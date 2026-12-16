@@ -1314,3 +1314,60 @@ fn case_variant_of_forbidden_key_is_refused_at_grant() {
         );
     }
 }
+
+/// P2-2 guard (r4 nit 1, closed at r5): the `--secret-file` →
+/// `env.secret_names` wiring inside `run()` is pinned by a spawn-level test
+/// of the shipped binary. A unit test that calls `apply_secret_names` on its
+/// own `EnvGrants` cannot fail when the call inside `run()` is deleted, so
+/// this drives the real CLI instead: `--secret-file` registers `TÖKEN` and
+/// `--allow-env` grants the Unicode case variant `töken`. With the registry
+/// wired, the guest reads `denied` for both spellings (digit `2`). If the
+/// `run()` wiring were deleted, the allowlisted `töken` would read the unset
+/// host variable as `none` (digit `1`) and the outcome would be `12`.
+#[test]
+fn run_wires_registered_secret_names_before_any_prepare() {
+    let unique = format!(
+        "sico-env-secret-wire-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock is after the epoch")
+            .as_nanos()
+    );
+    let directory = std::env::temp_dir().join(unique);
+    std::fs::create_dir_all(&directory).expect("the temp directory is created");
+    let component = directory.join("env-secret-wire.component.wasm");
+    std::fs::write(&component, &env_fixture_component())
+        .expect("the env fixture component is written");
+    let secret_file = directory.join("secrets.json");
+    std::fs::write(
+        &secret_file,
+        r#"[{"name":"TÖKEN","value":"s3cr3t","endpoint":"https+private|localhost|8443","header":"authorization"}]"#,
+    )
+    .expect("the secret file is written");
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sico-runner"))
+        .arg("--secret-file")
+        .arg(&secret_file)
+        .arg("--allow-env")
+        .arg("töken")
+        .arg(&component)
+        .arg("--")
+        .arg("töken")
+        .arg("TÖKEN")
+        .output()
+        .expect("the runner binary spawns");
+    let _ = std::fs::remove_dir_all(&directory);
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the runner exits 0; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        b"22".to_vec(),
+        "both spellings of the registered secret read denied through run()"
+    );
+}
