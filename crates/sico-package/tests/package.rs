@@ -663,15 +663,23 @@ fn script_v1_build_refuses_exactly_what_verify_refuses() {
         PackageError::UnknownCapability("clock.read".to_owned())
     );
 
-    // Verify refuses the very same manifest — the capabilities are derived the
-    // way the builder derives them, so the manifest below is byte-for-byte the
-    // one `build_script_v1` would have stamped.
+    // Verify refuses the very same manifest. The base manifest is taken from a
+    // package `build_script_v1` really emits (a no-import Component derives an
+    // empty in-chain capability set), so every field except the capability
+    // lists and the Component digest is the builder's own stamping — a future
+    // stamping change cannot leave these assertions comparing errors against a
+    // drifted replica.
     let derived: Vec<String> = capabilities_for_imports(&[import.to_owned()])
         .unwrap()
         .into_iter()
         .collect();
     assert_eq!(derived, vec!["clock.read".to_owned()]);
-    let package = archive(&v1_manifest(&component, &derived), &component);
+    let mut manifest = in_chain_manifest();
+    manifest.capabilities = derived.clone();
+    manifest.source_effects = derived;
+    manifest.component.sha256 = sico_package::sha256_hex(&component);
+    manifest.component.bytes = u64::try_from(component.len()).expect("usize fits u64");
+    let package = archive(&manifest, &component);
     let verify_error = verify(&package).unwrap_err();
     assert_eq!(verify_error, build_error);
     assert_eq!(
@@ -680,42 +688,17 @@ fn script_v1_build_refuses_exactly_what_verify_refuses() {
     );
 }
 
-/// The exact manifest `build_script_v1` stamps for `component` when its import
-/// closure derives `capabilities`: the same field values, in the same order the
-/// builder fills them.
-fn v1_manifest(component: &[u8], capabilities: &[String]) -> sico_package::Manifest {
-    sico_package::Manifest {
-        schema: sico_package::MANIFEST_SCHEMA_V1.to_owned(),
-        format_version: sico_package::FORMAT_VERSION,
-        app: sico_package::AppIdentity {
-            id: "dev.sico.script".to_owned(),
-            version: "0.1.0".to_owned(),
-            entry: "run".to_owned(),
-        },
-        component: sico_package::Artifact {
-            path: "app.component.wasm".to_owned(),
-            sha256: sico_package::sha256_hex(component),
-            bytes: u64::try_from(component.len()).expect("usize fits u64"),
-        },
-        resources: Vec::new(),
-        source_effects: capabilities.to_vec(),
-        capabilities: capabilities.to_vec(),
-        limits: sico_package::script_profile_limits(),
-        script: Some(sico_package::ScriptIdentity {
-            profile: sico_package::SCRIPT_PROFILE_V0.to_owned(),
-            world: sico_package::SCRIPT_WORLD_V0.to_owned(),
-            entry: "run".to_owned(),
-            semantics: "sico.ir.v0".to_owned(),
-            wit: sico_package::WitIdentity {
-                package: sico_package::SCRIPT_WIT_PACKAGE_V0.to_owned(),
-                sha256: "a".repeat(64),
-            },
-            adapter: sico_package::AdapterIdentity {
-                id: sico_package::SCRIPT_ADAPTER_ID_V0.to_owned(),
-                sha256: "b".repeat(64),
-            },
-        }),
-    }
+/// The manifest `build_script_v1` stamps for a no-import Component (an empty,
+/// in-chain capability set), taken from a package the builder really emits.
+/// The caller substitutes the capability lists and the Component digest for
+/// the probe Component.
+fn in_chain_manifest() -> sico_package::Manifest {
+    let mut input = script_input();
+    input.component = component();
+    let package = build_script_v1(input).expect("a no-import v1 Component builds in-chain");
+    let verified = verify(&package).expect("the in-chain package verifies");
+    assert_eq!(verified.manifest.capabilities, Vec::<String>::new());
+    verified.manifest
 }
 
 /// Frames a canonical manifest and its Component into a minimal `.sapp`

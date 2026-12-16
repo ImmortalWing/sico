@@ -438,9 +438,13 @@ pub fn build_unsigned(mut input: BuildInput) -> Result<Vec<u8>, PackageError> {
 /// Builds a canonical unsigned `.sapp` v1 Script package with exact
 /// semantics, WIT and adapter identities (RFC-0029).
 ///
-/// The manifest the builder stamps is validated with the same gate [`verify`]
-/// applies, so this function can never return a `.sapp` that `verify` would
-/// refuse (STEP-0733).
+/// The manifest the builder stamps is validated with the same manifest gate
+/// [`verify`] applies before encoding, so this function can never return a
+/// `.sapp` whose manifest `verify`'s manifest gate would refuse (STEP-0733).
+/// This invariant covers the manifest gate only: `verify` additionally runs
+/// the provenance gate (`provenance::verify_provenance_in_package`), which no
+/// builder runs, so a package carrying a provenance manifest can still be
+/// refused by `verify` after a successful build.
 ///
 /// # Errors
 ///
