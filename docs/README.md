@@ -50,7 +50,7 @@
 
 ## Historical archive
 
-- 历史步骤记录（`docs/steps/`）、流水账（`docs/ledger/`）、旧交接单（`docs/handoffs/`）及早期原型已完整归档于 Git 分支 `dev0.0.2`，当前主干只保留现役设计与决策文档。
+- 历史步骤记录（`docs/steps/`）、流水账（`docs/ledger/`）、旧交接单（`docs/handoffs/`）及早期原型已完整归档于 Git 分支 `archive-v0.0.2-history`，当前主干只保留现役设计与决策文档。
 
 ## Templates
 
