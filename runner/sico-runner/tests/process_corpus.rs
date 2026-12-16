@@ -464,6 +464,43 @@ fn large_stdin_never_read_is_timed_out_not_hung() {
     assert_eq!(status.run_live_processes, 0, "zero orphans");
 }
 
+/// P1-1 (r3): `run` with EMPTY stdin must deliver empty stdin to the child —
+/// the write end is closed at spawn, so a child that reads to EOF
+/// (`--echo-stdin`) sees the EOF and exits 0 with empty stdout, instead of
+/// blocking until its timeout (RFC-0061: absent stdin reads empty stdin).
+#[test]
+fn empty_stdin_reads_to_eof_and_exits_zero() {
+    let config = config_with(grants_with("helper", &helper_bin()));
+    let fs = FsGrants {
+        write_roots: vec![write_root()],
+        ..FsGrants::default()
+    };
+    let env = EnvGrants::default();
+    // 3000 ms: child process startup on a loaded host has been observed at
+    // ~1 s, so the bound must be well above that for the `!timed_out` below to
+    // be a reliable discriminator (an un-closed write end burns the WHOLE
+    // bound and returns `timed_out` regardless of its size).
+    let status = run(
+        &config,
+        &fs,
+        &env,
+        "helper",
+        &["--echo-stdin"],
+        "",
+        &[],
+        3000,
+        &[],
+    )
+    .expect("the child reads EOF on empty stdin and exits 0");
+    assert_eq!(status.code, 0, "reading to EOF on a closed stdin exits 0");
+    // The discriminative evidence is `!timed_out`: with an un-closed write end
+    // the child blocks on the EOF and the run burns the whole timeout,
+    // returning `timed_out` + a non-zero code.
+    assert!(!status.timed_out, "no timeout fired");
+    assert!(status.stdout.is_empty(), "empty stdin echoes zero bytes");
+    assert_eq!(status.run_live_processes, 0, "no process leaks");
+}
+
 #[test]
 fn pre_cancelled_run_returns_cancelled() {
     let config = config_with(grants_with("ping", &ping_exe()));

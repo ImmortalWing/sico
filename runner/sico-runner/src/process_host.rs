@@ -394,9 +394,12 @@ pub(crate) struct HostChild {
     stdout: ChildChannel,
     stderr: ChildChannel,
     /// The stdin writer thread. The write runs off the host call so a child
-    /// that never reads stdin cannot block the host past its timeout/cancel;
-    /// the write unblocks when the teardown closes the read end, so the join
-    /// in `wait` / the resource drop is bounded.
+    /// that never reads stdin cannot block the host past its timeout/cancel.
+    /// The join in `wait` / the resource drop runs AFTER the tree teardown and
+    /// is bounded on Windows, where the job teardown closes every pipe handle
+    /// a descendant inherited; on Unix a descendant that escaped the process
+    /// group (`setsid`) can keep the read end open, so the join is not bounded
+    /// there (needs a Unix-host proof, §9).
     stdin_join: Option<std::thread::JoinHandle<()>>,
     /// The child's absolute deadline (spawn + effective timeout, clamped by the
     /// run clock). Saved at spawn so a late `wait` cannot re-base the timeout
@@ -837,6 +840,12 @@ fn run_capture(
             }
         }))
     } else {
+        // Empty stdin means the child reads EMPTY stdin (RFC-0061: "There is
+        // no third behaviour."). The provider always pipes stdin, so a write
+        // end that is neither written nor dropped stays open forever and a
+        // child that reads to EOF (grep/cat/sort) blocks until its timeout.
+        // Closing it here is what delivers the EOF.
+        drop(spawned.child.stdin.take());
         None
     };
     let outcome = wait_child(
@@ -974,6 +983,18 @@ fn spawn_stream(
             ));
             return Ok((Err(error.into()),));
         }
+    } else {
+        // No input stream: absent stdin means the child reads EMPTY stdin
+        // (RFC-0061: "There is no third behaviour."), so the write end is
+        // closed here — immediately, while `spawn` still returns. A
+        // ChildStdin left in the `Spawned` would stay open until the child
+        // is reaped, and a child that reads to EOF would block until its
+        // timeout instead of seeing the EOF.
+        if let Ok(child) = store.data_mut().table.get_mut(&rep) {
+            if let Some(spawned) = child.spawned.as_mut() {
+                drop(spawned.child.stdin.take());
+            }
+        }
     }
     Ok((Ok(rep),))
 }
@@ -1087,8 +1108,10 @@ fn pump_stdin(
     // Take the child's stdin out BEFORE spawning the writer thread, so the
     // write_all cannot block this host call: the child may never read stdin,
     // and the write blocks past the ~64 KiB pipe buffer. `child_wait` joins
-    // the thread after the reap (the write unblocks when the teardown closes
-    // the read end), and the resource-drop hook joins it too.
+    // the thread after the reap, and the resource-drop hook joins it too —
+    // bounded on Windows, where the job teardown closes every pipe handle a
+    // descendant inherited; on Unix a `setsid`-escaped descendant can keep the
+    // read end open and the join is not bounded there.
     let mut stdin = match store.data_mut().table.get_mut(rep).ok().and_then(|child| {
         child
             .spawned
@@ -1390,6 +1413,27 @@ mod tests {
         system_root.join("System32").join("ping.exe")
     }
 
+    /// The fixture helper bin (`process_helper`), resolved the way
+    /// `runner/sico-runner/tests/process_corpus.rs` does: the provider crate's
+    /// debug build, one directory above the runner workspace.
+    fn helper_bin() -> PathBuf {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest
+            .parent()
+            .and_then(|parent| parent.parent())
+            .expect("CARGO_MANIFEST_DIR is under the repo");
+        let candidate = repo_root.join("target").join("debug").join(if cfg!(windows) {
+            "process_helper.exe"
+        } else {
+            "process_helper"
+        });
+        assert!(
+            candidate.exists(),
+            "fixture process_helper not built; run `cargo build -p sico-process-provider --bins` first"
+        );
+        candidate
+    }
+
     fn test_config(alias: &str, program: &PathBuf, max_child_procs: usize) -> ProcessHostConfig {
         let mut exec = ExecGrants::default();
         exec.grant(alias, program.to_str().expect("utf-8 path"))
@@ -1619,6 +1663,97 @@ mod tests {
             other => panic!("wait failed: {other:?}"),
         };
         assert!(status.timed_out, "the per-child wall bound fired");
+        assert_eq!(
+            store.data().process.registry.len(),
+            0,
+            "wait reaps the child from the registry"
+        );
+    }
+
+    /// P1-1 (r3): a `spawn` with NO input stream must deliver EMPTY stdin to
+    /// the child — the write end is closed at spawn, so a child that reads to
+    /// EOF (`--echo-stdin`) sees the EOF and exits 0 instead of blocking until
+    /// its timeout (RFC-0061: absent stdin reads empty stdin).
+    #[test]
+    fn spawn_without_stdin_closes_the_write_end_and_exits_zero() {
+        let helper = helper_bin();
+        let config = test_config("helper", &helper, 8);
+        let fs = test_fs();
+        let env = EnvGrants::default();
+        let mut store = test_store(&config);
+        let rep = match spawn_stream(
+            &mut store.as_context_mut(),
+            &config,
+            &fs,
+            &env,
+            spawn_options_wit("helper", &["--echo-stdin"], 3000),
+            None,
+            None,
+            None,
+        ) {
+            Ok((Ok(rep),)) => rep,
+            other => panic!("spawn failed: {other:?}"),
+        };
+        let status = match child_wait(&mut store.as_context_mut(), &rep) {
+            Ok((Ok(status),)) => status,
+            other => panic!("wait failed: {other:?}"),
+        };
+        assert_eq!(status.code, 0, "reading to EOF on a closed stdin exits 0");
+        assert!(!status.timed_out, "no timeout fired");
+        assert!(
+            status.stdout.is_empty(),
+            "empty stdin echoes zero bytes"
+        );
+        assert_eq!(
+            store.data().process.registry.len(),
+            0,
+            "wait reaps the child from the registry"
+        );
+    }
+
+    /// P2-1 (r3): the per-child deadline is anchored at SPAWN, not at the
+    /// `wait` call. A late `wait` cannot spend a fresh timeout: with a 300 ms
+    /// bound and a 500 ms gap before the `wait`, the wait returns immediately
+    /// with a timed-out record (the wait-anchored implementation would block
+    /// out another ~300 ms of its own).
+    #[test]
+    fn late_wait_cannot_rebase_the_spawn_deadline() {
+        let config = test_config("ping", &ping_exe(), 8);
+        let fs = test_fs();
+        let env = EnvGrants::default();
+        let mut store = test_store(&config);
+        // ping sleeps 30 s: the child is still alive 500 ms after the spawn.
+        let rep = match spawn_stream(
+            &mut store.as_context_mut(),
+            &config,
+            &fs,
+            &env,
+            spawn_options_wit("ping", &["-n", "30", "127.0.0.1"], 300),
+            None,
+            None,
+            None,
+        ) {
+            Ok((Ok(rep),)) => rep,
+            other => panic!("spawn failed: {other:?}"),
+        };
+        // Let the absolute deadline lapse BEFORE the wait starts.
+        std::thread::sleep(Duration::from_millis(500));
+        let started = Instant::now();
+        let status = match child_wait(&mut store.as_context_mut(), &rep) {
+            Ok((Ok(status),)) => status,
+            other => panic!("wait failed: {other:?}"),
+        };
+        let wait_elapsed = started.elapsed();
+        assert!(status.timed_out, "the spawn-anchored deadline already lapsed");
+        assert!(
+            wait_elapsed < Duration::from_millis(150),
+            "the wait returned without spending a fresh timeout (elapsed {wait_elapsed:?})"
+        );
+        assert!(
+            status.wall_ms >= 500,
+            "the record reports the real wall time from the spawn (wall_ms {})",
+            status.wall_ms
+        );
         assert_eq!(
             store.data().process.registry.len(),
             0,
