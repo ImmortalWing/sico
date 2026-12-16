@@ -1,8 +1,8 @@
+# Sico 用户手册
+
 <p align="center">
   <img src="./assets/brand/woodpecker/app-icon.png" alt="Sico" width="140" />
 </p>
-
-<h1 align="center">Sico</h1>
 
 <p align="center">Sico（Simple Coding）是一门面向 AI 理解、生成、检查和修复代码的编程语言。</p>
 
@@ -24,7 +24,7 @@
 
 `main` 采用类似 OpenJDK 的模块化单仓库：语言编译器、应用 Runtime 和平台 Host 同仓开发，但具有独立依赖边界、命令和发布物。
 
-需要复现 `v0.0.1` 的原始开发流程时，请检出标签 `v0.0.1` 或分支 `codex/archive-v0.0.1-history`。以下文档描述当前 `main`。
+需要复现 `v0.0.1` 的原始开发流程时，请检出标签 `v0.0.1` 或分支 `archive-v0.0.1-history`。以下文档描述当前 `main`。
 
 ## 快速开始
 
