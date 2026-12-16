@@ -1,7 +1,7 @@
 //! `sico-runner`: in-process runner for `sico:script/program@0.1.0` Program
 //! Components with the RFC-0029 exit mapping.
 //!
-//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
+//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
 //!
 //! Guest stdin is the process stdin (bounded, 8 MiB). Guest stdout goes to
 //! process stdout; everything else is a machine-readable JSON diagnostic on
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sico_runner::{
-    CancelToken, CancellationSource, FsGrants, HttpPolicy, NetGrants, ObservationError,
+    CancelToken, CancellationSource, EnvGrants, FsGrants, HttpPolicy, NetGrants, ObservationError,
     ObservedRun, RunOutcome, Runner, RunnerLimits, ScriptInput, apply_cancel_request,
     register_console_cancellation, ui::UiGrants,
 };
@@ -42,6 +42,7 @@ fn run() -> i32 {
     let mut passthrough = false;
     let mut grants = FsGrants::default();
     let mut net = NetGrants::default();
+    let mut env = EnvGrants::default();
     let mut trust_root_paths: Vec<PathBuf> = Vec::new();
     let mut secret_file_path: Option<PathBuf> = None;
     let mut cancel_after_ms = None;
@@ -131,6 +132,13 @@ fn run() -> i32 {
             if let Err(error) = net.grant_secure(&endpoint) {
                 return diagnostic(json, "cli", &format!("invalid --allow-endpoint: {error}"));
             }
+        } else if argument == "--allow-env" {
+            let Some(key) = args.next() else {
+                return diagnostic(json, "cli", "missing key after --allow-env");
+            };
+            if let Err(message) = parse_env_grant(&mut env, &key) {
+                return diagnostic(json, "cli", &message);
+            }
         } else if argument == "--http-trust-roots" {
             let Some(path) = args.next() else {
                 return diagnostic(json, "cli", "missing path after --http-trust-roots");
@@ -174,7 +182,7 @@ fn run() -> i32 {
         return diagnostic(
             json,
             "cli",
-            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... PROGRAM.component.wasm [-- ARGS...]",
+            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... PROGRAM.component.wasm [-- ARGS...]",
         );
     };
     if !watch && watch_runs.is_some() {
@@ -194,6 +202,20 @@ fn run() -> i32 {
             "watch v0 refuses a fixed debug identity across changing generations",
         );
     }
+    // The secret registry is read ONCE, before any prepare (debug or watch):
+    // the registered names must reach `env.secret_names` on every run path so
+    // the RFC-0037 registry-wins rule is honoured even under `--watch` and
+    // `--debug-map` (not only on the plain run path).
+    let secret_store = match secret_file_path.as_deref() {
+        Some(path) => match load_secret_store(path) {
+            Ok((store, names)) => {
+                apply_secret_names(&mut env, names);
+                Some(std::sync::Arc::new(store))
+            }
+            Err(error) => return diagnostic(json, "cli", &error),
+        },
+        None => None,
+    };
     let mut packages = Vec::with_capacity(package_paths.len());
     for path in &package_paths {
         let bytes = match read_component(path) {
@@ -261,7 +283,7 @@ fn run() -> i32 {
             Err(error) => return diagnostic(json, "cli", &error),
         };
         match runner.prepare_program_with_debug_packages(
-            &component, &map, &identity, &grants, &net, &packages,
+            &component, &map, &identity, &grants, &net, &env, &packages,
         ) {
             Ok(prepared) => Some(prepared),
             Err(outcome) => {
@@ -304,6 +326,7 @@ fn run() -> i32 {
             &input,
             &grants,
             &net,
+            &env,
             &packages,
             json,
             watch_runs,
@@ -341,7 +364,7 @@ fn run() -> i32 {
             }
         };
     }
-    let http_policy = match build_http_policy(&trust_root_paths, secret_file_path.as_deref()) {
+    let http_policy = match build_http_policy(&trust_root_paths, secret_store) {
         Ok(policy) => policy,
         Err(error) => return diagnostic(json, "cli", &error),
     };
@@ -353,6 +376,7 @@ fn run() -> i32 {
         &grants,
         &net,
         &http_policy,
+        &env,
         &packages,
     ) {
         Ok(outcome) => outcome,
@@ -375,6 +399,7 @@ fn watch_program(
     input: &ScriptInput,
     grants: &FsGrants,
     net: &NetGrants,
+    env: &EnvGrants,
     packages: &[sico_runner::PackageBinary],
     json: bool,
     max_runs: Option<u32>,
@@ -392,7 +417,7 @@ fn watch_program(
         bridge.publish(&session_cancel, "watch", 1);
     }
     let mut prepared =
-        match runner.prepare_program_with_net_packages(&initial, grants, net, packages) {
+        match runner.prepare_program_with_net_packages(&initial, grants, net, env, packages) {
             Ok(prepared) => prepared,
             Err(outcome) => return report(json, &outcome),
         };
@@ -443,7 +468,7 @@ fn watch_program(
         }
         let (candidate, _) = pending.take().expect("stable pending generation");
         accepted.clone_from(&candidate);
-        match runner.prepare_program_with_net_packages(&candidate, grants, net, packages) {
+        match runner.prepare_program_with_net_packages(&candidate, grants, net, env, packages) {
             Ok(next) => prepared = next,
             Err(outcome) => {
                 watch_event("generation-rejected", generation + 1, outcome.exit_code());
@@ -714,12 +739,63 @@ fn diagnostic(json: bool, class: &str, message: &str) -> i32 {
 const MAX_TRUST_ROOTS_BYTES: u64 = 1024 * 1024;
 const MAX_SECRET_FILE_BYTES: u64 = 64 * 1024;
 
+/// Reads `--secret-file` once and builds the Host secret registry (values
+/// enter via a file, never argv, and never reach the guest). Returns the
+/// registry and the registered secret names; the names must reach
+/// `EnvGrants::secret_names` before any program prepare so that a key that is
+/// both `--allow-env`-granted and a Host-owned secret is still `denied` by the
+/// env provider (RFC-0037 registry wins, RFC-0062 §Semantics item 3) — on
+/// every run path, including `--watch` and `--debug-map`.
+fn load_secret_store(
+    path: &Path,
+) -> Result<(sico_http_provider::secrets::SecretStore, Vec<String>), String> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("--secret-file {}: {error}", path.display()))?;
+    if bytes.len() as u64 > MAX_SECRET_FILE_BYTES {
+        return Err("--secret-file exceeds 64 KiB".to_owned());
+    }
+    #[derive(serde::Deserialize)]
+    struct SecretEntry {
+        name: String,
+        value: String,
+        /// Binding identity: `scheme|host|port` (for example
+        /// `https+private|localhost|8443`).
+        endpoint: String,
+        /// Header the Host injects (bearer/basic/header policy follows
+        /// the provider's frozen header-only model).
+        header: String,
+    }
+    let entries: Vec<SecretEntry> =
+        serde_json::from_slice(&bytes).map_err(|error| format!("--secret-file: {error}"))?;
+    let mut store = sico_http_provider::secrets::SecretStore::new();
+    let mut names = Vec::with_capacity(entries.len());
+    for entry in entries {
+        store.insert(&entry.name, &entry.value);
+        store.authorize(sico_http_provider::secrets::SecretBinding {
+            name: entry.name.clone(),
+            endpoint: entry.endpoint,
+            policy: sico_http_provider::secrets::InjectionPolicy::Header { name: entry.header },
+        });
+        names.push(entry.name);
+    }
+    Ok((store, names))
+}
+
+/// Wires the registered secret names into the env grants (RFC-0037 registry
+/// wins). Split out so the `run()` wiring is exercised directly by the bin
+/// unit test and, across `run()`, by the spawn-level corpus test
+/// `run_wires_registered_secret_names_before_any_prepare`, which drives the
+/// shipped binary and fails if this call is removed from `run()`.
+fn apply_secret_names(env: &mut EnvGrants, names: Vec<String>) {
+    env.secret_names.extend(names);
+}
+
 /// Builds the HTTP 0.2.0 policy from Host-provided inputs: pinned PEM trust
-/// roots and an opaque secret registry (values enter via a file, never
-/// argv, and never reach the guest).
+/// roots and an opaque secret registry (loaded once by [`load_secret_store`]
+/// before any prepare).
 fn build_http_policy(
     trust_roots: &[PathBuf],
-    secret_file: Option<&Path>,
+    secret_store: Option<std::sync::Arc<sico_http_provider::secrets::SecretStore>>,
 ) -> Result<HttpPolicy, String> {
     let mut pem = Vec::new();
     for path in trust_roots {
@@ -731,35 +807,152 @@ fn build_http_policy(
         pem.extend_from_slice(&bytes);
     }
     let mut policy = HttpPolicy::with_trust_roots(pem);
-    if let Some(path) = secret_file {
-        let bytes = std::fs::read(path)
-            .map_err(|error| format!("--secret-file {}: {error}", path.display()))?;
-        if bytes.len() as u64 > MAX_SECRET_FILE_BYTES {
-            return Err("--secret-file exceeds 64 KiB".to_owned());
-        }
-        #[derive(serde::Deserialize)]
-        struct SecretEntry {
-            name: String,
-            value: String,
-            /// Binding identity: `scheme|host|port` (for example
-            /// `https+private|localhost|8443`).
-            endpoint: String,
-            /// Header the Host injects (bearer/basic/header policy follows
-            /// the provider's frozen header-only model).
-            header: String,
-        }
-        let entries: Vec<SecretEntry> =
-            serde_json::from_slice(&bytes).map_err(|error| format!("--secret-file: {error}"))?;
-        let mut store = sico_http_provider::secrets::SecretStore::new();
-        for entry in entries {
-            store.insert(&entry.name, &entry.value);
-            store.authorize(sico_http_provider::secrets::SecretBinding {
-                name: entry.name,
-                endpoint: entry.endpoint,
-                policy: sico_http_provider::secrets::InjectionPolicy::Header { name: entry.header },
-            });
-        }
-        policy = policy.with_secrets(std::sync::Arc::new(store));
+    if let Some(store) = secret_store {
+        policy = policy.with_secrets(store);
     }
     Ok(policy)
+}
+
+/// Parses one `--allow-env KEY` grant into `env` (RFC-0062). Accepts a bare
+/// key name only — `KEY=VALUE` is a typed refusal, never a value assignment;
+/// the grant is exact, case-sensitive, and refuses wildcard/spelling that
+/// the provider cannot honour. The refusal message names the offending key
+/// so the operator sees which flag argument was bad; the provider's own
+/// `message()` class string stays key/value-free (ADR-0021 D8 holds for the
+/// provider surface, and CLI stderr is operator-facing).
+///
+/// A `KEY=VALUE` argument names only the part before the `=` separator — the
+/// value is a potential secret and must never reach stderr, so the message
+/// either names the bare key part or says the argument contains `=`.
+fn parse_env_grant(env: &mut EnvGrants, key: &str) -> Result<(), String> {
+    env.grant(key).map_err(|error| {
+        if key.contains('=') {
+            let shown = key.split('=').next().unwrap_or("");
+            if shown.is_empty() {
+                return "invalid --allow-env: argument contains '=' (bare key name only, never a value)"
+                    .to_owned();
+            }
+            return format!("invalid --allow-env '{shown}': {}", error.message());
+        }
+        format!("invalid --allow-env '{key}': {}", error.message())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bare_key_grants_and_is_case_exact() {
+        let mut env = EnvGrants::default();
+        assert!(parse_env_grant(&mut env, "PATH").is_ok());
+        assert!(parse_env_grant(&mut env, "HOME").is_ok());
+        // No case folding, no dedup of spellings: `path` is a distinct name.
+        assert!(parse_env_grant(&mut env, "path").is_ok());
+    }
+
+    #[test]
+    fn key_equals_value_is_never_accepted() {
+        let mut env = EnvGrants::default();
+        let error = parse_env_grant(&mut env, "PATH=secret").unwrap_err();
+        // The key part is named; the value (a potential secret) is never echoed.
+        assert!(
+            error.contains("PATH") && !error.contains("secret"),
+            "must name the key part and never echo the value, got {error}"
+        );
+        assert!(
+            error.contains("not a grantable"),
+            "typed class, got {error}"
+        );
+        // A leading `=` names nothing and says the argument contains `=`.
+        let bare = parse_env_grant(&mut env, "=secret").unwrap_err();
+        assert!(
+            bare.contains("argument contains '='") && !bare.contains("secret"),
+            "leading '=' must name nothing and never echo the value, got {bare}"
+        );
+    }
+
+    #[test]
+    fn refusals_are_typed_and_name_the_key() {
+        let mut env = EnvGrants::default();
+        let empty = parse_env_grant(&mut env, "").unwrap_err();
+        assert!(empty.contains("empty"), "empty key, got {empty}");
+
+        assert!(parse_env_grant(&mut env, "PATH").is_ok());
+        let dup = parse_env_grant(&mut env, "PATH").unwrap_err();
+        assert!(
+            dup.contains("PATH") && dup.contains("already granted"),
+            "duplicate, got {dup}"
+        );
+
+        let lang = parse_env_grant(&mut env, "LANG").unwrap_err();
+        assert!(
+            lang.contains("LANG") && lang.contains("not a grantable"),
+            "forbidden locale key, got {lang}"
+        );
+        let lc = parse_env_grant(&mut env, "LC_ALL").unwrap_err();
+        assert!(
+            lc.contains("LC_ALL") && lc.contains("not a grantable"),
+            "forbidden LC_ key, got {lc}"
+        );
+        // Case variants of a forbidden key are refused too (Windows host
+        // lookups fold case, so `lang` would read the host `LANG`).
+        for variant in [
+            "lang", "Lang", "lAnG", "lc_all", "Lc_All", "tz", "TZ", "language",
+        ] {
+            let refused = parse_env_grant(&mut env, variant).unwrap_err();
+            assert!(
+                refused.contains(variant) && refused.contains("not a grantable"),
+                "case variant {variant:?} must be refused, got {refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn limit_plus_one_is_a_typed_refusal() {
+        let mut env = EnvGrants::default();
+        for i in 0..sico_runner::MAX_ENV_LIST_KEYS {
+            let key = format!("K{i}");
+            assert!(parse_env_grant(&mut env, &key).is_ok(), "grant {i}");
+        }
+        let error = parse_env_grant(&mut env, "OVERFLOW").unwrap_err();
+        assert!(
+            error.contains("OVERFLOW") && error.contains("bound exceeded"),
+            "limit+1, got {error}"
+        );
+    }
+
+    #[test]
+    fn secret_file_names_are_wired_into_env_grants() {
+        let payload = r#"[{"name":"SECRET_KEY","value":"v","endpoint":"https+private|localhost|8443","header":"authorization"}]"#;
+        let path =
+            std::env::temp_dir().join(format!("sico-secret-wire-{}.json", std::process::id()));
+        std::fs::write(&path, payload).expect("writes the temp secret file");
+        // The names come out of the single read and reach `env.secret_names`
+        // before any prepare (the `run()` early step extends exactly this).
+        let (store, names) = load_secret_store(&path).expect("the secret file loads");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            names,
+            vec!["SECRET_KEY".to_owned()],
+            "the registered secret name is returned by the load"
+        );
+        let mut env = EnvGrants::default();
+        apply_secret_names(&mut env, names);
+        assert_eq!(
+            env.secret_names,
+            vec!["SECRET_KEY".to_owned()],
+            "the run() wiring reaches env.secret_names"
+        );
+        // A name that is BOTH allowlisted and a registered Host secret: the
+        // registry must win, so the grant still lands but the read is denied.
+        env.grant("SECRET_KEY")
+            .expect("the secret name still grants");
+        // The case-fold of the secret check itself is guarded by the corpus
+        // case `case_variant_of_registered_secret_is_denied` at the provider
+        // level (`is_secret` is lib-private, so it is not called here).
+        let policy =
+            build_http_policy(&[], Some(std::sync::Arc::new(store))).expect("the policy builds");
+        assert!(policy.secrets.is_some(), "the secret registry is attached");
+    }
 }
