@@ -1,0 +1,151 @@
+// ---------------------------------------------------------------------------
+// wit/script-process-v0/process.wit  —  RFC-0061 `sico:script/process@1.2.0`
+// (M28 gate: H2b)
+// ---------------------------------------------------------------------------
+// DRAFT WIT CONTRACT for the allowlisted, shell-free subprocess orchestration.
+// This file mirrors the frozen `process` interface of `sico:script@1.2.0`
+// (RFC-0061, accepted by owner directive 2026-12-15) and the world-level draft
+// in `wit/script-profile-v1/world.wit` (the package that carries the full
+// `sico:script@1.2.0` world). It follows the single-interface spec-artifact
+// convention of `wit/script-env-v0/env.wit` and `wit/script-http2-v0/http2.wit`.
+//
+// THIS FILE IS NOT AN IMPLEMENTATION CLAIM: the runner wires this surface by
+// hand via `func_wrap` (`runner/sico-runner/src/process_host.rs::link_process`),
+// and the compiler frontend does not yet emit `sico:script/process@1.2.0`
+// imports (`crates/sico-package/src/lib.rs` `capabilities_for_imports` does not
+// yet map `sico:script/process@1.2.0` -> `process.spawn`, so until that arm
+// lands the import is refused as `UnknownCapability`, default-deny RFC-0017).
+// Runner-level evidence uses directly-encoded Program Components (the same
+// technique as the `sico:script/http@0.2.0` and `sico:script/env@1.2.0`
+// runner fixtures).
+//
+// EXACT IMPORT STRING: `sico:script/process@1.2.0`. The plan's `process@1`
+// shorthand is shorthand for that string; a bare `process@1` is NOT a valid
+// import string. The capability name is FROZEN as `process.spawn` (ADR-0021
+// D1-D8).
+package sico:script@1.2.0;
+
+// Allowlisted, shell-free subprocess orchestration.
+//
+// There is NO host call that accepts a command string (ADR-0021 D1): the
+// executable is an --allow-exec alias (never a path, never a shell), argv is a
+// list of literal bytes (never re-tokenized, never quoted/unquoted, no shell
+// grammar), cwd is scoped inside a granted write root, and env is an explicit
+// allowlist of Host-resolved key names (the child inherits NO environment and
+// NO PATH resolution). Containment is per CHILD, nested inside a per-RUN outer
+// boundary (ADR-0021 D5).
+//
+// Capability: `process.spawn` (frozen, ADR-0021). The `--allow-exec` list is
+// the grant; an empty list means the capability is not granted and every call
+// fails closed with `denied`.
+interface process {
+  use sico:script/streams@0.1.0.{input-stream, output-stream};
+
+  // Alias/argv/cwd/env options. `argv` slots are literal: the Host never
+  // re-tokenizes, quotes, unquotes or applies a shell grammar. A NUL or an
+  // empty argv is `invalid-input`; a count/byte bound over the maximum is
+  // `resource-limit` (never a silent truncation).
+  record spawn-options {
+    alias: string,     // an --allow-exec alias; never a path, never a command
+    argv: list<string>,
+    cwd: string,       // root-relative; empty = the granted write root itself
+    env: list<string>, // KEY NAMES from --allow-env; values are Host-resolved
+    timeout-ms: u64,   // 0 = the --child-timeout-ms default
+  }
+
+  // The captured form adds a bounded stdin; stdout/stderr are captured under
+  // MAX_CHILD_CAPTURE_BYTES (1 MiB) and a stream over the bound is
+  // `resource-limit` (the exit record is NOT returned and nothing is
+  // truncated). `stdin` is bounded by MAX_CHILD_CAPTURE_BYTES, checked BEFORE
+  // allocation (ADR-0021 D8).
+  record capture-options {
+    alias: string,
+    argv: list<string>,
+    cwd: string,
+    env: list<string>,
+    timeout-ms: u64,
+    stdin: list<u8>,
+  }
+
+  // The child's own OS exit status, surfaced verbatim and deliberately NOT
+  // remapped onto the guest Script exit-code space (valid guest exits are
+  // 0..=119, host/tool outcomes 120..=127 in script@0.1.0). A Unix child that
+  // dies by signal has no exit status: `signal = some(n)` (n = the signal
+  // number, 1..=64, `WTERMSIG`) and `code` is UNUSED (0); a child that exits
+  // normally has `signal = none` and `code` = the exit status. `timed-out:
+  // true` is reserved for the per-child wall bound firing, when `code` and
+  // `signal` are both meaningless. The required Windows floor has no
+  // signal-killed child, so `signal` is `none` there. `wall-ms` is on the
+  // run's monotonic clock (RFC-0062), never host wall text.
+  record exit-status {
+    code: s64,
+    signal: option<u64>,
+    stdout: list<u8>,
+    stderr: list<u8>,
+    wall-ms: u64,
+    timed-out: bool,
+  }
+
+  // Typed, closed per-call refusal. `denied` is a CAPABILITY gap (alias
+  // ungranted or not a valid alias identity — a lookup, not a path; cwd names
+  // a root that is not granted; env names a key outside --allow-env or a
+  // registered Host secret). `resource-limit` is argv count/bytes, capture
+  // bytes, or child count; a spawn whose RUN clock is already exhausted at the
+  // pre-check. A run clock exhausted DURING the run is a run-level
+  // resource-limit through RunOutcome, never a process-error. `io` is a host
+  // spawn/pipe failure (typed, no host text leaked).
+  enum process-error {
+    denied,
+    not-found,
+    pin-mismatch,
+    invalid-input,
+    escape,
+    resource-limit,
+    cancelled,
+    io,
+  }
+
+  // Captured form: bounded stdout/stderr and the exit record.
+  run: func(options: capture-options) -> result<exit-status, process-error>;
+
+  // Streaming form: the harness supplies M9 stream handles so arbitrary tool
+  // output volume flows without growing guest memory (streams.pump is the
+  // intended idiom). Absent `stdout`/`stderr` handles mean
+  // CAPTURED-BUT-DISCARDED: the runner still drains the channel into a
+  // bounded buffer (over `MAX_CHILD_CAPTURE_BYTES` is a typed
+  // `resource-limit`, never a silent truncation) and then discards the bytes,
+  // and `wait` returns empty `stdout`/`stderr` for that channel. Absent
+  // `stdin` means the child reads empty stdin. There is no third behaviour.
+  spawn: func(
+    options: spawn-options,
+    stdin: option<borrow<input-stream>>,
+    stdout: option<borrow<output-stream>>,
+    stderr: option<borrow<output-stream>>,
+  ) -> result<child, process-error>;
+
+  // One owned handle per spawn; handles are per-run and die with the Store.
+  resource child {
+    // Reap and return the exit record. Cancel-aware: on run cancellation the
+    // subtree is torn down and this returns `cancelled`.
+    wait: func() -> result<exit-status, process-error>;
+    // Terminate this child and its descendants. On Windows the nested job
+    // carries every descendant; on Unix `kill(-child-pgid)` reaches every
+    // descendant that stays in the child's process group (a daemonizing
+    // descendant that calls `setsid`/`setpgid` escapes — see RFC-0061
+    // §Timeout/cancellation and tree teardown).
+    kill: func() -> result<_, process-error>;
+  }
+}
+
+// Host constants the implementation freezes (RFC-0061 §Grant surface /
+// §Arguments are literal bytes / §Bounded capture); they live in
+// `runner/sico-runner/src/limits.rs` and are repeated here as the contract
+// spelling:
+//   MAX_PROCESS_ALIAS_BYTES     = 64    (alias bound; +1 is denied)
+//   MAX_PROCESS_ARGV_SLOTS      = 1024  (argv count; +1 is resource-limit)
+//   MAX_PROCESS_ARGV_BYTES      = 65536 (per-slot; +1 is resource-limit)
+//   MAX_PROCESS_ARGV_TOTAL_BYTES= 1048576 (total; +1 is resource-limit)
+//   MAX_CHILD_CAPTURE_BYTES     = 1048576 (per-channel capture; +1 is
+//                                         resource-limit)
+//   MAX_EXEC_ALIASES            = 256   (allowlist bound; +1-th grant is a
+//                                        typed refusal, never a silent merge)

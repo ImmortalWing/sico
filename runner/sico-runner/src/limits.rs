@@ -37,6 +37,38 @@ pub const MAX_ENV_VALUE_BYTES: usize = 64 * 1024;
 /// `MAX_ENV_LIST_KEYS + 1`-th `--allow-env` grant is a typed refusal.
 pub const MAX_ENV_LIST_KEYS: usize = 1024;
 
+/// RFC-0061 `process@1.2.0` alias bound: one `--allow-exec` alias is at most
+/// 64 bytes (UTF-8). An alias over the bound is not a valid alias identity
+/// (`denied`, never `invalid-input` — identity is a grant lookup, not a path,
+/// RFC-0061 §Executable identity item 1).
+pub const MAX_PROCESS_ALIAS_BYTES: usize = 64;
+/// RFC-0061 argv slot count bound, matching `MAX_ARGUMENTS` (the Script v0
+/// bound): `MAX_PROCESS_ARGV_SLOTS + 1` slots is a typed `resource-limit`,
+/// never a silent truncation (ADR-0021 D8).
+pub const MAX_PROCESS_ARGV_SLOTS: usize = 1_024;
+/// RFC-0061 per-slot bound, matching `MAX_ARGUMENT_BYTES` (64 KiB).
+pub const MAX_PROCESS_ARGV_BYTES: usize = 64 * 1024;
+/// RFC-0061 total argv bound, matching `MAX_TOTAL_ARGUMENT_BYTES` (1 MiB).
+pub const MAX_PROCESS_ARGV_TOTAL_BYTES: usize = 1024 * 1024;
+/// RFC-0061 captured-channel bound, the RFC-0034 1 MiB log budget: each of
+/// stdout and stderr is capped here, and `MAX_CHILD_CAPTURE_BYTES + 1` is a
+/// typed `resource-limit` — the exit record is not returned and nothing is
+/// truncated. A harness that needs more output uses the streaming form.
+pub const MAX_CHILD_CAPTURE_BYTES: usize = 1024 * 1024;
+/// `--max-child-procs` default: the maximum concurrently live children of one
+/// run. The `N + 1`-th concurrent spawn is a typed `resource-limit`, so a
+/// loop cannot fork-bomb (ADR-0021 T6).
+pub const DEFAULT_MAX_CHILD_PROCS: usize = 8;
+/// `--child-timeout-ms` default: the per-child wall-clock bound applied when a
+/// `spawn-options.timeout-ms` is 0.
+pub const DEFAULT_CHILD_TIMEOUT_MS: u64 = 60_000;
+
+/// `--allow-exec` allowlist bound: at most 256 registered aliases, so the
+/// grant itself is bounded before any allocation (ADR-0021 D8) and a `--allow-exec`
+/// beyond it is a typed grant-time refusal. Not an RFC-0061 frozen constant —
+/// a bounded-grant guard consistent with `MAX_ENV_LIST_KEYS`.
+pub const MAX_EXEC_ALIASES: usize = 256;
+
 /// Runtime limits applied per call.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunnerLimits {

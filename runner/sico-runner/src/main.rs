@@ -1,7 +1,7 @@
 //! `sico-runner`: in-process runner for `sico:script/program@0.1.0` Program
 //! Components with the RFC-0029 exit mapping.
 //!
-//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
+//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
 //!
 //! Guest stdin is the process stdin (bounded, 8 MiB). Guest stdout goes to
 //! process stdout; everything else is a machine-readable JSON diagnostic on
@@ -43,6 +43,10 @@ fn run() -> i32 {
     let mut grants = FsGrants::default();
     let mut net = NetGrants::default();
     let mut env = EnvGrants::default();
+    // RFC-0061 `--allow-exec` allowlist and per-child bounds (default-deny).
+    let mut exec = sico_runner::ExecGrants::default();
+    let mut max_child_procs = None;
+    let mut child_timeout_ms = None;
     let mut trust_root_paths: Vec<PathBuf> = Vec::new();
     let mut secret_file_path: Option<PathBuf> = None;
     let mut cancel_after_ms = None;
@@ -139,6 +143,55 @@ fn run() -> i32 {
             if let Err(message) = parse_env_grant(&mut env, &key) {
                 return diagnostic(json, "cli", &message);
             }
+        } else if argument == "--allow-exec" {
+            let Some(spec) = args.next() else {
+                return diagnostic(json, "cli", "missing <alias>=<path> after --allow-exec");
+            };
+            if let Err(message) = parse_exec_grant(&mut exec, &spec) {
+                return diagnostic(json, "cli", &message);
+            }
+        } else if argument == "--exec-sha256" {
+            let Some(alias) = args.next() else {
+                return diagnostic(json, "cli", "missing alias after --exec-sha256");
+            };
+            let Some(digest) = args.next() else {
+                return diagnostic(
+                    json,
+                    "cli",
+                    "missing digest after --exec-sha256",
+                );
+            };
+            if let Err(error) = exec.pin(&alias, &digest) {
+                return diagnostic(
+                    json,
+                    "cli",
+                    &format!("invalid --exec-sha256 '{alias}': {}", error.message()),
+                );
+            }
+        } else if argument == "--max-child-procs" {
+            let Some(value) = args.next() else {
+                return diagnostic(json, "cli", "missing value after --max-child-procs");
+            };
+            match value.parse::<usize>() {
+                Ok(count) if count > 0 => max_child_procs = Some(count),
+                _ => return diagnostic(
+                    json,
+                    "cli",
+                    "--max-child-procs expects a positive integer",
+                ),
+            }
+        } else if argument == "--child-timeout-ms" {
+            let Some(value) = args.next() else {
+                return diagnostic(json, "cli", "missing value after --child-timeout-ms");
+            };
+            match value.parse::<u64>() {
+                Ok(ms) if ms > 0 => child_timeout_ms = Some(ms),
+                _ => return diagnostic(
+                    json,
+                    "cli",
+                    "--child-timeout-ms expects a positive integer",
+                ),
+            }
         } else if argument == "--http-trust-roots" {
             let Some(path) = args.next() else {
                 return diagnostic(json, "cli", "missing path after --http-trust-roots");
@@ -182,7 +235,7 @@ fn run() -> i32 {
         return diagnostic(
             json,
             "cli",
-            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... PROGRAM.component.wasm [-- ARGS...]",
+            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] PROGRAM.component.wasm [-- ARGS...]",
         );
     };
     if !watch && watch_runs.is_some() {
@@ -237,6 +290,19 @@ fn run() -> i32 {
         Ok(runner) => runner,
         Err(error) => return diagnostic(json, "cli", &format!("engine setup failed: {error}")),
     };
+    // RFC-0061 `process@1.2.0`: the allowlisted-subprocess capability is
+    // default-deny unless `--allow-exec` was supplied; the per-child bounds
+    // default to the frozen constants (`limits.rs`). The capability is probed
+    // at prepare time and refused (fail-closed) if containment is unavailable.
+    let mut process_config = sico_runner::ProcessHostConfig::default();
+    process_config.exec = exec;
+    if let Some(count) = max_child_procs {
+        process_config.max_child_procs = count;
+    }
+    if let Some(ms) = child_timeout_ms {
+        process_config.default_timeout_ms = ms;
+    }
+    runner = runner.with_process_config(process_config);
     // The shipped executable host must wire `ui@1` explicitly. A declared but
     // ungranted or unsupported UI capability, or an unavailable backend, is a
     // typed host diagnostic — never a silent "no window" success.
@@ -836,6 +902,20 @@ fn parse_env_grant(env: &mut EnvGrants, key: &str) -> Result<(), String> {
         }
         format!("invalid --allow-env '{key}': {}", error.message())
     })
+}
+
+/// Parses one `--allow-exec <alias>=<path>` grant into `exec` (RFC-0061
+/// §Grant surface). The alias is a grant lookup, never a path: an empty
+/// alias, a separator-bearing alias, a directory or a reparse-point path are
+/// typed CLI refusals that name the offending argument so the operator sees
+/// which flag argument was bad (CLI stderr is operator-facing; the provider
+/// surface keeps its value-free class strings).
+fn parse_exec_grant(exec: &mut sico_runner::ExecGrants, spec: &str) -> Result<(), String> {
+    let (alias, path) = spec
+        .split_once('=')
+        .ok_or_else(|| format!("invalid --allow-exec '{spec}': expected <alias>=<path>"))?;
+    exec.grant(alias, path)
+        .map_err(|error| format!("invalid --allow-exec '{alias}' -> '{path}': {}", error.message()))
 }
 
 #[cfg(test)]

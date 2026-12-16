@@ -670,3 +670,347 @@ impl EnvError {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// RFC-0061 `process@1.2.0`: allowlisted, shell-free subprocess orchestration
+// (ADR-0021 D1/D2/D3/D4/D8).
+//
+// The executable identity is a GRANT LOOKUP: the guest supplies an alias, never
+// a path, and the Host maps alias -> canonical path at grant time. PATH is
+// never consulted. argv is a list of literal bytes; the Host never re-tokenizes
+// and never consults a shell. cwd is scoped inside the granted write roots. env
+// is names-only from --allow-env (values are Host-resolved) and the Host-owned
+// secret registry wins. Every bound is checked before allocation.
+// ---------------------------------------------------------------------------
+
+/// One granted executable: alias -> canonical path plus an optional SHA-256
+/// pin (RFC-0061 §Executable identity; ADR-0021 D2).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExecEntry {
+    /// The short alias the guest names (never a path, never a command).
+    pub alias: String,
+    /// The canonical on-disk path (canonicalized at grant time).
+    pub path: std::path::PathBuf,
+    /// 64-hex-char SHA-256 pin; `None` means unpinned.
+    pub sha256: Option<String>,
+}
+
+/// RFC-0061 `--allow-exec` allowlist. Empty means the capability is not
+/// granted and every `run`/`spawn` fails closed with `denied` (exactly as an
+/// empty `FsGrants` read root list does today).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExecGrants {
+    /// Sorted by alias; every entry is grant-validated.
+    pub entries: Vec<ExecEntry>,
+}
+
+impl ExecGrants {
+    /// Adds one `--allow-exec <alias>=<path>` grant with typed refusal.
+    ///
+    /// - empty / over-64-byte / separator-containing / NUL-containing alias →
+    ///   [`ExecGrantError::InvalidAlias`] (an alias identity is a lookup, not
+    ///   a path — a path-shaped alias is a capability mismatch);
+    /// - a path that does not exist, is a directory, or is a reparse point →
+    ///   [`ExecGrantError::InvalidPath`] (Windows: must not be a directory or
+    ///   a reparse point, RFC-0061 §Grant surface);
+    /// - duplicate alias → [`ExecGrantError::Duplicate`];
+    /// - the `MAX_EXEC_ALIASES + 1`-th grant → [`ExecGrantError::Limit`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the typed refusal without storing anything.
+    pub fn grant(&mut self, alias: &str, path: &str) -> Result<(), ExecGrantError> {
+        validate_exec_alias(alias)?;
+        if path.is_empty() {
+            return Err(ExecGrantError::InvalidPath);
+        }
+        let canonical = std::fs::canonicalize(path).map_err(|_| ExecGrantError::InvalidPath)?;
+        // Windows: the allowlisted path must not be a directory or a reparse
+        // point (a directory "executable" is never startable; a reparse point
+        // could redirect the spawn outside the grant).
+        let metadata =
+            std::fs::symlink_metadata(&canonical).map_err(|_| ExecGrantError::InvalidPath)?;
+        if metadata.is_dir() {
+            return Err(ExecGrantError::InvalidPath);
+        }
+        if metadata.file_type().is_symlink() {
+            return Err(ExecGrantError::InvalidPath);
+        }
+        if self.entries.iter().any(|entry| entry.alias == alias) {
+            return Err(ExecGrantError::Duplicate);
+        }
+        if self.entries.len() >= crate::limits::MAX_EXEC_ALIASES {
+            return Err(ExecGrantError::Limit);
+        }
+        self.entries.push(ExecEntry {
+            alias: alias.to_owned(),
+            path: canonical,
+            sha256: None,
+        });
+        self.entries.sort_by(|a, b| a.alias.cmp(&b.alias));
+        Ok(())
+    }
+
+    /// Pins an existing alias to a SHA-256 digest (`--exec-sha256 <alias>
+    /// <hex>`). The digest must be exactly 64 lowercase-or-uppercase hex chars.
+    /// The Host re-hashes the on-disk file immediately before each spawn and a
+    /// mismatch is `pin-mismatch` (never `io`, never a silent spawn).
+    ///
+    /// # Errors
+    ///
+    /// Unknown alias → [`ExecGrantError::InvalidAlias`]; malformed digest →
+    /// [`ExecGrantError::InvalidDigest`].
+    pub fn pin(&mut self, alias: &str, digest: &str) -> Result<(), ExecGrantError> {
+        if !is_hex_sha256(digest) {
+            return Err(ExecGrantError::InvalidDigest);
+        }
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|entry| entry.alias == alias)
+            .ok_or(ExecGrantError::InvalidAlias)?;
+        entry.sha256 = Some(digest.to_ascii_lowercase());
+        Ok(())
+    }
+
+    /// Exact alias -> granted entry lookup (the ONLY executable identity
+    /// resolution; PATH is never consulted). `None` = ungranted = `denied`.
+    #[must_use]
+    pub fn resolve(&self, alias: &str) -> Option<&ExecEntry> {
+        self.entries.iter().find(|entry| entry.alias == alias)
+    }
+
+    /// True when the alias is granted (exact, case-sensitive).
+    #[must_use]
+    pub fn allows(&self, alias: &str) -> bool {
+        self.resolve(alias).is_some()
+    }
+}
+
+/// One `--allow-exec` / `--exec-sha256` grant-time refusal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExecGrantError {
+    /// Empty alias.
+    Empty,
+    /// Not a valid alias identity: contains a path separator, `:`, `\` or a
+    /// NUL byte, is non-UTF-8, or exceeds `MAX_PROCESS_ALIAS_BYTES`. An alias
+    /// is a grant lookup, not a path, so a path-shaped alias is refused here.
+    InvalidAlias,
+    /// The allowlisted path does not exist, is a directory, or is a reparse
+    /// point.
+    InvalidPath,
+    /// The alias is already granted (duplicate `--allow-exec`).
+    Duplicate,
+    /// The digest is not exactly 64 hex characters.
+    InvalidDigest,
+    /// The allowlist would exceed `MAX_EXEC_ALIASES` (the limit+1-th grant).
+    Limit,
+}
+
+impl ExecGrantError {
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            ExecGrantError::Empty => "empty",
+            ExecGrantError::InvalidAlias => "invalid-alias",
+            ExecGrantError::InvalidPath => "invalid-path",
+            ExecGrantError::Duplicate => "duplicate",
+            ExecGrantError::InvalidDigest => "invalid-digest",
+            ExecGrantError::Limit => "limit",
+        }
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &'static str {
+        match self {
+            ExecGrantError::Empty => "process: alias is empty",
+            ExecGrantError::InvalidAlias => "process: alias is not a valid executable identity",
+            ExecGrantError::InvalidPath => "process: allowlisted path is not an executable",
+            ExecGrantError::Duplicate => "process: alias already granted",
+            ExecGrantError::InvalidDigest => "process: digest must be 64 hex characters",
+            ExecGrantError::Limit => "process: allowlist bound exceeded",
+        }
+    }
+}
+
+/// Validates the alias identity grammar (RFC-0061 §Executable identity item 1).
+/// Returns [`ExecGrantError::Empty`] or [`ExecGrantError::InvalidAlias`].
+pub(crate) fn validate_exec_alias(alias: &str) -> Result<(), ExecGrantError> {
+    if alias.is_empty() {
+        return Err(ExecGrantError::Empty);
+    }
+    if alias.len() > crate::limits::MAX_PROCESS_ALIAS_BYTES {
+        return Err(ExecGrantError::InvalidAlias);
+    }
+    if alias.contains('\0') || alias.contains(':') || alias.contains('\\') || alias.contains('/') {
+        return Err(ExecGrantError::InvalidAlias);
+    }
+    Ok(())
+}
+
+fn is_hex_sha256(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// RFC-0061 `process-error`: the typed, closed per-call refusal. `code()` is
+/// the exact WIT `process-error` discriminant a guest matches on; `message()`
+/// is a bounded class string — never a path, never a host error message, never
+/// a secret value (ADR-0021 D8).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProcessError {
+    /// Alias ungranted OR not a valid alias (identity is a lookup, not a
+    /// path); cwd names a root that is not granted (an empty write-root
+    /// grant); env names a key outside `--allow-env`; env would materialize a
+    /// registered Host secret.
+    Denied,
+    /// The allowlisted path no longer resolves (or the cwd is missing).
+    NotFound,
+    /// `--exec-sha256` present and the on-disk digest differs.
+    PinMismatch,
+    /// Empty argv, NUL byte in an argv slot, non-UTF-8 argv slot.
+    InvalidInput,
+    /// cwd leaves the granted root.
+    Escape,
+    /// argv count/bytes, capture bytes, child count; a spawn whose RUN clock
+    /// is already exhausted at the pre-check.
+    ResourceLimit,
+    /// The run cancellation token fired.
+    Cancelled,
+    /// Host spawn/pipe failure (typed, no host text leaked).
+    Io,
+}
+
+impl ProcessError {
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            ProcessError::Denied => "denied",
+            ProcessError::NotFound => "not-found",
+            ProcessError::PinMismatch => "pin-mismatch",
+            ProcessError::InvalidInput => "invalid-input",
+            ProcessError::Escape => "escape",
+            ProcessError::ResourceLimit => "resource-limit",
+            ProcessError::Cancelled => "cancelled",
+            ProcessError::Io => "io",
+        }
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &'static str {
+        match self {
+            ProcessError::Denied => "process: capability not granted",
+            ProcessError::NotFound => "process: no such executable or directory",
+            ProcessError::PinMismatch => "process: digest pin mismatch",
+            ProcessError::InvalidInput => "process: invalid input",
+            ProcessError::Escape => "process: cwd escapes the granted scope",
+            ProcessError::ResourceLimit => "process: resource bound exceeded",
+            ProcessError::Cancelled => "process: cancelled",
+            ProcessError::Io => "process: io",
+        }
+    }
+}
+
+/// Resolves a child working directory against the granted **write** roots
+/// (RFC-0061 §Scoped cwd): a working directory is where the child writes, so
+/// it is write-scoped.
+///
+/// - an empty `cwd` is the granted root itself;
+/// - `..`, absolute paths, `:` and `\` are `escape`;
+/// - a symlink that leaves the root is `escape`;
+/// - the directory must exist at spawn time (a missing directory is
+///   `not-found`, never an implicit `mkdir`);
+/// - an empty write-root grant is `denied`.
+pub(crate) fn resolve_process_cwd(
+    write_roots: &[std::path::PathBuf],
+    cwd: &str,
+) -> Result<std::path::PathBuf, ProcessError> {
+    if write_roots.is_empty() {
+        return Err(ProcessError::Denied);
+    }
+    if cwd.len() > crate::limits::MAX_FS_PATH_BYTES {
+        return Err(ProcessError::Escape);
+    }
+    // A backslash is the host separator on Windows, so inside the guest `/`
+    // grammar it is ambiguous: refuse it as `escape` rather than letting the
+    // host split the component. A `:` is a drive/ADS separator on Windows.
+    if cwd.contains('\\') || cwd.contains(':') {
+        return Err(ProcessError::Escape);
+    }
+    if cwd.is_empty() {
+        // The granted root itself. It was canonicalized at grant time.
+        let root = write_roots
+            .first()
+            .ok_or(ProcessError::Denied)?
+            .clone();
+        if root.is_dir() {
+            return Ok(root);
+        }
+        return Err(ProcessError::NotFound);
+    }
+    let clean = scope_path("process", cwd).map_err(|_| ProcessError::Escape)?;
+    for root in write_roots {
+        let candidate = root.join(&clean);
+        if let Ok(canonical) = candidate.canonicalize() {
+            if canonical.starts_with(root) {
+                if canonical.is_dir() {
+                    return Ok(canonical);
+                }
+                return Err(ProcessError::NotFound);
+            }
+            return Err(ProcessError::Escape);
+        }
+    }
+    Err(ProcessError::NotFound)
+}
+
+/// Validates one guest-supplied env key NAME against the process contract
+/// (RFC-0061 §Explicit environment allowlist; the same rule `EnvHostProvider`
+/// applies):
+///
+/// - empty / over-`MAX_ENV_KEY_BYTES` → `invalid-input`;
+/// - a registered Host-owned secret name → `denied` (the registry wins, even
+///   if the key is also allowlisted);
+/// - a key outside `--allow-env` → `denied`.
+pub(crate) fn validate_process_env_key(
+    env: &EnvGrants,
+    key: &str,
+) -> Result<(), ProcessError> {
+    if key.is_empty() || key.len() > crate::limits::MAX_ENV_KEY_BYTES {
+        return Err(ProcessError::InvalidInput);
+    }
+    if env.is_secret(key) {
+        return Err(ProcessError::Denied);
+    }
+    if !env.allows(key) {
+        return Err(ProcessError::Denied);
+    }
+    Ok(())
+}
+
+/// Canonicalizes and de-duplicates the guest-supplied env key names
+/// (RFC-0061 §Determinism: two spellings of the same intent yield the same
+/// child environment), then resolves each value from the host environment at
+/// spawn time. An over-bound value is `resource-limit` (never a truncation).
+pub(crate) fn resolve_process_env(
+    env: &EnvGrants,
+    keys: &[String],
+) -> Result<Vec<(String, String)>, ProcessError> {
+    let mut sorted = keys.to_vec();
+    for key in &sorted {
+        validate_process_env_key(env, key)?;
+    }
+    sorted.sort();
+    sorted.dedup();
+    let mut resolved = Vec::with_capacity(sorted.len());
+    for key in sorted {
+        // The key is allowlisted and not a secret; a missing value is simply
+        // absent from the child environment (the key is not set on this host).
+        if let Ok(value) = std::env::var(&key) {
+            if value.len() > crate::limits::MAX_ENV_VALUE_BYTES {
+                return Err(ProcessError::ResourceLimit);
+            }
+            resolved.push((key, value));
+        }
+    }
+    Ok(resolved)
+}
