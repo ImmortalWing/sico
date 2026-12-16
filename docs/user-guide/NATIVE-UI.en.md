@@ -20,7 +20,7 @@
 | Click event (`poll-event` delivers `click(handle)`) | **available, narrowed basis** (G4a achieved) | **coordinates are injected by the host**; only the OS `WM_LBUTTONDOWN` + `translate` is bypassed (a purely deterministic mapping, covered by the frozen event corpus). **Not "real mouse click verified"** |
 | Selection event (`poll-event` delivers `select`) | **not deliverable** (G4b gap) | contract/model gap: the contract does have `select(ui-selection{handle,index})` and dropdown has `options`, but the model has no selected-state field, no op to set a selection, no per-option hit geometry, and the shell produces no select event |
 | Frame determinism (same tree rendered N times) | **available, scoped** (G5 achieved) | N=6 completely independent (Store, backend, OS window) generations render the same tree, frames byte-for-byte + digest identical, anchored on the frozen `text` scenario. **Scoped**: single platform, single tree, single token set, not generalised |
-| Image preview rendering (`image-preview` + `draw-image`) | **available, narrowed basis** (STEP-0717) | the box is fixed once by `image-preview(w,h)`; `draw-image` only supplies the payload and the byte length must be `w*h*4`; the payload is **aspect-fit centred, never stretched**, letterboxing with an explicit placeholder colour; the preview is clipped to a 6px rounded rect (`PANEL_RADIUS`) + 1px rounded border (`BORDER_WIDTH`); the empty state draws a placeholder icon + "preview image here after selecting" (`Caption` role); downscaling uses linear interpolation |
+| Image preview rendering (`image-preview` + `draw-image`) | **available, narrowed basis** (STEP-0717) | the box is fixed once by `image-preview(w,h)`; `draw-image` only supplies the payload and the byte length must be `w*h*4`; the payload is **aspect-fit centred, never stretched**, letterboxing with an explicit placeholder colour; the preview is clipped to a 6px rounded rect (`PANEL_RADIUS`) + 1px rounded border (`BORDER_WIDTH`); the empty state draws a placeholder icon + `选择图片后在此预览` ("preview image here after selecting") (`Caption` role); downscaling uses linear interpolation |
 | clean-room pilot app (gate 5) | **not provided** (G6 not achieved) | belongs to M24 gate 5; `#3 JPEG` is an external gate, not yet resolved |
 
 **Overall verdict**: guest-visible UI capability = **G1 ∧ G2 ∧ G3 ∧ G4** (STEP-0590 §6 definition). Currently
@@ -100,7 +100,7 @@ toolchain `1.100.0-x86_64-pc-windows-gnu`). The renderer crate's real-window lif
   `text`/`empty`/`row` unchanged.
 - **Image preview semantics (STEP-0717)**: `image-preview(w,h)` fixes the node box, `draw-image` only supplies the payload (byte length
   must be `w*h*4`, else typed `limit`); the payload is aspect-fit centred and not stretched; the preview is clipped to 6px rounded + 1px rounded border;
-  the empty state (no payload) draws a placeholder icon + "preview image here after selecting" (`Caption` role); downscaling uses linear interpolation. When the payload and the box
+  the empty state (no payload) draws a placeholder icon + `选择图片后在此预览` ("preview image here after selecting") (`Caption` role); downscaling uses linear interpolation. When the payload and the box
   sizes differ the box is not rewritten, and on decode failure the preview region size is kept (Sico Prism DESIGN.md §6.5).
 - **Line-number drift note**: the source symbols referenced on this page (`route_click_event`, `layout_input`,
   `classify_window_event`, `UiNode`, `UiTree::set_options`) are stable identities; `runner` and
