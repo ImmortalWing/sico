@@ -110,7 +110,7 @@ Instruction::If(BlockType::Empty),
 | 非 UTF-8 值 → `none`，无别名 | `non_utf8_value_is_none_with_no_alias` | ✅ |
 | `MAX_ENV_LIST_KEYS + 1` 个 grant → `Limit`（类型化拒收） | `allowlist_bound_limit_plus_one_is_a_typed_refusal` | ✅ |
 | Host secret 注册表优先于 allowlist → `denied`（**精确拼写**口径） | `secret_registry_wins_over_allowlist` | ✅ |
-| Host secret 注册表优先于 allowlist → `denied`（**大小写变体**口径：`secret_key`/`Secret_Key` 授权 + 已注册 `SECRET_KEY` 仍拒；ASCII 折叠，匹配 Windows 上 host 自身的 env-var 查找） | `case_variant_of_registered_secret_is_denied` | ✅ |
+| Host secret 注册表优先于 allowlist → `denied`（**大小写变体**口径：`SECRET_KEY` 注册 + 授权 `secret_key`/`Secret_Key` 仍拒；**非 ASCII** 语料：`TÖKEN` 注册 + 授权 `töken`，`töken`/`TÖKEN` 亦拒；**Unicode 大写折叠**，匹配 Windows 上 host 自身的 env-var 查找） | `case_variant_of_registered_secret_is_denied` | ✅ |
 | secret 名在 `list-keys` 中可见但读值仍 `denied` | `secret_names_are_granted_names_but_value_read_still_denies` | ✅ |
 | `list-keys` 空 allowlist → `[]`（无 ambient 泄漏） | `empty_allowlist_list_keys_is_empty_and_never_ambient` | ✅ |
 | `platform()` 与编译 target 一致且冻结 | `platform_tag_matches_compiled_target_and_is_frozen` | ✅ |
@@ -124,7 +124,7 @@ Instruction::If(BlockType::Empty),
 
 | 命令 | 结果 |
 |---|---|
-| `cargo test --test env_corpus` | **22 passed / 0 failed**（19 host 侧 + 3 guest-visible 端到端） |
+| `cargo test --test env_corpus` | **23 passed / 0 failed**（19 host 侧 + 3 guest-visible 端到端 + 1 spawn 级 CLI 守卫） |
 | `cargo test --lib` | **54 passed / 0 failed** |
 | `cargo test --bin sico-runner` | **5 passed / 0 failed**（`--allow-env` 解析 + secret 接线单测） |
 | `cargo check --all-targets` | Finished，无 error/warning 新增 |
@@ -191,4 +191,5 @@ Instruction::If(BlockType::Empty),
 - 临时探针（`tests/dump_guest.rs`、`tests/dump_walk.rs`）已删除；`link_env` 的临时 `eprintln!` 已移除；`lib.rs` 无残留临时改动。
 - **r2 复审修复轮**（本 commit）：改 `env_host.rs`（`platform` 返回 `#[component(record)] PlatformTagWit`，非 tuple）、`grants.rs`（`is_forbidden_env_key` 改 ASCII 大写判定，禁大小写绕过）、`lib.rs`（`pub use` 排序 + 删多余空行）、`main.rs`（`build_http_policy` 把 `--secret-file` 名字压入 `env.secret_names`；`parse_env_grant` 对 `KEY=VALUE` 只命名键名、值永不回显）、`tests/env_corpus.rs`（新增 `platform_import_is_a_record_with_os_cpu` 与 `case_variant_of_forbidden_key_is_refused_at_grant`；临时 `dump_platform_component_bytes` 及其 `target/*.wasm` 产物已删）、`wit/script-env-v0/env.wit`（`env-error` 注释移到变体上方；`get` 文档删除"记入 diagnostics"声称）、本文档。
 - **r3 复审修复轮**（本 commit）：改 `grants.rs`（`is_secret` 改 ASCII 大小写折叠，闭掉 secret 大小写绕过）、`main.rs`（新增 `load_secret_store`，把 `--secret-file` 的读取与 secret 名收集**提前到任何 prepare 之前**，`build_http_policy` 改收 `Arc<SecretStore>`，使 `--watch`/`--debug-map` 路径也真实生效）、`tests/env_corpus.rs`（新增 `case_variant_of_registered_secret_is_denied`；`platform_run_body` 调用前把 `SCRATCH` 预填 `0xFF`，使 host 未写可被观察）、本文档。
-- **r4 复审修复轮**（本 commit）：`is_secret` 的折叠从 ASCII（`eq_ignore_ascii_case`）改为 **Unicode 大写折叠**（`to_uppercase`），闭掉非 ASCII 变体绕过（Windows host 查找按 Unicode 折叠：注册 `TÖKEN`、授权 `töken` 时 `get` 会读到真实值）；把 `run()` 的 `env.secret_names.extend(names)` 接线抽成可测的 `apply_secret_names(&mut EnvGrants, Vec<String>)`，由 `run()` 调用、单测经它断言 `env.secret_names == ["SECRET_KEY"]`（此前该测试绕开接线直改字段，删掉接线仍全绿）；`case_variant_of_registered_secret_is_denied` 追加非 ASCII 语料（`töken`/`TÖKEN` 对已注册 `TÖKEN` 全部 `denied`，测试数不变）；三处陈述（`grants.rs`、`tests/env_corpus.rs`、§7.1）统一改为「Unicode 大写折叠、大小写变体只多拒」口径；§7.2 计数改为「§3 的 19 条用例」。
+- **r4 复审修复轮**（本 commit）：`is_secret` 的折叠从 ASCII（`eq_ignore_ascii_case`）改为 **Unicode 大写折叠**（`to_uppercase`），闭掉非 ASCII 变体绕过（Windows host 查找按 Unicode 折叠：注册 `TÖKEN`、授权 `töken` 时 `get` 会读到真实值）；把 `run()` 的 `env.secret_names.extend(names)` 接线抽成 `apply_secret_names(&mut EnvGrants, Vec<String>)`，由 `run()` 调用、bin 单测经它断言 `env.secret_names == ["SECRET_KEY"]`（**仅**验证 helper 自身接线；当时尚未跨 `run()` 守卫——见 r5）；`case_variant_of_registered_secret_is_denied` 追加非 ASCII 语料（`töken`/`TÖKEN` 对已注册 `TÖKEN` 全部 `denied`，测试数不变）；三处陈述（`grants.rs`、`tests/env_corpus.rs`、§7.1）统一改为「Unicode 大写折叠、大小写变体只多拒」口径；§7.2 计数改为「§3 的 19 条用例」。
+- **r5 复审修复轮**（本 commit）：证据 §4 矩阵「大小写变体」行由「ASCII 折叠」改为 **Unicode 大写折叠**并补非 ASCII 语料（与代码、§7.1 一致，闭 P2-1）；`main.rs` `apply_secret_names` 注释改为准确口径（不再声称单测守卫 `run()` 调用）；**新增 spawn 级测试** `run_wires_registered_secret_names_before_any_prepare`：临时 `--secret-file` 注册 `TÖKEN`、`--allow-env töken` 授权变体、运行 `env_fixture_component` 的 shipped 二进制，断言 guest 对 `töken`/`TÖKEN` 两拼写均读 `denied`（stdout `22`）——若删除 `run()` 内的 `apply_secret_names` 调用，授权 `töken` 会读未设 host 变量为 `none`（stdout `12`），测试即红，从而**真正跨 `run()` 守卫** P2-2；§5 计数更新为「23 passed（19 host 侧 + 3 guest-visible + 1 spawn 级 CLI 守卫）」，§7.2 的「§3 的 19 条」不变。
