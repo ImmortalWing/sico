@@ -1613,6 +1613,11 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
         ),
         "sico.stream.close_input" => (vec![Type::Named("InputStream".to_owned())], Type::Bool),
         "sico.stream.close_output" => (vec![Type::Named("OutputStream".to_owned())], Type::Bool),
+        // STEP-0741 (RFC-0062 §Clock contract, env.wit:86-99): the S1 clock
+        // pair. The IR signature mirrors the checker: no parameters, the
+        // result is a plain `u64`. The three unimplemented env functions
+        // stay `None` here (typed refusal at lowering, no silent non-import).
+        "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => (vec![], Type::U64),
         // STEP-0627 (RFC-0055, flattened source binding mirroring the
         // poll_event Option-A precedent): the dialog returns a path only. The
         // ok side carries the user-selected path; the EMPTY string is the
@@ -2173,4 +2178,43 @@ fn canonical_integer(value: &str) -> bool {
     !digits.is_empty()
         && !digits.starts_with('0')
         && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod env_clock_tests {
+    use super::intrinsic_signature;
+    use crate::Type;
+
+    /// STEP-0741 (RFC-0062 §Clock contract): the S1 clock pair lowers as a
+    /// plain `U64` with no parameters.
+    #[test]
+    fn env_clock_pair_signature_is_u64() {
+        assert_eq!(
+            intrinsic_signature("sico.env.now_monotonic_ms"),
+            Some((vec![], Type::U64))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.env.elapsed_ms"),
+            Some((vec![], Type::U64))
+        );
+    }
+
+    /// The three unimplemented env functions and an unknown name stay
+    /// `None` here — a typed refusal at lowering (no silent non-import, no
+    /// text alias), mirroring the checker's E2031 path.
+    #[test]
+    fn unimplemented_env_functions_stay_typed_refusals() {
+        for name in [
+            "sico.env.get",
+            "sico.env.list_keys",
+            "sico.env.platform",
+            "sico.env.bogus",
+        ] {
+            assert_eq!(
+                intrinsic_signature(name),
+                None,
+                "{name} must stay a typed refusal"
+            );
+        }
+    }
 }
