@@ -3364,7 +3364,15 @@ pub(crate) fn infer_stdlib_call(
         // passthrough for the guest binary decoder's ULEB/SLEB arithmetic.
         "sico.u64.from_i64" => (vec![named("I64")], named("U64")),
         // STEP-0484 arena treadmill (RFC-0029 amendment): owned-arena cores.
-        "sico.arena.enter_scratch" | "sico.arena.exit_scratch" => (vec![], named("U64")),
+        // STEP-0741 (RFC-0062 §Clock contract, env.wit:86-99): the S1 env
+        // clock pair — no parameters, no option, no record, a plain
+        // monotonic millisecond read, so no shape gate is needed here. The
+        // three unimplemented env functions stay typed refusals (E2031
+        // below).
+        "sico.arena.enter_scratch"
+        | "sico.arena.exit_scratch"
+        | "sico.env.now_monotonic_ms"
+        | "sico.env.elapsed_ms" => (vec![], named("U64")),
         "sico.fs.read" => (
             vec![named("Text")],
             Type::Generic {
@@ -3529,11 +3537,6 @@ pub(crate) fn infer_stdlib_call(
         ),
         "sico.stream.close_input" => (vec![named("InputStream")], named("Bool")),
         "sico.stream.close_output" => (vec![named("OutputStream")], named("Bool")),
-        // STEP-0741 (RFC-0062 §Clock contract, env.wit:86-99): the S1 clock
-        // pair. No parameters, no option, no record — a plain monotonic
-        // millisecond read, so no shape gate is needed here. The three
-        // unimplemented env functions stay typed refusals (E2031 below).
-        "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => (vec![], named("U64")),
         _ => return None,
     };
     for (parameter, value) in parameters.iter().zip(values) {

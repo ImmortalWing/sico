@@ -4422,7 +4422,7 @@ fn emit_intrinsic(
             emit_ui_poll_event(context, body, instruction, arguments)?;
         }
         // STEP-0741 (RFC-0062 §Clock contract): the S1 clock pair — a
-        // plain `u64` read through the caller-allocated return area.
+        // plain `u64` returned directly by the canonical ABI.
         "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => {
             emit_env_clock_call(context, body, instruction, name, arguments)?;
         }
