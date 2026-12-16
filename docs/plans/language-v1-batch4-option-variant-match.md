@@ -7,6 +7,11 @@
 不阻塞 STEP-0628 收口——STEP-0628 以 Outcome B（codegen 侧 Text 解码）先行落地，
 本批落地后按 D7 回收 Text 面。归属：RFC-0056（`docs/rfc/README.md` 下一可用号），
 实现 STEP 号自 0629 起按共享序列顺取（最新占用 0628）。
+**下游依赖注记（tower 裁决 2026-12-16，见 [`RFC-0062 §Implementation status`](../rfc/RFC-0062-script-env-v1.md)）：**
+`sico:script/env@1.2.0 get` 的原生源绑定（S3 片，`Result[Option[Text], EnvError]`）
+以本批的 `Option` 构造为前提；该前提**已由 STEP-0632 落地**，故本批对 `get` 的这一依赖
+已满足，`get` 的剩余依赖是 env 源绑定本身（S1–S4 切片，属 M27，不属本批范围）。
+本注记为依赖说明，**不是范围变更**。
 
 ## 1. 背景与动机
 
@@ -26,7 +31,8 @@ Sico match 的 case 名只有 `else`/`ok`/`error`/`Enum.variant`/`true`/`false`
 | 表达式位置带 payload 的 variant 构造 lowering | ✅ 已存在 | `crates/sico-ir/src/lower.rs:3850-3865`（`definitions.variants` → `Operation::Variant{name, payload}`）；STEP-0629 p1 实测 lower 通过、**发射器在函数返回边界拒** `unsupported non-scalar result` |
 | match 模式文法解析 payload 臂（含嵌套） | ✅ 已存在 | `parse_pattern`，`crates/sico-ir/src/lower.rs:4053-4075`；**嵌套臂语义层按叉积展开**（STEP-0629 p4b：`E3001 missing case: Wrap.Box\|Notice.Message, …`） |
 | match 臂 payload **绑定** lowering | ❌ 哨兵拒绝 | `crates/sico-ir/src/lower.rs:2955-2994`：仅 `ok`/`error` + `Type::Result` subject 放行（:2960、:2991），其余 `unsupported("match payload binding")`；STEP-0629 p3/p4 实测逐字 `unsupported match payload binding at bytes …` |
-| `Option[T]` 类型 | ⚠️ IR 有、源面无构造 | `Type::Option`，`crates/sico-ir/src/lib.rs:78`；`some`/`none` 不存在——STEP-0629 p5 实测 `E2031 unresolved call target some`（与 STEP-0494 fact-fix 一致） |
+| `Option[T]` 类型 | ✅ **已落地（STEP-0632）——本行旧状态已作废** | `Type::Option`，`crates/sico-ir/src/lib.rs:78`（IR 一直有此变体）；**源面构造现已存在**：`some(expr)` → `Option[T]`（`crates/sico-semantics/src/checker.rs:3546-3561`）、`case some(x)` / `case none`（`tests/end-to-end/script-ui-window.sico:121-132`）、Option 值布局（`crates/sico-codegen-wasm/src/script_emit.rs:1544-1571`、`:2337-2360`）、compiled-from-source 端到端（`runner/sico-runner/tests/ui_source.rs:1-30`） |
+| ~~（2026-11-19 登记时的历史状态，已被上一行取代，仅留存审计）~~ | ⚠️ IR 有、源面无构造 | STEP-0629 p5 实测 `E2031 unresolved call target some`（与 STEP-0494 fact-fix 一致）——**该探针已被 STEP-0632 取代，不得再据此判断 Option 源面不可用**；据此推断会导致误判（记录见 [`docs/evidence/m27/step-0739-env-source-binding-ruling.md`](../evidence/m27/step-0739-env-source-binding-ruling.md)） |
 | IR enum 声明表 | ❌ 不存在 | `Module` 有 `records`（RFC-0047 D4）无 enums；verifier project 校验硬编码 `"ok"`，`crates/sico-ir/src/lib.rs:865-869` |
 | lowerer payload 元数据 | ❌ 不存在 | `Definitions.variants` 只存 `"Enum.case" → Named`，`crates/sico-ir/src/lower.rs:41-56`、:505-513 |
 | 发射器对 enum 类型**函数形参/返回** | ❌ 两 profile 同拒 | STEP-0629 p1/p2 实测 `unsupported non-scalar parameter/result` |
