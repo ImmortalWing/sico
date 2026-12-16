@@ -11732,6 +11732,14 @@ fn match_compare_site(
         RunOutcome::Domain { message, .. } => (None, Some(message)),
         other => (None, Some(format!("{other:?}"))),
     };
+    // STEP-0729: assert on the guest outcome where it is built, so no branch —
+    // including `both-refused`, whose verdict carries only the Rust reason —
+    // can freeze a load-dependent `Timeout` sample. The guest refusal is
+    // present in every refusal branch (both-refused / guest-refused /
+    // rust-refused); only the completed-guest case has none.
+    if let Some(refusal) = &guest_refusal {
+        match_assert_deterministic(refusal);
+    }
 
     let module = match (guest_ir, rust) {
         (Some(_), Ok(module)) => module,

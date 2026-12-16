@@ -88,7 +88,7 @@ let limits = RunnerLimits {
 
 **并集 = 75 组，全部位于 `parser.sico`**（该文件 124 组中受影响 75 组）。并集按互不重叠的三块相加：**脏组 69** + **digest 未动但冻结为 Timeout 的 4**（`argument_values_at`、`environment_call_arguments`、`list_get_match_ir`、`straight_environment_operand_check`）+ **M14 同配置翻转的 2**（`construct_field_value_ir`、`direct_bytes_equal_encode_ir`）= 75。其余 61 组（`parser.sico` 49 组、`codegen.sico` 6 组、`compiler.sico` 2 组、`compiler_lexer.sico`/`compiler_parser.sico`/`compiler_semantics.sico`/`formatter.sico` 各 1 组）digest 未动、非 Timeout、非 M14 不稳定，被 `--update` 原样继承。
 
-### 5.1.1 r2 更正：digest 未动而 verdict 移动的 6 组（75 组集漏掉）
+### 5.1.1 r2 更正：digest 未动而 verdict 移动的 6 组 = M14「稳定真值错」坏采样（75 组集漏掉）
 
 r1 的 75 组集按「闭包 digest 是否过期」界定受影响，但全量 136 组实测（§5.3）证明该判据**不充分**：**6 组闭包 digest 逐字节未动（`source_sha256` 与冻结快照一致），verdict 却移动了**。
 
@@ -97,12 +97,11 @@ r1 的 75 组集按「闭包 digest 是否过期」界定受影响，但全量 1
 | `codegen.sico:cg_b_uleb`、`cg_b_sleb`、`cg_b_u16`、`cg_b_const_bytes`（4 组 / 5 站点） | `guest-refused:ERR:E-SH-IR-EXPRESSION` | `ir-equal+component-refused-guest:unsupported codegen source shape` |
 | `parser.sico:fixed_guard_condition_json`、`gw_bytes_equal_encode_first_packed`（2 组 / 6 站点） | `ir-equal+component-other:FuelExhausted` | `ir-equal+component-equal` |
 
-**归属与机制（已核实，非照抄）**：M21 只改 `selfhost/parser.sico`（`f541ae4` 限定兄弟模块调用目标入 guest 声明索引 + `7fd25e6` use 门早退/去重复 local），**未改** `codegen.sico`、`compiler.sico`。故：
+**归属（复审 r1 已独立证实，非 M21 效应）**：这 6 组**本来就在 M14「稳定真值错 8」**（step-0721 §9.2）——§9.1 在 dev `cc30a82` 上以同燃料 1T / timeout 120s 测得其真值已是 `R` 5/5（= `ir-equal+component-refused-guest:unsupported codegen source shape`）与 `EQ` 5/5（= `ir-equal+component-equal`），dev 与分支一致。三项独立证据：(a) `git log 77d8ef6..cc30a82 -- selfhost/` 为空（冻结基线与 M14 dev 之间无 selfhost 提交）；(b) `git diff --stat 77d8ef6 dev -- selfhost/match-component-coverage-v1.json` 为空（dev 账本就是冻结账本）；(c) M21（`f541ae4`/`7fd25e6`）不是 `cc30a82` 的祖先（`git merge-base --is-ancestor f541ae4 cc30a82` 为 false）。→ 这 6 组的冻结值是**冻结时的坏采样**（M14 已按「稳定真值错」归类），r2 重冻结只是把它们修正到 M14 已记录的真值；**不是 M21 语义变化**。r2 前稿的「M21 之前 IR 轴先拒绝…遮蔽了 Component 轴的既有拒绝」是**假解释**，删除（M21 前在 `cc30a82` 上这 6 组已 5/5 为 R/EQ，不存在「先拒绝」）。
 
-- **4 个 codegen 组**：主体源（codegen.sico 闭包）digest 未动，但**编译器行为**被 M21 改变——这些闭包现在能降到与 Rust oracle 一致的 IR（`ir-equal`），而 Component 发射轴首次被测到，**fail-closed** 于设计好的 `unsupported codegen source shape`（`selfhost/compiler.sico:873/885`；`codegen.sico:12` 注明这是设计的兜底失败）。M21 之前 IR 轴先拒绝（`ERR:E-SH-IR-EXPRESSION`），遮蔽了 Component 轴的既有拒绝。**注意**：`codegen.sico` 内**无**限定兄弟模块调用，此处机制不是「codegen.sico 的兄弟调用降级」，而是「编译器 parser 行为改变」；方向与 M21 语义改善一致（IR 从拒绝 → 可降级）。
-- **2 个 parser 组**：主体源 digest 未动；M21 的 use 门早退/去重复 local 降低了编译燃料，使 Component 轴在 1e12 预算内完成并匹配 oracle（`component-equal`）。这是**真实成本改善**，非测量假象。
+**真正的方法论教训**：`source_sha256`（闭包 digest）覆盖的是**主体源码**，不是**被编译的 guest**；「受影响集 = digest 过期」的判据无法发现「主体源未动、但冻结 verdict 是坏采样」的组。r1 的 75 组集（digest 脏 69 + Timeout 10 + M14 翻转/负载敏感）恰好漏掉了 M14「稳定真值错 8」里既非 digest 脏、又非 Timeout 的 **6 组**（另 2 组 `construct_intrinsic_parts`、`list_get_match_ir` 冻结为 Timeout，被 r1 的 Timeout 判据接住、r1 已修正为 FE）。**受影响集必须以全量确定性实测为准**（或至少并入 M14 §9.2 已标识的全部不稳定/真值错组），而非仅凭 digest。
 
-**结论**：75 组集按 digest 判据**不足**；以全量 136 组实测为准重冻结（§5.2/§5.3）。
+**结论**：75 组集按 digest 判据**不足**；以全量 136 组实测为准重冻结（§5.2/§5.3）。这 6 组的账本值本身经独立验证正确（M14 §9.1 的 5/5 + 复审的 12 组串行 control 逐组一致），故 r2 只改证据叙事，不改账本值。
 
 ### 5.2 重冻结命令与结果
 
@@ -113,7 +112,7 @@ py -3 tools/census-m22-match-sites.py --update   # LEDGER_WRITTEN sites=546 pend
 py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 groups=136
 ```
 
-**r2（全量 136 组，当前账本）**：报告为 tower 并行 leg 的全量实测 `%TEMP%\sico-m22-match-coverage\actual.json`（136 组）。
+**r2（全量 136 组，当前账本）**：报告为 tower 并行 leg 的全量实测 `%TEMP%\sico-m22-match-coverage\actual.json`（合并时 136 组）。**持久性注记**：该临时报告**非持久**——已被后续并发运行覆盖（现 27 条，`mtime` 07:45），故合并时点的内容以两处持久证据为准：(a) 重冻结账本 `selfhost/match-component-coverage-v1.json`（136 组 verdict/digest 全在其内，`census --check` 与 `verify -Scope match` 均 `LEDGER_CURRENT`）；(b) run 2 日志 `docs/evidence/m22/step-0729-run2-parallel-leg.log`（`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 334 filtered out; finished in 2966.94s`，sha256 `769af4d7305dbe7001ce8112b9af8ae594fbf1061bc12ecf512f25fcc6f70851`）。
 
 ```bash
 py -3 tools/census-m22-match-sites.py --update   # LEDGER_WRITTEN sites=546 pending=0 measured=136 adopted_legacy=0
@@ -140,6 +139,8 @@ py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 grou
 | `ir-equal+component-refused-guest:unsupported codegen source shape` | 0 | 5 |
 
 组级（136 组）：`FuelExhausted` 82 → 80、`component-equal` 49 → 51、`guest-refused` 4 → **0**、`component-refused-guest` 0 → 4、`closure-too-large` 1、`Timeout` 0（不变）。
+
+**closure 尺寸对账**：§1 引 M14 守卫效应为 `190fn/1065083B`（dev）→ `190fn/1065192B`（分支，+109B，`scalar_ir` 真效应）。冻结的 `191fn/1066590B` = M14 分支值 `1065192B` + M21 的 `parser.sico` 增长（`f541ae4`/`7fd25e6`，**+1 函数 / +1398B**；`1065192+1398=1066590`、`190+1=191`）。这是 M21 真正移动数字的**唯一一处**——其余 135 组的 verdict/digest 移动都归因于冻结坏采样或确定性化，与 M21 无关（§5.1.1）。
 
 **结论**：账本现为**单一确定性 verdict 谱系（无 Timeout）**；10 组 Timeout 冻结在 r1 即被确定性 `FuelExhausted` 取代，r2 又把这 10 组的 IR 轴真值一并确认；6 组「digest 未动但 verdict 移动」在 r2 全部以全量实测真值冻结（§5.1.1）。
 
@@ -184,5 +185,5 @@ cargo test --test selfhost_compiler sico_compiler_reproduces_the_frozen_match_si
 
 - **未跑全量串行 136 组**：串行全量外推约 **4 小时**（12 组子集 1272.92s × 136/12），超出单轮墙钟；串行维度以**最不稳定 12 组边界子集**实测（exit 0，1272.92s，见 §6.2），与全量并行一起构成证据组合，此处仅报外推。
 - **未跑全 workspace 测试套件**：只跑 `selfhost_compiler` 与 `census`（AGENTS.md 红线：窄范围改动不机械跑全 workspace）。
-- **`tools/verify.ps1 -Scope match`** 只运行 `census-m22-match-sites.py --check`（离线新鲜度），其 `$repoRoot` 硬编码到脚本目录、无法指向 worktree；改从 worktree 直接跑底层命令。
+- **`tools/verify.ps1 -Scope match`**：已在 wt-26 实跑并记录——`[PASS] match ledger freshness (offline)`、`LEDGER_CURRENT sites=546 groups=136 epoch=sico-m22-match-harness-v1`、`VERIFY_OK`、exit 0。`tools/verify.ps1:47` 由 `$PSScriptRoot` 推导 `$repoRoot`，故 worktree 内副本指向 worktree 本身（此前「`$repoRoot` 硬编码、无法指向 worktree」的说法是错的）。
 - **账本计数行**：`LEDGER_CURRENT sites=546 groups=136`（未变；计数是结构量，稳定性问题只在 verdict 文本）。
