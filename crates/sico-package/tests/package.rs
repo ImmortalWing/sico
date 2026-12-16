@@ -431,6 +431,83 @@ fn script_import_mapping_is_exact_and_fails_closed() {
     }
 }
 
+/// STEP-0731: the five `sico:script@1.2.0` arms frozen by
+/// `wit/script-profile-v1/world.wit` map one exact import string to one
+/// capability, with no prefix guessing.
+#[test]
+fn script_1_2_import_mapping_maps_each_frozen_arm_exactly_once() {
+    for (import, capability) in [
+        (
+            "sico:script/streams@0.1.0",
+            sico_package::SCRIPT_STDIO_CAPABILITY,
+        ),
+        ("sico:script/http@0.2.0", "network.connect"),
+        (
+            "sico:script/fs-dir@1.2.0",
+            sico_package::SCRIPT_STORAGE_DIR_CAPABILITY,
+        ),
+        (
+            "sico:script/process@1.2.0",
+            sico_package::SCRIPT_PROCESS_SPAWN_CAPABILITY,
+        ),
+        (
+            "sico:script/env@1.2.0",
+            sico_package::SCRIPT_ENV_READ_CAPABILITY,
+        ),
+    ] {
+        let got = capabilities_for_imports(&[import.to_owned()]).unwrap();
+        assert_eq!(
+            got,
+            BTreeSet::from([capability.to_owned()]),
+            "import {import} must derive exactly {capability}, got {got:?}"
+        );
+    }
+    // The world's new closure merges to the five capability names, with the
+    // types-only instance continuing to carry no authority.
+    let composed: Vec<String> = [
+        "sico:script/types@0.1.0",
+        "sico:script/streams@0.1.0",
+        "sico:script/http@0.2.0",
+        "sico:script/fs-dir@1.2.0",
+        "sico:script/process@1.2.0",
+        "sico:script/env@1.2.0",
+    ]
+    .iter()
+    .map(|import| (*import).to_owned())
+    .collect();
+    assert_eq!(
+        capabilities_for_imports(&composed).unwrap(),
+        BTreeSet::from([
+            sico_package::SCRIPT_STDIO_CAPABILITY.to_owned(),
+            "network.connect".to_owned(),
+            sico_package::SCRIPT_STORAGE_DIR_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_PROCESS_SPAWN_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_ENV_READ_CAPABILITY.to_owned(),
+        ])
+    );
+}
+
+/// STEP-0731: near-miss versions of the new interfaces stay typed refusals —
+/// the arms are exact strings, so a wrong version cannot inherit a grant.
+#[test]
+fn script_1_2_import_mapping_refuses_near_miss_versions() {
+    for unknown in [
+        "sico:script/streams@0.2.0".to_owned(),
+        "sico:script/http@0.2.1".to_owned(),
+        "sico:script/http@0.1.1".to_owned(),
+        "sico:script/fs-dir@1.3.0".to_owned(),
+        "sico:script/fs-dir@1.2.1".to_owned(),
+        "sico:script/process@1.1.0".to_owned(),
+        "sico:script/process@2.0.0".to_owned(),
+        "sico:script/env@1.1.0".to_owned(),
+    ] {
+        assert_eq!(
+            capabilities_for_imports(std::slice::from_ref(&unknown)).unwrap_err(),
+            PackageError::UnknownCapability(unknown)
+        );
+    }
+}
+
 #[test]
 fn script_v1_package_derives_the_ui_capability_from_the_component_imports() {
     let mut input = script_input();
@@ -470,6 +547,97 @@ fn script_v1_package_derives_the_ui_capability_from_the_component_imports() {
     ]);
     let authorized = authorize(trusted, &granted).unwrap();
     assert_eq!(authorized.granted_capabilities, granted);
+}
+
+/// STEP-0731: manifest v1 admits the three new capability names end to end.
+///
+/// `build_script_v1` derives the declared capabilities from the Component's own
+/// import closure and stamps them into both `capabilities` and `source_effects`,
+/// so a package importing the `sico:script@1.2.0` interfaces must survive
+/// `verify` (which runs the v1 capability chain) and authorize with exactly
+/// the granted closure. `sico:script/http@0.2.0` is deliberately absent: it
+/// maps to `network.connect`, which the v1 chain still does not admit (the
+/// chain allows args/stdio/ui plus the three new names, per STEP-0731 scope).
+#[test]
+fn script_v1_package_derives_the_script_1_2_capabilities_from_the_component_imports() {
+    let mut input = script_input();
+    input.component = importing_components(&[
+        "sico:script/types@0.1.0",
+        "wasi:io/error@0.2.12",
+        "wasi:cli/environment@0.2.12",
+        "wasi:io/streams@0.2.12",
+        "wasi:cli/stdin@0.2.12",
+        "wasi:cli/stdout@0.2.12",
+        "wasi:cli/stderr@0.2.12",
+        "wasi:cli/exit@0.2.12",
+        "sico:script/streams@0.1.0",
+        "sico:script/fs-dir@1.2.0",
+        "sico:script/process@1.2.0",
+        "sico:script/env@1.2.0",
+    ]);
+    let package = build_script_v1(input).unwrap();
+    let verified = verify(&package).unwrap();
+    assert_eq!(
+        verified.manifest.capabilities,
+        vec![
+            sico_package::SCRIPT_ENV_READ_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_PROCESS_SPAWN_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_ARGS_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_STDIO_CAPABILITY.to_owned(),
+            sico_package::SCRIPT_STORAGE_DIR_CAPABILITY.to_owned(),
+        ]
+    );
+    assert_eq!(
+        verified.manifest.source_effects,
+        verified.manifest.capabilities
+    );
+    let trusted = sico_package::TrustedPackage {
+        package: verified,
+        trust: sico_package::TrustStatus::UnsignedDevelopment,
+    };
+    let granted = BTreeSet::from([
+        sico_package::SCRIPT_ENV_READ_CAPABILITY.to_owned(),
+        sico_package::SCRIPT_PROCESS_SPAWN_CAPABILITY.to_owned(),
+        sico_package::SCRIPT_ARGS_CAPABILITY.to_owned(),
+        sico_package::SCRIPT_STDIO_CAPABILITY.to_owned(),
+        sico_package::SCRIPT_STORAGE_DIR_CAPABILITY.to_owned(),
+    ]);
+    let authorized = authorize(trusted, &granted).unwrap();
+    assert_eq!(authorized.granted_capabilities, granted);
+    // Extra host grants are never exposed: an unimported capability in the
+    // grant set does not widen the closure (it is dropped from the returned
+    // granted set, matching the existing ui grant test).
+    let extra = {
+        let mut grants = granted.clone();
+        grants.insert("storage.read".to_owned());
+        grants
+    };
+    let authorized_extra = authorize(
+        sico_package::TrustedPackage {
+            package: verify(&package).unwrap(),
+            trust: sico_package::TrustStatus::UnsignedDevelopment,
+        },
+        &extra,
+    )
+    .unwrap();
+    assert_eq!(authorized_extra.granted_capabilities, granted);
+}
+
+/// STEP-0731 boundary: `network.connect` is mapped by an arm and admitted as a
+/// host grant, but the v1 manifest chain still admits only args/stdio/ui plus
+/// the three new names. A v1 package importing `sico:script/http@0.2.0` is
+/// therefore refused fail-closed at `verify`, never silently widened — a
+/// typed refusal naming the exact capability.
+#[test]
+fn script_v1_chain_still_refuses_a_network_capability() {
+    let mut input = script_input();
+    input.component =
+        importing_components(&["wasi:cli/environment@0.2.12", "sico:script/http@0.2.0"]);
+    let package = build_script_v1(input).unwrap();
+    assert_eq!(
+        verify(&package).unwrap_err(),
+        PackageError::UnknownCapability("network.connect".to_owned())
+    );
 }
 
 #[test]
