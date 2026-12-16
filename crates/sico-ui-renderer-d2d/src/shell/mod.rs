@@ -235,11 +235,17 @@ impl WindowShell {
 /// absent there. The unsafe `GetProcessTimes` call lives in `shell/win.rs`,
 /// the crate's sanctioned FFI home (ADR-0018 §1).
 ///
+/// It is `#[doc(hidden)]` because it is **not** part of the backend contract:
+/// it exists so `runner/sico-runner/tests/ui_idle_wait.rs` can measure the
+/// process CPU per RFC-0064 validation 3, and the runner forbids `unsafe` so
+/// the test cannot call `GetProcessTimes` itself. Do not build a feature on it.
+///
 /// # Errors
 ///
 /// Returns [`UiBackendError::RenderFailed`] when `GetProcessTimes` fails
 /// (never a fabricated number).
 #[cfg(windows)]
+#[doc(hidden)]
 pub fn process_cpu_ticks() -> Result<u128, UiBackendError> {
     win::process_cpu_ticks()
 }
