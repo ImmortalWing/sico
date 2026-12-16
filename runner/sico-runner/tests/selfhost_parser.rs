@@ -1270,10 +1270,16 @@ fn sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_inpu
 /// `U64.literal(n)` operands; a *bare integer literal* used as a user-function
 /// call argument is rejected with `ERR:E-SH-IR-CALL-ARGUMENT`. The Rust oracle
 /// (`lower_core`) accepts the same source, so this is a real frontend gap, not a
-/// test error. Tracked as **T2-g3** in
-/// `docs/reports/m22-support-surface-t2-text-length.md`; the same inputs are
-/// recorded in the frozen parity baseline `selfhost/w3b-semantic-parity-v1.json`
-/// as `guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT`.
+/// test error.
+///
+/// Named **T2-g3** by the tower ruling; the real closure is M39 (STEP-0740).
+/// `docs/reports/m22-support-surface-t2-text-length.md` documents the *sibling*
+/// length-as-operator-operand shape — the bare-int-literal user-call-argument
+/// shape itself is not in that report. The same error identity
+/// (`ERR:E-SH-IR-CALL-ARGUMENT`) is recorded for 5 corpus files in the frozen
+/// parity baseline `selfhost/w3b-semantic-parity-v1.json` (block-solver.sico,
+/// script-stream-pump.sico, script-stream-read-once.sico,
+/// script-stream-use-after-close.sico, stdlib-batch2.sico).
 ///
 /// DELETE ME when T2-g3 closes (M39, STEP-0740): this pin asserts the *current*
 /// typed refusal. Once the classifier arm lands in `parser.sico`, these inputs
