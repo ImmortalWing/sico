@@ -76,7 +76,7 @@ let limits = RunnerLimits {
 
 `MATCH_MEASUREMENT_EPOCH` 保持 `sico-m22-match-harness-v1`。**理由**：确定性化改变的是**测量边界**（去掉墙钟竞态），不是**账本判定函数**（未加宽接受集、未改判定逻辑）。判定函数不变，故不触发 epoch 变更；只是冻结在 `Timeout` 上的 10 组必须改为确定性 verdict。
 
-> **自我更正（r2）**：本节 r1 的推断——「其余组在 v1 与确定性 harness 下产出**相同** verdict」——**不成立**。r1 把「受影响」等同于「闭包 digest 过期」，但 **闭包 digest 未动而 verdict 仍会移动**（M21 只改 `parser.sico`，被它改变的是**编译器行为**，不是被测量的主体源）。故 r2 以**全量 136 组在确定性 harness 下的实测**为准，`--update` 合并全部实测（`measured=136`，见 §5.1.1、§5.3）；epoch 仍保持 v1（判定函数未变）。
+> **自我更正（r2）**：本节 r1 的推断——「其余组在 v1 与确定性 harness 下产出**相同** verdict」——**不成立**。r1 把「受影响」等同于「闭包 digest 过期」，但 **闭包 digest 未动而 verdict 仍会移动**（这 6 组属 M14「稳定真值错 8」的**冻结坏采样**——M21 之前在 dev `cc30a82` 上已 5/5 测得其真值，M21 并未改变它们；见 §5.1.1）。故 r2 以**全量 136 组在确定性 harness 下的实测**为准，`--update` 合并全部实测（`measured=136`，见 §5.1.1、§5.3）；epoch 仍保持 v1（判定函数未变）。
 
 ### 5.1 受影响集 r1（重测 75 组 —— 方法论不足，见 §5.1.1）
 
@@ -112,7 +112,7 @@ py -3 tools/census-m22-match-sites.py --update   # LEDGER_WRITTEN sites=546 pend
 py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 groups=136
 ```
 
-**r2（全量 136 组，当前账本）**：报告为 tower 并行 leg 的全量实测 `%TEMP%\sico-m22-match-coverage\actual.json`（合并时 136 组）。**持久性注记**：该临时报告**非持久**——已被后续并发运行覆盖（现 27 条，`mtime` 07:45），故合并时点的内容以两处持久证据为准：(a) 重冻结账本 `selfhost/match-component-coverage-v1.json`（136 组 verdict/digest 全在其内，`census --check` 与 `verify -Scope match` 均 `LEDGER_CURRENT`）；(b) run 2 日志 `docs/evidence/m22/step-0729-run2-parallel-leg.log`（`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 334 filtered out; finished in 2966.94s`，sha256 `769af4d7305dbe7001ce8112b9af8ae594fbf1061bc12ecf512f25fcc6f70851`）。
+**r2（全量 136 组，当前账本）**：报告为 tower 并行 leg 的全量实测 `%TEMP%\sico-m22-match-coverage\actual.json`（合并时 136 组）。**持久性注记**：该临时报告**非持久**——已被后续并发运行覆盖（现 27 条，`mtime` 07:45），故合并时点的内容以两处持久证据为准：(a) 重冻结账本 `selfhost/match-component-coverage-v1.json`（136 组 verdict/digest 全在其内，`census --check` 与 `verify -Scope match` 均 `LEDGER_CURRENT`）；(b) run 2 日志 `docs/evidence/m22/step-0729-run2-parallel-leg.log`（`test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 334 filtered out; finished in 2966.94s`，sha256 `eb17ae1f45811385ec9efb8b4b0e4dc37fafa5034dee4796e4beb6ab47f90fcb`）。
 
 ```bash
 py -3 tools/census-m22-match-sites.py --update   # LEDGER_WRITTEN sites=546 pending=0 measured=136 adopted_legacy=0
@@ -150,7 +150,7 @@ py -3 tools/census-m22-match-sites.py --check    # LEDGER_CURRENT sites=546 grou
 
 ### 6.1 并行 leg（账本测试配置，`SICO_M22_MATCH_PARALLEL=4`）
 
-- **第一次（修正前账本）**：**exit 101，2961.08s**，在 `selfhost_compiler.rs:12332` 失败——`codegen.sico:cg_b_uleb` verdict 移动（账本 `guest-refused:ERR:E-SH-IR-EXPRESSION` ≠ 实测 `ir-equal+component-refused-guest:unsupported codegen source shape`）。逐组比对全量报告（`%TEMP%\sico-m22-match-coverage\actual.json`）得 **6 组 verdict 移动**（§5.1.1），全部落在 **r1 的 75 组集之外**——**这次失败就是发现受影响集不足的那次**：r1 重冻结集按 digest 判据不足，确定性 harness 抓到了 r1 方法论漏掉的真问题（非测量假象）。
+- **第一次（修正前账本）**：**exit 101，2961.08s**，在 `selfhost_compiler.rs:12340` 失败——`codegen.sico:cg_b_uleb` verdict 移动（账本 `guest-refused:ERR:E-SH-IR-EXPRESSION` ≠ 实测 `ir-equal+component-refused-guest:unsupported codegen source shape`）。逐组比对全量报告（`%TEMP%\sico-m22-match-coverage\actual.json`）得 **6 组 verdict 移动**（§5.1.1），全部落在 **r1 的 75 组集之外**——**这次失败就是发现受影响集不足的那次**：r1 重冻结集按 digest 判据不足，确定性 harness 抓到了 r1 方法论漏掉的真问题（非测量假象）。
 - **第二次（全量 136 组重冻结后）**：**exit 0，136 组全绿，2966.94s**（`test result: ok. 1 passed; 0 failed`，`334 filtered out`）。
 
 ### 6.2 串行 leg（12 组边界子集，无 `SICO_M22_MATCH_PARALLEL`）
