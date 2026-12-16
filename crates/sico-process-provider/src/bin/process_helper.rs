@@ -77,6 +77,14 @@ fn main() {
         "--grandchild" => spawn_grandchild(parse_u64(&arg(&args, 1))),
         "--stdout" => emit(parse_u64(&arg(&args, 1)), false),
         "--stderr" => emit(parse_u64(&arg(&args, 1)), true),
+        "--stdout-then-stdin" => {
+            // Writes `N` bytes to stdout FIRST, then echoes stdin to EOF: a
+            // child that writes stdout before reading stdin is the P1-1A
+            // deadlock repro (a >4 KiB stdin fills the ~4 KiB pipe).
+            emit(parse_u64(&arg(&args, 1)), false);
+            echo_stdin();
+        }
+        "--grandchild-detach" => spawn_detached_grandchild(parse_u64(&arg(&args, 1))),
         "--echo-stdin" => echo_stdin(),
         "--env" => {
             let key = arg(&args, 1);
@@ -110,4 +118,25 @@ fn spawn_grandchild(grandchild_ms: u64) {
         std::process::exit(3);
     };
     let _ = child.wait();
+}
+
+/// Spawns a grandchild (`<self> --sleep-ms <ms>`) with a plain `Command` so it
+/// stays in this process's job / process group, then exits **without** waiting.
+/// The grandchild inherits this process's stdout handle, so a captured `run`
+/// sees the parent exit while the grandchild still holds the write end — the
+/// P1-1B capture-finish deadlock repro. Its own `terminate_tree` must close the
+/// pipe.
+fn spawn_detached_grandchild(grandchild_ms: u64) {
+    let Ok(exe) = std::env::current_exe() else {
+        std::process::exit(3);
+    };
+    if std::process::Command::new(exe)
+        .arg("--sleep-ms")
+        .arg(grandchild_ms.to_string())
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .is_err()
+    {
+        std::process::exit(3);
+    }
 }

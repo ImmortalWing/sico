@@ -2404,7 +2404,10 @@ impl PreparedProgram {
                 ui: self.runner.ui.state(),
                 picker: self.runner.picker.state(),
                 env: EnvClockState::new(),
-                process: crate::process_host::ProcessRunState::with_config(&self.runner.process),
+                process: crate::process_host::ProcessRunState::with_run_budget(
+                    &self.runner.process,
+                    limits.timeout.as_millis().min(u64::MAX as u128) as u64,
+                ),
                 package_instances: Vec::new(),
                 package_instances_capacity: self.packages.len(),
             },
@@ -2693,7 +2696,10 @@ impl PreparedProgram {
                 ui: self.runner.ui.state(),
                 picker: self.runner.picker.state(),
                 env: EnvClockState::new(),
-                process: crate::process_host::ProcessRunState::with_config(&self.runner.process),
+                process: crate::process_host::ProcessRunState::with_run_budget(
+                    &self.runner.process,
+                    limits.timeout.as_millis().min(u64::MAX as u128) as u64,
+                ),
                 package_instances: Vec::new(),
                 package_instances_capacity: self.packages.len(),
             },

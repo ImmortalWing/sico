@@ -109,6 +109,11 @@ pub(crate) struct ProcessRunState {
     pub(crate) registry: Vec<u32>,
     pub(crate) max_child_procs: usize,
     pub(crate) default_timeout_ms: u64,
+    /// The run's wall-clock budget in run-local monotonic milliseconds
+    /// (RFC-0061 §Grant surface): a blocking host call must never outlive the
+    /// run clock, so every child deadline is `min(child, remaining)`. `None`
+    /// when no run budget was supplied (the typed corpus).
+    pub(crate) run_budget_ms: Option<u64>,
 }
 
 impl ProcessRunState {
@@ -122,6 +127,17 @@ impl ProcessRunState {
             registry: Vec::new(),
             max_child_procs: config.max_child_procs,
             default_timeout_ms: config.default_timeout_ms,
+            run_budget_ms: None,
+        }
+    }
+
+    /// Like [`Self::with_config`], plus the run's wall-clock budget in
+    /// run-local monotonic milliseconds (`RunnerLimits::timeout`).
+    #[must_use]
+    pub(crate) fn with_run_budget(config: &ProcessHostConfig, run_budget_ms: u64) -> Self {
+        Self {
+            run_budget_ms: Some(run_budget_ms),
+            ..Self::with_config(config)
         }
     }
 
@@ -166,6 +182,8 @@ fn validate(
     cwd: &str,
     env: &[String],
     timeout_ms: u64,
+    run_budget_ms: Option<u64>,
+    now_ms: u64,
 ) -> Result<Prepared, ProcessError> {
     // Identity is a grant lookup, not a path: an ungranted alias or a
     // path-shaped alias is `denied` (RFC-0061 §Executable identity item 1).
@@ -176,11 +194,23 @@ fn validate(
         return Err(ProcessError::NotFound);
     }
     // Digest pin: re-hash the on-disk file immediately before spawn. A
-    // mismatch is `pin-mismatch`, never `io` and never a silent spawn.
+    // mismatch is `pin-mismatch`, never `io` and never a silent spawn. The
+    // file is hashed as a stream over a fixed buffer (ADR-0021 D8): it is
+    // never read into memory whole, since every `run`/`spawn` re-hashes it.
     if let Some(pin) = &entry.sha256 {
-        let bytes = std::fs::read(&entry.path).map_err(|_| ProcessError::NotFound)?;
+        let mut handle = match std::fs::File::open(&entry.path) {
+            Ok(file) => file,
+            Err(_) => return Err(ProcessError::NotFound),
+        };
         let mut hasher = Sha256::new();
-        hasher.update(&bytes);
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            match handle.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => hasher.update(&buffer[..count]),
+                Err(_) => return Err(ProcessError::NotFound),
+            }
+        }
         if !hex_digest(&hasher.finalize()).eq_ignore_ascii_case(pin) {
             return Err(ProcessError::PinMismatch);
         }
@@ -211,10 +241,26 @@ fn validate(
     let cwd_path = resolve_process_cwd(&fs.write_roots, cwd)?;
     // Explicit env allowlist (names only; values Host-resolved).
     let env_resolved = resolve_process_env(env_grants, env)?;
-    let timeout = if timeout_ms == 0 {
-        Duration::from_millis(default_timeout_ms)
-    } else {
-        Duration::from_millis(timeout_ms)
+    // RFC-0061 §Grant surface: a blocking host call must never outlive the
+    // run clock, so the child deadline is `min(child, remaining run budget)`.
+    // A run clock already exhausted at the pre-check is a typed
+    // `resource-limit`, never a silent spawn.
+    let timeout = {
+        let child = Duration::from_millis(if timeout_ms == 0 {
+            default_timeout_ms
+        } else {
+            timeout_ms
+        });
+        match run_budget_ms {
+            Some(budget) => {
+                let remaining = budget.saturating_sub(now_ms);
+                if remaining == 0 {
+                    return Err(ProcessError::ResourceLimit);
+                }
+                child.min(Duration::from_millis(remaining))
+            }
+            None => child,
+        }
     };
     Ok(Prepared {
         entry: entry.clone(),
@@ -470,12 +516,34 @@ fn wait_child(
     }
 }
 
-fn read_captured(channel: &ChildChannel) -> (Vec<u8>, bool) {
+/// Finalises one captured channel. The drain thread reaches EOF only when
+/// every inherited write handle closes, so the caller tears the subtree down
+/// first; even then this never blocks past the run cancellation token — a run
+/// cancelled while its capture is being finalised reports `cancelled` (a typed
+/// refusal) rather than hanging the worker thread (ADR-0021 D8: bounded before
+/// allocation, never an unbounded wait).
+fn read_captured(
+    channel: &ChildChannel,
+    cancel: &crate::CancelToken,
+) -> (Vec<u8>, bool, bool) {
     match channel {
         ChildChannel::Captured { rx, overflow } => {
-            (rx.recv().unwrap_or_default(), overflow.load(Ordering::Relaxed))
+            let is_overflow = || overflow.load(Ordering::Relaxed);
+            loop {
+                match rx.recv_timeout(Duration::from_millis(2)) {
+                    Ok(bytes) => return (bytes, is_overflow(), false),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        return (Vec::new(), is_overflow(), false);
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if cancel.is_cancelled() {
+                            return (Vec::new(), is_overflow(), true);
+                        }
+                    }
+                }
+            }
         }
-        _ => (Vec::new(), false),
+        _ => (Vec::new(), false, false),
     }
 }
 
@@ -702,6 +770,8 @@ fn run_capture(
         &options.cwd,
         &options.env,
         options.timeout_ms,
+        store.data().process.run_budget_ms,
+        store.data().env.now_monotonic_ms(),
     ) {
         Ok(prepared) => prepared,
         Err(error) => return Ok((Err(error.into()),)),
@@ -719,22 +789,39 @@ fn run_capture(
             Err(error) => return Ok((Err(error.into()),)),
         };
     let cancel = store.data().cancel.clone();
+    // Start the stdout/stderr drain threads BEFORE writing stdin (ADR-0021
+    // D8): a child that writes stdout before reading stdin fills the pipe
+    // buffer (~4 KiB on Windows) and would otherwise deadlock against a
+    // blocking stdin write, with no timeout/cancel in effect yet.
+    let stdout_channel = drain_captured(stdout);
+    let stderr_channel = drain_captured(stderr);
     // Write stdin, then close it (EOF).
     if !options.stdin.is_empty() {
         if let Some(mut stdin) = spawned.child.stdin.take() {
             let _ = stdin.write_all(&options.stdin);
         }
     }
-    let stdout_channel = drain_captured(stdout);
-    let stderr_channel = drain_captured(stderr);
     let outcome = wait_child(&mut spawned, &cancel, prepared.timeout);
-    let (stdout_bytes, stdout_overflow) = read_captured(&stdout_channel);
-    let (stderr_bytes, stderr_overflow) = read_captured(&stderr_channel);
+    // Guarantee pipe EOF before the captured readers finalise: a descendant
+    // that inherited the write ends keeps them open past the child's reap, so
+    // the drain threads reach EOF only when every handle closes. The captured
+    // run owns its whole subtree, so it is torn down now (idempotent on an
+    // already-exited child; the nested job carries every descendant).
+    spawned.terminate_tree();
+    let (stdout_bytes, stdout_overflow, capture_cancelled) =
+        read_captured(&stdout_channel, &cancel);
+    let (stderr_bytes, stderr_overflow, _) = read_captured(&stderr_channel, &cancel);
     let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(start_ms);
     match outcome {
         WaitOutcome::Cancelled => Ok((Err(ProcessErrorWit::Cancelled),)),
         WaitOutcome::Io => Ok((Err(ProcessErrorWit::Io),)),
         WaitOutcome::Exited { status, timed_out } => {
+            if capture_cancelled {
+                // The run was cancelled while the capture was being finalised
+                // (a descendant that escaped the job held the pipe open): a
+                // typed cancellation, never a hang.
+                return Ok((Err(ProcessErrorWit::Cancelled),));
+            }
             if stdout_overflow || stderr_overflow {
                 // The exit record is not returned and nothing is truncated.
                 return Ok((Err(ProcessErrorWit::ResourceLimit),));
@@ -776,6 +863,8 @@ fn spawn_stream(
         &options.cwd,
         &options.env,
         options.timeout_ms,
+        store.data().process.run_budget_ms,
+        store.data().env.now_monotonic_ms(),
     ) {
         Ok(prepared) => prepared,
         Err(error) => return Ok((Err(error.into()),)),
@@ -823,7 +912,18 @@ fn spawn_stream(
     store.data_mut().process.registry.push(rep.rep());
     // Streaming stdin: pump the input stream source into the child (bounded).
     if let Some(input) = stdin {
-        pump_stdin(store, &rep, input);
+        if let Err(error) = pump_stdin(store, &rep, input) {
+            // A refusal must never leave a live child behind (ADR-0021 D5):
+            // tear the subtree down, drop the handle, and refuse typed.
+            store.data_mut().process.registry.retain(|r| *r != rep.rep());
+            if let Ok(child) = store.data_mut().table.get_mut(&rep) {
+                child.terminate_tree();
+            }
+            let _ = store.data_mut().table.delete(Resource::<HostChild>::new_own(
+                rep.rep(),
+            ));
+            return Ok((Err(error.into()),));
+        }
     }
     Ok((Ok(rep),))
 }
@@ -898,11 +998,17 @@ fn route_channel(mut pipe: impl Read + Send + 'static, dest: Option<StreamDest>)
 }
 
 /// Pumps the input-stream source into the child's stdin (bounded handoff).
+///
+/// # Errors
+///
+/// An input source over `MAX_CHILD_CAPTURE_BYTES` is a typed
+/// `resource-limit` — never a silent truncation, consistent with argv and
+/// capture (ADR-0021 D8).
 fn pump_stdin(
     store: &mut wasmtime::StoreContextMut<'_, RunState>,
     rep: &Resource<HostChild>,
     input: Resource<HostInputStream>,
-) {
+) -> Result<(), ProcessError> {
     let bytes = {
         let source = store.data().table.get(&input).ok().and_then(|stream| {
             stream.file.as_ref().and_then(|file| file.try_clone().ok())
@@ -916,7 +1022,7 @@ fn pump_stdin(
                         Ok(0) => break,
                         Ok(count) => {
                             if buffer.len() + count > MAX_CHILD_CAPTURE_BYTES {
-                                break;
+                                return Err(ProcessError::ResourceLimit);
                             }
                             buffer.extend_from_slice(&chunk[..count]);
                         }
@@ -936,6 +1042,7 @@ fn pump_stdin(
     }) {
         let _ = stdin.write_all(&bytes);
     }
+    Ok(())
 }
 
 /// Writes each streamed chunk to its spawn-time destination. Called after the
@@ -1048,10 +1155,12 @@ fn child_wait(
             }
         }
     };
-    if let Ok(record) = &result {
-        if let Ok(child) = store.data_mut().table.get_mut(rep) {
-            child.outcome = Some(Ok(record.clone()));
-        }
+    // Cache the whole outcome (record OR refusal) so a second `wait` returns
+    // the SAME record or the SAME typed refusal (idempotent, RFC-0061 §
+    // `child.wait`): the spawn was consumed by the first reap, so a second
+    // `wait` must not degrade a typed refusal into a bare `cancelled`.
+    if let Ok(child) = store.data_mut().table.get_mut(rep) {
+        child.outcome = Some(result.clone());
     }
     // The child is reaped: it is no longer a live registry entry.
     store
@@ -1223,6 +1332,17 @@ mod tests {
     }
 
     fn test_store(config: &ProcessHostConfig) -> wasmtime::Store<RunState> {
+        test_store_with(config, None)
+    }
+
+    fn test_store_with(
+        config: &ProcessHostConfig,
+        run_budget_ms: Option<u64>,
+    ) -> wasmtime::Store<RunState> {
+        let process = match run_budget_ms {
+            Some(budget) => ProcessRunState::with_run_budget(config, budget),
+            None => ProcessRunState::with_config(config),
+        };
         wasmtime::Store::new(
             &wasmtime::Engine::default(),
             RunState {
@@ -1237,7 +1357,7 @@ mod tests {
                 ui: crate::ui::UiHost::default().state(),
                 picker: crate::picker::PickerHost::default().state(),
                 env: crate::EnvClockState::new(),
-                process: ProcessRunState::with_config(config),
+                process,
                 scheduler: crate::SchedulerCore::new(crate::RunIdentity {
                     run_id: "process-lib-corpus".to_owned(),
                     generation_id: 1,
@@ -1322,6 +1442,48 @@ mod tests {
             store.data().process.registry.len(),
             0,
             "wait reaps the child from the registry"
+        );
+    }
+
+    /// RFC-0061 §Grant surface: a blocking host call must never outlive the run
+    /// clock. A run whose wall budget is already exhausted at the pre-check is
+    /// a typed `resource-limit` — never a silent spawn that would then run for
+    /// the full child timeout.
+    #[test]
+    fn run_clock_exhausted_is_resource_limit() {
+        let config = test_config("ping", &ping_exe(), 8);
+        let fs = test_fs();
+        let env = EnvGrants::default();
+        // A 1 ms run budget: by the time the spawn pre-check runs, the run
+        // clock is exhausted.
+        let mut store = test_store_with(&config, Some(1));
+        std::thread::sleep(Duration::from_millis(20));
+        let options = CaptureOptionsWit {
+            alias: "ping".to_owned(),
+            argv: ["-n", "1", "127.0.0.1"]
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+            cwd: String::new(),
+            env: Vec::new(),
+            timeout_ms: 0,
+            stdin: Vec::new(),
+        };
+        let outcome = run_capture(&mut store.as_context_mut(), &config, &fs, &env, options);
+        assert!(matches!(
+            outcome,
+            Ok((Err(ProcessErrorWit::ResourceLimit),))
+        ));
+        // No process was created by the refused pre-check.
+        assert!(
+            store
+                .data()
+                .process
+                .scope
+                .as_ref()
+                .and_then(|scope| scope.assigned_process_count().ok())
+                .unwrap_or(0)
+                == 0
         );
     }
 }

@@ -470,6 +470,74 @@ fn capture_overflow_is_resource_limit_and_never_truncates() {
     assert_eq!(result, Err(ProcessError::ResourceLimit));
 }
 
+/// P1-1A: a child that writes stdout BEFORE reading stdin. With the old
+/// ordering (stdin written before the drain threads start) the child fills the
+/// ~4 KiB pipe on stdout and blocks, the host fills its stdin write and
+/// blocks, and neither `timeout` nor `cancel` is in effect yet — a permanent
+/// hang. The drain threads must start first, so the child's stdout drains while
+/// the host writes 8 KiB of stdin.
+#[test]
+fn stdin_write_does_not_deadlock_a_child_that_writes_stdout_first() {
+    let config = config_with(grants_with("helper", &helper_bin()));
+    let fs = FsGrants {
+        write_roots: vec![write_root()],
+        ..FsGrants::default()
+    };
+    let env = EnvGrants::default();
+    let stdin = vec![b'z'; 8192];
+    let status = run(
+        &config,
+        &fs,
+        &env,
+        "helper",
+        &["--stdout-then-stdin", "8192"],
+        "",
+        &[],
+        0,
+        &stdin,
+    )
+    .expect("no deadlock: stdout drains while the host writes stdin");
+    assert_eq!(status.code, 0);
+    assert_eq!(status.run_live_processes, 0);
+    assert_eq!(
+        status.stdout.len(),
+        8192 + 8192,
+        "the 8192 emitted bytes, then the 8192 echoed back"
+    );
+    assert!(status.stdout[..8192].iter().all(|byte| *byte == b'x'));
+    assert!(status.stdout[8192..].iter().all(|byte| *byte == b'z'));
+}
+
+/// P1-1B: the parent exits while a grandchild still holds the inherited stdout
+/// write end. The drain thread reaches EOF only when every handle closes, so
+/// without a bounded capture finish the run hangs after the reap; the subtree
+/// must be torn down (and the run must still return a typed record) instead.
+#[test]
+fn grandchild_holding_stdout_is_torn_down_not_hung() {
+    let config = config_with(grants_with("helper", &helper_bin()));
+    let fs = FsGrants {
+        write_roots: vec![write_root()],
+        ..FsGrants::default()
+    };
+    let env = EnvGrants::default();
+    let status = run(
+        &config,
+        &fs,
+        &env,
+        "helper",
+        &["--grandchild-detach", "30000"],
+        "",
+        &[],
+        0,
+        &[],
+    )
+    .expect("a typed record, never a hang on the inherited write end");
+    assert_eq!(status.code, 0);
+    assert!(!status.timed_out);
+    assert!(status.stdout.is_empty(), "the grandchild writes nothing");
+    assert_eq!(status.run_live_processes, 0, "the detached grandchild is reaped");
+}
+
 #[test]
 fn env_leak_is_absent_from_child_environment() {
     // A granted key reaches the child; an ungranted key is refused. The child
@@ -500,6 +568,18 @@ fn env_leak_is_absent_from_child_environment() {
     // the host environment is the source of truth and the toolchain var is
     // typically set here) — the point is it ran and exited 0.
     assert_eq!(status.code, 0);
+    // An ungranted key is genuinely ABSENT from the child environment: the
+    // allowlist never leaks `PATH` (`env_clear` + explicit allowlist). The
+    // helper prints "ABSENT" when a key is missing, so this proves the child
+    // does not inherit the host environment.
+    let probe = run(&config, &fs, &env, "helper", &["--env", "PATH"], "", &[], 0, &[])
+        .expect("the PATH probe runs");
+    assert_eq!(probe.code, 0);
+    assert_eq!(
+        String::from_utf8(probe.stdout).expect("probe output is UTF-8"),
+        "ABSENT\n",
+        "an ungranted key is not in the child environment"
+    );
 }
 
 // ---------------------------------------------------------------------------

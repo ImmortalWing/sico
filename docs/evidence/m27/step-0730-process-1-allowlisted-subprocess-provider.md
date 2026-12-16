@@ -86,7 +86,27 @@ RFC-0061 目标「**no command-string path, ever**」（ADR-0021 D1/D3）：不�
 
 provider 语料（5 条，`provider_corpus.rs`）：`create_teardown_is_idempotent_and_safe`、`child_is_contained_and_teardown_kills_it_with_zero_orphans`、`grandchild_is_killed_with_parent_zero_orphans`、`dropping_the_run_scope_terminates_the_whole_tree`、`literal_argv_reaches_the_child_byte_exact`。
 
-lib 单测（2 条，`process_host.rs::tests`）：`max_child_procs_cap_refuses_at_n_plus_one`（`DEFAULT_MAX_CHILD_PROCS + 1` → `ResourceLimit`）、`spawn_registers_and_wait_reaps`（spawn 注册、wait 收割、注册表归零）。
+lib 单测（3 条，`process_host.rs::tests`）：`max_child_procs_cap_refuses_at_n_plus_one`（`DEFAULT_MAX_CHILD_PROCS + 1` → `ResourceLimit`）、`spawn_registers_and_wait_reaps`（spawn 注册、wait 收割、注册表归零）、`run_clock_exhausted_is_resource_limit`（run 时钟在预检处已耗尽 → `ResourceLimit`，见 §11 P2-1）。
+
+**关于「span」**（评审 P2-7 澄清）：RFC-0061 的 stable code/span 要求中，`process-error` 的八种判别符在本层是**运行时类型化**值（`process_host.rs` 的 `ProcessErrorWit`，即 WIT `enum process-error`），逐次调用只能给出 typed code；**源码 span 属编译期诊断**，本 host 层没有源码位置可指向。可展示的 span 将在 `sico-package` 能力臂（`sico:script/process@1.2.0 -> process.spawn`）落地、由 `sico check`/`sico build` 在编译期给出 import 位置时才有意义。本 STEP 冻结的是 **typed code 的稳定性**（`refusal_diagnostics_carry_no_host_text` 语料逐码断言），span 不属本层。
+
+## 11. r1 复审修复（fix-then-merge）
+
+评审（`.tower/comms/reviews/review-feat-m27-h2b-process-1-allowlisted-subprocess-m28-process-review-r1-r1.md`，`p1-1items / fix-then-merge`，reviewed commit `7eade90`）的阻断项与 P2 逐条处理如下。
+
+| 项 | 问题 | 修复 | 证明 |
+|---|---|---|---|
+| **P1-1A**（阻塞） | `run_capture` 在启动 drain 线程**之前** `write_all(stdin)`：子进程先写 stdout 再读 stdin 时互锁，且此时 timeout/cancel 均未生效 | 先 `drain_captured(stdout)`/`drain_captured(stderr)`，**之后**再写 stdin | 新语料 `stdin_write_does_not_deadlock_a_child_that_writes_stdout_first`（helper `--stdout-then-stdin 8192` + 8 KiB stdin，断言 8192 输出 + 8192 回显） |
+| **P1-1B**（阻塞） | `read_captured` 用 `rx.recv()` 等 EOF；父进程把 stdout 句柄继承给孙进程时 reap 后永不等，timeout/cancel 不覆盖 | reap 后 `spawned.terminate_tree()` 关闭整棵子树管道；`read_captured` 改为 `recv_timeout(2ms)` + 取消感知，取消中收尾 → typed `cancelled` | 新语料 `grandchild_holding_stdout_is_torn_down_not_hung`（helper `--grandchild-detach 30000`，断言 typed 记录 + `run_live_processes == 0`） |
+| **P2-1** | RFC 的 run 时钟预检不存在，文档过度声称 | `ProcessRunState::with_run_budget`（run 墙钟预算，`RunnerLimits::timeout`）；`validate` 取 `min(child, remaining)`，`remaining == 0` → typed `resource-limit`；该 deadline 同时是 `wait_child` 的上界 | 新 lib 单测 `run_clock_exhausted_is_resource_limit`；`grants.rs` 的 `ResourceLimit` 文档「RUN clock exhausted at the pre-check」**现已与实现一致** |
+| **P2-4** | sha256 摘要 pin 用 `std::fs::read` 全量读入可执行文件，无上界，每次 spawn 触发 | 改为 64 KiB 固定 buffer 流式 hash（`File` + `update`），内存上界固定 | 现有 `digest_pin_mismatch_is_pin_mismatch` 仍绿（pin 语义不变） |
+| **P2-5** | provider 在 `command.spawn()?` 之后才建 per-child job；`Job::create` 失败时 suspended 子进程被 drop，既不 resume 也不 terminate → 永久孤儿 | `Job::create` 失败路径先 `child.kill()` 再返回错误 | `provider_corpus` 5 条仍绿；失败路径在 Windows floor 上无法真实复现（需 job 创建失败），此为代码层面闭合 |
+| **P2-9** | `pump_stdin` 超过 1 MiB 静默 `break`，与「never a silent truncation」不一致 | `pump_stdin` 返回 `Result<_, ProcessError>`，越界 → typed `resource-limit`；`spawn_stream` 拒绝时拆树、移除句柄与注册表项，不留活子进程 | `--max-child-procs`/capture 同类纪律一致；流式 stdin 路径经 `route_channel` 先启动 drain |
+| **P2-6** | env-leak 语料只断言退出 0，未证明「未授权 key 不在子进程环境里」 | 语料追加：`--env PATH`（未授权 key）断言 helper 输出 `ABSENT\n` | `env_leak_is_absent_from_child_environment`（扩展后仍绿） |
+| **P2-8** | `child_wait` 文档称幂等但只缓存 `Ok`；首次 `Err` 后第二次恒为 `cancelled` | 缓存整个 `result`（记录或拒绝），二次 `wait` 返回**同一**记录或**同一** typed refusal | `HostChild::outcome` 文档与实现一致 |
+| **P2-2** | Unix run 级 registry 从未被扫描（`RunScope::teardown()` 在 Unix 是 no-op） | 代码层面新增 `impl Drop for Spawned { terminate_tree() }`：任何被 drop 而未 reap 的 child（guest drop 句柄、Store drop 时资源表析构、spawn 失败路径）一律拆树。Unix 上 `kill(-child-pgid)` 因此成为 run 级 backstop | 本机 MSVC 无法运行 Unix 分支（见 §9）；Windows 上该 Drop 幂等且与 resource-drop hook 叠加 |
+| **P2-3** | M10 `process-*` descope 缺一条 finding | 已 `tower.finding` 登记（descope 原因 + 后续路径），见 §7 | 本文件 §7 |
+| **P2-7** | 证据对 mission 的 span 要求沉默 | 已在 §6 明确：span 属编译期诊断，本层只有 typed code，随 `sico-package` 能力臂落地 | 本文件 §6 |
 
 ## 7. M10 可观测事件：本轮零事件（安全），专项事件列为后续
 
@@ -95,7 +115,7 @@ lib 单测（2 条，`process_host.rs::tests`）：`max_child_procs_cap_refuses_
 - process host 侧**没有任何字节跨越可观测边界** —— 不存在可泄漏秘密的路径（`no secret can leak through a path that doesn't exist`）；
 - 任何 process 输出若进入可观测流，只经「返回组件 → 作为 guest 通道输出被发射」这一既有路径，而该路径**已**强制过 `EventRedactor`（`execution_events` 的 `emit_channel` → `queue.push_output(captured, redactor)`）。
 
-**后续（已记录，未在本轮实现）**：一个每 run 的 `process-*` 事件（别名、argv slot 数、退出码、`wall_ms`、stdout/stderr 字节数）需把 `EventQueue` + 一个 `EventRedactor` 实例穿进 `RunState`（`RunState` 当前无队列字段；`EventRedactor` 是 object-safe，可行但涉及公开 `execution_events` 签名与 `EXECUTION_EVENT_SCHEMA` 允许 kind 的契约变更）。本轮按「零事件即安全」收口，不宣称已发射。
+**后续（已记录，未在本轮实现）**：一个每 run 的 `process-*` 事件（别名、argv slot 数、退出码、`wall_ms`、stdout/stderr 字节数）需把 `EventQueue` + 一个 `EventRedactor` 实例穿进 `RunState`（`RunState` 当前无队列字段；`EventRedactor` 是 object-safe，可行但涉及公开 `execution_events` 签名与 `EXECUTION_EVENT_SCHEMA` 允许 kind 的契约变更）。本轮按「零事件即安全」收口，不宣称已发射。**该 descope 已按评审 P2-3 另行登记 `tower.finding`**（id 见 §11 行 P2-3；内容写明 descope 原因与后续路径）。
 
 ## 8. 验证：精确命令与退出码
 
@@ -106,18 +126,20 @@ lib 单测（2 条，`process_host.rs::tests`）：`max_child_procs_cap_refuses_
 | `cargo test -p sico-process-provider --test provider_corpus`（根 workspace） | **5 passed; 0 failed**（含零孤儿×2、字面 argv byte-exact、teardown 幂等） |
 | `cargo build -p sico-process-provider --bins`（根 workspace） | `Finished dev in 1.56s`（`argv_probe`、`process_helper` 夹具 bin） |
 | `cargo check --all-targets -p sico-process-provider`（根 workspace） | **EXIT=0，零错误、零警告** |
-| `cargo test --test process_corpus`（`runner/sico-runner`） | **20 passed; 0 failed**（`finished in 1.96s`） |
-| `cargo test --lib process_host`（`runner/sico-runner`） | **2 passed; 0 failed**（`finished in 0.29s`） |
+| `cargo test --test process_corpus`（`runner/sico-runner`） | **22 passed; 0 failed**（`finished in 1.94s`；含 r1 新增两条 P1-1 语料） |
+| `cargo test --lib process_host`（`runner/sico-runner`） | **3 passed; 0 failed**（`finished in 0.26s`；含 r1 新增 run 时钟预检） |
 | `cargo check --all-targets`（`runner/sico-runner`） | **EXIT=0，零错误、零警告** |
 | `git diff --check dev...HEAD` | **exit 0**（无空白错误；未提交工作区亦 exit 0，仅 CRLF→LF 信息警告） |
 
 ## 9. 残余与未验证（诚实声明）
 
-1. **Unix 路径未从本机验证**：`cfg(unix)` 的 `kill(-child-pgid)`/进程组拆除**只编译未运行**（本机为 MSVC Windows）。RFC-0061 已声明 Unix 侧一个 `setsid`/`setpgid` 脱离子进程组的后代可逃逸；Windows 嵌套 job 无此逃逸。Unix 行为需在 Linux/CI 主机复证（外部依赖，非本轮可完成）。
-2. **`sico-package` 能力臂未实现**：`crates/sico-package/src/lib.rs::capabilities_for_imports` **尚无** `sico:script/process@1.2.0 -> process.spawn` 映射，故包级 import 目前被拒为 `UnknownCapability`（default-deny，RFC-0017）。runner 级证据用直接编码的 Program Component（与 `http@0.2.0`、`env@1.2.0` runner 夹具同技）。此臂属独立后续（建议 `tower.finding`）。
-3. **全 workspace 套件与 `selfhost_compiler` 未跑**：仅跑 provider crate + runner workspace 的相关目标；全 workspace 与自举轨不在本轮范围，会耗时数十分钟且与本特性无关。
-4. **M10 `process-*` 事件未发射**：见 §7（零事件即安全；专项事件为后续）。
-5. **`tests/ui_idle_wait.rs` 未触碰**：本轮无此文件（该文件不在 wt-28，属其他工作树既有未提交内容）。
+1. **Unix 路径未从本机运行验证**：`cfg(unix)` 的 `kill(-child-pgid)`/进程组拆除与新增的 `Drop for Spawned` backstop**只编译未运行**（本机为 MSVC Windows）。RFC-0061 已声明 Unix 侧一个 `setsid`/`setpgid` 脱离子进程组的后代可逃逸；Windows 嵌套 job 无此逃逸。Unix 行为需在 Linux/CI 主机复证（外部依赖，非本轮可完成）。
+2. **Unix run 级 registry 扫描点未在本机执行**（评审 P2-2 的残余）：代码层面已闭合 —— `Spawned::drop` 对任何被 drop 而未 reap 的 child 调 `terminate_tree()`，`link_process` 的 resource-drop hook 亦已 `terminate_tree()`；两者叠加使「句柄活着直到 Store drop」这一 Unix 窗口由资源表析构时的 `Spawned::drop` 兜住。该路径在 Unix 上的**运行时行为**未在本机复证（无 Unix 主机），Windows 上 Drop 幂等且与 run-job 关闭叠加。
+3. **`sico-package` 能力臂未实现**：`crates/sico-package/src/lib.rs::capabilities_for_imports` **尚无** `sico:script/process@1.2.0 -> process.spawn` 映射，故包级 import 目前被拒为 `UnknownCapability`（default-deny，RFC-0017）。runner 级证据用直接编码的 Program Component（与 `http@0.2.0`、`env@1.2.0` runner 夹具同技）。已按出域记 `tower.finding`（sico-package 能力臂），该臂落地时一并补编译期 span（§6）。
+4. **全 workspace 套件与 `selfhost_compiler` 未跑**：仅跑 provider crate + runner workspace 的相关目标；全 workspace 与自举轨不在本轮范围，会耗时数十分钟且与本特性无关。
+5. **M10 `process-*` 事件未发射**：见 §7（零事件即安全；专项事件为后续，已按 P2-3 登记 `tower.finding`）。
+6. **观察项（评审非阻塞，如实记录，本轮未做）**：(a) captured `run` 的子进程不进 registry，`--max-child-procs` 不把 captured 子进程计入 —— 与「max concurrently live children」措辞不完全一致（store 单线程故并发受限）；(b) `ExecGrants::grant` 的 reparse-point 检查在 `canonicalize` 之后基本是死代码（symlink 已被解析）；(c) WIT ABI 只由 `run_captured_for_corpus` 在 ABI 之下驱动，无任何 linked component 走 `func_wrap` 的真实 Lift/Lower —— 与 `sico-package` 能力臂同批补。
+7. **`tests/ui_idle_wait.rs` 未触碰**：本轮无此文件（该文件不在 wt-28，属其他工作树既有未提交内容）。
 
 ## 10. 文件清单（本轮提交）
 
