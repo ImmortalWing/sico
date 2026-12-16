@@ -623,21 +623,109 @@ fn script_v1_package_derives_the_script_1_2_capabilities_from_the_component_impo
     assert_eq!(authorized_extra.granted_capabilities, granted);
 }
 
-/// STEP-0731 boundary: `network.connect` is mapped by an arm and admitted as a
-/// host grant, but the v1 manifest chain still admits only args/stdio/ui plus
-/// the three new names. A v1 package importing `sico:script/http@0.2.0` is
-/// therefore refused fail-closed at `verify`, never silently widened — a
-/// typed refusal naming the exact capability.
+/// STEP-0731 boundary, now enforced at build time (STEP-0733):
+/// `network.connect` is mapped by an arm and admitted as a host grant, but the
+/// v1 manifest chain still admits only args/stdio/ui plus the three new names.
+/// A v1 package importing `sico:script/http@0.2.0` is therefore refused
+/// fail-closed by `build_script_v1` itself — never silently widened — a typed
+/// refusal naming the exact capability.
 #[test]
 fn script_v1_chain_still_refuses_a_network_capability() {
     let mut input = script_input();
     input.component =
         importing_components(&["wasi:cli/environment@0.2.12", "sico:script/http@0.2.0"]);
-    let package = build_script_v1(input).unwrap();
     assert_eq!(
-        verify(&package).unwrap_err(),
+        build_script_v1(input).unwrap_err(),
         PackageError::UnknownCapability("network.connect".to_owned())
     );
+}
+
+/// STEP-0733 discriminating test: `build_script_v1` validates the manifest it
+/// stamps, so build refuses exactly what `verify` refuses.
+///
+/// `wasi:clocks/*` ⇒ `clock.read` is the probe: the mapping arm exists, the
+/// host-grant gate admits the name, but the v1 manifest chain (args/stdio/ui
+/// plus `storage.dir` / `process.spawn` / `env.read`) does not. A v1 Component
+/// importing it must be refused at build, with exactly the typed error
+/// `verify` returns for the same manifest — the two gates agree on the error
+/// identity, not merely on "both fail".
+#[test]
+fn script_v1_build_refuses_exactly_what_verify_refuses() {
+    let import = "wasi:clocks/monotonic-clock@0.2.0";
+    let component = importing_component(import);
+    let mut input = script_input();
+    input.component = component.clone();
+
+    // Build refuses the package before it is ever encoded.
+    let build_error = build_script_v1(input).unwrap_err();
+    assert_eq!(
+        build_error,
+        PackageError::UnknownCapability("clock.read".to_owned())
+    );
+
+    // Verify refuses the very same manifest. The base manifest is taken from a
+    // package `build_script_v1` really emits (a no-import Component derives an
+    // empty in-chain capability set), so every field except the capability
+    // lists and the Component digest is the builder's own stamping — a future
+    // stamping change cannot leave these assertions comparing errors against a
+    // drifted replica.
+    let derived: Vec<String> = capabilities_for_imports(&[import.to_owned()])
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(derived, vec!["clock.read".to_owned()]);
+    let mut manifest = in_chain_manifest();
+    manifest.capabilities = derived.clone();
+    manifest.source_effects = derived;
+    manifest.component.sha256 = sico_package::sha256_hex(&component);
+    manifest.component.bytes = u64::try_from(component.len()).expect("usize fits u64");
+    let package = archive(&manifest, &component);
+    let verify_error = verify(&package).unwrap_err();
+    assert_eq!(verify_error, build_error);
+    assert_eq!(
+        verify_error,
+        PackageError::UnknownCapability("clock.read".to_owned())
+    );
+}
+
+/// The manifest `build_script_v1` stamps for a no-import Component (an empty,
+/// in-chain capability set), taken from a package the builder really emits.
+/// The caller substitutes the capability lists and the Component digest for
+/// the probe Component.
+fn in_chain_manifest() -> sico_package::Manifest {
+    let mut input = script_input();
+    input.component = component();
+    let package = build_script_v1(input).expect("a no-import v1 Component builds in-chain");
+    let verified = verify(&package).expect("the in-chain package verifies");
+    assert_eq!(verified.manifest.capabilities, Vec::<String>::new());
+    verified.manifest
+}
+
+/// Frames a canonical manifest and its Component into a minimal `.sapp`
+/// archive, with the layout `encode_archive` emits for a resource-less package.
+///
+/// `build_script_v1` now refuses such a manifest, so the package it would have
+/// emitted has to be framed here for the `verify` half of the
+/// discrimination. `verify` runs its canonical-JSON check before the manifest
+/// gate, so surviving to `UnknownCapability` also proves the framed bytes are
+/// a canonical manifest.
+fn archive(manifest: &sico_package::Manifest, component: &[u8]) -> Vec<u8> {
+    let manifest_bytes = serde_json::to_vec(manifest).expect("manifest serializes");
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"SAPP\r\n\x1a\n");
+    bytes.extend_from_slice(&sico_package::FORMAT_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&2_u32.to_le_bytes());
+    for (path, content) in [
+        ("manifest.json", manifest_bytes),
+        ("app.component.wasm", component.to_vec()),
+    ] {
+        let path = path.as_bytes();
+        bytes.extend_from_slice(&(path.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(&(content.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(path);
+        bytes.extend_from_slice(&content);
+    }
+    bytes
 }
 
 #[test]
