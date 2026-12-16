@@ -126,6 +126,24 @@ impl WindowShell {
         self.inner.pump_once()
     }
 
+    /// Blocks the shell thread until a message is in its queue or the bounded
+    /// `timeout_ms` deadline elapses, then pumps once and returns the next
+    /// delivered event.
+    ///
+    /// `None` means the bounded deadline elapsed with no event — a timeout is
+    /// **not** an error. The wait is non-spinning: the shell thread sleeps in
+    /// `MsgWaitForMultipleObjects` (with `QS_ALLINPUT`, so every message kind
+    /// the shell pumps wakes it) and never busy-polls or wakes on a fixed
+    /// timer. An already-delivered queued event is returned immediately.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UiBackendError::UnsupportedPlatform`] on a non-Windows host
+    /// and [`UiBackendError::RenderFailed`] when the wait itself fails.
+    pub fn wait_pump(&mut self, timeout_ms: u32) -> Result<Option<WindowEvent>, UiBackendError> {
+        self.inner.wait_pump(timeout_ms)
+    }
+
     /// Drains up to `max_events` delivered events.
     ///
     /// Returns the events in delivery order and whether the queue cap was hit
@@ -200,6 +218,36 @@ impl WindowShell {
     pub fn destroy(&mut self) -> Result<(), UiBackendError> {
         self.inner.destroy()
     }
+}
+
+/// The process CPU time (user + kernel, in 100-ns `FILETIME` ticks), sampled
+/// via `GetProcessTimes`.
+///
+/// This is the per-process measurement basis for the interactive idle-CPU
+/// budget (ADR-0022 decision / M28 §6.2, RFC-0064 validation 3): an
+/// interactive run's idle CPU is `(cpu_after - cpu_before) / wall_elapsed`,
+/// measured **on the interactive process itself**, never inferred from
+/// system-level idle (which other concurrent builds pollute). It is a
+/// read-only audit affordance; it is **not** a guest-visible contract member
+/// and never feeds a frame.
+///
+/// Windows-only; a non-Windows host has no shell to measure and the method is
+/// absent there. The unsafe `GetProcessTimes` call lives in `shell/win.rs`,
+/// the crate's sanctioned FFI home (ADR-0018 §1).
+///
+/// It is `#[doc(hidden)]` because it is **not** part of the backend contract:
+/// it exists so `runner/sico-runner/tests/ui_idle_wait.rs` can measure the
+/// process CPU per RFC-0064 validation 3, and the runner forbids `unsafe` so
+/// the test cannot call `GetProcessTimes` itself. Do not build a feature on it.
+///
+/// # Errors
+///
+/// Returns [`UiBackendError::RenderFailed`] when `GetProcessTimes` fails
+/// (never a fabricated number).
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn process_cpu_ticks() -> Result<u128, UiBackendError> {
+    win::process_cpu_ticks()
 }
 
 #[cfg(windows)]
