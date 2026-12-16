@@ -179,7 +179,7 @@ STEP-0077 implements the Script v0 `I64/U64` subset without changing this RFC's 
 ## Links
 
 - [STEP-0008](../steps/STEP-0008-numeric-representation-prototypes.md)
-- [numeric prototype](../../prototypes/numeric/README.md)
+- numeric prototype: archived to branch `archive-v0.0.2-history` (`prototypes/numeric/README.md`)
 - [numeric report](../reports/numeric-representation-v0.md)
 - [WIT type reference](https://component-model.bytecodealliance.org/design/wit.html)
 - SEM-021、SEM-024、SEM-074、SEM-093、SEM-121、NUM-001、NUM-101
