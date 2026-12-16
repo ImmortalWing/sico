@@ -91,6 +91,16 @@ pub const SCRIPT_STDIO_CAPABILITY: &str = "script.stdio";
 pub const SCRIPT_UI_INTERFACE_V1: &str = "sico:script/ui@1.0.0";
 /// Stable M4 capability for the `sico:script/ui@1.0.0` import (STEP-0713).
 pub const SCRIPT_UI_CAPABILITY: &str = "script.ui";
+/// Frozen capability name for the `sico:script/fs-dir@1.2.0` import
+/// (RFC-0060, STEP-0731). It subsumes the reads `open-read` performs inside
+/// the granted roots.
+pub const SCRIPT_STORAGE_DIR_CAPABILITY: &str = "storage.dir";
+/// Frozen capability name for the `sico:script/process@1.2.0` import
+/// (RFC-0061, STEP-0731).
+pub const SCRIPT_PROCESS_SPAWN_CAPABILITY: &str = "process.spawn";
+/// Frozen capability name for the `sico:script/env@1.2.0` import
+/// (RFC-0062, STEP-0731).
+pub const SCRIPT_ENV_READ_CAPABILITY: &str = "env.read";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -810,6 +820,23 @@ pub fn capabilities_for_imports(imports: &[String]) -> Result<BTreeSet<String>, 
             } else if import == "sico:script/types@0.1.0" || import == "wasi:io/error@0.2.12" {
                 // Types-only instances carry no authority.
                 continue;
+            } else if import == "sico:script/streams@0.1.0" {
+                // RFC-0060: fs-dir's streaming open reuses the @0.1.0
+                // streams resources, so the streams instance rides along with
+                // the stdio closure (STEP-0731).
+                SCRIPT_STDIO_CAPABILITY
+            } else if import == "sico:script/http@0.2.0" {
+                // The http@0.2.0 identity comes from the SEPARATE http package
+                // (wit/script-http2-v0), NOT from the 0.1.0 profile, so it
+                // needs its own exact arm rather than the 0.1.0 one
+                // (STEP-0731).
+                "network.connect"
+            } else if import == "sico:script/fs-dir@1.2.0" {
+                SCRIPT_STORAGE_DIR_CAPABILITY
+            } else if import == "sico:script/process@1.2.0" {
+                SCRIPT_PROCESS_SPAWN_CAPABILITY
+            } else if import == "sico:script/env@1.2.0" {
+                SCRIPT_ENV_READ_CAPABILITY
             } else if import == SCRIPT_UI_INTERFACE_V1 {
                 SCRIPT_UI_CAPABILITY
             } else {
@@ -833,6 +860,9 @@ fn is_supported_capability(capability: &str) -> bool {
             | SCRIPT_ARGS_CAPABILITY
             | SCRIPT_STDIO_CAPABILITY
             | SCRIPT_UI_CAPABILITY
+            | SCRIPT_STORAGE_DIR_CAPABILITY
+            | SCRIPT_PROCESS_SPAWN_CAPABILITY
+            | SCRIPT_ENV_READ_CAPABILITY
     )
 }
 
@@ -879,7 +909,12 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), PackageError> {
         for capability in manifest.capabilities.iter().chain(&manifest.source_effects) {
             if !matches!(
                 capability.as_str(),
-                SCRIPT_ARGS_CAPABILITY | SCRIPT_STDIO_CAPABILITY | SCRIPT_UI_CAPABILITY
+                SCRIPT_ARGS_CAPABILITY
+                    | SCRIPT_STDIO_CAPABILITY
+                    | SCRIPT_UI_CAPABILITY
+                    | SCRIPT_STORAGE_DIR_CAPABILITY
+                    | SCRIPT_PROCESS_SPAWN_CAPABILITY
+                    | SCRIPT_ENV_READ_CAPABILITY
             ) {
                 return Err(PackageError::UnknownCapability(capability.clone()));
             }
