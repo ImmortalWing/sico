@@ -80,7 +80,22 @@ if [ "${SICO_UNIX_VERIFY_IN_CONTAINER:-0}" = "1" ]; then
   echo "=== STAGE 3b: setup probe (OS-level pgid arrangement) ==="
   /tmp/t-driver/debug/unix-containment-driver --probe
   echo
-  echo "=== STAGE 3c: residual scenarios (bounded-vs-hang) ==="
+  # STAGE 3c — the isolated residual phases. This loop is the PRIMARY evidence
+  # (evidence §6.2): each phase runs as its own driver process, so the leak
+  # baseline is exactly the pre-existing container state and every survivor is
+  # attributed to the phase that spawned it. A phase that escapes keeps a live
+  # descendant that would otherwise pollute the following phase.
+  echo "=== STAGE 3c: isolated residual phases (PRIMARY evidence, one process each) ==="
+  PHASES=(tree stdin-in-group stdin-setsid capture-in-group capture-setsid drop-in-group drop-setsid)
+  for phase in "${PHASES[@]}"; do
+    echo "--- --phase=${phase}"
+    /tmp/t-driver/debug/unix-containment-driver --phase="${phase}"
+    echo "PHASE_${phase}_EXIT=$?"
+  done
+  echo "STAGE3C_PHASES_DONE"
+  echo
+  # STAGE 3d — the whole sequence as a single experiment (corroboration).
+  echo "=== STAGE 3d: full sequence run (corroboration) ==="
   /tmp/t-driver/debug/unix-containment-driver
   echo "STAGE3_DRIVER_EXIT=$?"
   echo

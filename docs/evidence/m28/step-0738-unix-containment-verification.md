@@ -49,6 +49,8 @@ docker run --rm -e SICO_UNIX_VERIFY_IN_CONTAINER=1 -e CARGO_NET_GIT_FETCH_WITH_C
 
 > 实测陷阱（记录于下，供后续复用）：**不得**以 `-e TMPDIR=...` 注入 `TMPDIR/TMP/TEMP` —— Docker Desktop 在该主机上把注入值替换为主机 `%TEMP%`（`C:/Users/.../Temp`），cargo 遂在只读挂载下创建 `/workspace/C:/Users/.../Temp` 失败。不注入时容器内**无** `TMPDIR`，cargo 用 `/tmp`，构建正常（§4 阶段 1/2 即以此通过）。
 
+> 阶段 3 布局（round-1 P2-4 后）：容器侧现为 **3b probe** → **3c 七个隔离相位循环**（`--phase=`，每相独立进程，PRIMARY 证据，§6.2 判定即依此）→ **3d 全程顺序运行**（旁证，§6.3）。脚本内循环为真实 for 循环（`tree stdin-in-group stdin-setsid capture-in-group capture-setsid drop-in-group drop-setsid`）；未知相位名驱动以退出码 2 拒绝（实测 `--phase=bogus` → `unknown --phase=bogus`，exit 2），故循环非桩（§11.3）。
+
 ## 4. 运行结果（三阶段）
 
 > 全部在容器内实跑；命令与退出码逐条记录。工具链 1.100.0（见 §2）。
@@ -96,6 +98,8 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 
 **根因**：`signal_of`（`process_host.rs:582-592`）的 `cfg(unix)` 臂调用 `status.signal()` 但 `std::os::unix::process::ExitStatusExt` 未导入；Windows 臂（`#[cfg(not(unix))]` 返回 `None`）编译正常，故本机（MSVC）从未暴露。**结论：`cfg(unix)` 进程代码不只是「未测试」，而是「不能编译」—— 阶段 2 因此无法在 Linux 上运行**。已记 `tower.finding`（type bug, severity high，见 §7），**未**修（出域；M37 任务 5 要求升级而非编辑）。
 
+**更正（round-1 review P2-1，必填）**：本 finding 的初版 Suggested Fix **不完整，单独加 import 不编译**。`status.signal()` 在 Unix 返回 `Option<i32>`，故 `.map(u64::from)` 会再出**第二个**错误 `error[E0277]: the trait bound u64: From<i32> is not satisfied`（`process_host.rs:587:9` 与 `:587:29`；实测两 span 为同一 `map` 行上 `u64::from` 的两个参数位置，import 内联于 cfg 臂时报 `586:9`/`586:29`）。**可行修法**：import + `status.signal().map(|signal| signal as u64)`。已在 scratch 副本（`/tmp/ws-rw`，非产品检出）逐步复现：未修 → E0599；仅 import → E0277（2 errors）；import + cast → `cargo check -p sico-runner --lib` 退出 0。finding 2 已以此更正（见 §7 注）。
+
 ### 阶段 3：`unix-containment-driver` 残余驱动（工具 crate，见 §5）
 
 > 本阶段为 M37 新增的 OS 层残余证明（§9.1(a) 树拆除、§9.2 Drop backstop、§9.6(d) stdin-join / capture-finish 有界性）。因阶段 2 使 `sico-runner` 在 Linux 上不能编译，驱动刻意止步于 **provider 层**（`sico-process-provider`，Linux 可编译），用真实 provider `spawn`（`setpgid(0,0)` pre_exec）+ `Spawned::terminate_tree` + `/proc` 存活探测直接回答残余问题；runner 层后果（`join.join()` 无界 / 捕获永不 EOF）在 §6 推断。
@@ -113,6 +117,7 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
   - 每 IO 相 8s 看门狗（`bounded_or_hang`，256 KiB stdin 写线程 / stdout 读到 EOF）；`tail_report` 出口前再 settle 1.5s 后归因。
   - **僵尸判定**：`/proc/<pid>/stat` 字段 3 非 `Z`/`X` 才算存活（僵尸目录仍在 `/proc`，纯存在性误判；首次运行已实测误计）。
   - **归因**：`LeakTracker`（入口快照 + 出口差分）把逃逸后代归属到创建它的相位（逃逸者存活过其相位，会污染后续相位）。
+  - **树相 `descendant_survivor` 基线差分**（round-1 P2-5）：该字段原为全局 `/proc` 扫描（`live_helper_processes()`），会把上一轮遗留的存活逃逸者误报为本相幸存者（reviewer 即见 `pid=6977/6983/6988 state=S`）；现改为 `LeakTracker` 基线差分（`leak.new_live_survivors()`），只报本相新产生的存活者（实测见 §6.2 注）。
   - **Drop 相位先 settle 400ms**：让 child 先 fork 孙进程再 drop，否则 drop 太快会在 fork 前杀死 child（空树拆除，§9.2 测不到已 fork 的后代；首次运行即如此，修复后单相实测见 §6）。
 - 首次运行曾现两处驱动缺陷并已修：① `Child::wait()` 会丢弃未 take 的 stdio，`wait()` 后 `stdin.take()`/`stdout.take()` 返回 `None` → `expect` panic（`src/main.rs:202:48`），改为先 take 后 wait；② `/proc` 存在性存活判定把僵尸计为存活，改为读 state 字段并报告 pid+state+pgid。修复后重跑，全部结果以修复后为准（§6）。
 
@@ -139,6 +144,8 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 | `capture-setsid`（§9.6(d)+§9.1(b)） | 同上 | `capture read to EOF: HANG (> 8000ms)`；`live_escaped=["pid=1080 state=S pgid=1080"]` | **RED**：逃逸孙进程仍持 stdout 写端，读 > 8s 未 EOF。 |
 | `drop-in-group`（§9.2） | drop 未 reap 的 `Spawned` | `child_pid=1266 exited_within_watchdog=true`；`live_escaped=[] exited_unreaped=["pid=1266 state=Z pgid=1266", "pid=1267 state=Z pgid=1266"]` | **GREEN**：Drop→`kill(-1266)` 命中 child（1266，group leader）与孙进程（1267，pgid 1266），双双退出。 |
 | `drop-setsid`（§9.2+§9.1(b)） | 同上 | `child_pid=1269 exited_within_watchdog=true`；`live_escaped=["pid=1270 state=S pgid=1270"] exited_unreaped=["pid=1269 state=Z pgid=1269"]` | **RED**：Drop 只拆掉 group leader（1269），逃逸孙进程 **1270 存活**（自有 session），与 §9.1(b) 同因——`Drop for Spawned` 调同一 `kill(-child_pgid)`（lib.rs:238-248→212）。 |
+
+**§6.2 注（round-1 P2-5）**：`tree` 相的 `descendant_survivor` 现已基线差分（见 §5）。原实现为全局 `/proc` 扫描，会把上一轮遗留的存活逃逸者误报为本相幸存者（reviewer 实测见 `pid=6977/6983/6988 state=S`）。修正后重跑证据：先 `--phase=stdin-setsid` 留下一个存活逃逸者（`live_escaped=["pid=14086 state=S pgid=14086"]`，`pgrep` 确认 `14086 /tmp/t-driver/debug/unix_setsid_helper --sleep-ms 30000` 仍活），再跑 `--phase=tree` → `child_pid=14090 descendant_survivor=[]`，`phase-scan live_escaped=[] exited_unreaped=["pid=14091 state=Z pgid=14090"]`。即全局确有存活逃逸者，但本相 `descendant_survivor` 不被污染；in-group 孙进程（14091，pgid=14090）仍被命中并退出。判定不受影响，字段已归因到本相。
 
 ### 6.3 全程顺序运行（旁证，修复后）
 
@@ -180,7 +187,7 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 ## 7. 已登记 finding（tower.finding，未修——均出域）
 
 1. **bug / high** — `RFC-0061 zero-orphan proof is Windows-only by construction: Unix RunScope::assigned_process_count is a constant 0`（`crates/sico-process-provider/src/lib.rs:165-178`；provider_corpus 3 条断言对常量 0 断言）。
-2. **bug / high** — `sico-runner does not compile on Linux: ExitStatusExt out of scope in the cfg(unix) signal branch`（`runner/sico-runner/src/process_host.rs:585`；E0599，阻塞阶段 2 与任何 runner 级 Unix 证明）。
+2. **bug / high** — `sico-runner does not compile on Linux: ExitStatusExt out of scope in the cfg(unix) signal branch`（`runner/sico-runner/src/process_host.rs:585`；E0599，阻塞阶段 2 与任何 runner 级 Unix 证明）。**round-1 review P2-1 已更正**：仅加 import 会再出 E0277（`u64: From<i32>` 不满足，`587:9`/`587:29`），可行修法为 import + `status.signal().map(|signal| signal as u64)`；更正后的记录见 `.tower/comms/findings/20261216-unix-verify-bug-sico-runner-does-not-compile-on-linux-exitstatusext-out-of-s-2.md`（初版记录因无更新 API 而保留原文，以 `-2` 为准；reviewer 已将该更正路由给 follow-up M53）。
 3. **bug / high** — `Unix: a setsid-descendant that inherits the child pipes hangs run completion and the stdin join`（阶段 3 实测：`--phase=stdin-setsid`/`capture-setsid`/`drop-setsid` 均 HANG 或存活逃逸，`--phase=stdin-in-group`/`capture-in-group`/`drop-in-group`/`tree` 均 GREEN；复现与机制见 §6.2 与 §8。tower.finding 已登记，含完整复现命令与建议修复；未修 provider/runner，出域）。
 
 ## 8. 判别性（revert-red / 输入翻转）
@@ -200,8 +207,11 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 
 ## 9. 未验证 / 剩余
 
-- 阶段 2（runner process_corpus）**无法运行**：`sico-runner` 在 Linux 上编译失败（§4 阶段 2）。修复需在 `runner/sico-runner`（出域），已升级为 finding 2。
-- runner 层 run 完成 / stdin-join 有界性**未直接运行**：需 `sico-runner` 编译。§6 给出 provider 层机制证明与 runner 层后果推断。
+- 阶段 2（runner process_corpus）**无法运行**，且是**两道墙**（round-1 P2-2，必填）：
+  - **墙 1（编译）**：`sico-runner` 在 Linux 上编译失败（§4 阶段 2，E0599 + 修正后再现的 E0277）。修复需在 `runner/sico-runner`（出域），已升级为 finding 2。
+  - **墙 2（语料夹具，修复编译后仍挡住）**：在 scratch 副本应用 finding 2 的完整修法后，`cargo test --test process_corpus` 仍退出 101 —— 本容器 **0 passed / 24 failed**（reviewer 在其夹具设置下复现为 **7 passed / 17 failed**）。主要失败是 Windows 专属夹具：`panicked at tests/process_corpus.rs:95:10: grant under the corpus: InvalidPath` 与 `:87:38 copy ping.exe to a temp grant path: Os { code: 2, kind: NotFound }` —— `temp_exe` 复制 `ping_exe()`，后者在 SystemRoot 未设时解析为 `/System32/ping.exe`，而该夹具**无 `cfg(unix)` 守卫**；另有数条失败于各自前置 `:56:5 fixture process_helper not built`。**结论：runner 级 Unix 证明还需一个 Linux 夹具或对语料加 cfg 门**（属出域修复，随 finding 2 一并升级；M37 不编辑）。
+- runner 层 run 完成 / stdin-join 有界性**未直接运行**：需 `sico-runner` 编译（墙 1）+ 语料可跑（墙 2）。§6 给出 provider 层机制证明与 runner 层后果推断。
+- **README 声明与现状不符（round-1 P2-3，必填，仅记录不改）**：`README.md:7` 声称 `当前 runtime-verified 平台：Windows x86_64 与 Linux x64（runner 已在这两个平台实证：STEP-0126 …、STEP-0127 …、STEP-0141 …）`。这些 STEP 先于 `process@1.2.0`；`signal_of`（`process_host.rs:582-592`）由 commit **`2586521`**（`M28 STEP: RFC-0061 process@1.2.0 allowlisted subprocess (intermediate)`，2026-12-16 15:15:10 +0800）引入，而该函数 `cfg(unix)` 臂在 Linux 上不编译（墙 1），故 `process@1.2.0` 的 Linux 运行时验证**当前并不成立**——README 的 Linux 行引用的是 process@1.2.0 之前、且不覆盖 process 路径的 STEP。**docs/STATUS.md 不携带 Linux 声明**（仅 `:11` 一条 macOS/Android 平台广度备注），「STATUS 声称 Linux 已验证」这一信念无依据。按 scope 与 review 指示，README.md 与 docs/STATUS.md **本步不改**，修正归 follow-up mission（M53）。
 - **工具链**：三阶段实际用 `rustc 1.100.0`（工作区 `rust-toolchain.toml` 解析，§2 实测确认）；镜像默认 1.100.1 未参与构建，无偏差。
 - **容器环境伪影（如实声明，不影响结论）**：PID 1 = `sleep infinity`（无 subreaper），被杀/逃逸后代以僵尸形态留存，`exited_unreaped` 由此稳定；僵尸计数是「未 reap」而非「泄漏进程」，逃逸判定以 `state=S`（存活）为准。
 - 全 workspace / selfhost 轨不在本轮范围。
@@ -212,3 +222,19 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 未改：`runner/sico-runner/**`、`crates/sico-process-provider/**`（出域，未触碰）。
 
 > 提交说明：初版 commit `9a3eeac` 提交了工具与证据骨架；本文档与 `tools/unix-containment-driver/src/main.rs` 的**阶段 3 实测与驱动修复**（stdin/stdout 取管时机、僵尸判定、单相隔离与归因、Drop 相 fork settle）在本轮第二次提交中落盘。`Cargo.lock` 未因修复变化。`sico-process-provider` 仅编译（依赖），零文件改动。
+>
+> **round-1 review 更正提交**（p2-5items → 已落）：`tools/verify-unix-containment.sh` 容器侧 stage 3 改为 3b probe / **3c 七相隔离循环（PRIMARY）** / 3d 全程顺序；`src/main.rs` 的 `tree` 相 `descendant_survivor` 改基线差分（删 `process_surviving`）；本文档追加 §4 阶段 2 的 E0277 更正（P2-1）、§6.2 注（P2-5）、§9 的两道墙与 README 声明（P2-2/P2-3）、§11 更正表。最终以最终驱动重跑七相：4 GREEN + 3 RED，与 §6.2 判定逐条一致（仅 PID 变化）。
+
+## 11. round-1 review 更正（p2-5items → 本轮落盘）
+
+review-m37-r1 独立复现了阶段 1/2、七个隔离相位、输入翻转判别、环境声明与 scope 纪律，确认证据为真（含全程 `drop-in-group` 差异未复现），判 `p2-5items / fix-then-merge`。五项更正与处置：
+
+| # | 更正 | 处置 |
+|---|---|---|
+| P2-1 | finding 2 Suggested Fix 不编译：仅加 import 再出 E0277（`u64: From<i32>`，`status.signal()` 为 `Option<i32>`）；可行修法为 import + `status.signal().map(\|signal\| signal as u64)` | **已落**：§4 阶段 2 加更正段（两个错误按序）；§7 finding 2 注明；finding 记录以更正版 `…-out-of-s-2.md` 为准（初版因无更新 API 保留原文）；scratch 逐步复现 E0599→E0277→exit 0 |
+| P2-2 | 修复编译后 `process_corpus` 仍退出 101：ping.exe 夹具 `temp_exe`=`/System32/ping.exe`（SystemRoot 未设）无 cfg 守卫 → `InvalidPath`；需 Linux 夹具或 cfg 门 | **已落**：§9 记录第二道墙（0/24 本容器，reviewer 7/17；`:95:10`/`:87:38`/`:56:5`）；随 finding 2 一并升级，M37 不修 |
+| P2-3 | `README.md:7` 的 Linux runtime-verified 声明先于 `process@1.2.0` 且当前不成立（`signal_of` 由 `2586521` 引入、Linux 不编译）；`docs/STATUS.md` 无 Linux 声明 | **已落**：§9 以 file:line + commit `2586521`（2026-12-16 15:15:10 +0800）记录；README/STATUS 本步不改，归 M53 |
+| P2-4 | 脚本 stage 3c 只跑全程顺序，未覆盖七相隔离主证据 | **已落**：脚本容器侧改 3b probe → **3c 七相隔离循环（PRIMARY）** → 3d 全程顺序（旁证）；实测 `--phase=tree`/`--phase=stdin-in-group` 复现、`--phase=bogus` 退出 2（非桩）；`bash -n` 语法通过 |
+| P2-5 | `tree` 相 `descendant_survivor` 为全局 `/proc` 扫描，会把上一轮逃逸者误报 | **已落**：改为 `LeakTracker` 基线差分；重跑证据（先 `stdin-setsid` 留逃逸者 `pid=14086` 活，再 `tree` → `descendant_survivor=[]`）见 §6.2 注 |
+
+证据中 reviewer 已复现的数字（§6.2 七相、§6.3 全程、§4 阶段 1/2 退出码与断言文本）**未改动**，仅追加更正/注记。工具与证据在 scope 内（`tools/**`、`docs/evidence/m28/step-0738-*`）；产品代码（`runner/sico-runner`、`sico-process-provider`）零改动；README.md、docs/STATUS.md 未触碰。
