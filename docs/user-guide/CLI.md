@@ -1,3 +1,5 @@
+中文 | [English](./CLI.en.md)
+
 # CLI 参数
 
 当前命令分为语言工具 `sico` 和应用工具 `sico-app`。
