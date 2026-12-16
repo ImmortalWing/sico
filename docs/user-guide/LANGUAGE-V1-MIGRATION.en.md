@@ -24,7 +24,7 @@ This page is the **migration-history artifact of the v1.0 language freeze**. It 
 | `end if`/`end match` closing-mismatch probe message removed (RFC-0049) | affects only automation matching on that message | same as above |
 | `<=` programs that were check-green / build-refused become accepted (RFC-0048) | behaviour added, not silent | no action; confirm the expected output |
 | STEP-0628 Text decoding surface retired (RFC-0056) | breaking on the guest-visible surface, but it **never entered any accepted contract** | no action |
-| Formatter one space on each side of the new operators (RFC-0048) | frozen corpus re-baseline | run `sico format` once |
+| Formatter’s one-space-on-each-side rule for the new operators (RFC-0048) | frozen corpus re-baseline | run `sico format` once |
 
 **RFC-0044 (batch 1) breaks nothing**: its acceptance ruling verbatim is "additive lowering, previously-refused programs remain refused elsewhere, **no working program changes behavior**".
 
