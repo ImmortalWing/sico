@@ -1,3 +1,5 @@
+中文 | [English](./PACKAGES-AND-TRUST.en.md)
+
 # 包、签名与信任
 
 ## 三个不同概念
