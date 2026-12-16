@@ -48,6 +48,20 @@ use crate::tree::UiTree;
 /// window is created (a typed refusal, never a half-created window).
 pub const MAX_WINDOW_SIDE: u32 = 16_384;
 
+/// The host-side cap on one [`WindowedUiBackend::wait_event`] timeout, in
+/// milliseconds.
+///
+/// A wait is always bounded so the shell thread wakes at least this often and
+/// keeps servicing pending commands (`Shutdown`, a lost shell thread, a
+/// pending `Present`). Without the cap, a caller that asks for a very large
+/// timeout would block the shell thread unboundedly and no shutdown could
+/// reach it. A caller asking for more than the cap gets the cap — still
+/// non-spinning, still near-zero CPU (a handful of wakeups per idle second).
+///
+/// The unit is the `u32` milliseconds `MsgWaitForMultipleObjects` takes; the
+/// guest-facing `u64` timeout is clamped to it before the call.
+pub const MAX_EVENT_WAIT_MS: u32 = 1_000;
+
 /// One command the shell thread executes on its window.
 enum ShellCommand {
     /// Creates the OS window with the requested client size.
@@ -60,6 +74,10 @@ enum ShellCommand {
     Present(Frame),
     /// Pumps the message queue once and returns the next delivered event.
     Pump,
+    /// Blocks the shell thread for at most `timeout_ms` for a message, then
+    /// pumps once and returns the next delivered event (the bounded,
+    /// non-spinning wait).
+    Wait { timeout_ms: u32 },
     /// Reads back the last presented frame from the DIB.
     ReadPresented,
     /// Reads the current client size from the OS.
@@ -82,6 +100,8 @@ enum ShellReply {
     Present(Result<(), UiBackendError>),
     /// The result of a `Pump` command.
     Pump(Option<WindowEvent>),
+    /// The result of a `Wait` command.
+    Wait(Result<Option<WindowEvent>, UiBackendError>),
     /// The result of a `ReadPresented` command.
     ReadPresented(Result<Frame, UiBackendError>),
     /// The result of a `ClientSize` command.
@@ -118,6 +138,7 @@ fn shell_thread(cmd_rx: &Receiver<ShellCommand>, reply_tx: &Sender<ShellReply>) 
             } => ShellReply::Create(shell.create_window(&title, width, height)),
             ShellCommand::Present(frame) => ShellReply::Present(shell.present_frame(&frame)),
             ShellCommand::Pump => ShellReply::Pump(shell.pump_once()),
+            ShellCommand::Wait { timeout_ms } => ShellReply::Wait(shell.wait_pump(timeout_ms)),
             ShellCommand::ReadPresented => ShellReply::ReadPresented(shell.read_presented_frame()),
             ShellCommand::ClientSize => ShellReply::ClientSize(shell.client_size()),
             ShellCommand::Close => ShellReply::Close(shell.close()),
@@ -225,6 +246,13 @@ impl ShellClient {
         match self.request(ShellCommand::Pump)? {
             ShellReply::Pump(event) => Ok(event),
             _ => Err(protocol_error("shell pump")),
+        }
+    }
+
+    fn wait(&self, timeout_ms: u32) -> Result<Option<WindowEvent>, UiBackendError> {
+        match self.request(ShellCommand::Wait { timeout_ms })? {
+            ShellReply::Wait(result) => result,
+            _ => Err(protocol_error("shell wait")),
         }
     }
 
@@ -465,6 +493,36 @@ impl WindowedUiBackend {
     /// Returns [`UiBackendError::RenderFailed`] when the shell thread was lost.
     pub fn poll_event(&self) -> Result<Option<WindowEvent>, UiBackendError> {
         self.shell.pump()
+    }
+
+    /// Blocks for at most `timeout_ms` milliseconds for the next event, then
+    /// returns it (one delivered event, like [`Self::poll_event`]).
+    ///
+    /// `timeout_ms = 0` is exactly one non-blocking pump — identical to
+    /// [`Self::poll_event`]. The wait is **bounded and non-spinning**: it
+    /// blocks the shell thread in `MsgWaitForMultipleObjects` until a real
+    /// message arrives or the deadline elapses; it never busy-polls and never
+    /// wakes on a fixed timer. The requested timeout is clamped to
+    /// [`MAX_EVENT_WAIT_MS`] so a single wait always returns within a bounded
+    /// interval and the shell thread keeps servicing pending commands.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UiBackendError::RenderFailed`] when the shell thread was lost
+    /// or the wait itself failed.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: `timeout_ms` is clamped to [`MAX_EVENT_WAIT_MS`]
+    /// before the `u32` conversion, so the conversion always succeeds. The
+    /// `expect` spells out that the bound is enforced first; it is not a
+    /// recoverable runtime condition.
+    pub fn wait_event(&self, timeout_ms: u64) -> Result<Option<WindowEvent>, UiBackendError> {
+        // Clamped first, so the `u32` conversion below can never fail: the
+        // `u64` guest bound always fits the OS `u32` milliseconds.
+        let bounded = u32::try_from(timeout_ms.min(u64::from(MAX_EVENT_WAIT_MS)))
+            .expect("clamped to MAX_EVENT_WAIT_MS, so it fits in u32");
+        self.shell.wait(bounded)
     }
 
     /// Renders the current tree offscreen and presents it into the window.

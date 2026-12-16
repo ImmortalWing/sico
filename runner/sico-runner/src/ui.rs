@@ -161,6 +161,22 @@ pub trait UiRenderer: Send + Sync {
     ) -> Result<bool, UiError>;
     /// Pumps the OS event queue once; `None` when no event is pending.
     fn poll_event(&self) -> Option<UiEvent>;
+    /// Blocks for at most `timeout_ms` milliseconds for the next event, then
+    /// returns it. `timeout_ms = 0` is exactly one non-blocking pump,
+    /// identical to [`Self::poll_event`].
+    ///
+    /// The wait is **bounded and non-spinning** (the interactive shell blocks
+    /// in `MsgWaitForMultipleObjects` until a message arrives or the deadline
+    /// elapses — no busy-poll, no fixed timer), so an idle interactive guest
+    /// burns near-zero CPU and no fuel while waiting.
+    ///
+    /// The default implementation is the non-blocking pump: a backend without
+    /// a blocking message queue degrades to [`Self::poll_event`], preserving
+    /// the `option<ui-event>` contract (never a fabricated event, never a
+    /// host-side spin the backend cannot bound).
+    fn wait_event(&self, _timeout_ms: u64) -> Option<UiEvent> {
+        self.poll_event()
+    }
     /// Presents one frame (a pure function of UI state, ADR-0018 §3).
     fn run(&self) -> Result<bool, UiError>;
 }
@@ -392,46 +408,92 @@ impl UiRenderer for D2dUiRenderer {
         // contract allows for a pump that cannot run.
         loop {
             match self.backend.poll_event() {
-                Ok(Some(event)) => {
-                    if let WindowEvent::Clicked { x, y } = event {
-                        match self.backend.layout_input() {
-                            Ok((width, height, tree)) => {
-                                match route_click_event(x, y, &tree, width, height) {
-                                    Ok(Some(delivered)) => return Some(delivered),
-                                    Ok(None) => {
-                                        // `Hit::Miss`: the point is outside the
-                                        // window (or no node covers it). Honest
-                                        // skip, observable (STEP-0585).
-                                        self.skipped_click_count
-                                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                    }
-                                    Err(_) => {
-                                        // A layout failure is a host invariant
-                                        // (the tree and the live client size
-                                        // are always laid out-able in normal
-                                        // operation). No event is fabricated;
-                                        // the closed `option<ui-event>` has no
-                                        // error channel, so the honest signal
-                                        // is `none`.
-                                        return None;
-                                    }
-                                }
-                            }
-                            // No window / a lost shell thread / a poisoned
-                            // tree lock: the same honest `none` signal.
-                            Err(_) => return None,
-                        }
-                    } else if let Some(delivered) = classify_window_event(event) {
-                        return Some(delivered);
-                    }
-                }
+                Ok(Some(event)) => match self.deliver_event(event) {
+                    Delivery::Event(event) => return Some(event),
+                    Delivery::Skip => {}
+                    Delivery::Stop => return None,
+                },
                 Ok(None) | Err(_) => return None,
             }
         }
     }
 
+    fn wait_event(&self, timeout_ms: u64) -> Option<UiEvent> {
+        // Bounded, non-spinning wait (STEP-0730): the shell thread blocks in
+        // `MsgWaitForMultipleObjects` until a message arrives or the deadline
+        // elapses, so an idle guest burns no fuel and near-zero CPU. One
+        // delivered event is then routed through the exact same seam as
+        // [`Self::poll_event`], so a wait that wakes on a `Resized`/`Paint`
+        // delivers `none` (the message was consumed; the guest loops and
+        // waits again — never a spin). A lost shell thread or a wait failure
+        // is the same honest `none` as [`Self::poll_event`].
+        match self.backend.wait_event(timeout_ms) {
+            Ok(Some(event)) => match self.deliver_event(event) {
+                Delivery::Event(event) => Some(event),
+                Delivery::Skip | Delivery::Stop => None,
+            },
+            Ok(None) | Err(_) => None,
+        }
+    }
+
     fn run(&self) -> Result<bool, UiError> {
         self.backend.run().map_err(fold_error)
+    }
+}
+
+/// The outcome of routing one delivered [`WindowEvent`] through the click /
+/// lifecycle seam shared by [`D2dUiRenderer::poll_event`] and
+/// [`D2dUiRenderer::wait_event`].
+enum Delivery {
+    /// The event maps to a deliverable `ui@1` event.
+    Event(UiEvent),
+    /// The event has no `ui@1` variant (a `Resized`/`Paint`, or a click that
+    /// missed every node — counted as an honest skip); keep pumping.
+    Skip,
+    /// A host invariant failed (a layout failure / no live window): stop and
+    /// surface `none` rather than fabricating an event.
+    Stop,
+}
+
+impl D2dUiRenderer {
+    /// Routes one delivered [`WindowEvent`] to a `ui@1` event (or to the
+    /// honest skip / stop signals) through the STEP-0597 click seam.
+    fn deliver_event(&self, event: WindowEvent) -> Delivery {
+        if let WindowEvent::Clicked { x, y } = event {
+            match self.backend.layout_input() {
+                Ok((width, height, tree)) => {
+                    match route_click_event(x, y, &tree, width, height) {
+                        Ok(Some(delivered)) => Delivery::Event(delivered),
+                        Ok(None) => {
+                            // `Hit::Miss`: the point is outside the window (or
+                            // no node covers it). Honest skip, observable.
+                            self.skipped_click_count
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            Delivery::Skip
+                        }
+                        Err(_) => {
+                            // A layout failure is a host invariant (the tree
+                            // and the live client size are always laid
+                            // out-able in normal operation). No event is
+                            // fabricated; the closed `option<ui-event>` has no
+                            // error channel, so the honest signal is `none`.
+                            Delivery::Stop
+                        }
+                    }
+                }
+                // No window / a lost shell thread / a poisoned tree lock: the
+                // same honest `none` signal.
+                Err(_) => Delivery::Stop,
+            }
+        } else {
+            match classify_window_event(event) {
+                Some(delivered) => Delivery::Event(delivered),
+                // A `Resized`/`Paint` is a window-lifecycle notification with
+                // no `ui@1` variant; it drives a re-render and never crosses
+                // the boundary.
+                None => Delivery::Skip,
+            }
+        }
     }
 }
 
