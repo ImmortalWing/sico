@@ -1,6 +1,6 @@
 # M22 plan 历史流水账（当前主干延续）
 
-> **归档说明**：本文件是 `docs/plans/M22-compiler-self-host.md` 审计流水账在当前主干（dev）的延续记录。2026-11-28 冷/热分层瘦身及更早的完整历史（原 §3.1 Historical slice baseline、§3.2 Execution queue、§3.3 S5/S6 闭合阶梯、§8 v1 batch 3 candidates，以及计划头部历史 addenda 与旧状态行，另含 STEP-0389 至 STEP-0672 交接流水账）已随提交 `518f9bc`（"archive historical baggage to dev0.0.2"）逐字归档至分支 `dev0.0.2` 的 `docs/ledger/`。本文件自当前主干起**只追加、不删除、不改写**。
+> **归档说明**：本文件是 `docs/plans/M22-compiler-self-host.md` 审计流水账在当前主干（dev）的延续记录。2026-11-28 冷/热分层瘦身及更早的完整历史（原 §3.1 Historical slice baseline、§3.2 Execution queue、§3.3 S5/S6 闭合阶梯、§8 v1 batch 3 candidates，以及计划头部历史 addenda 与旧状态行，另含 STEP-0389 至 STEP-0672 交接流水账）已随提交 `518f9bc`（"archive historical baggage to dev0.0.2"）逐字归档至分支 `archive-v0.0.2-history` 的 `docs/ledger/`。该分支原名 `dev0.0.2`，后更名为 `archive-v0.0.2-history`，故提交 `518f9bc` 的标题引用保持逐字不变。本文件自当前主干起**只追加、不删除、不改写**。
 
 ---
 

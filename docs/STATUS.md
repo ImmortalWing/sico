@@ -1,7 +1,7 @@
 # Sico project status
 
 > - **治理边界**（owner 2026-11-19）：里程碑（M/STEP 共享序列）只记录语言核心；外部应用项目（GUI 格式转换器、PDF 工具等）归外部仓库（如 `../Sico Prism`）或独立 `PRJ-xxxx`，不占 M/STEP。M25 发布门只依赖语言核心（M23 + M24 原生 UI 机制）。
-> - **历史归档**：完整历史状态日志、决策台账、早期原型与 `docs/steps/` 已归档于 Git 分支 `dev0.0.2`。本文件只维护**当前主干状态**；架构主线与踩坑经验见 [`docs/ARCHITECTURE-AND-PITFALLS.md`](./ARCHITECTURE-AND-PITFALLS.md)。
+> - **历史归档**：完整历史状态日志、决策台账、早期原型与 `docs/steps/` 已归档于 Git 分支 `archive-v0.0.2-history`。本文件只维护**当前主干状态**；架构主线与踩坑经验见 [`docs/ARCHITECTURE-AND-PITFALLS.md`](./ARCHITECTURE-AND-PITFALLS.md)。
 
 ## 当前总览（2026-12-15）
 
