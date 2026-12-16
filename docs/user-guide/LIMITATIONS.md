@@ -1,3 +1,5 @@
+> [English](LIMITATIONS.en.md) · [中文](LIMITATIONS.md)
+
 # 限制与平台状态
 
 `main` 当前版本为 `0.1.0`，不是跨平台 production release。已发布的 `v0.0.1` 保持不变。

@@ -1,3 +1,5 @@
+> [English](EDITOR.en.md) · [中文](EDITOR.md)
+
 # 编辑器与 LSP
 
 `sico-lsp` 是本地 stdio Language Server。仓库当前没有发布 VS Code、JetBrains、Zed 或其他编辑器扩展，因此需要使用编辑器的通用 LSP client 手工配置。
