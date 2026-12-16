@@ -66,6 +66,17 @@ fn sico_parser_emits_recursive_return_expression_trees() {
     }
 }
 
+/// ADR-0015 script-v0 profile fuel budget for the selfhost parser frontend.
+///
+/// `RunnerLimits::default()` (10_000_000) is below the guest's measured demand
+/// for the widest fixed-width pipeline in this test (STEP-0734 measured
+/// 10_492_213 fuel for the 5-instruction `U64` pipeline below; the sibling
+/// frontend selfhost tests `selfhost_checker`/`selfhost_formatter` use the
+/// same 5e9 budget for this pipeline). The frontend's canonical-IR emission is
+/// a left-fold `sico.text.concat` assembly, so demand grows with instruction
+/// count; 5e9 is 477x the measured worst case here.
+const SELFHOST_PARSER_FUEL: u64 = 5_000_000_000;
+
 fn assert_ir_matches_rust(prepared: &PreparedProgram, source: &[u8]) {
     let source_text = std::str::from_utf8(source).unwrap();
     let outcome = prepared
@@ -74,7 +85,10 @@ fn assert_ir_matches_rust(prepared: &PreparedProgram, source: &[u8]) {
                 arguments: vec!["--emit-ir".to_owned()],
                 stdin: source.to_vec(),
             },
-            &RunnerLimits::default(),
+            &RunnerLimits {
+                fuel: SELFHOST_PARSER_FUEL,
+                ..RunnerLimits::default()
+            },
             &CancelToken::new(),
         )
         .expect("input bounds hold");
