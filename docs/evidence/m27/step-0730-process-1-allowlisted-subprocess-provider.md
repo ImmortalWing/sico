@@ -1,0 +1,126 @@
+# STEP-0730 — M27 H2b 证据：RFC-0061 `process@1.2.0` allowlisted、无 shell 子进程 host provider + 字面 argv / 零孤儿 / 负语料证明
+
+日期：2026-12-16。任务：M27 H2b（分支 `feat/m27-h2b-process-1-allowlisted-subprocess`，worktree `wt-28`，base `dev` = `3ed8386`）。本轮交付 RFC-0061 的 `sico:script/process@1.2.0` **allowlisted、无 shell 子进程 host provider**：`run`（有界捕获）与 `spawn`/`child`（M9 流式）两条能力、八个类型化 `process-error` 拒绝、字面 `argv`、作用域 `cwd`、显式环境白名单、类型化退出记录、每子进程墙钟超时，以及接入既有 `CancelToken`/`CancellationSource` 取消树的整树拆除；用真实 provider（`ping.exe` / `argv_probe` / `process_helper`）跑通 **20 条 runner 语料 + 5 条 provider 语料 + 2 条 lib 单测**，含一个「若经过 shell 即注入」的字面 argv 证明与两个零孤儿拆除证明。
+
+**任何门值、`wit/script-profile-v1/world.wit`、`crates/sico-package/**`、`tests/ui_idle_wait.rs` 均未改变**；本轮动的是新 crate `crates/sico-process-provider/**`、根与 runner 的 `Cargo.toml`/`Cargo.lock`、`runner/sico-runner/` 的五个源文件 + 一个新语料 + 本 WIT 包 + 本文档。
+
+## 0. 契约与常量
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| 精确 import 字符串 | `sico:script/process@1.2.0` | RFC-0061（`process@1` 是简写，裸 `process@1` 不是合法 import 串） |
+| 能力名 | `process.spawn`（冻结，单复数统一） | ADR-0021 D1–D8 |
+| 逐调用拒绝 | `enum process-error { denied, not-found, pin-mismatch, invalid-input, escape, resource-limit, cancelled, io }` | RFC-0061 |
+| 诊断纪律 | 有界类名，**绝不回显路径/argv/host 文本/秘密值** | ADR-0021 D8 |
+| `MAX_PROCESS_ALIAS_BYTES` | `64`（+1 → `denied`） | `limits.rs:44` |
+| `MAX_PROCESS_ARGV_SLOTS` | `1024`（+1 → `resource-limit`，**从不静默截断**） | `limits.rs:48` |
+| `MAX_PROCESS_ARGV_BYTES` | `65536`（每 slot；+1 → `resource-limit`） | `limits.rs:50` |
+| `MAX_PROCESS_ARGV_TOTAL_BYTES` | `1048576`（总和；+1 → `resource-limit`） | `limits.rs:52` |
+| `MAX_CHILD_CAPTURE_BYTES` | `1048576`（每通道；+1 → `resource-limit`，**从不静默截断**） | `limits.rs:57` |
+| `MAX_EXEC_ALIASES` | `256`（白名单上界；第 +1 个 grant 为类型化拒绝，**从不静默合并**） | `limits.rs`（`ExecGrantError::Limit`） |
+| `DEFAULT_MAX_CHILD_PROCS` | `8`（+1 个活动子进程 → `resource-limit`） | `limits.rs:61` |
+| `DEFAULT_CHILD_TIMEOUT_MS` | `60000`（0 = 默认值） | `limits.rs:64` |
+
+冻结在 WIT 侧的镜像：`wit/script-process-v0/process.wit`（`package sico:script@1.2.0` + `interface process`，`spawn-options`/`capture-options`/`exit-status`/`process-error`/`child` resource），跟随 `wit/script-env-v0/env.wit` 与 `wit/script-http2-v0/http2.wit` 的单接口规格产物惯例。**本 WIT 不是实现声明**：runner 用 `func_wrap` 手接线（`process_host.rs::link_process`），编译器前端尚未发射 `sico:script/process@1.2.0` import（见 §9 残余）。
+
+## 1. 交付结构
+
+| 层 | 文件 | 职责 |
+|---|---|---|
+| 平台 provider（新 crate，**全部平台 `unsafe` 集中于此**） | `crates/sico-process-provider/src/lib.rs`（+ `src/bin/argv_probe.rs`、`src/bin/process_helper.rs`） | 安全公开面：`SpawnOptions`/`RunScope`/`Spawned`/`spawn()`；Windows Job Object 嵌套容器、`CREATE_SUSPENDED` + 先挂 run job 再挂子 job 再恢复（无 spawn-to-assign 窗口）、`teardown()`/`terminate_tree()`/`assigned_process_count()`/`is_contained()` |
+| host 接线 | `runner/sico-runner/src/process_host.rs` | `ProcessHostConfig`/`ProcessRunState`（每 Store 作用域 + 有界 child 注册表）、`validate()`（别名/argv/cwd/env/时钟预检）、`run_capture`/`spawn_stream`、WIT ABI 镜像（`SpawnOptionsWit`/`CaptureOptionsWit`/`ExitStatusWit`）、`child_wait`/`child_kill`、取消感知 `wait` |
+| 授权与类型 | `runner/sico-runner/src/grants.rs` | `ExecGrants`/`ExecEntry`/`ExecGrantError`、`resolve_process_cwd`、`ProcessError`（`code()`/`message()`） |
+| 边界常量 | `runner/sico-runner/src/limits.rs` | 上表全部 `MAX_*`/`DEFAULT_*` |
+| 契约镜像 | `wit/script-process-v0/process.wit` | §0 |
+| 语料 | `runner/sico-runner/tests/process_corpus.rs`、`crates/sico-process-provider/tests/provider_corpus.rs` | 负语料 + 字面 argv + 零孤儿 + 确定性 + 无 host 文本 |
+| 单测 | `process_host.rs::tests`（`#[cfg(test)] mod`） | `max_child_procs` 上限、spawn/wait 注册表生命周期 |
+
+## 2. 设计裁决：Option A — provider crate 独占 `unsafe`
+
+平台 `unsafe`（Windows Job Object：`CreateJobObjectW`/`AssignProcessToJobObject`/`SetInformationJobObject`/`TerminateJobObject`/`QueryInformationJobObject`/`IsProcessInJob`，及 `CreateProcessW` 标志）**只**存在于 `crates/sico-process-provider`（`#[cfg(windows)] mod windows_job`，内含一个 `unsafe impl Send/Sync for Job`，注释说明「job 句柄单线程使用，Win32 job 调用线程安全」）。`runner/sico-runner` 保持 `#![forbid(unsafe_code)]`，通过 provider 的**安全公开面**消费：无裸句柄、无 `unsafe fn`、无 Win32 类型外泄。这与 ADR-0013 `sico-automation-host`、ADR-0018 `sico-ui-renderer-d2d` 的「平台 `unsafe` 隔离 + 公开面安全」模式一致。
+
+**容器层次**（ADR-0021 D5）：每 **RUN** 一个外层 Job（run job 即 run 拆除原语）；每 **CHILD** 一个嵌套 Job（Windows 8+ 嵌套 job），子进程以 `CREATE_SUSPENDED` 创建 → 挂到 run job → 挂到自身嵌套 job → 恢复，杜绝 spawn-to-assign 窗口内的孤儿。`RunScope::teardown()` = `TerminateJobObject(run job)`；`Spawned::terminate_tree()` = `TerminateJobObject(child job)`。
+
+## 3. 字面 argv：无 shell、无命令字符串
+
+RFC-0061 目标「**no command-string path, ever**」（ADR-0021 D1/D3）：不存在接受命令字符串的 host 调用，`cmd /c`、`powershell -Command`、`sh -c` 不可达；`argv` 是 `list<string>` 字面字节，host 从不再分词、不引用/去引用、不解释元字符。白名单 grant 形态为 `--allow-exec ALIAS=PATH`（**别名**，非路径、非命令）；`--exec-sha256 ALIAS HEX` 为可选摘要 pin；两者都在运行前解析。
+
+**证明 `literal_argv_survives_the_shell_free_typed_path`**（`process_corpus.rs:511`）：以 `argv_probe` 为白名单，逐字节回显每个 argv slot 的 `index:len:bytes`。输入八个注入 token：`a; rm -rf /`、`x && y`、`a|b`、`` `whoami` ``、`$(ls)`、`back\slash`、`-e`、`line1\nline2`。若经过 shell，`a; rm -rf /` 会被再分词为两条命令；断言输出与逐 token 期望**逐字节相等**，即 host 传递了一个字面参数。`run_live_processes == 0` 亦断言（运行后无孤儿）。
+
+## 4. 零孤儿 / 整树拆除（Windows Job Object）
+
+**证明 1 `timeout_tears_down_subtree_and_reports_timed_out`**（`process_corpus.rs:418`）：60 秒 `ping -n 60 127.0.0.1` + 300ms 每子进程墙钟上界 → 界触发、子树拆除并 reap，记录报告 `timed_out = true`，且 `run_live_processes == 0`（**零孤儿**）。
+
+**证明 2 `grandchild_is_killed_with_parent_zero_orphans`**（`provider_corpus.rs`）：`process_helper` 派生孙进程后杀父，断言孙亦被终止、`assigned_process_count() == 0`（嵌套 job 携带全部后代）。
+
+**证明 3 `dropping_the_run_scope_terminates_the_whole_tree`**（`provider_corpus.rs`）：drop `RunScope` 即 `TerminateJobObject(run job)`，断言树被整棵终止。`create_teardown_is_idempotent_and_safe` 证明 `teardown()` 幂等且安全。
+
+## 5. 有界捕获 + M9 流式 + 退出状态 + 确定性诊断
+
+- **有界捕获**：`run` 在 `MAX_CHILD_CAPTURE_BYTES`（1 MiB）下捕获；流越界 → `resource-limit` 且**不返回退出记录、不截断**。`capture_overflow_is_resource_limit_and_never_truncates`（`process_corpus.rs:460`）用 2 MiB stdout 子进程断言 `Err(ResourceLimit)`。
+- **M9 流式**：`spawn` 返回 `child` resource（每 spawn 一个 owned 句柄，随 Store 消亡）；`wait`/`kill` 取消感知。缺省 `stdout`/`stderr` 句柄 = 捕获即弃（仍排入有界缓冲，越界 → `resource-limit`，无第三行为）。`spawn_stream` 接线至 `StreamDest` 路由（`process_host.rs:832`）。
+- **退出状态**：`exit-status { code: s64, signal: option<u64>, stdout, stderr, wall-ms, timed-out }`。子进程自身 OS 退出码**原样**透传，**不**重映射到 guest Script 退出码空间（合法 guest 退出 0..=119，host/工具结果 120..=127）。Windows 底面上无 signal-killed 子进程 → `signal` 恒 `none`；`wall-ms` 是 run 单调钟时长（RFC-0062），非 host 墙钟文本。
+- **确定性**：`deterministic_exit_records_across_two_runs`（`process_corpus.rs:551`）断言同一子进程两次运行的 `code`/`signal`/`stdout`/`stderr`/`timed_out`/`run_live_processes` 全部一致（`wall_ms` 是单调**时长**，非字节冻结——RFC 主张确定性顺序，不主张冻结时长）。
+- **诊断无 host 文本**：`refusal_diagnostics_carry_no_host_text`（`process_corpus.rs:584`）用已删除 grant（→ `not-found`）与越界 cwd（→ `escape`）断言类字符串稳定、有界、不含路径/host 文本（ADR-0021 D8）。
+
+## 6. 负语料（类型化、稳定码）
+
+`process_corpus.rs` 共 20 条，全绿。代表性负例（全部为类型化 `Err`，非 panic、非回退、非静默截断）：
+
+| 语料 | 断言 |
+|---|---|
+| `exec_grant_refusals_are_typed_and_never_store` | 未授权别名 → `Denied`，且**不**入 Store |
+| `exec_pin_refusals_are_typed` | pin 不匹配 → `PinMismatch` |
+| `exec_allowlist_limit_plus_one_is_a_typed_refusal` | 第 257 个 grant → 类型化 `Limit` |
+| `ungranted_alias_is_denied` / `path_shaped_alias_is_denied` | 别名形状不是路径；未授权 → `Denied` |
+| `missing_path_is_not_found` | 白名单路径消失 → `NotFound` |
+| `digest_pin_mismatch_is_pin_mismatch` | 摘要 pin 不一致 → `PinMismatch` |
+| `empty_argv_and_nul_are_invalid_input` | 空 argv / NUL → `InvalidInput` |
+| `argv_limit_plus_one_is_resource_limit` | 第 1025 个 slot → `ResourceLimit` |
+| `cwd_escape_cases_are_escape` | `..`/绝对路径/`:`/`\` → `Escape` |
+| `empty_write_root_grant_is_denied` | 空写根 grant → `Denied` |
+| `ungranted_env_key_and_secret_are_denied` | 白名单外 key / Host 秘密 → `Denied` |
+| `pre_cancelled_run_returns_cancelled` | 预取消 → `Cancelled` |
+| `env_leak_is_absent_from_child_environment` | 子进程环境无泄漏 |
+| `capture_overflow_is_resource_limit_and_never_truncates` | 2 MiB → `ResourceLimit` |
+
+provider 语料（5 条，`provider_corpus.rs`）：`create_teardown_is_idempotent_and_safe`、`child_is_contained_and_teardown_kills_it_with_zero_orphans`、`grandchild_is_killed_with_parent_zero_orphans`、`dropping_the_run_scope_terminates_the_whole_tree`、`literal_argv_reaches_the_child_byte_exact`。
+
+lib 单测（2 条，`process_host.rs::tests`）：`max_child_procs_cap_refuses_at_n_plus_one`（`DEFAULT_MAX_CHILD_PROCS + 1` → `ResourceLimit`）、`spawn_registers_and_wait_reaps`（spawn 注册、wait 收割、注册表归零）。
+
+## 7. M10 可观测事件：本轮零事件（安全），专项事件列为后续
+
+`process_host.rs` **不发射任何可观测事件**：全文件无 `EventQueue`/`EventRedactor`/`redact` 调用点。可观测事件流唯一来源是 `lib.rs::execution_events()`（`EventQueue` 仅由该函数填充），它只从 `ObservedRun`（guest 通道）读取。因此：
+
+- process host 侧**没有任何字节跨越可观测边界** —— 不存在可泄漏秘密的路径（`no secret can leak through a path that doesn't exist`）；
+- 任何 process 输出若进入可观测流，只经「返回组件 → 作为 guest 通道输出被发射」这一既有路径，而该路径**已**强制过 `EventRedactor`（`execution_events` 的 `emit_channel` → `queue.push_output(captured, redactor)`）。
+
+**后续（已记录，未在本轮实现）**：一个每 run 的 `process-*` 事件（别名、argv slot 数、退出码、`wall_ms`、stdout/stderr 字节数）需把 `EventQueue` + 一个 `EventRedactor` 实例穿进 `RunState`（`RunState` 当前无队列字段；`EventRedactor` 是 object-safe，可行但涉及公开 `execution_events` 签名与 `EXECUTION_EVENT_SCHEMA` 允许 kind 的契约变更）。本轮按「零事件即安全」收口，不宣称已发射。
+
+## 8. 验证：精确命令与退出码
+
+平台：Windows x64，工具链 `RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-msvc`，cargo `$USERPROFILE/.cargo/bin/cargo.exe`。均在 worktree `wt-28` 执行。
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -p sico-process-provider --test provider_corpus`（根 workspace） | **5 passed; 0 failed**（含零孤儿×2、字面 argv byte-exact、teardown 幂等） |
+| `cargo build -p sico-process-provider --bins`（根 workspace） | `Finished dev in 1.56s`（`argv_probe`、`process_helper` 夹具 bin） |
+| `cargo check --all-targets -p sico-process-provider`（根 workspace） | **EXIT=0，零错误、零警告** |
+| `cargo test --test process_corpus`（`runner/sico-runner`） | **20 passed; 0 failed**（`finished in 1.96s`） |
+| `cargo test --lib process_host`（`runner/sico-runner`） | **2 passed; 0 failed**（`finished in 0.29s`） |
+| `cargo check --all-targets`（`runner/sico-runner`） | **EXIT=0，零错误、零警告** |
+| `git diff --check dev...HEAD` | **exit 0**（无空白错误；未提交工作区亦 exit 0，仅 CRLF→LF 信息警告） |
+
+## 9. 残余与未验证（诚实声明）
+
+1. **Unix 路径未从本机验证**：`cfg(unix)` 的 `kill(-child-pgid)`/进程组拆除**只编译未运行**（本机为 MSVC Windows）。RFC-0061 已声明 Unix 侧一个 `setsid`/`setpgid` 脱离子进程组的后代可逃逸；Windows 嵌套 job 无此逃逸。Unix 行为需在 Linux/CI 主机复证（外部依赖，非本轮可完成）。
+2. **`sico-package` 能力臂未实现**：`crates/sico-package/src/lib.rs::capabilities_for_imports` **尚无** `sico:script/process@1.2.0 -> process.spawn` 映射，故包级 import 目前被拒为 `UnknownCapability`（default-deny，RFC-0017）。runner 级证据用直接编码的 Program Component（与 `http@0.2.0`、`env@1.2.0` runner 夹具同技）。此臂属独立后续（建议 `tower.finding`）。
+3. **全 workspace 套件与 `selfhost_compiler` 未跑**：仅跑 provider crate + runner workspace 的相关目标；全 workspace 与自举轨不在本轮范围，会耗时数十分钟且与本特性无关。
+4. **M10 `process-*` 事件未发射**：见 §7（零事件即安全；专项事件为后续）。
+5. **`tests/ui_idle_wait.rs` 未触碰**：本轮无此文件（该文件不在 wt-28，属其他工作树既有未提交内容）。
+
+## 10. 文件清单（本轮提交）
+
+新增：`crates/sico-process-provider/{Cargo.toml, src/lib.rs, src/bin/argv_probe.rs, src/bin/process_helper.rs, tests/provider_corpus.rs}`、`wit/script-process-v0/process.wit`、`runner/sico-runner/tests/process_corpus.rs`、本文档。
+修改：根 `Cargo.toml`/`Cargo.lock`、`runner/sico-runner/{Cargo.toml,Cargo.lock,src/grants.rs,src/limits.rs,src/process_host.rs,src/lib.rs,src/main.rs}`。
+未改：`wit/script-profile-v1/world.wit`、`crates/sico-package/**`、`runner/sico-runner/src/ui.rs`、`crates/sico-ui-renderer-d2d/**`、`tests/ui_idle_wait.rs`、`docs/STATUS.md`（合并门由 tower 更新）。

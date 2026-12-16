@@ -501,3 +501,137 @@ fn env_leak_is_absent_from_child_environment() {
     // typically set here) — the point is it ran and exited 0.
     assert_eq!(status.code, 0);
 }
+
+// ---------------------------------------------------------------------------
+// Literal argv: the shell-injection proof (RFC-0061 §Validation item 2,
+// ADR-0021 D1/D3).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn literal_argv_survives_the_shell_free_typed_path() {
+    let probe = argv_probe_bin();
+    let config = config_with(grants_with("probe", &probe));
+    let fs = FsGrants {
+        write_roots: vec![write_root()],
+        ..FsGrants::default()
+    };
+    let env = EnvGrants::default();
+    // Every shell grammar token, as DATA: `;`, `&&`, `|`, backticks, `$()`, a
+    // leading `-`, a backslash, and an embedded newline. If a shell were
+    // consulted, `a; rm -rf /` would be re-tokenized into two commands; the
+    // byte-exact probe output proves the host passed one literal argument.
+    let tokens = vec![
+        "a; rm -rf /",
+        "x && y",
+        "a|b",
+        "`whoami`",
+        "$(ls)",
+        r"back\slash",
+        "-e",
+        "line1\nline2",
+    ];
+    let argv: Vec<&str> = tokens.clone();
+    let status = run(&config, &fs, &env, "probe", &argv, "", &[], 0, &[]).expect("probe runs");
+    assert_eq!(status.code, 0, "argv_probe exits 0");
+    let mut expected = String::new();
+    for (index, token) in tokens.iter().enumerate() {
+        expected.push_str(&format!("{}:{}:", index + 1, token.len()));
+        expected.push_str(token);
+        expected.push('\n');
+    }
+    assert_eq!(
+        String::from_utf8(status.stdout).expect("probe output is UTF-8"),
+        expected,
+        "shell metacharacters arrive as literal bytes; no shell is consulted"
+    );
+    assert_eq!(status.run_live_processes, 0, "zero orphans after the run");
+}
+
+#[test]
+fn deterministic_exit_records_across_two_runs() {
+    let config = config_with(grants_with("ping", &ping_exe()));
+    let fs = FsGrants {
+        write_roots: vec![write_root()],
+        ..FsGrants::default()
+    };
+    let env = EnvGrants::default();
+    let request = || CorpusSpawnRequest {
+        alias: "ping".to_owned(),
+        argv: vec!["-n".to_owned(), "1".to_owned(), "127.0.0.1".to_owned()],
+        cwd: String::new(),
+        env: Vec::new(),
+        timeout_ms: 0,
+        stdin: Vec::new(),
+        pre_cancel: false,
+    };
+    // RFC-0061 §Determinism: the record is plain typed values with no host
+    // timestamps, paths or locale text, so two runs over the same child agree.
+    // `wall_ms` is a monotonic DURATION and is therefore not byte-identical
+    // between runs (the RFC claims deterministic ordering, not a frozen
+    // duration); every other field is asserted byte-identical.
+    let first = run_captured_for_corpus(&config, &fs, &env, &request()).expect("first run");
+    let second = run_captured_for_corpus(&config, &fs, &env, &request()).expect("second run");
+    assert_eq!(first.code, second.code);
+    assert_eq!(first.signal, second.signal);
+    assert_eq!(first.stdout, second.stdout, "captured stdout is deterministic");
+    assert_eq!(first.stderr, second.stderr, "captured stderr is deterministic");
+    assert_eq!(first.timed_out, second.timed_out);
+    assert_eq!(first.run_live_processes, second.run_live_processes);
+    assert_eq!(first.signal, None, "the Windows floor has no signal-killed child");
+}
+
+#[test]
+fn refusal_diagnostics_carry_no_host_text() {
+    // RFC-0061 §Determinism / ADR-0021 D8: every diagnostic is a bounded
+    // class string, never a path and never host text. Two runs of the same
+    // refusal (a deleted grant, a cwd that escapes) yield the SAME message
+    // regardless of which path was involved, so no host path can leak into
+    // the diagnostic.
+    let temp = temp_exe("diag");
+    let mut grants = grants_with("gone", &temp);
+    grants.pin("gone", &"0".repeat(64)).expect("pin");
+    let config = config_with(grants);
+    let _ = std::fs::remove_file(&temp);
+    let fs = FsGrants {
+        write_roots: vec![write_root()],
+        ..FsGrants::default()
+    };
+    let env = EnvGrants::default();
+
+    // Deleted grant path -> `not-found` (checked before the cwd, so the cwd
+    // below does not change the code).
+    let result = run(&config, &fs, &env, "gone", &["-n", "1"], "", &[], 0, &[]);
+    assert_eq!(result, Err(ProcessError::NotFound));
+
+    // An escaping cwd needs a LIVE grant: the path-exists check precedes the
+    // cwd scope check.
+    let live = config_with(grants_with("ping", &ping_exe()));
+    let escape = run(&live, &fs, &env, "ping", &["-n", "1"], "sub\\dir", &[], 0, &[]);
+    assert_eq!(escape, Err(ProcessError::Escape));
+
+    // The class strings are stable and bounded (never a path, never host text).
+    for message in [
+        ProcessError::Denied.message(),
+        ProcessError::NotFound.message(),
+        ProcessError::PinMismatch.message(),
+        ProcessError::Escape.message(),
+        ProcessError::ResourceLimit.message(),
+        ProcessError::Cancelled.message(),
+    ] {
+        assert!(
+            message.len() < sico_runner::MAX_ERROR_MESSAGE_BYTES,
+            "diagnostic {message} is bounded"
+        );
+        let temp_path = temp.to_string_lossy();
+        let ping_exe = ping_exe();
+        let ping_path = ping_exe.to_string_lossy();
+        assert!(
+            !message.contains(temp_path.as_ref()),
+            "diagnostic {message} never names the host path"
+        );
+        assert!(
+            !message.contains(ping_path.as_ref()),
+            "no path in {message}"
+        );
+    }
+}

@@ -23,13 +23,35 @@ use std::time::Duration;
 use sico_process_provider::{RunScope, SpawnOptions, spawn};
 
 fn fixture_bin(name: &str) -> PathBuf {
-    // The provider's own integration tests build its bins, so the fixture is
-    // beside this test exe's target/debug.
+    // `cargo test -p sico-process-provider` builds this crate's bins, so the
+    // fixture sits in the workspace `target/debug` next to the test exe. The
+    // test exe can be several directories deep, so try the obvious spots.
     let exe = std::env::current_exe().expect("test exe path");
-    let dir = exe.parent().expect("test exe dir");
-    let candidate = dir.join(name);
-    assert!(candidate.exists(), "fixture {name} not built: {}", candidate.display());
-    candidate
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut dir = exe.parent().map(Path::to_owned);
+    for _ in 0..5 {
+        if let Some(current) = &dir {
+            candidates.push(current.join(name));
+            dir = current.parent().map(Path::to_owned);
+        }
+    }
+    // The manifest-relative workspace target is the other common location.
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    candidates.push(manifest.join("..").join("target").join("debug").join(name));
+    candidates.push(manifest.join("..").join("..").join("target").join("debug").join(name));
+    for candidate in &candidates {
+        if candidate.exists() {
+            return candidate.clone();
+        }
+    }
+    panic!(
+        "fixture {name} not built; searched: {}",
+        candidates
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
 }
 
 fn helper() -> PathBuf {
@@ -172,7 +194,10 @@ fn literal_argv_reaches_the_child_byte_exact() {
         "-e",
         "line1\nline2",
     ];
-    let mut options = sleep_options(&argv_probe(), tokens.clone());
+    let mut options = sleep_options(
+        &argv_probe(),
+        tokens.iter().map(|token| token.to_string()).collect(),
+    );
     options.stdout = Stdio::piped();
     let mut spawned = spawn(options, &scope).expect("spawn argv_probe");
     let mut stdout = spawned.child.stdout.take().expect("piped stdout");
