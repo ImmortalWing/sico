@@ -1216,6 +1216,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sico-process-provider"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows",
+]
+
+[[package]]
 name = "sico-runner"
 version = "0.1.0"
 dependencies = [
@@ -1233,6 +1241,7 @@ dependencies = [
  "sico-observability",
  "sico-package",
  "sico-parser",
+ "sico-process-provider",
  "sico-source",
  "sico-tooling-protocol",
  "sico-ui-renderer-d2d",
