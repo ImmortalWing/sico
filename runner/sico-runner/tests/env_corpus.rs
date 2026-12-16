@@ -7,9 +7,10 @@
 //! pinned by its typed code — never by "the call failed". The guest-visible
 //! end-to-end proof uses a directly-encoded Program Component (the same
 //! technique as the `http@0.2.0` runner fixtures, since the compiler frontend
-//! has no `sico.env` source binding and `sico-package` does not yet map the
-//! `sico:script/env@1.2.0` -> `env.read` arm), run through the real runner
-//! with a real `EnvGrants` allowlist.
+//! has no `sico.env` source binding; STEP-0731 did map the `sico-package`
+//! `sico:script/env@1.2.0` -> `env.read` arm, but no `.sico` source can emit
+//! that import yet), run through the real runner with a real `EnvGrants`
+//! allowlist.
 
 use sico_runner::{
     CancelToken, EnvClockState, EnvError, EnvGrantError, EnvGrants, EnvHostProvider, EnvOs,
@@ -379,9 +380,9 @@ fn refusal_messages_never_echo_key_or_value() {
 
 // ---------------------------------------------------------------------------
 // Guest-visible end-to-end proof (M27 gate 3). The compiler frontend has no
-// `sico.env` source binding and `sico-package` does not yet map
-// `sico:script/env@1.2.0` -> `env.read`, so the runner evidence uses a
-// directly-encoded Program Component (the same technique as the
+// `sico.env` source binding (STEP-0731 mapped the `sico-package` env arm, but
+// no `.sico` source can produce that import yet), so the runner evidence uses
+// a directly-encoded Program Component (the same technique as the
 // `sico:script/http@0.2.0` runner fixtures) driven through the real
 // `run_program_with_env` path. The guest calls `env.get` on two keys and
 // reports `"<digit1><value1><digit2>"`; digits are 0=some, 1=none, 2=denied,
