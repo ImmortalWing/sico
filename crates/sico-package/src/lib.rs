@@ -438,10 +438,19 @@ pub fn build_unsigned(mut input: BuildInput) -> Result<Vec<u8>, PackageError> {
 /// Builds a canonical unsigned `.sapp` v1 Script package with exact
 /// semantics, WIT and adapter identities (RFC-0029).
 ///
+/// The manifest the builder stamps is validated with the same manifest gate
+/// [`verify`] applies before encoding, so this function can never return a
+/// `.sapp` whose manifest `verify`'s manifest gate would refuse (STEP-0733).
+/// This invariant covers the manifest gate only: `verify` additionally runs
+/// the provenance gate (`provenance::verify_provenance_in_package`), which no
+/// builder runs, so a package carrying a provenance manifest can still be
+/// refused by `verify` after a successful build.
+///
 /// # Errors
 ///
 /// Rejects invalid identity, Component, resource paths, limits, digests that
-/// are not 64 lowercase hex characters, or inputs exceeding package ceilings.
+/// are not 64 lowercase hex characters, a manifest outside the v1 capability
+/// chain (`UnknownCapability`), or inputs exceeding package ceilings.
 pub fn build_script_v1(input: BuildScriptInput) -> Result<Vec<u8>, PackageError> {
     validate_app_id(&input.app_id)?;
     validate_app_version(&input.app_version)?;
@@ -498,6 +507,15 @@ pub fn build_script_v1(input: BuildScriptInput) -> Result<Vec<u8>, PackageError>
             },
         }),
     };
+    // STEP-0733: run the manifest gate `verify` runs on the manifest this
+    // builder is about to emit. Build and verify must never disagree — a v1
+    // package whose derived capabilities fall outside the v1 manifest chain
+    // (e.g. `storage.read` / `storage.write` / `network.connect` derived from
+    // `sico:script/fs-read` / `fs-write` / `http`) is one `verify` always
+    // refuses with `UnknownCapability`, so it must be refused here instead of
+    // encoded into a package that can never be accepted. The refusal reuses the
+    // typed `PackageError` the gate returns: no new error code.
+    validate_manifest(&manifest)?;
     let manifest_bytes = canonical_manifest(&manifest)?;
     let mut entries = Vec::with_capacity(resource_entries.len() + 2);
     entries.push(Entry {
