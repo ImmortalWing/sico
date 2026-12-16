@@ -235,6 +235,18 @@ impl Spawned {
     }
 }
 
+impl Drop for Spawned {
+    fn drop(&mut self) {
+        // A dropped-but-unreaped child is abandoned: terminate its subtree so
+        // a child whose handle dies without `wait` (guest drop, resource-table
+        // teardown at Store drop, or a failed spawn) never leaks an orphan.
+        // This is the Unix run-level backstop — on Windows the per-child job
+        // handle would close (KILL_ON_JOB_CLOSE) anyway, but terminating here
+        // is harmless and keeps both platforms uniform.
+        self.terminate_tree();
+    }
+}
+
 /// Spawns one child inside the given run scope, with its own per-child
 /// containment, and resumes it only after it is fully contained.
 ///
@@ -282,10 +294,19 @@ fn spawn_windows(options: SpawnOptions, run_scope: &RunScope) -> io::Result<Spaw
         flags |= CREATE_NO_WINDOW;
     }
     command.creation_flags(flags);
-    let child = command.spawn()?;
+    let mut child = command.spawn()?;
     // Exact ordering (ADR-0021 D5): assign to the run job, then the nested
     // per-child job, then resume — no spawn-to-assign fork window.
-    let child_job = Job::create(true)?;
+    let child_job = match Job::create(true) {
+        Ok(job) => job,
+        // The child is still SUSPENDED here: a suspended process never exits
+        // on its own, so dropping it un-terminated would leak a permanent
+        // orphan. Kill it explicitly before surfacing the failure.
+        Err(error) => {
+            let _ = child.kill();
+            return Err(error);
+        }
+    };
     if let Err(error) = run_scope.job.assign_child(&child) {
         let _ = child_job.assign_child(&child);
         let _ = child_job.terminate(1);
