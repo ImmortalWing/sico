@@ -8,9 +8,11 @@
 //! refusal is pinned by its typed `process-error` code — never by "the call
 //! failed" — and the zero-orphan proof uses the run scope's live process count
 //! after the run (RFC-0061 §Validation item 1). The `process@1.2.0` package
-//! gate is a separate follow-up (the `sico-package` capability arm is not yet
-//! mapped), so this corpus drives the typed host surface directly — the same
-//! technique `env_corpus.rs` and `fs_dir_corpus.rs` use for their surfaces.
+//! gate is a separate follow-up (STEP-0731 mapped the `sico-package`
+//! `sico:script/process@1.2.0` -> `process.spawn` arm, but no `.sico` source
+//! can produce that import yet), so this corpus drives the typed host surface
+//! directly — the same technique `env_corpus.rs` and `fs_dir_corpus.rs` use for
+//! their surfaces.
 //!
 //! The native containment proof (Windows Job Object / Unix process group) and
 //! the literal-argv byte-exact proof against the `argv_probe` fixture live in
