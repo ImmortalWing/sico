@@ -1,3 +1,5 @@
+> [English](TROUBLESHOOTING.en.md) · [中文](TROUBLESHOOTING.md)
+
 # 故障排查
 
 ## 找不到 `sico` 或 `sico-app`
