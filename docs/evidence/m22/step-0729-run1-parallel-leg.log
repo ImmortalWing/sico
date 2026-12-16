@@ -1,0 +1,22 @@
+   Compiling sico-runner v0.1.0 (D:\SorftWare\sico\.tower\worktrees\wt-26\runner\sico-runner)
+    Finished `test` profile [unoptimized] target(s) in 13.13s
+     Running tests\selfhost_compiler.rs (target\debug\build\sico-runner/c6204ef973a213d2\out\selfhost_compiler-c6204ef973a213d2.exe)
+
+running 1 test
+test sico_compiler_reproduces_the_frozen_match_site_ledger has been running for over 60 seconds
+
+thread 'sico_compiler_reproduces_the_frozen_match_site_ledger' (1017468) panicked at tests\selfhost_compiler.rs:12332:13:
+assertion `left == right` failed: MS-003: the verdict of codegen.sico:cg_b_uleb moved
+  left: "guest-refused:ERR:E-SH-IR-EXPRESSION"
+ right: "ir-equal+component-refused-guest:unsupported codegen source shape"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test sico_compiler_reproduces_the_frozen_match_site_ledger ... FAILED
+
+failures:
+
+failures:
+    sico_compiler_reproduces_the_frozen_match_site_ledger
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 334 filtered out; finished in 2961.08s
+
+error: test failed, to rerun pass `--test selfhost_compiler`
