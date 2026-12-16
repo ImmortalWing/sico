@@ -136,3 +136,71 @@ M27 may be declared **GO** only when every gate below has recorded, reproducible
 5. **Dogfood parity gate**: All three repository harness ports (Python scanner, PowerShell validator, PowerShell multi-step verifier) achieve 100% verdict parity with existing scripts, including negative/mutation self-tests.
 6. **AI harness benchmark gate**: Offline deterministic benchmark suite and grader green; live-model Sico vs PS1/Python comparative scores recorded when owner credentials are supplied (or explicitly marked `blocked-external-evidence` without inflating the verdict).
 7. **Regression & boundary gate**: `.\tools\verify.ps1 -Scope core`, `-Scope runner`, and `-Scope docs` green; compiler-core boundary validator confirms zero host/OS leakage into compiler crates; explicit M27 exit audit published.
+
+---
+
+## 7. Tower ruling (2026-12-16): env@1.2.0 source bindings and M10 process-* events
+
+The owner delegated two contract decisions to the tower on **2026-12-16**. The tower
+ruled; this section transcribes the ruling, including the premise correction recorded at
+[`docs/evidence/m27/step-0739-env-source-binding-ruling.md`](../evidence/m27/step-0739-env-source-binding-ruling.md).
+The authoritative per-function text is RFC-0062 §"Implementation status".
+
+### Ruling 1 — env@1.2.0 source bindings: no flattening, bind `get` natively
+
+**Rejected option:** representing `option<string>` as `Text` with `""` = `none`, per the
+RFC-0055 picker precedent. Two grounds:
+
+- **(a)** `wit/script-env-v0/env.wit:67-96` explicitly distinguishes `none` (granted key
+  currently unset) from a value, and the empty string is a legal environment value, so
+  `""`-as-`none` aliases two distinct states — semantic drift, forbidden by AGENTS.md §3
+  (禁止隐藏回退、语义漂移降级). The `env-error` enum comment makes the same distinction
+  normative: `denied` is a capability gap, `none` is "unset on this host".
+- **(b)** RFC-0056 (accepted, owner directive 2026-11-19) already rules this route:
+  `Option[T]` + `some`/`none` + the host-side enum source declaration shape are **source
+  constructs today** (D4/D5, implemented by STEP-0632; evidence at
+  `tests/end-to-end/script-ui-window.sico:121-132` — `case some(ev)` / `case none` on
+  `sico.ui.poll_event()` — `crates/sico-semantics/src/checker.rs:3546-3561` (`some(x) ->
+  Option[payload]`), `crates/sico-codegen-wasm/src/script_emit.rs:1544-1571` and
+  `:2337-2360` (Option layout), `runner/sico-runner/tests/ui_source.rs:1-30`
+  (compiled-from-source, end-to-end)). Flattening would create a second, contradicting
+  representation for a construct the language already expresses.
+
+**Adopted:** `get` binds natively as `Result[Option[Text], EnvError]` with the
+pinned-shape `env-error` enum declared in source — exactly the RFC-0056 D5 precedent
+(`runner/sico-runner/tests/ui_source.rs`). No new value representation is introduced, so
+RFC-0062 §"AST and IR" (`docs/rfc/RFC-0062-script-env-v1.md:151-154`) and §"Syntax
+candidates" (`:122-127`) remain true; no RFC-0062 semantic amendment is needed.
+`wit/script-env-v0/env.wit` is **not** the home of a source-binding clause — it declares
+of itself at `:12-20` that it is not an implementation claim.
+
+**Consequence:** no function is "blocked on RFC-0056". RFC-0062 carries an
+**append-only implementation-status clause** (no semantic change) stating, per function,
+the source binding form and the slice order.
+
+**Slice order (S1–S4), each with a bounded compiled-from-source end-to-end exit test:**
+
+| Slice | Function | Source binding form | Bounded exit test (compiled-from-source) |
+|---|---|---|---|
+| S1 | `now-monotonic-ms` + `elapsed-ms` | `U64` (u64, smallest) | monotonic never goes backward across a run; `elapsed-ms` is 0 at the first call; S1 also establishes the canonical `env_instance()` + import wiring pattern the later slices reuse |
+| S2 | `list-keys` | `List[Text]` | sorted granted set returned; `[]` with an empty allowlist; never an ungranted key |
+| S3 | `get` | `Result[Option[Text], EnvError]` (pinned-shape `env-error` enum, RFC-0056 D5) | `denied` (ungranted / secret-registry) / `none` (granted-unset, non-UTF-8 value) / `some(value)` corpus — the highest-value function |
+| S4 | `platform` | record of enums (`os` / `cpu`) | the implementer must first confirm the source declaration shape for enum-typed record fields; tag frozen per run and matching the compiled target |
+
+While a function is unimplemented the frontend gives a **typed refusal** — never a
+silent non-import and never a text alias.
+
+### Ruling 2 — M10 process-* execution events: DEFER, with a trigger and obligations
+
+- **Trigger:** the event work lands in the same slice that first makes `process@1.2.0`
+  reachable from compiled Sico source (the process analogue of ruling 1's S1), because
+  that is the first point at which an event can be proven end to end.
+- **Obligations at that point:** the new `ExecutionEvent.kind` values are declared
+  append-only with a version note following the RFC-0052 A2 precedent (owner acceptance
+  required then, not now); payload stays bounded and every field passes the redactor;
+  `argv` contents, `cwd` and environment values are never emitted — only alias, `argv`
+  slot count, process-error code, exit code, signal, `wall_ms`, stdout/stderr byte counts
+  and `timed_out`; assertions on hand-encoded fixtures are labelled fixture-level
+  evidence, never end-to-end.
+- **Explicit note:** today's zero-event state is **fail-closed and is NOT a defect**, so
+  a later round does not file it as a bug.
