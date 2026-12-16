@@ -157,7 +157,8 @@ struct Prepared {
 /// Validates alias identity, digest pin, argv bounds, cwd scope and env
 /// allowlist. Returns the typed refusal without creating any process.
 fn validate(
-    config: &ProcessHostConfig,
+    exec: &ExecGrants,
+    default_timeout_ms: u64,
     fs: &FsGrants,
     env_grants: &EnvGrants,
     alias: &str,
@@ -168,7 +169,7 @@ fn validate(
 ) -> Result<Prepared, ProcessError> {
     // Identity is a grant lookup, not a path: an ungranted alias or a
     // path-shaped alias is `denied` (RFC-0061 §Executable identity item 1).
-    let entry = config.exec.resolve(alias).ok_or(ProcessError::Denied)?;
+    let entry = exec.resolve(alias).ok_or(ProcessError::Denied)?;
     validate_exec_alias(alias).map_err(|_| ProcessError::Denied)?;
     // The allowlisted path must still resolve.
     if !entry.path.is_file() {
@@ -211,7 +212,7 @@ fn validate(
     // Explicit env allowlist (names only; values Host-resolved).
     let env_resolved = resolve_process_env(env_grants, env)?;
     let timeout = if timeout_ms == 0 {
-        Duration::from_millis(config.default_timeout_ms)
+        Duration::from_millis(default_timeout_ms)
     } else {
         Duration::from_millis(timeout_ms)
     };
@@ -692,7 +693,8 @@ fn run_capture(
     options: CaptureOptionsWit,
 ) -> ProcessOutcome<ExitStatusWit> {
     let prepared = match validate(
-        config,
+        &config.exec,
+        store.data().process.default_timeout_ms,
         fs,
         env_grants,
         &options.alias,
@@ -707,7 +709,7 @@ fn run_capture(
     if options.stdin.len() > MAX_CHILD_CAPTURE_BYTES {
         return Ok((Err(ProcessErrorWit::ResourceLimit),));
     }
-    if store.data().process.live_children() >= config.max_child_procs {
+    if store.data().process.live_children() >= store.data().process.max_child_procs {
         return Ok((Err(ProcessErrorWit::ResourceLimit),));
     }
     let start_ms = store.data().env.now_monotonic_ms();
@@ -765,7 +767,8 @@ fn spawn_stream(
     stderr: Option<Resource<HostOutputStream>>,
 ) -> ProcessOutcome<Resource<HostChild>> {
     let prepared = match validate(
-        config,
+        &config.exec,
+        store.data().process.default_timeout_ms,
         fs,
         env_grants,
         &options.alias,
@@ -777,7 +780,7 @@ fn spawn_stream(
         Ok(prepared) => prepared,
         Err(error) => return Ok((Err(error.into()),)),
     };
-    if store.data().process.live_children() >= config.max_child_procs {
+    if store.data().process.live_children() >= store.data().process.max_child_procs {
         return Ok((Err(ProcessErrorWit::ResourceLimit),));
     }
     let start_ms = store.data().env.now_monotonic_ms();
@@ -973,7 +976,6 @@ fn child_wait(
     rep: &Resource<HostChild>,
 ) -> ProcessOutcome<ExitStatusWit> {
     let cancel = store.data().cancel.clone();
-    let start_ms = store.data().env.now_monotonic_ms();
     // Already reaped: return the cached record (wait is idempotent).
     if let Some(cached) = store
         .data()
@@ -988,11 +990,15 @@ fn child_wait(
     // out — all inside one short table borrow. `take_stream` leaves a
     // `Discard` placeholder so the stream reader is released only by
     // `drain_streamed`, never by the resource-table borrow.
-    let (outcome, routes, discard_overflow) = {
+    let (outcome, routes, discard_overflow, child_start_ms) = {
         let child = match store.data_mut().table.get_mut(rep) {
             Ok(child) => child,
             Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
         };
+        // wall-ms is measured from the child's SPAWN (RFC-0061 §Exit-status
+        // record: the run's monotonic clock), not from the `wait` call, so a
+        // streaming child that ran for a while reports its real duration.
+        let child_start_ms = child.start_ms;
         let outcome = match child.spawned.take() {
             Some(mut spawned) => wait_child(&mut spawned, &cancel, child.timeout),
             // Already torn down by the resource drop (the guest dropped the
@@ -1011,11 +1017,12 @@ fn child_wait(
             outcome,
             [stdout_route, stderr_route].into_iter().flatten().collect(),
             discard_overflow,
+            child_start_ms,
         )
     };
     // No table borrow is held during the destination writes.
     let drain_result = drain_streamed(store, routes);
-    let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(start_ms);
+    let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(child_start_ms);
     let result = match outcome {
         WaitOutcome::Cancelled => Err(ProcessError::Cancelled),
         WaitOutcome::Io => Err(ProcessError::Io),
