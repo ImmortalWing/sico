@@ -1,3 +1,5 @@
+> [English](LANGUAGE-V1-MIGRATION.en.md) · [中文](LANGUAGE-V1-MIGRATION.md)
+
 # Language v1 迁移说明（batch 1–4）
 
 > - 版本：`sico.language-v1-migration.v0`
