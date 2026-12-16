@@ -42,6 +42,8 @@ cargo 会因前置错误遮蔽后续错误，故按「修复一项 → 重跑」
 
 先构建 provider 夹具二进制（`cargo build -p sico-process-provider --bins`，`fixture_bin` 断言要求它们存在），再运行：
 
+> **复现提示**：`fixture_bin`（`process_corpus.rs:56-63`）硬编码 `repo_root()/target/debug/<name>`，因此 **7/17 的「7 通过」取决于夹具二进制是否已构建**——若直接 `cargo test --test process_corpus` 而不先 `cargo build -p sico-process-provider --bins`，所有需夹具的测试会在 `fixture_bin` 的 `assert!(candidate.exists(), ...)`（`process_corpus.rs:58`）处失败，得到 **0 passed / 24 failed**（本轮已复现：先 0/24，构建夹具后 7/17）。这解释了 M37 报告与其 reviewer 之间 0/24 vs 7/17 的分歧。读者复现时须先构建夹具。
+
 ```
 cd /workspace/runner/sico-runner && cargo test --test process_corpus
 ```
@@ -84,13 +86,43 @@ linux-build:
       run: cargo check --locked --workspace --manifest-path runner/sico-runner/Cargo.toml
 ```
 
-- 触发与既有 job 一致（`push` on `codex/m22-w2` + `workflow_dispatch`），未改触发集（`dev` 不含在 push 集是 D14 的既有 owner 裁决，改动触发属于 owner 决定，非本任务）。
+- 触发与既有 job 一致（`push` on `codex/m22-w2` + `workflow_dispatch`），**`on:` 块与 base 逐字节相同**（`git diff 87c927b HEAD -- .github/workflows/m22-w1-ci.yml` 无任何 `on:`/trigger 行改动，仅有 `linux-build` job 的 `+` 行）。`dev` 不含在 push 集是 owner 裁决 **D14**：该 workflow 跑全仓 CI（`tools/run-ci.ps1`，`timeout-minutes: 180`）于 windows-2025，把 `dev` 加进 push 会为每个无关 `dev` push 烧 ~1–2 h windows-2025 runner 分钟并把 `dev` 树失败（无关 WIP、其他 milestone 在途工作）归因到 M22 轨。**D14 是既有裁决，本任务不覆盖它**；集成分支上的 Linux 编译门禁改由**独立廉价 workflow** 承担（§6b）。
 - 门禁范围 = 两个 workspace 的产品面（lib+bins）。**未**用 `--all-targets`：runner 的 `--all-targets` 当前因 finding #2（ui_click_routing `Debug`）为红，加上会让门禁在修复后的树上仍红，违背「修复后树必须绿」的门禁交付判据；产品面门禁足以捕获本缺陷类别（#1/#2 均在 `src/`，lib 构建即可捕获）。finding #2/#3 落地后再考虑把 `--all-targets` 纳入。
 - **revert-red 证明（门禁真实性判据）**：仅还原 #1 的导入（保留 `.map(|signal| signal as u64)`）后，跑门禁的 runner 命令：
   ```
   cargo check --locked --workspace   # runner/sico-runner，导入已还原
   ```
   → 退出码 101，`error[E0599]: no method named signal ... --> src/process_host.rs:585:16`（与最初缺陷完全一致）。随后恢复导入，同命令 → 退出码 0。证明门禁确实能捕获该缺陷。
+
+### 6b. 独立集成门禁（`.github/workflows/linux-build.yml`）
+
+`m22-w1-ci.yml` 的 D14 触发策略保持不动；真正的「防 Windows-only 编译错误合入 dev」门禁由**独立廉价 workflow** 承担，它在集成发生处分叉触发，且与 D14 的成本论证不冲突（30 分钟上限，非 180 分钟全仓 CI）：
+
+```yaml
+name: Sico Linux build gate
+on:
+  push: { branches: [dev, main] }
+  pull_request: { branches: [dev, main] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  linux-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup show active-toolchain
+      - run: cargo check --locked --workspace
+      - run: cargo check --locked --workspace --manifest-path runner/sico-runner/Cargo.toml
+```
+
+- **解析证明**（`python:3.13-slim` + `pyyaml`，镜像 `docker.1panel.live/library/python:3.13-slim`，digest `sha256:168d3a5d…e82a7`）：`linux-build.yml` 解析出 `on.push.branches=['dev','main']`、`on.pull_request.branches=['dev','main']`、`on.workflow_dispatch`、`jobs=['linux-build']`、`permissions={'contents':'read'}`、`linux-build` `runs-on=ubuntu-latest` `timeout-minutes=30`；`m22-w1-ci.yml` 同时解析出 `on.push.branches=['codex/m22-w2']`（未变）与 `jobs=['windows-gnu','linux-build']`。两者均成功解析——解析失败的 workflow 永不运行，与无门禁同效。
+- **命令一致性证明**：`linux-build.yml` 的两条 `run:` 与 `tools/verify-linux-build.sh` 的 `check_workspace` 实参逐字节同集（`cargo check --locked --workspace`、`cargo check --locked --workspace --manifest-path runner/sico-runner/Cargo.toml`；脚本经 `cargo "$@"` 调用，故本地检查与 CI 不会漂移）。
+- **门禁范围**：产品面（lib+bins），不用 `--all-targets`——理由同 §6（finding #2 使 `--all-targets` 在修复后的树上仍红）。
+- `m22-w1-ci.yml` 内的 `linux-build` job 保留：`codex/m22-w2` push 与 `workflow_dispatch` 仍会经它演练同一门禁命令。
 
 ## 7. 可复用本地等价物
 
@@ -111,3 +143,11 @@ linux-build:
 - `signal` 字段 Unix 语义无运行时验证（§8）。
 - 本容器 `sico-unix-build` 及 M37 的 `sico-unix-verify` 留在运行中以便复现；结束时可 `docker rm -f sico-unix-build sico-unix-verify`。
 - 未跑本轮：根 workspace 全量 `verify.ps1`、selfhost 轨（与 M37 同）。
+
+## 10. 本轮文件
+
+- `runner/sico-runner/src/process_host.rs`（+2/−1）：`#[cfg(unix)] use std::os::unix::process::ExitStatusExt;` + `status.signal().map(|signal| signal as u64)`。
+- `.github/workflows/m22-w1-ci.yml`（+33）：新增 `linux-build` job；`on:` 块与 base 逐字节相同（D14 触发策略未动）。
+- `.github/workflows/linux-build.yml`（新增）：独立集成门禁，`push`/`pull_request` on `dev`,`main` + `workflow_dispatch`，`timeout-minutes: 30`，`permissions: contents: read`，与 `tools/verify-linux-build.sh` 同命令。
+- `tools/verify-linux-build.sh`（新增）：本地可重复 Linux 构建检查（容器实测两 workspace 均 PASS，退出码 0）。
+- 本证据文档。
