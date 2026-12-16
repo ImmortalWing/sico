@@ -1,0 +1,49 @@
+# Linux compile gate for the Sico workspaces (M53, 2026-12-16).
+#
+# Separate from `m22-w1-ci.yml` on purpose: that workflow runs the full-repo
+# CI (`tools/run-ci.ps1`, `timeout-minutes: 180`) on windows-2025, and owner
+# decision D14 deliberately keeps `dev` out of ITS push set — a `dev` push
+# would burn ~1–2 h of windows-2025 runner minutes per unrelated push and
+# attribute `dev`-tree failures to the M22 track. This workflow is the cheap,
+# minutes-long gate that runs where work actually lands (`dev`/`main`),
+# compiling the `cfg(unix)` arms of both Cargo workspaces that the Windows CI
+# never touches. A Windows-only compile error can therefore not merge on dev.
+#
+# Scope: the product surface of each workspace (`cargo check --workspace` =
+# libs + bins). `--all-targets` is deliberately absent: it is red on the fixed
+# tree only because of an out-of-scope test-code finding (`ui_click_routing`
+# needs `WindowedUiBackend: Debug`), and a gate that is red on a fixed tree
+# cannot be delivered. Revisit when that finding lands.
+#
+# The two `cargo check` commands below are the same ones
+# `tools/verify-linux-build.sh` runs, so the local check and this gate cannot
+# drift.
+name: Sico Linux build gate
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup show active-toolchain
+      - name: Compile the root workspace for Linux (cfg(unix) arms)
+        shell: bash
+        run: cargo check --locked --workspace
+      - name: Compile the runner workspace for Linux (cfg(unix) arms)
+        shell: bash
+        run: cargo check --locked --workspace --manifest-path runner/sico-runner/Cargo.toml
