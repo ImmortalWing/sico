@@ -1537,7 +1537,14 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
         // STEP-0484 arena treadmill (RFC-0029 amendment): owned-arena
         // (non-transport) script cores only; the codegen refuses these in
         // transport modules at build.
-        "sico.arena.enter_scratch" | "sico.arena.exit_scratch" => (vec![], Type::U64),
+        // STEP-0741 (RFC-0062 §Clock contract, env.wit:86-99): the S1 env
+        // clock pair — no parameters, a plain `U64`. The three
+        // unimplemented env functions stay `None` here (typed refusal at
+        // lowering, no silent non-import).
+        "sico.arena.enter_scratch"
+        | "sico.arena.exit_scratch"
+        | "sico.env.now_monotonic_ms"
+        | "sico.env.elapsed_ms" => (vec![], Type::U64),
         "sico.fs.read" => (
             vec![Type::String],
             Type::Result {
@@ -1613,11 +1620,6 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
         ),
         "sico.stream.close_input" => (vec![Type::Named("InputStream".to_owned())], Type::Bool),
         "sico.stream.close_output" => (vec![Type::Named("OutputStream".to_owned())], Type::Bool),
-        // STEP-0741 (RFC-0062 §Clock contract, env.wit:86-99): the S1 clock
-        // pair. The IR signature mirrors the checker: no parameters, the
-        // result is a plain `u64`. The three unimplemented env functions
-        // stay `None` here (typed refusal at lowering, no silent non-import).
-        "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => (vec![], Type::U64),
         // STEP-0627 (RFC-0055, flattened source binding mirroring the
         // poll_event Option-A precedent): the dialog returns a path only. The
         // ok side carries the user-selected path; the EMPTY string is the

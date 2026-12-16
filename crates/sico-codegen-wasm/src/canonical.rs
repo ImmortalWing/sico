@@ -2304,9 +2304,10 @@ mod tests {
     /// as an instance, and the whole artifact passes the real Wasm
     /// validator. This is the structural reachability assertion: the
     /// `env_instance()` type (asserted below) plus the `link_env`
-    /// registration of `now-monotonic-ms`/`elapsed-ms` (env_host.rs, already
-    /// merged) is what makes the guest call reach the host.
+    /// registration of `now-monotonic-ms` and `elapsed-ms` in `env_host.rs`
+    /// (already merged) is what makes the guest call reach the host.
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn env_clock_source_produces_env_import_that_validates() {
         let range = sico_ir::SourceRange { start: 0, end: 0 };
         let script_result = || sico_ir::Type::Result {
@@ -2473,7 +2474,7 @@ mod tests {
         // lowers the single flat result directly (`() -> i64`), so the core
         // function has no parameters and one i64 result.
         for import in ENV_IMPORTS {
-            assert!(import.core_params.is_empty());
+            assert_eq!(import.core_params, []);
             assert_eq!(import.core_results, &[Flat::I64]);
         }
     }
