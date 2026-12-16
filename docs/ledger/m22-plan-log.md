@@ -46,3 +46,9 @@
 **M22 是否阻塞 v1.0 发布是独立决策**：维持现状不变，本记录不隐含任一答案。
 
 **证据**：[`docs/evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md`](../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)。
+
+---
+
+## 2026-12-16 — STEP-0735 W5 前沿复探（C1 合并后，测量步，非翻门）
+
+**复探结论**：以 MSVC 重建 `sico-cli` + `sico-runner` 后，在 `f6475f8` 上重跑 `tools/probe-m22-frontend-frontier.ps1`（71 例）→ 首次运行 **`FRONTIER_MOVED count=6`（exit 1）**；6 例全部为**前端拓宽**（`named-record-return-type-statements`、`record-construct-unsupported-value`、`text-length-as-an-operator-operand`、`text-length-as-an-operator-operand-in-a-match-head`、`text-length-as-a-match-head-operand-in-a-one-parameter-function`、`match-bytes-slice`），由 STEP-0537~0723 的 W5 前端片推进（**非** STEP-0724/0719，两者对这批形状惰性），记录表已对账并二次运行确认；九源整文件 pin 为 **3 byte-exact（`compiler_lexer` / `formatter` / `parser`）/ 6 拒绝**，前沿阻塞器仍为 `codegen.sico` 的 `ERR:E-SH-IR-CALL-ARGUMENT`（`cg_stream_alias_section_hex:279`）；门值未变、账本与冻结语料未触碰。证据见 [`docs/evidence/m22/step-0735-w5-frontier-after-c1.md`](../evidence/m22/step-0735-w5-frontier-after-c1.md)。

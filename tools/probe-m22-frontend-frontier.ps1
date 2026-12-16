@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-M22 S5 frontend frontier probe (STEP-0488).
+M22 S5 frontend frontier probe (STEP-0488; table reconciled at STEP-0735).
 
 .DESCRIPTION
 Probes the guest frontend (selfhost/compiler.sico) with the Script-profile
@@ -90,7 +90,12 @@ $cases = @(
     @{
         Name = 'named-record-return-type-statements'
         Source = "record ScriptOutput:`n  field stdout: Bytes`n  field stderr: Bytes`nend record`n`nfunction probe(out: ScriptOutput) returns ScriptOutput:`n  let x = U64.literal(0)`n  return out`nend function`n"
-        Expected = 'refused:ERR:E-SH-IR-RETURN-TYPE'
+        # STEP-0735: a named-record return with supported statements now lowers
+        # byte-exactly (pinned by
+        # `sico_compiler_lowers_named_record_return_with_supported_statements_byte_exactly`,
+        # landed with the W3-b CFG-projection work).  The refusal identity
+        # `ERR:E-SH-IR-RETURN-TYPE` survives only for the type-mismatch shape.
+        Expected = 'lowered'
     }
     @{
         Name = 'record-construct'
@@ -105,7 +110,12 @@ $cases = @(
     @{
         Name = 'record-construct-unsupported-value'
         Source = "record ScriptInput:`n  field arguments: List[Text]`n  field stdin: Bytes`nend record`n`nrecord ScriptOutput:`n  field stdout: Bytes`n  field stderr: Bytes`n  field exit_code: I64`nend record`n`nfunction probe(input: ScriptInput) returns ScriptOutput:`n  return ScriptOutput(stdout: sico.text.encode(""x""))`nend function`n"
-        Expected = 'refused:ERR:E-SH-IR-CONSTRUCT-VALUE'
+        # STEP-0735: `sico.text.encode("x")` is now a supported construct-field
+        # value (the guest lowers that intrinsic in construct fields), so the
+        # case no longer witnesses a VALUE refusal; it lands on the missing
+        # `stderr`/`exit_code` fields instead.  Both are the same typed identity
+        # as the unknown-field neighbour, so the gate moved, it did not vanish.
+        Expected = 'refused:ERR:E-SH-IR-CONSTRUCT-FIELD'
     }
     @{
         Name = 'result-variant-return'
@@ -403,21 +413,28 @@ $cases = @(
     @{
         Name = 'text-length-as-an-operator-operand'
         Source = "function size(t: Text) returns U64:`n  let x = t`n  let n = U64.shr(sico.text.length(x), U64.literal(1))`n  return n`nend function`n"
-        Expected = 'refused:ERR:E-SH-IR-CALL-ARITY'
+        # STEP-0735: the T2-g3 cell (length as an operator operand) now lowers
+        # byte-exactly (pinned by
+        # `the_t2_g3_operator_operand_gap_is_measured_and_attributed`); the
+        # former `ERR:E-SH-IR-CALL-ARITY` refusal is gone.
+        Expected = 'lowered'
     }
     @{
         Name = 'text-length-as-an-operator-operand-in-a-match-head'
         Source = "function size(a: Text, b: Text) returns U64:`n  match U64.checked_div(sico.text.length(a), U64.literal(2)):`n    case ok(length):`n      return length`n    case error(_):`n      return U64.literal(0)`n  end match`nend function`n"
-        Expected = 'refused:ERR:E-SH-IR-CALL-ARGUMENT'
+        # STEP-0735: the match-head operator-operand cell lowers byte-exactly
+        # (pinned by `the_t2_g3_operator_operand_gap_is_measured_and_attributed`);
+        # the former `ERR:E-SH-IR-CALL-ARGUMENT` refusal is gone.
+        Expected = 'lowered'
     }
     @{
         Name = 'text-length-as-a-match-head-operand-in-a-one-parameter-function'
         Source = "function hex_text_bytes(text: Text) returns U64:`n  match U64.checked_div(sico.text.length(text), U64.literal(2)):`n    case ok(length):`n      return length`n    case error(_):`n      return U64.literal(0)`n  end match`nend function`n"
-        # STEP-0536 (M-g1): the parameter-count gate used to refuse this shape
-        # first and hide the operator-operand identity behind it.  The gate is
-        # gone, so the shape now reports the same identity as the
-        # two-parameter control shape above.
-        Expected = 'refused:ERR:E-SH-IR-CALL-ARGUMENT'
+        # STEP-0735: with the parameter-count gate gone and the operator-operand
+        # cell closed, the one-parameter shape lowers byte-exactly too (pinned by
+        # `the_t2_match_head_sites_keep_their_measured_refusal_identities`);
+        # the former `ERR:E-SH-IR-CALL-ARGUMENT` refusal is gone.
+        Expected = 'lowered'
     }
     # STEP-0534: the `match` construct is the largest uncovered shape in the
     # frozen source set S (519 statements, measured).  The guest frontend
@@ -458,7 +475,11 @@ $cases = @(
     @{
         Name = 'match-bytes-slice'
         Source = "function size(data: Bytes, start: U64, length: U64) returns Bytes:`n  let out = data`n  match sico.bytes.slice(data, start, length):`n    case ok(piece):`n      set out = piece`n    case error(_):`n      set out = data`n  end match`n  return out`nend function`n"
-        Expected = 'refused:ERR:E-SH-IR-STATEMENT'
+        # STEP-0735: the `sico.bytes.slice` match subject with `set` arms lowers
+        # byte-exactly (pinned by the `bytes-slice` entry of
+        # `the_match_construct_truth_is_measured_and_pinned`, 4609 B); the
+        # former `ERR:E-SH-IR-STATEMENT` refusal is gone.
+        Expected = 'lowered'
     }
     @{
         Name = 'script-profile-run'
