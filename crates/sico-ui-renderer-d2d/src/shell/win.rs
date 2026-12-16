@@ -30,21 +30,24 @@ use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_FAILED, WAIT_TIMEOUT, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_BITFIELDS, BITMAPINFO, BITMAPV5HEADER, BeginPaint, BitBlt, CreateCompatibleDC,
     CreateDIBSection, DIB_USAGE, DeleteDC, DeleteObject, EndPaint, GetDC, HBITMAP, HBRUSH, HDC,
     HGDIOBJ, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
     DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
-    GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IsWindow, LoadCursorW, MSG, PM_REMOVE,
-    PeekMessageW, PostMessageW, RegisterClassW, SetWindowLongPtrW, TranslateMessage,
-    WINDOW_EX_STYLE, WM_CLOSE, WM_LBUTTONDOWN, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_QUIT,
-    WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IsWindow, LoadCursorW, MSG,
+    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW,
+    SetWindowLongPtrW, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_LBUTTONDOWN, WM_NCCREATE,
+    WM_NCDESTROY, WM_PAINT, WM_QUIT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -661,6 +664,50 @@ impl WinShell {
         }
     }
 
+    /// Blocks the shell thread until a message is in its queue or the bounded
+    /// `timeout_ms` deadline elapses, then pumps once and returns the next
+    /// delivered event.
+    ///
+    /// The wait is `MsgWaitForMultipleObjects(0, NULL, false, timeout_ms,
+    /// QS_ALLINPUT)` with **no** `MWMO_INPUTAVAILABLE`: `QS_ALLINPUT` matches
+    /// every message kind the shell pumps — pointer input (`WM_LBUTTONDOWN`),
+    /// lifecycle (`WM_CLOSE`, `WM_SIZE`, `WM_QUIT`) and paint (`WM_PAINT`) —
+    /// so no posted message is missed while the thread sleeps. The thread
+    /// sleeps (no busy-poll, no fixed timer); it wakes only on a real message
+    /// or on the deadline. A `WAIT_TIMEOUT` is **not** an error: it is the
+    /// bounded non-spinning wait completing with no event, and it is returned
+    /// as `Ok(None)`.
+    ///
+    /// An already-delivered queued event is returned immediately without
+    /// touching the OS queue (the same precedence [`Self::pump_once`] gives).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UiBackendError::RenderFailed`] when `MsgWaitForMultipleObjects`
+    /// itself fails (the shell thread cannot block) — never a fabricated event.
+    pub(crate) fn wait_pump(
+        &mut self,
+        timeout_ms: u32,
+    ) -> Result<Option<WindowEvent>, UiBackendError> {
+        // Deliver a queued event first; never block when one is already
+        // pending (a wait is a wait for *new* input, not for a queued event).
+        if let Some(event) = self.state.as_mut().and_then(|s| s.queue.pop_front()) {
+            return Ok(Some(event));
+        }
+        let waited = unsafe { MsgWaitForMultipleObjects(None, false, timeout_ms, QS_ALLINPUT) };
+        if waited == WAIT_FAILED {
+            return Err(UiBackendError::RenderFailed {
+                detail: "MsgWaitForMultipleObjects failed".to_owned(),
+            });
+        }
+        if waited == WAIT_TIMEOUT {
+            return Ok(None);
+        }
+        // A message is in the queue (or a message that was dispatched during
+        // the wait produced a queued event). Pump once to deliver it.
+        Ok(self.pump_once())
+    }
+
     pub(crate) fn drain(&mut self, max_events: usize) -> (Vec<WindowEvent>, bool) {
         let mut events = Vec::new();
         for _ in 0..max_events {
@@ -814,6 +861,46 @@ impl Drop for WinShell {
             }
         }
     }
+}
+
+/// The process CPU time (user + kernel, in 100-ns `FILETIME` ticks) sampled
+/// via `GetProcessTimes`.
+///
+/// This is the per-process measurement basis for the interactive idle-CPU
+/// budget (ADR-0022 decision / M28 §6.2, RFC-0064 validation 3): an
+/// interactive run's idle CPU is `(cpu_after - cpu_before) / wall_elapsed`,
+/// measured **on the interactive process itself**, never inferred from
+/// system-level idle (which other concurrent builds pollute — the tower's
+/// M29 constraint). It is a read-only audit affordance; it is **not** part of
+/// any guest-visible contract and never feeds a frame.
+///
+/// # Errors
+///
+/// Returns [`UiBackendError::RenderFailed`] when `GetProcessTimes` fails
+/// (never a fabricated number).
+pub(crate) fn process_cpu_ticks() -> Result<u128, UiBackendError> {
+    let mut creation = windows::Win32::Foundation::FILETIME::default();
+    let mut exit = windows::Win32::Foundation::FILETIME::default();
+    let mut kernel = windows::Win32::Foundation::FILETIME::default();
+    let mut user = windows::Win32::Foundation::FILETIME::default();
+    // SAFETY: the process pseudo-handle is always valid and the four
+    // `FILETIME` out-parameters are live for the duration of the call.
+    unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &raw mut creation,
+            &raw mut exit,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    }
+    .map_err(|error| UiBackendError::RenderFailed {
+        detail: format!("GetProcessTimes: {error}"),
+    })?;
+    let to_ticks = |t: windows::Win32::Foundation::FILETIME| {
+        (u128::from(t.dwHighDateTime) << 32) | u128::from(t.dwLowDateTime)
+    };
+    Ok(to_ticks(kernel) + to_ticks(user))
 }
 
 #[cfg(test)]
