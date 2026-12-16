@@ -24,7 +24,7 @@
 - runner 侧：`runner/sico-runner/src/ui.rs` `D2dUiRenderer::poll_event` — `loop { backend.poll_event() → 匹配 Clicked/Closed/Resized/Paint }`，`backend.poll_event()` 即 `WindowedUiBackend::poll_event` → `ShellClient::pump` → `ShellCommand::Pump` → `WinShell::pump_once`。
 - shell 侧：`crates/sico-ui-renderer-d2d/src/shell/win.rs` `pump_once` — 先弹内部队列，再 `PeekMessageW` 单次泵，无队列时立即 `return None`（**严格非阻塞**，RFC-0064 P1：无 `MsgWaitForMultipleObjects`/`WaitMessage` 块，crate 内此前无任何等待原语）。
 
-**忙等基线 CPU**（per-process `GetProcessTimes`，user+kernel，固定墙钟窗口，`--test-threads=1` 隔离运行）：
+**忙等基线 CPU**（per-process `GetProcessTimes`，user+kernel，固定墙钟窗口，进程内串行测量——见 §4）：
 
 | 运行 | 循环形态 | 窗口 | cpu% | cpu 秒 | wall 秒 |
 |---|---|---|---|---|---|
@@ -37,34 +37,39 @@
 
 - `crates/sico-ui-renderer-d2d/src/shell/win.rs`：`WinShell::wait_pump(&mut self, timeout_ms: u32) -> Result<Option<WindowEvent>, UiBackendError>` — 先弹内部队列（绝不阻塞于已有事件），再 `MsgWaitForMultipleObjects(None, false, timeout_ms, QS_ALLINPUT)`；`WAIT_TIMEOUT` → `Ok(None)`（超时**不是**错误，是有界非忙等完成）；`WAIT_FAILED` → 类型化 `RenderFailed`；否则 `pump_once()` 交付事件。`QS_ALLINPUT` 覆盖 shell 泵送的所有消息类（`WM_LBUTTONDOWN` 输入、`WM_CLOSE`/`WM_SIZE`/`WM_QUIT` 生命周期、`WM_PAINT` 重绘），因此阻塞期间**不丢失任何 posted 消息**（RFC-0064 S1「Interleaving」）。**没有** `MWMO_INPUTAVAILABLE`（那会漏掉 `WM_PAINT`/`WM_SIZE`/`WM_CLOSE` 等非输入消息）；线程在 OS 等待中睡眠，无忙轮询、无固定定时器（RFC-0064「Fixed-timer shell polling: rejected」）。
 - `crates/sico-ui-renderer-d2d/src/shell/{mod.rs,unsupported.rs}`：`WindowShell::wait_pump`（Windows → `inner.wait_pump`；非 Windows → `UnsupportedPlatform`）。
-- `crates/sico-ui-renderer-d2d/src/windowed.rs`：`ShellCommand::Wait { timeout_ms }` / `ShellReply::Wait(...)` + `ShellClient::wait`；`WindowedUiBackend::wait_event(timeout_ms: u64)` — 超时钳到 `MAX_EVENT_WAIT_MS = 1_000`（宿主安全界：shell 线程始终有界唤醒以服务挂起命令如 `Shutdown`/`Close`；无界等待会让关闭路径无法到达被阻塞的 shell 线程）。等待在 **shell 线程**上执行（创建窗口的线程才有消息队列；调用方线程经 channel 往返），这是 `MsgWaitForMultipleObjects` 合法的前提。
+- `crates/sico-ui-renderer-d2d/src/windowed.rs`：`ShellCommand::Wait { timeout_ms }` / `ShellReply::Wait(...)` + `ShellClient::wait`；`WindowedUiBackend::wait_event(timeout_ms: u64)` — 超时钳到 **单一常量 `MAX_EVENT_WAIT_MS: u32 = 1_000`**（宿主安全界：shell 线程始终有界唤醒以服务挂起命令如 `Shutdown`/`Close`；无界等待会让关闭路径无法到达被阻塞的 shell 线程）。`u64` 界由该 `u32` 常量派生（`timeout_ms.min(u64::from(MAX_EVENT_WAIT_MS))`），钳制后 `u32::try_from(...).expect(...)` 恒成立（无死回退分支、无重复常量；转换前先钳制，故 `# Panics` 注明实际不可达）。等待在 **shell 线程**上执行（创建窗口的线程才有消息队列；调用方线程经 channel 往返），这是 `MsgWaitForMultipleObjects` 合法的前提。
 - `runner/sico-runner/src/ui.rs`：`UiRenderer::wait_event(&self, timeout_ms: u64) -> Option<UiEvent>` 默认实现 = 非阻塞 `poll_event`（无阻塞队列的后端退化为单次泵，保持 `option<ui-event>` 契约）；`D2dUiRenderer::wait_event` 覆写调用 `backend.wait_event`，并把一次交付事件经与 `poll_event` **完全相同**的 `deliver_event` 接缝路由（`Delivery::{Event,Skip,Stop}` 三态，`poll_event` 语义逐字保留——见 §6 行为保持）。`poll_event` 路径**未**被任何语义改动触碰。
 
 **燃料**：等待期间无 wasm 指令执行（guest 阻塞在 host 调用内），因此不烧燃料——这是结构性的（host 调用阻塞 ≠ wasm 执行），非测试断言。
 
 ## 4. 测量方法与数字
 
-**方法**（tower 约束 1，逐字执行）：per-process `GetProcessTimes`（user + kernel，100-ns `FILETIME` ticks），在**交互进程自身**上采样，固定墙钟窗口：`cpu% = (cpu_after − cpu_before) / wall_elapsed × 100`。采样实现在 `shell/win.rs` `process_cpu_ticks`（crate 的 FFI 家，ADR-0018 §1），暴露为 `shell::process_cpu_ticks()`（安全，无 unsafe 泄漏到 runner 测试——runner 的 `unsafe_code = "forbid"` 适用 integration test，故测量代码不放 runner 侧）。运行隔离：`cargo test --test ui_idle_wait -- --test-threads=1 --nocapture`（`GetProcessTimes` 是进程级，并行测试会污染）。**不用**系统级空闲 CPU（本机有 M27/M28 并行 cargo 构建，会污染）。
+**方法**（tower 约束 1，逐字执行）：per-process `GetProcessTimes`（user + kernel，100-ns `FILETIME` ticks），在**交互进程自身**上采样，固定墙钟窗口：`cpu% = (cpu_after − cpu_before) / wall_elapsed × 100`。采样实现在 `shell/win.rs` `process_cpu_ticks`（crate 的 FFI 家，ADR-0018 §1），暴露为 `shell::process_cpu_ticks()`（安全，`#[doc(hidden)]`——runner 的 `unsafe_code = "forbid"` 适用 integration test，故测量代码不放 runner 侧）。
 
-**数字**（两次一致运行，window = 固定墙钟窗口）：
+**测量串行化（进程内，非 harness flag）**：`GetProcessTimes` 是**进程级**计数，而默认 cargo harness 在本二进制内并行跑全部用例——`busy_poll_burns_cpu_baseline`（5 s ≈ 50% CPU）一旦与两个 10 s 空闲测量重叠，就会把自身 CPU 计入测量（复审在本机复现：默认并行下空闲测到 25.854%/25.633%，假红）。因此 `ui_idle_wait.rs` 内设 `static MEASURE: Mutex<()>`，**全部 7 个用例**在开头经 `measure_guard()` 取得该锁并持有到用例结束——快速用例也无法与测量重叠，数字在**任何** `--test-threads` 取值下都成立。串行化由代码强制、不依赖调用方传 flag，因此 `tools/verify.ps1 -Scope runner` 使用的**默认无 flag** `cargo test --manifest-path runner/sico-runner/Cargo.toml` 即为绿（§9）。**不用**系统级空闲 CPU（本机有 M27/M28 并行 cargo 构建，会污染）。
 
-| 场景 | 循环形态 | 窗口 | 运行#1 | 运行#2 | 结论 |
-|---|---|---|---|---|---|
-| 忙等基线 | `{ poll_event(); run(); }` | 5 s | **50.310%** (2.516s/5.000s) | **52.139%** (2.609s/5.005s) | ≈ 50–52%，明显非空闲 |
-| 等待（纯等待） | `{ wait_event(1000); }` | 10 s | **0.000%** (0.000s/10.067s) | **0.155%** (0.016s/10.090s) | **< 1%**，满足 RFC-0064 validation 3 严格阈值 |
-| 等待 + 应用重绘 | `{ wait_event(1000); run(); }` | 10 s | **2.552%** (0.266s/10.407s) | **4.296%** (0.469s/10.912s) | 残差是**应用自身**每次唤醒的 Direct2D 重绘（每空闲秒一次），非等待 |
+**数字**（三次运行：#1/#2 为初版 `--test-threads=1` 运行，#3 为加锁后的**默认无 flag** 运行，串行化生效）：
 
-**诚实分解**：纯等待 0.000–0.155%（等待本身近零 CPU）；「等待+重绘」2.5–4.3% 的全部残差是应用每空闲秒一次 `run()` 的 Direct2D 重绘（≈ 26–47 ms/次），由「纯等待」测试分解证明**不属于等待原语**。RFC-0064 validation 3「a guest using `wait-event` idles near 0% CPU」在等待本体上达成；整循环含应用自身的重绘策略。忙等 → 纯等待的降幅 **≈ 320–500×**；忙等 → 等待+重绘的降幅 **≈ 12–20×**。
+| 场景 | 循环形态 | 窗口 | 运行#1 | 运行#2 | 运行#3（默认无 flag） | 结论 |
+|---|---|---|---|---|---|---|
+| 忙等基线 | `{ poll_event(); run(); }` | 5 s | **50.310%** (2.516s/5.000s) | **52.139%** (2.609s/5.005s) | **44.977%** (2.250s/5.003s) | ≈ 45–52%，明显非空闲 |
+| 等待（纯等待） | `{ wait_event(1000); }` | 10 s | **0.000%** (0.000s/10.067s) | **0.155%** (0.016s/10.090s) | **0.000%** (0.000s/10.063s) | **< 1%**，满足 RFC-0064 validation 3 严格阈值 |
+| 等待 + 应用重绘 | `{ wait_event(1000); run(); }` | 10 s | **2.552%** (0.266s/10.407s) | **4.296%** (0.469s/10.912s) | **2.566%** (0.266s/10.352s) | 残差是**应用自身**每次唤醒的 Direct2D 重绘（每空闲秒一次），非等待 |
 
-## 5. 真实窗口测试（`runner/sico-runner/tests/ui_idle_wait.rs`，6 项全绿）
+**诚实分解**：纯等待 0.000–0.155%（等待本身近零 CPU）；「等待+重绘」2.5–4.3% 的全部残差是应用每空闲秒一次 `run()` 的 Direct2D 重绘（≈ 26–47 ms/次），由「纯等待」测试分解证明**不属于等待原语**。RFC-0064 validation 3「a guest using `wait-event` idles near 0% CPU」在等待本体上达成；整循环含应用自身的重绘策略。忙等 → 纯等待的降幅 **≈ 320–500×**；忙等 → 等待+重绘的降幅 **≈ 12–20×**（数字为**本机点测**，随主机与并发构建负载浮动；`< 1%` 的空闲等待结论最稳健——三次运行 0.000/0.155/0.000）。
+
+## 5. 真实窗口测试（`runner/sico-runner/tests/ui_idle_wait.rs`，7 项全绿）
+
+7 个用例全部在开头取 §4 的 `MEASURE` 进程内锁，因此**默认并行 harness 下也不互相污染**：
 
 | 测试 | 断言 | 结果 |
 |---|---|---|
-| `idle_wait_cpu_is_near_zero` | 10 s 窗口纯等待 CPU < 1% | ok (0.000% / 0.155%) |
-| `idle_wait_with_repaint_stays_far_below_the_busy_poll` | 等待+重绘 < 10%（远低于忙等基线） | ok (2.552% / 4.296%) |
-| `busy_poll_burns_cpu_baseline` | 忙等 > 1%（基线对照） | ok (50.310% / 52.139%) |
+| `idle_wait_cpu_is_near_zero` | 10 s 窗口纯等待 CPU < 1% | ok (0.000% / 0.155% / 0.000%) |
+| `idle_wait_with_repaint_stays_far_below_the_busy_poll` | 等待+重绘 < 10%（远低于忙等基线） | ok (2.552% / 4.296% / 2.566%) |
+| `busy_poll_burns_cpu_baseline` | 忙等 > 1%（基线对照） | ok (50.310% / 52.139% / 44.977%) |
 | `wait_event_times_out_after_the_bounded_deadline` | 无消息时 `wait_event(300)` 返回 `none`，耗时 ∈ [200 ms, 2 s)（真阻塞、非忙转、非早返） | ok |
 | `wait_event_delivers_a_posted_event_promptly` | 已入队 `WM_CLOSE` 唤醒等待并以 `closed` 交付，延迟 < 2 s | ok |
+| `wait_event_zero_equals_one_poll_event` | **RFC-0064 validation 3**：空队列时 `poll_event` 与 `wait_event(0)` 同为 `none`；已入队事件被 `wait_event(0)` **立即**交付（< 1 s，非固定定时器唤醒） | ok |
 | `clean_shutdown_on_window_close` | close → `closed` → destroy → drop，无 panic、进程干净退出 0 | ok |
 
 窗口以**隐藏**真实 OS 窗口运行（shell 从不 `ShowWindow`，与全部 `ui_*` 语料一致；空闲 CPU 是等待属性，与可见性无关）。
@@ -104,20 +109,32 @@
 | `cargo build -p sico-ui-renderer-d2d --offline` | exit 0 |
 | `cargo clippy -p sico-ui-renderer-d2d --all-targets --offline` | exit 0，0 warning |
 | `cargo clippy --all-targets --offline`（runner workspace） | exit 0，0 warning |
-| `cargo fmt -p sico-ui-renderer-d2d` + `cargo fmt`（runner ws） | 干净（越界文件的既有格式漂移已 revert，见下） |
-| `cargo test --test ui_idle_wait --offline -- --test-threads=1 --nocapture` | **6/6 绿**（两次，见 §4） |
+| `cargo fmt -p sico-ui-renderer-d2d -- --check` | exit 0（干净） |
+| `rustfmt --edition 2024 --check` on `runner/sico-runner/src/ui.rs` 与 `tests/ui_idle_wait.rs` | 各自 exit 0（见下格式漂移警告） |
+| `cargo test --test ui_idle_wait --offline`（**默认无 flag**，即 `verify.ps1 -Scope runner` 的调用形态） | **7/7 绿**（MEASURE 锁串行化；数字见 §4 运行#3） |
 | `cargo test -p sico-ui-renderer-d2d --offline`（lib 30 + 语料 18） | exit 0，全绿 |
 | `cargo test --test ui_frame_determinism ui_click_routing ui_guest_visible ui_authority ui_source ui_host_entry --offline` | 32/32 绿 |
 | `cargo test --lib --offline`（runner lib） | 54/54 绿 |
 
-**格式漂移警告**：`cargo fmt`（runner workspace）曾重排 `runner/sico-runner/src/{fs_host,grants,lib}.rs` 与 `tests/fs_dir_corpus.rs`（M27/M28 在 base 上既有的未格式化漂移）；这些**越界文件已 `git checkout --` 还原**，不进入本提交（`git status --short` 仅含本步 scope 文件）。
+**格式漂移警告**：runner workspace 的 `cargo fmt --check` 仍红——`runner/sico-runner/src/{fs_host,grants,lib}.rs` 与 `tests/fs_dir_corpus.rs` 是 M27/M28 在 base 上既有的未格式化漂移，属越界文件，本步**不触碰**、不进入提交。本步改动的两个 runner 文件（`src/ui.rs`、`tests/ui_idle_wait.rs`）经 `rustfmt --edition 2024 --check` 各自 exit 0，即本步改动本身格式干净。越界漂移留给 M27/M28 owner 处理；因对 runner workspace 的 `cargo fmt` 会再次弄脏它们，本步**未**跑全 workspace `cargo fmt`（renderer crate 的 `cargo fmt -- --check` exit 0）。
 
 ## 10. 交付物
 
 - `crates/sico-ui-renderer-d2d/src/shell/win.rs` — `WinShell::wait_pump`（`MsgWaitForMultipleObjects` + `QS_ALLINPUT`）、`process_cpu_ticks`（`GetProcessTimes`）。
-- `crates/sico-ui-renderer-d2d/src/shell/{mod.rs,unsupported.rs}` — `WindowShell::wait_pump` 平台分发、`shell::process_cpu_ticks` 安全暴露。
-- `crates/sico-ui-renderer-d2d/src/windowed.rs` — `ShellCommand::Wait`/`ShellReply::Wait`、`WindowedUiBackend::wait_event`、`MAX_EVENT_WAIT_MS=1000`。
+- `crates/sico-ui-renderer-d2d/src/shell/{mod.rs,unsupported.rs}` — `WindowShell::wait_pump` 平台分发、`shell::process_cpu_ticks` 安全暴露（`#[doc(hidden)]`，仅测试测量用）。
+- `crates/sico-ui-renderer-d2d/src/windowed.rs` — `ShellCommand::Wait`/`ShellReply::Wait`、`WindowedUiBackend::wait_event`、单一 `MAX_EVENT_WAIT_MS: u32 = 1000`（u64 界派生）。
 - `crates/sico-ui-renderer-d2d/Cargo.toml` — `windows` feature `Win32_System_Threading`（既有 crate 的 feature，无新依赖）。
 - `runner/sico-runner/src/ui.rs` — `UiRenderer::wait_event`（默认方法）、`D2dUiRenderer::wait_event` 覆写、`Delivery`/`deliver_event` 三态重构（`poll_event` 行为逐字保留）。
-- `runner/sico-runner/tests/ui_idle_wait.rs` — 6 项真实窗口证据测试。
+- `runner/sico-runner/tests/ui_idle_wait.rs` — 7 项真实窗口证据测试（含 `MEASURE` 进程内串行化与 `wait_event(0)` 等价用例）。
 - `docs/evidence/m28/step-0730-*.md` — 本证据文档。
+
+## 11. 复审修订（r1：p1-1items / fix-then-merge）
+
+| 编号 | 问题 | 修订 |
+|---|---|---|
+| **P1-1** | 测试用**进程级** CPU 计数，但默认 harness 并行跑用例；`busy_poll_burns_cpu_baseline`（5 s ≈ 50%）与两个 10 s 空闲测量重叠。复审本机复现：`--test-threads=1` 时 6/6 绿，**默认无 flag 时 4 passed / 2 failed**（空闲测到 25.854% / 25.633%）——正是 `verify.ps1 -Scope runner` 的调用形态，合并会让统一验证入口变红。 | `ui_idle_wait.rs` 内加 `static MEASURE: Mutex<()>` + `measure_guard()`，**全部 7 个用例**在开头取锁并持有到用例结束——串行化由代码强制，不依赖 harness flag。模块文档的「需要 `--test-threads=1`」表述改为「测量在进程内串行」。无 flag 实跑 **7/7 绿**（§9）。 |
+| **P2-1** | `wait-event(0)` ≡ 一次 `poll-event`（RFC-0064 validation 3 的验收项）未被测试。 | 新增 `wait_event_zero_equals_one_poll_event`：空队列时 `poll_event` 与 `wait_event(0)` 同为 `none`；已入队事件被 `wait_event(0)` **立即**交付（< 1 s，证明非固定定时器唤醒）。 |
+| **P2-2** | `u32::try_from(...).unwrap_or(MAX_EVENT_WAIT_MS_OS)` 的 `unwrap_or` 分支为死代码，且 `MAX_EVENT_WAIT_MS_OS` 与 `MAX_EVENT_WAIT_MS` 是两个须同步的字面量。 | 合并为**单一** `pub const MAX_EVENT_WAIT_MS: u32 = 1_000;`，`u64` 界由它派生；先钳制再 `u32::try_from(...).expect(...)`（恒成立，`# Panics` 注明实际不可达）。**未用** `.min(...) as u32` 直转——crate 启用 clippy pedantic，`cast_possible_truncation` 会告警。 |
+| **P2-3** | `pub fn process_cpu_ticks()` 仅测试使用，却扩大 backend 公共面。 | 加 `#[doc(hidden)]` 并在文档注释写明用途（runner `unsafe_code = "forbid"`，测试无法自调 `GetProcessTimes`）；未引入 test-support feature，保持最小。 |
+
+复审文件：`.tower/comms/reviews/review-feat-m28-u1a-non-spinning-interactive-event-l-m29-uiwait-review-r1-r1.md`（reviewer `m29-uiwait-review-r1`，`reviewed_commit` `efca4f4`）。复审对语义层（RFC-0064 S1 / ADR-0022 决策 4 逐字引用、`MsgWaitForMultipleObjects` + `QS_ALLINPUT` 无 `MWMO_INPUTAVAILABLE`、shell 线程承载等待、`poll_event` 严格非阻塞、无 `ShowWindow`、离线语料逐字节不变、无越界文件改动）均已独立复核为通过；本轮仅修上述 4 项。

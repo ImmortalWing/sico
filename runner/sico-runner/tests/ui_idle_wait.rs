@@ -26,17 +26,27 @@
 //!    busy-spin and does not return early).
 //! 6. **Clean shutdown** — window close → `closed` → destroy → drop, with no
 //!    panic and a clean process exit.
+//! 7. **Zero-timeout equivalence** — `wait_event(0)` equals one `poll_event`
+//!    (RFC-0064 validation 3): `none` on an empty queue, and a pre-queued event
+//!    delivered immediately rather than deferred to a later wait.
 //!
 //! # Measurement discipline (honest)
 //!
 //! The CPU numbers are **per-process** (`GetProcessTimes`, user + kernel),
 //! sampled on the interactive process itself over a fixed wall-clock window —
 //! never system-level idle CPU, which concurrent cargo builds on this host
-//! pollute (tower M29 constraint). `GetProcessTimes` is process-wide, so these
-//! two CPU tests **must run in isolation**:
+//! pollute (tower M29 constraint). `GetProcessTimes` is process-wide, so the
+//! measurements are **serialized in-process**: every real-window (Windows)
+//! test in this binary takes the [`MEASURE`] mutex for its whole body, so a
+//! quick timeout/close test can never overlap a CPU measurement, no matter
+//! what `--test-threads` the harness uses. There is deliberately **no**
+//! `--test-threads=1` requirement —
+//! the serialization is enforced here, in code, so the binary is honest under
+//! the default `cargo test` invocation that `tools/verify.ps1 -Scope runner`
+//! runs (which passes no flag):
 //!
 //! ```text
-//! cargo test --test ui_idle_wait -- --test-threads=1 --nocapture
+//! cargo test --offline --test ui_idle_wait
 //! ```
 //!
 //! The window is created **hidden** exactly as every `ui_*` corpus test does
@@ -49,9 +59,34 @@ use sico_runner::ui::{D2dUiRenderer, UiEvent, UiRenderer};
 #[cfg(windows)]
 use sico_ui_renderer_d2d::shell;
 #[cfg(windows)]
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 #[cfg(windows)]
 use std::time::{Duration, Instant};
+
+/// Serializes the real-window (Windows) tests **in-process**.
+///
+/// [`process_cpu_ticks`] reads the **process-wide** CPU time
+/// (`GetProcessTimes` user + kernel), so any other test body running
+/// concurrently in this binary — even a quick timeout/close test — would add
+/// its own CPU into a running measurement and the number would no longer be
+/// the wait's. A guard taken by every test for its whole body serializes them
+/// under any `--test-threads` value the harness uses, including the default
+/// (no flag) invocation that `tools/verify.ps1 -Scope runner` runs. The lock
+/// is deliberately **not** a harness `--test-threads=1` requirement: the
+/// serialization lives here, in code, so it cannot be forgotten at the call
+/// site.
+#[cfg(windows)]
+static MEASURE: Mutex<()> = Mutex::new(());
+
+/// Acquires the in-process measurement lock for the duration of one test.
+///
+/// Returned as a guard so it stays held for the whole test body; the caller
+/// binds it with `let _measure = measure_guard();` and the serialization
+/// lasts until the guard drops at the end of the test.
+#[cfg(windows)]
+fn measure_guard() -> MutexGuard<'static, ()> {
+    MEASURE.lock().expect("measure mutex poisoned")
+}
 
 /// The wall-clock window over which the idle wait is measured (RFC-0064
 /// validation 3 uses a 10 s idle window).
@@ -123,6 +158,7 @@ fn drain_initial_messages(renderer: &D2dUiRenderer) {
 #[test]
 #[cfg(windows)]
 fn idle_wait_cpu_is_near_zero() {
+    let _measure = measure_guard();
     let renderer = build_renderer();
     drain_initial_messages(&renderer);
 
@@ -147,6 +183,7 @@ fn idle_wait_cpu_is_near_zero() {
 #[test]
 #[cfg(windows)]
 fn idle_wait_with_repaint_stays_far_below_the_busy_poll() {
+    let _measure = measure_guard();
     let renderer = build_renderer();
     drain_initial_messages(&renderer);
 
@@ -174,6 +211,7 @@ fn idle_wait_with_repaint_stays_far_below_the_busy_poll() {
 #[test]
 #[cfg(windows)]
 fn busy_poll_burns_cpu_baseline() {
+    let _measure = measure_guard();
     let renderer = build_renderer();
     drain_initial_messages(&renderer);
 
@@ -201,6 +239,7 @@ fn busy_poll_burns_cpu_baseline() {
 #[test]
 #[cfg(windows)]
 fn wait_event_times_out_after_the_bounded_deadline() {
+    let _measure = measure_guard();
     let renderer = build_renderer();
     drain_initial_messages(&renderer);
 
@@ -227,6 +266,7 @@ fn wait_event_times_out_after_the_bounded_deadline() {
 #[test]
 #[cfg(windows)]
 fn wait_event_delivers_a_posted_event_promptly() {
+    let _measure = measure_guard();
     let renderer = build_renderer();
     drain_initial_messages(&renderer);
 
@@ -254,7 +294,46 @@ fn wait_event_delivers_a_posted_event_promptly() {
 
 #[test]
 #[cfg(windows)]
+fn wait_event_zero_equals_one_poll_event() {
+    let _measure = measure_guard();
+    let renderer = build_renderer();
+    drain_initial_messages(&renderer);
+
+    // `wait_event(0)` is exactly one non-blocking pump — identical to
+    // `poll_event` (RFC-0064 validation 3): on an empty queue both return
+    // `none`, immediately, without blocking.
+    let polled = renderer.poll_event();
+    assert!(
+        polled.is_none(),
+        "empty queue must yield `none` from poll_event: {polled:?}"
+    );
+    let waited = renderer.wait_event(0);
+    assert!(
+        waited.is_none(),
+        "empty queue must yield `none` from wait_event(0): {waited:?}"
+    );
+
+    // A pre-queued event is delivered by `wait_event(0)` immediately: the wait
+    // pops the queued message before the non-blocking pump, so it never
+    // defers an already-available event to a later wait.
+    renderer.close().expect("close posts WM_CLOSE");
+    let start = Instant::now();
+    let event = renderer.wait_event(0);
+    let elapsed = start.elapsed();
+    assert!(
+        matches!(event, Some(UiEvent::Closed)),
+        "a pre-queued event must be delivered by wait_event(0): {event:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "wait_event(0) must not block when a message is queued (elapsed {elapsed:?})"
+    );
+}
+
+#[test]
+#[cfg(windows)]
 fn clean_shutdown_on_window_close() {
+    let _measure = measure_guard();
     let renderer = build_renderer();
     drain_initial_messages(&renderer);
 

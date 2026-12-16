@@ -57,12 +57,10 @@ pub const MAX_WINDOW_SIDE: u32 = 16_384;
 /// timeout would block the shell thread unboundedly and no shutdown could
 /// reach it. A caller asking for more than the cap gets the cap — still
 /// non-spinning, still near-zero CPU (a handful of wakeups per idle second).
-pub const MAX_EVENT_WAIT_MS: u64 = 1_000;
-
-/// The same bound as [`MAX_EVENT_WAIT_MS`], in the `u32` unit the OS wait
-/// takes (`MsgWaitForMultipleObjects` milliseconds). Kept as a literal so no
-/// cast is needed to go from the guest-facing `u64` bound to the OS unit.
-const MAX_EVENT_WAIT_MS_OS: u32 = 1_000;
+///
+/// The unit is the `u32` milliseconds `MsgWaitForMultipleObjects` takes; the
+/// guest-facing `u64` timeout is clamped to it before the call.
+pub const MAX_EVENT_WAIT_MS: u32 = 1_000;
 
 /// One command the shell thread executes on its window.
 enum ShellCommand {
@@ -512,9 +510,18 @@ impl WindowedUiBackend {
     ///
     /// Returns [`UiBackendError::RenderFailed`] when the shell thread was lost
     /// or the wait itself failed.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: `timeout_ms` is clamped to [`MAX_EVENT_WAIT_MS`]
+    /// before the `u32` conversion, so the conversion always succeeds. The
+    /// `expect` spells out that the bound is enforced first; it is not a
+    /// recoverable runtime condition.
     pub fn wait_event(&self, timeout_ms: u64) -> Result<Option<WindowEvent>, UiBackendError> {
-        let bounded =
-            u32::try_from(timeout_ms.min(MAX_EVENT_WAIT_MS)).unwrap_or(MAX_EVENT_WAIT_MS_OS);
+        // Clamped first, so the `u32` conversion below can never fail: the
+        // `u64` guest bound always fits the OS `u32` milliseconds.
+        let bounded = u32::try_from(timeout_ms.min(u64::from(MAX_EVENT_WAIT_MS)))
+            .expect("clamped to MAX_EVENT_WAIT_MS, so it fits in u32");
         self.shell.wait(bounded)
     }
 
