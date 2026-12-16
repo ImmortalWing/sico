@@ -5,7 +5,8 @@
 - 分支：`feat/host-reachability-audit-can-a-compiled-s`（base: dev，worktree wt-35）
 - 日期：2026-12-16
 - 性质：**审计，不实现**。所有论断 pin 到 `file:line`，证据分三级（见 §1）。本报告只写 `docs/reports/**`，不含产品代码。
-- 修订：**第 2 轮（2026-12-16，按 round-1 评审 `p1-1items / fix-then-merge` 修订）**——§4 S0 以准确事实 + 塔台裁定重写（`Option[T]`/`some`/`none` 为源构造，扁平化被拒，`env.get` 绑定 `Result[Option[Text], EnvError]`，无需 RFC-0062 修正案）；切片序改为 S1-S4（函数分组）；http@0.1.0 证据级降为 build-only；全部评审列出的引文区间校正；§6 补两条 stale 文档条目。本轮仍为只读静态审计（见 §6）。
+- 修订：**第 2 轮（2026-12-16，按 round-1 评审 `p1-1items / fix-then-merge` 修订）**——§4 S0 以事实 + 塔台裁定重写（`Option[T]`/`some`/`none` 为源构造，扁平化被拒，`env.get` 绑定 `Result[Option[Text], EnvError]`，无需 RFC-0062 修正案）；切片序改为 S1-S4（函数分组）；http@0.1.0 证据级降为 build-only；全部评审列出的引文区间校正；§6 补两条 stale 文档条目。本轮仍为只读静态审计（见 §6）。
+- 修订（第 3 轮）：按 round-2 评审 `p1-2items / fix-then-merge`——**§4 S0 订正**：扁平化拒绝理由归因 STEP-0739 §1(a)（`step-0739-env-source-binding-ruling.md:28-31`）+ RFC-0062 §Implementation status（`:205-251`），不再误称与 §Syntax candidates 拒绝 Candidate B 同因（Candidate B 实为 unset-vs-denied）；**§5 补 DEFER 裁决交叉引用**（STEP-0739 §2 `:58-67`：触发 = 首次使 process@1.2.0 从编译源可达的切片，义务 = append-only kind + 届时 owner 接受、argv/cwd/env 永不发射、夹具断言标注 fixture 级）；**lib.rs 锚点全部按 base 284e19f 重钉**（STEP-0733 +19 行移位：capabilities_for_imports :806-866、fs-read :812-813、fs-write :814-815、http@0.1.0 :822-824、http@0.2.0 :846-851、fs-dir :852-853、process :854-855、env :856-857、ui :858-859、is_supported_capability :868-885）；**P2 锚点校正**（fs_dir_corpus.rs:26 PROVIDER、process_corpus.rs:36-41 ping_exe、checker.rs:2794-2801 E2031 UNRESOLVED_CALL_TARGET）。仍为只读静态审计（见 §6）。
 
 ---
 
@@ -50,10 +51,10 @@
         （FS_READ_INTERFACE @ 72, FS_WRITE @ 74, STREAMS @ 76, HTTP @ 92, HTTP2 @ 98, PICKER @ 121, UI @ 137；
           import 分支 @ 1845-1885；lower 接线 @ 1923-2085；import_count 常量在 script_emit.rs:292-299）
   → Component 携带 world.wit                          canonical.rs:746 push_str("world.wit", SCRIPT_WIT)
-  → sico-package capabilities_for_imports             crates/sico-package/src/lib.rs:788-848
-        （fs-read → storage.read @ 794-795, fs-write → storage.write @ 796-797,
-          http@0.1.0 → network.connect @ 804-806, http@0.2.0 → network.connect @ 828-833,
-          ui@1.0.0 → script.ui @ 840-841）
+  → sico-package capabilities_for_imports             crates/sico-package/src/lib.rs:806-866
+        （fs-read → storage.read @ 812-813, fs-write → storage.write @ 814-815,
+          http@0.1.0 → network.connect @ 822-824, http@0.2.0 → network.connect @ 846-851,
+          ui@1.0.0 → script.ui @ 858-859）
   → runner linker 常驻注册                            runner/sico-runner/src/lib.rs:1992-2045
         （link_fs @ 1992, link_fs_dir @ 2003, link_env @ 2012, link_process @ 2024, link_http @ 2029,
           link_ui @ 2042-2045）
@@ -91,12 +92,12 @@
 **裁决：不可达（前端缺）。** 分层证据：
 
 - **lexer/parser/HIR：无缺口。** `sico.env.get("K")` 是普通三段点分调用路径，结构解析器接受（`parse()` @ sico-parser `lib.rs:271`）；名称解析在语义层。
-- **sico-semantics checker：缺。** `infer_stdlib_call`（checker.rs:3292）的封闭表只有 `sico.fs.*`/`sico.http*`/`sico.stream.*`/`sico.picker.*`/`sico.ui.*` 等（例 @3312-3420），**无任何 `sico.env.*` 条目** → 落入 unknown-callee 类型化拒绝（checker.rs:2780 附近）。
+- **sico-semantics checker：缺。** `infer_stdlib_call`（checker.rs:3292）的封闭表只有 `sico.fs.*`/`sico.http*`/`sico.stream.*`/`sico.picker.*`/`sico.ui.*` 等（例 @3312-3420），**无任何 `sico.env.*` 条目** → 落入类型化拒绝（`E2031 UNRESOLVED_CALL_TARGET`，`checker.rs:2794-2801`；`:2780` 是 M5 component-call tolerance 注释头部，非诊断点）。
 - **sico-ir intrinsic 签名：缺。** `intrinsic_signature`（sico-ir `lib.rs:1480`）全表（至 `sico.ui.poll_event` @1715-1722，其后只有 collection/record_list 兜底 @1723-1735）**无 `sico.env.*`**。
 - **sico-ir import_signatures：不适用。** 该表只承载 `sico:user/*`（lower.rs:318-358、前缀硬编码 @341/@351）；host provider 属 `sico:script/*`，永不进入。
 - **sico-codegen-wasm canonical：缺。** 无 `ENV_INTERFACE` 常量（对比 `FS_READ_INTERFACE` @72、`UI_INTERFACE` @137）；无 `env_instance()`；import 接线 @1845-1885 无 env 分支；lowering 接线 @1923-2085 无 env；`import_count`（`script_emit.rs:292-299`）无 env 项。
 - **sico-codegen-wasm script_emit：缺。** 扫描臂 @116-160 无 `sico.env.*` 匹配；lowering 分派 @4294-4330 无 env。
-- **sico-package 能力臂：已有（死面）。** `capabilities_for_imports` @788-848：`import == "sico:script/env@1.2.0"` → `env.read`（`lib.rs:838-839`），常量 `SCRIPT_ENV_READ_CAPABILITY = "env.read"`（@101-103），`is_supported_capability` 含它（@850-867）。但此函数输入是**Component import 名列表**，须先有组件；无源能产出该 import → 该臂当前永不可触发（仅测试与 hand-encoded 组件会走到）。
+- **sico-package 能力臂：已有（死面）。** `capabilities_for_imports` @806-866：`import == "sico:script/env@1.2.0"` → `env.read`（`lib.rs:856-857`），常量 `SCRIPT_ENV_READ_CAPABILITY = "env.read"`（@101-103），`is_supported_capability` 含它（@868-885）。但此函数输入是**Component import 名列表**，须先有组件；无源能产出该 import → 该臂当前永不可触发（仅测试与 hand-encoded 组件会走到）。
 - **runner 链接 + CLI：已有（死面）。** `link_env` 常驻注册 `linker.instance("sico:script/env@1.2.0")`（`env_host.rs:387`），wire `get`/`list-keys`/`platform`/`now-monotonic-ms`/`elapsed-ms`（`env_host.rs:377-417`）；prepare 链始终调用（runner `lib.rs:2012-2018`）；CLI `--allow-env KEY`（`main.rs:139-143`）与 `--secret-file` 注册（`main.rs:850` 附近，RFC-0037 登记）齐备。**host 侧无缺口，但无组件 import 它时是空转注册。**
 - **测试证据：** `env_corpus.rs` —— direct-host-surface：`const PROVIDER: EnvHostProvider`（`env_corpus.rs:26`）+ 注入 `fixed_lookup`（@31-59），直接调 typed 表面；hand-encoded-component：`env_fixture_component()`（@862-954）用 `ComponentBuilder` 手写 import `sico:script/env@1.2.0`（`ENV_INTERFACE` @391，`env_instance_type()` @455），经真实 runner 运行。**无 compiled-from-source。**
 
@@ -106,9 +107,9 @@
 
 - **sico-ir / checker intrinsic 表：无 `sico.process.*`**（`intrinsic_signature` @1480 至 @1722、`infer_stdlib_call` @3292 起，均无）。
 - **canonical / script_emit：无 `PROCESS_INTERFACE`、无 instance type、无扫描臂、无 import 分支、无 lowering**（对比 §3.2 同组锚点）。
-- **sico-package 能力臂：已有（死面）。** `import == "sico:script/process@1.2.0"` → `process.spawn`（`lib.rs:836-837`），常量 `SCRIPT_PROCESS_SPAWN_CAPABILITY = "process.spawn"`（@98-100）。
+- **sico-package 能力臂：已有（死面）。** `import == "sico:script/process@1.2.0"` → `process.spawn`（`lib.rs:854-855`），常量 `SCRIPT_PROCESS_SPAWN_CAPABILITY = "process.spawn"`（@98-100）。
 - **runner 链接 + CLI：已有（死面）。** `link_process` 常驻注册 `linker.instance("sico:script/process@1.2.0")`（`process_host.rs:703`，函数 `validate → spawn → drain → wait` 路径在 `process_host.rs:688-703+`）；prepare 链始终调用（runner `lib.rs:2024-2029`）；CLI `--allow-exec ALIAS=PATH`（`main.rs:146-150`）、`--max-child-procs` / `--child-timeout-ms`（`main.rs:48-49`、`:4`）。**host 侧无缺口。**
-- **测试证据：** `process_corpus.rs` —— **仅 direct-host-surface**：经 `run_captured_for_corpus`（`process_corpus.rs:25` 导入，`CorpusStatus`/`CorpusSpawnRequest`），驱动 `validate → spawn → drain → wait` 全路径，对真实宿主二进制（`ping.exe`，`process_corpus.rs:41-52`）。**无 hand-encoded-component、无 compiled-from-source。** 原生包含性证明（Windows Job Object / Unix process group）与字面 argv 字节精确证明在 `crates/sico-process-provider/tests/provider_corpus.rs`（`process_corpus.rs:15-18` 注明）。
+- **测试证据：** `process_corpus.rs` —— **仅 direct-host-surface**：经 `run_captured_for_corpus`（`process_corpus.rs:25` 导入，`CorpusStatus`/`CorpusSpawnRequest`），驱动 `validate → spawn → drain → wait` 全路径，对真实宿主二进制（`ping.exe`，`process_corpus.rs:36-41`）。**无 hand-encoded-component、无 compiled-from-source。** 原生包含性证明（Windows Job Object / Unix process group）与字面 argv 字节精确证明在 `crates/sico-process-provider/tests/provider_corpus.rs`（`process_corpus.rs:15-18` 注明）。
 - **注：** 子进程 argv/env 属敏感面，进程事件可观测性另见 §5（M10 推迟评估）。
 
 ### 3.4 `sico:script/fs-dir@1.2.0`（RFC-0060，STEP-0731 能力臂，M27 gate 2）
@@ -117,9 +118,9 @@
 
 - **intrinsic 表：无 `sico.fs.dir.*`**（`intrinsic_signature` @1480-1735、`infer_stdlib_call` @3292-3420 均无；`sico.fs.read/exists/write` 是 @0.1.0 的 `sico.fs` 域，不是 `fs-dir` 域）。
 - **canonical / script_emit：无 `FS_DIR_INTERFACE`、无 instance type、无扫描臂、无 import 分支、无 lowering。** 注意 `FS_READ_INTERFACE`/`FS_WRITE_INTERFACE`（@72/@74）是 0.1.0 的 scoped file 通道，与 1.2.0 的 `fs-dir` 是不同的接口身份。
-- **sico-package 能力臂：已有（死面）。** `import == "sico:script/fs-dir@1.2.0"` → `storage.dir`（`lib.rs:834-835`），常量 `SCRIPT_STORAGE_DIR_CAPABILITY = "storage.dir"`（@94-97）；`is_supported_capability` 含它（@850-867）。
+- **sico-package 能力臂：已有（死面）。** `import == "sico:script/fs-dir@1.2.0"` → `storage.dir`（`lib.rs:852-853`），常量 `SCRIPT_STORAGE_DIR_CAPABILITY = "storage.dir"`（@94-97）；`is_supported_capability` 含它（@868-885）。
 - **runner 链接 + CLI：已有（死面）。** `link_fs_dir` 常驻注册 `linker.instance("sico:script/fs-dir@1.2.0")`（`fs_host.rs:605`，wire 入口见 @596-605+）；prepare 链始终调用（runner `lib.rs:2003-2009`）；CLI 复用 `--fs-read-root` / `--fs-write-root`（`main.rs:224-226`），**无独立 `--storage-dir` 标志**（fs-dir 的 grants 即 `FsGrants` 根集合，`link_fs_dir(&mut linker, fs)` @2003）。**host 侧无缺口。**
-- **测试证据：** `fs_dir_corpus.rs` —— **仅 direct-host-surface**：`const PROVIDER: FsDirProvider`（`fs_dir_corpus.rs:28`），直接调 typed `FsDirProvider` 表面（`link_fs_dir` 包装的精确函数），对真实 fixture 树与真实 reparse point（@9-18）。**无 hand-encoded-component、无 compiled-from-source。**
+- **测试证据：** `fs_dir_corpus.rs` —— **仅 direct-host-surface**：`const PROVIDER: FsDirProvider`（`fs_dir_corpus.rs:26`），直接调 typed `FsDirProvider` 表面（`link_fs_dir` 包装的精确函数），对真实 fixture 树与真实 reparse point（@9-18）。**无 hand-encoded-component、无 compiled-from-source。**
 - **WIT：** `fs-dir` 定义在 `wit/script-profile-v1/world.wit:85`（package 1.2.0 @62），codegen 不嵌入该文件（嵌入的只有 `SCRIPT_WIT` = profile-v0，canonical.rs:17）。
 
 ### 3.5 `sico:script/fs-read@0.1.0` 与 `sico:script/fs-write@0.1.0`
@@ -128,7 +129,7 @@
 
 - intrinsic：`sico.fs.read`/`sico.fs.exists`（sico-ir `lib.rs:1541-1554`）、`sico.fs.write`（@1555-1561）；checker 同（`checker.rs:3368-3386`）。
 - codegen：扫描臂 `"sico.fs.read" => fs.read=true` 等（`script_emit.rs:121-123`）；常量 `FS_READ_INTERFACE`（canonical.rs:72）、`FS_WRITE_INTERFACE`（@74）；import 分支 @1846-1854；lower 接线 @1925-1948。
-- sico-package：`fs-read@` → `storage.read`（`lib.rs:794-795`）、`fs-write@` → `storage.write`（@796-797）。
+- sico-package：`fs-read@` → `storage.read`（`lib.rs:812-813`）、`fs-write@` → `storage.write`（@814-815）。
 - runner：`link_fs` 注册 `sico:script/fs-read@0.1.0`（`fs_host.rs:26`）与 `fs-write@0.1.0`（`fs_host.rs:45`）；CLI `--fs-read-root`/`--fs-write-root`（`main.rs:224-226`）。
 - **compiled-from-source 证据：** `tests/end-to-end/script-file-transform.sico:56`（`sico.fs.read("input.txt")`）与 `script-fs-escape.sico:56`（`sico.fs.read("../secret.txt")`）为纯源夹具；主证据为 `runner/sico-runner/tests/runner.rs:2700-2711`（`hundred_runs_with_changing_grants_show_no_leak_or_authority_drift`：`step0105_build_guest` 编译 `script-file-transform.sico` 并经真实 runner 运行）；`capability_state_machine.rs:15`（`include_str!`）经 `sico_cli::run(["sico","build",...])` 编译（`:35-50`）后由 `Runner::run` 执行（`:62-75`）。
 
@@ -138,7 +139,7 @@
 
 - intrinsic：`sico.http.request`（sico-ir `lib.rs:1562-1568`；checker `checker.rs:3389-3395`）。
 - codegen：扫描臂 `"sico.http.request" => http=true`（`script_emit.rs:133`）；常量 `HTTP_INTERFACE`（canonical.rs:92）+ `http_instance()`（canonical.rs:1681）；import 分支 @1862-1866；lower @1949-1965。
-- sico-package：`import == "sico:script/http@0.1.0"` → `network.connect`（`lib.rs:804-806`）。
+- sico-package：`import == "sico:script/http@0.1.0"` → `network.connect`（`lib.rs:822-824`）。
 - runner：`link_http` 注册 `sico:script/http@0.1.0`（`lib.rs:3199`）；CLI `--allow-net`（`main.rs`）。
 - **证据级别：build-only。** 唯一源级证据是 `crates/sico-cli/tests/cli.rs:505-525`（`build_script_profile_emits_valid_http_component_import`：编译 `tests/end-to-end/script-http-request.sico` 并断言产出组件字节含 `sico:script/http@0.1.0`，**未在 runner 执行**）。按 §1 定义（需 runner 运行），http@0.1.0 **无 compiled-from-source 级**。`runner/sico-runner/tests/api_agent_pilot.rs` 的源夹具实际调 `sico.http2.request`（`pilots/api-agent/api-agent.sico:39,43,47`），属 **http@0.2.0**，不是 http@0.1.0 证据。可达性裁决本身不受影响（intrinsic/常量/import/link 均在）。
 
@@ -148,7 +149,7 @@
 
 - intrinsic：`sico.http2.request`（sico-ir `lib.rs:1572-1578`；checker `checker.rs:3398-3406`）。
 - codegen：扫描臂 `"sico.http2.request" => http2=true`（`script_emit.rs:134`）；常量 `HTTP2_INTERFACE`（canonical.rs:98）+ `http2_instance()`（@1374）；import 分支 @1867-1872；lower @1966-1982；http2 错误名表 `canonical.rs:106-115`。
-- sico-package：`import == "sico:script/http@0.2.0"` → `network.connect`（`lib.rs:828-833`；STEP-0731 注明其身份来自独立包 `wit/script-http2-v0`，非 0.1.0 profile）。
+- sico-package：`import == "sico:script/http@0.2.0"` → `network.connect`（`lib.rs:846-851`；STEP-0731 注明其身份来自独立包 `wit/script-http2-v0`，非 0.1.0 profile）。
 - runner：`http2::link_http2` 注册（`http2.rs:336`）；CLI `--allow-endpoint`（`main.rs:132-137`）。
 - **compiled-from-source 证据：** `http2_source.rs:1-3`（M14 STEP-0136：夹具编译 `tests/end-to-end/script-http2-request.sico`——纯源调 `sico.http2.request`——成 import `sico:script/http@0.2.0` 的 Component）+ `:16-93`（`compile_source()` + `source_emitted_http2_request_roundtrips()`）。
 
@@ -158,7 +159,7 @@
 
 - intrinsic：13 个 `sico.ui.*`（sico-ir `lib.rs:1652-1722`，含 `poll_event` 的 `option<ui_event>` 特例 @1715-1722；checker `checker.rs` 同表 + `poll_event` 形状门 @2701）。
 - codegen：扫描臂 `sico.ui.*` 13 项（`script_emit.rs:136-148`）；常量 `UI_INTERFACE`（canonical.rs:137）+ `ui_instance()`（@1515）+ `UI_IMPORTS` 表（@424）；import 分支 @1879-1885；lower @2003-2022；ui 错误名表 `canonical.rs:158-161`。
-- sico-package：`import == SCRIPT_UI_INTERFACE_V1` → `script.ui`（`lib.rs:840-841`，常量 @91-93）。
+- sico-package：`import == SCRIPT_UI_INTERFACE_V1` → `script.ui`（`lib.rs:858-859`，常量 @91-93）。
 - runner：`ui::link_ui` 注册 `sico:script/ui@1.0.0`（`ui.rs:587`），且**仅在渲染后端存在时**才注册（`lib.rs:2042-2045`，"honest 'UI backend unavailable'"）；CLI `--grant-ui`（`main.rs:69-70`、`main.rs:318-322`）。
 - **compiled-from-source 证据：** `ui_source.rs:1-16`（M24 §8.6.1 STEP-0628：夹具编译 `tests/end-to-end/script-ui-window.sico`——纯源调 13 个 `sico.ui.*`——成 import `sico:script/ui@1.0.0` 的 Component）+ `:34-59`（`compile_source()`）；`ui_source.rs:8-9` 明言"whole chain source → IR → codegen → Component → runner → UI backend"。
 
@@ -177,7 +178,7 @@
 - `runner/sico-runner/tests/ui_source.rs:1-16`——compiled-from-source，`poll_event` → `Option[ui_event]` 经真实 runner 运行。
 
 **塔台裁定（owner 已授权塔台裁决，本报告如实陈述，非"owner 待决"）：**
-1. **扁平化被拒绝。** 将 `option<string>` 扁平为 `Text`（空串 = `none`）会造成**语义漂移**：`none`（granted-but-unset）与 `""`（一个合法值）无法区分，正是 RFC-0062 §Syntax candidates（`docs/rfc/RFC-0062-script-env-v1.md:122-127`）拒绝 Candidate B 的同一理由（`denied`/`none`/`some` 三态是 AI 修复 harness 的必需区分）。
+1. **扁平化被拒绝。** 将 `option<string>` 扁平为 `Text`（空串 = `none`）会把**两个不同状态混同**：`none`（已授权键当前未设置）与 `""`（一个合法环境值）——这是 **STEP-0739 塔台裁决** `docs/evidence/m27/step-0739-env-source-binding-ruling.md:28-31` §1 ground (a)，已由 RFC-0062 §Implementation status（`docs/rfc/RFC-0062-script-env-v1.md:205-251`，2026-12-16 追加）转录为**记录在案的裁决**，非本报告新提议。注意：这与 §Syntax candidates 拒绝 Candidate B 的理由**不同**——后者（`:126-127`）是 `get(key)->string` + sentinel + 独立 `denied` boolean 把「unset」与「missing authority」混同（two-reasons-one-code 失败模式，RFC-0062:127），本裁定针对的是「unset」与「合法空串」的混同；两处不是同一理由，本报告不合并。`denied`/`none`/`some` 三态（RFC-0062:126 Candidate A 的 AI 修复 harness 理由）是**另一独立支撑**，不与扁平化理由混写。
 2. **`env.get` 绑定为 `Result[Option[Text], EnvError]`**，`EnvError` 为 pinned-shape 源 enum（wire 序：`denied`/`invalid-input`/`resource-limit`/`io`，`env.wit:55-66`），沿用 `ui_event` 先例（RFC-0056 D5；`poll_event` 源面 `checker.rs:2701` + `script-ui-window.sico`）。guest 侧 `option<string>` → `Option[Text]`，`env-error` → case-name 语义（与 http-error/picker-error 同构，无 Host 文本跨界）。
 3. **无需 RFC-0062 修正案。** RFC-0062 当前 §"AST and IR"（`:151-154`）与 §"Syntax candidates"（`:122-127`）声称"无新值表示/无新 lowering 规则/无 Sico 语法提出"；STEP-0632 之后 `Option` 已是源构造，这两句**本就不阻** `Result[Option[Text], EnvError]` 绑定。实施轮若更新这两个子句措辞（"引入新值表示"→"复用 RFC-0056 Option"），属**文档一致性更新，非合同变更，不需 owner 门**。命名子句即 `:151-154` 与 `:122-127`，**不是** `env.wit`（`env.wit:12-20` 明言该文件非实现声明，其注释的 stale 段见 §6）。
 
@@ -213,7 +214,7 @@
 
 ### S5 —— 能力臂 + runner 链接：零改动（已有，验证切片）
 
-- **契约依据**：RFC-0062、STEP-0731（`lib.rs:834-839` 臂已落地）、ADR-0021 无关此处（env 无包含性）。
+- **契约依据**：RFC-0062、STEP-0731（`lib.rs:852-857` 臂已落地）、ADR-0021 无关此处（env 无包含性）。
 - **改动**：无产品代码；本切片是**验证**：S1-S4 产出组件后，`capabilities_for_imports` 确实给出 `env.read`，`link_env` 确实被调用。
 - **退出测试**：runner 单测断言 prepare 后所需能力含 `env.read`；`capabilities_for_imports(["sico:script/env@1.2.0"]) == {"env.read"}`。
 - **涉及文件**：`crates/sico-package/tests/package.rs`（仅测试）。
@@ -228,7 +229,7 @@
 ### S7 —— 后端拒绝语料与支持矩阵（AGENTS 诚实性红线）
 
 - **契约依据**：AGENTS.md §3"优先类型化拒绝，禁止隐藏回退"。
-- **改动**：sico-package `is_supported_capability`（@850-867，已含 `env.read`，零改动）+ 后端拒绝语料（`sico build` 对未知 `sico.env.*` 的拒绝诊断，保持稳定 span）。
+- **改动**：sico-package `is_supported_capability`（@868-885，已含 `env.read`，零改动）+ 后端拒绝语料（`sico build` 对未知 `sico.env.*` 的拒绝诊断，保持稳定 span）。
 - **退出测试**：拒绝语料测试红/绿（含 revert-red 证明，见 §7 验证纪律）。
 - **涉及文件**：诊断/语料相关测试（在 S1-S4 落地时同步）。
 
@@ -265,6 +266,7 @@
 2. **合同变更前置无谓**：在源可达切片（§4）落地前，为一个无 producer 的事件集做 owner 门合同变更 + redaction 穿线，是把可推迟的成本提前到不可验证的时点。
 3. **不损失**：推迟不丢任何东西——事件无现存 producer，推迟只影响"早观测"而不影响正确性。
 4. **推进条件**：若 M10 的 gate 明确要求"进程可观测性证据独立于源可达性"，则可行——但必须 (a) 先获 owner 接受 `kind` append + 版本说明；(b) 脱敏策略 default-deny 落定；(c) 事件断言走 hand-encoded 夹具（标注证据级别为 hand-encoded-component），并把 (a)(b) 记入 RFC-0061 修订。
+5. **记录在案**：本 DEFER 即塔台裁决 **STEP-0739 §2**（`docs/evidence/m27/step-0739-env-source-binding-ruling.md:58-67`，RULING 2 不变）的陈述，非本报告新提议——触发与义务见该节：**触发** = 与「首次使 `process@1.2.0` 从编译 Sico 源可达」的切片同时落地；**届时义务** = 新 `ExecutionEvent.kind` 以 append-only 声明 + 版本说明（届时需 owner 接受，而非现在）、payload 每字段过 redactor、`argv` 内容/`cwd`/环境值**永不发射**（只发 alias、`argv` 槽计数、process-error 码、退出码、信号、`wall_ms`、stdout/stderr 字节数、`timed_out`）、手工编码夹具断言标注 **fixture 级证据**。且今日零事件状态为 **fail-closed 非缺陷**，后续轮次不得报为 bug。本报告与之一致，实施轮以 STEP-0739 §2 为准。
 
 ---
 
@@ -273,8 +275,8 @@
 - **未跑任何构建或测试**：本审计（含第 2 轮修订）为只读代码审计，未执行 `cargo` 构建/测试（AGENTS.md §4 允许窄范围改动不机械跑全 workspace；本报告零产品代码改动）。所有证据为**代码与测试文件静态阅读**所得，非运行证据。第 2 轮修订只改报告文字与引文，未引入任何运行证据。
 - **未验证**：`env_corpus.rs` / `process_corpus.rs` 的 runner 端到端实际运行结果（本审计只读文件，未复跑）；`fs_dir_corpus.rs` 的 reparse-point 行为依赖宿主权限（文件头 @7-18 已注明，本审计未复现）。
 - **范围外（不修改）**：所有 `runner/sico-runner/tests/*` 与 `crates/*` 产品代码；`tools/verify.ps1` 未从 worktree 运行（其 `repoRoot` 硬编码主 checkout，见塔台轮次纪律）。
-- **已知文档漂移（未修，属范围外）**：`env_corpus.rs:9-11` 与 `process_corpus.rs:12-13` 的头部注释仍称"sico-package 尚未映射 env@1.2.0→env.read / process@1.2.0 能力臂未映射"，与 STEP-0731（`crates/sico-package/src/lib.rs:834-839` 已落地）不符——**stale 注释**。应作为后续实现切片的清理项（修改 runner 测试属范围外，本报告只记录）。
-- **已知文档漂移（续，未修，属范围外）**：`wit/script-env-v0/env.wit:14-18` 仍称"compiler frontend does not yet emit `sico:script/env@1.2.0` imports"且"`capabilities_for_imports` does not yet map `sico:script/env@1.2.0` → `env.read`"——前句仍真（前端无 `sico.env` 绑定），后句被 STEP-0731（`lib.rs:838-839`）推翻，**stale**；`wit/script-profile-v1/world.wit:20` 与 `:29-31` 引用 stale 的 sico-package 行区间（`:85-93`/`:800-819`/`:778-819`/`:823-837`，实际 `:91-103`/`:788-848`/`:850-868`），**stale 行号**。均为 WIT 注释漂移，修改 WIT 属范围外，本报告只记录。
+- **已知文档漂移（未修，属范围外）**：`env_corpus.rs:9-11` 与 `process_corpus.rs:12-13` 的头部注释仍称"sico-package 尚未映射 env@1.2.0→env.read / process@1.2.0 能力臂未映射"，与 STEP-0731（`crates/sico-package/src/lib.rs:852-857` 已落地）不符——**stale 注释**。应作为后续实现切片的清理项（修改 runner 测试属范围外，本报告只记录）。
+- **已知文档漂移（续，未修，属范围外）**：`wit/script-env-v0/env.wit:14-18` 仍称"compiler frontend does not yet emit `sico:script/env@1.2.0` imports"且"`capabilities_for_imports` does not yet map `sico:script/env@1.2.0` → `env.read`"——前句仍真（前端无 `sico.env` 绑定），后句被 STEP-0731（`lib.rs:856-857`）推翻，**stale**；`wit/script-profile-v1/world.wit:20` 与 `:29-31` 引用 stale 的 sico-package 行区间（`:85-93`/`:800-819`/`:778-819`/`:823-837`，实际 `:91-103`/`:806-866`/`:868-885`），**stale 行号**。均为 WIT 注释漂移，修改 WIT 属范围外，本报告只记录。
 - **WIT 一致性未深查**：`env.wit`（`wit/script-env-v0/env.wit:27` package `sico:script@1.2.0`）与 `link_env` 的 wire 名（`env_host.rs:387`）一致性按静态阅读确认（`get`/`list-keys`/`platform`/`now-monotonic-ms`/`elapsed-ms` 五函数对齐），但未用 `wit-parser` 做类型级校验（S2 切片应补）。
 - **其他接口**：`sico:script/streams@0.1.0`、`sico:script/path-picker@1.0.0` 源可达但不在审计清单；`sico:user/*` 包导入（RFC-0039）与本审计正交，未评估其 host-provider 复用（其身份前缀硬编码为 `sico:user/`，天然不可用于 `sico:script/*` provider）。
 
