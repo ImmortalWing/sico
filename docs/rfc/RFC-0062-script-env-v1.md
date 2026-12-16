@@ -201,3 +201,51 @@ No AST or IR change. The interface is a host capability consumed through the exi
 - M27 plan §1 gap 3 (env/clock contracts), §4 Phase H2, §6 gate 3.
 - Draft WIT: `wit/script-profile-v1/world.wit` (`sico:script@1.2.0` `env`, exact import `sico:script/env@1.2.0`) — a contract draft, not an implementation claim.
 - Grounding: `crates/sico-http-provider/src/secrets.rs`, `runner/sico-runner/src/limits.rs`, `runner/sico-runner/src/lib.rs` (`CancellationSource`, monotonic epoch deadline).
+
+## Implementation status (append-only clause, added 2026-12-16)
+
+This clause records **implementation status only**. It adds no contract, changes no
+semantic, and freezes nothing new: RFC-0062 remains accepted exactly as recorded at the
+header above (owner directive 2026-12-15), and §"AST and IR" (`:151-154`) and
+§"Syntax candidates" (`:122-127`) remain true. The ruling it transcribes was
+**delegated by the owner to the tower on 2026-12-16** and recorded by the tower
+(audit trail: [`docs/evidence/m27/step-0739-env-source-binding-ruling.md`](../evidence/m27/step-0739-env-source-binding-ruling.md)).
+
+**Current status: no function of this interface has a source binding today.** The tiers
+below are the target implementation order, not an implementation claim; every function
+is still unreachable from compiled Sico source (the capability arm `env.read` and the
+runner's `link_env` registration exist, but no `.sico` source can produce the import —
+see `docs/reports/m27-host-reachability-audit.md`, pending merge, tip `12a1e62`).
+
+### Source bindings: no flattening, sequence around RFC-0056
+
+`option<string>` is **not** flattened to `Text` with `""` = `none` (the RFC-0055 picker
+precedent). `wit/script-env-v0/env.wit:67-96` defines `none` as "granted key currently
+unset" while the empty string is a legal environment value, so aliasing them is
+semantic drift (AGENTS.md §3, 禁止语义漂移降级). The `env-error` enum comment makes the
+same distinction normative: `denied` is a capability gap, `none` is "unset on this
+host". `get` therefore binds natively as `Result[Option[Text], EnvError]` with the
+`env-error` enum declared in source with the pinned shape — exactly the RFC-0056 D5
+precedent (`runner/sico-runner/tests/ui_source.rs:1-30`).
+
+No function is blocked on RFC-0056: `Option[T]`, `some(expr)`, `none` and
+`case some(x)` / `case none` are **source constructs today** (RFC-0056 D4/D5,
+implemented by STEP-0632) — evidence at `tests/end-to-end/script-ui-window.sico:121-132`
+(`case some(ev)` / `case none` on `sico.ui.poll_event()`),
+`crates/sico-semantics/src/checker.rs:3546-3561` (`some(x) -> Option[payload]`),
+`crates/sico-codegen-wasm/src/script_emit.rs:1544-1571` and `:2337-2360` (Option
+layout), `runner/sico-runner/tests/ui_source.rs:1-30` (compiled-from-source,
+end-to-end).
+
+### Per-function source-binding tier and slice order
+
+| Slice | Function | Source binding form | Slice exit test (compiled-from-source e2e) |
+|---|---|---|---|
+| S1 | `now-monotonic-ms`, `elapsed-ms` | `U64` (u64; smallest of the five) | monotonic never goes backward across a run; `elapsed-ms` is 0 at the first call and increases; S1 also establishes the canonical `env_instance()` + import wiring pattern the later slices reuse |
+| S2 | `list-keys` | `List[Text]` | sorted granted set returned; `[]` with an empty allowlist; never an ungranted key |
+| S3 | `get` | `Result[Option[Text], EnvError]` (pinned-shape `env-error` enum, RFC-0056 D5) | `denied` ungranted / secret-registry key; `none` granted-but-unset and non-UTF-8 value; `some(value)` granted-and-set — highest-value function |
+| S4 | `platform` | record of enums (`os` / `cpu`) — the implementer must first confirm the source declaration shape for enum-typed record fields | tag frozen per run and matching the compiled target; `unknown` is a first-class value, never a silent alias |
+
+Every slice needs a compiled-from-source end-to-end test. While a function is
+unimplemented the frontend gives a **typed refusal** — never a silent non-import and
+never a text alias.
