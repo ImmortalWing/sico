@@ -25,6 +25,8 @@
 //! create the run scope — it never silently degrades to run-level teardown.
 
 use std::io::{Read, Write as _};
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -582,7 +584,7 @@ fn read_captured(
 fn signal_of(status: &std::process::ExitStatus) -> Option<u64> {
     #[cfg(unix)]
     {
-        status.signal().map(u64::from)
+        status.signal().map(|signal| signal as u64)
     }
     #[cfg(not(unix))]
     {
