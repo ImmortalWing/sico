@@ -65,6 +65,6 @@ release-windows.ps1
 - `validate-step-0124.ps1` / `validate-step-0131.ps1` / `validate-step-0156.ps1`：规划合同、应用矩阵与跨宿主 UI 语料校验；
 - `validate-selfhost-comment-discipline.py` / `census-m22-match-sites.py` / `census-m22-emitter-vocabulary.py` / `probe-m22-frontend-frontier.ps1`：M22 现役自举校验与账本工具；
 - `prepare-ai-eval.ps1`、`test-ai-eval.ps1`、`score-ai-eval.ps1`、`validate-ai-eval.ps1`：AI 评估流水线；
-- 历史一次性 `validate-step-*` / `validate-m*-exit` / 测量探针脚本已归档于 Git 分支 `dev0.0.2`。
+- 历史一次性 `validate-step-*` / `validate-m*-exit` / 测量探针脚本已归档于 Git 分支 `archive-v0.0.2-history`。
 
 新增脚本时应优先放入以上职责之一，并在本页登记；不要继续向 `release-windows.ps1` 内嵌独立安装器实现。

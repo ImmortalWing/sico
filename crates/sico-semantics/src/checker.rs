@@ -3364,7 +3364,15 @@ pub(crate) fn infer_stdlib_call(
         // passthrough for the guest binary decoder's ULEB/SLEB arithmetic.
         "sico.u64.from_i64" => (vec![named("I64")], named("U64")),
         // STEP-0484 arena treadmill (RFC-0029 amendment): owned-arena cores.
-        "sico.arena.enter_scratch" | "sico.arena.exit_scratch" => (vec![], named("U64")),
+        // STEP-0741 (RFC-0062 §Clock contract, env.wit:86-99): the S1 env
+        // clock pair — no parameters, no option, no record, a plain
+        // monotonic millisecond read, so no shape gate is needed here. The
+        // three unimplemented env functions stay typed refusals (E2031
+        // below).
+        "sico.arena.enter_scratch"
+        | "sico.arena.exit_scratch"
+        | "sico.env.now_monotonic_ms"
+        | "sico.env.elapsed_ms" => (vec![], named("U64")),
         "sico.fs.read" => (
             vec![named("Text")],
             Type::Generic {
@@ -3872,5 +3880,46 @@ pub(crate) fn unknown(range: TextRange) -> Value {
         ty: Type::Unknown,
         range,
         integer: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn infer(callee: &str) -> Option<Type> {
+        let range = TextRange::new(sico_source::TextSize::new(0), sico_source::TextSize::new(0));
+        let mut diagnostics = Vec::new();
+        infer_stdlib_call(callee, &[], range, &mut diagnostics).map(|value| value.ty)
+    }
+
+    /// STEP-0741 (RFC-0062 §Clock contract): the S1 clock pair types as a
+    /// plain `U64` with no parameters.
+    #[test]
+    fn env_clock_pair_types_as_u64() {
+        assert_eq!(
+            Some(Type::Named("U64".to_owned())),
+            infer("sico.env.now_monotonic_ms")
+        );
+        assert_eq!(
+            Some(Type::Named("U64".to_owned())),
+            infer("sico.env.elapsed_ms")
+        );
+    }
+
+    /// The three unimplemented env functions and an unknown name keep their
+    /// typed refusal: `infer_stdlib_call` returns `None`, which falls
+    /// through to the `E2031 UNRESOLVED_CALL_TARGET` diagnostic — never a
+    /// silent non-import and never a text alias.
+    #[test]
+    fn unimplemented_env_functions_stay_typed_refusals() {
+        for name in [
+            "sico.env.get",
+            "sico.env.list_keys",
+            "sico.env.platform",
+            "sico.env.bogus",
+        ] {
+            assert_eq!(infer(name), None, "{name} must stay a typed refusal");
+        }
     }
 }
