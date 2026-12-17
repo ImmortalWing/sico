@@ -110,7 +110,7 @@ on the frozen corpus.
 
 ## 7. Exit corpus and evidence bar (implementation STEP, gated separately)
 
-- `tests/end-to-end/let-bind.sico` (+ `.test.json`): `let x = if` with
+- `tests/end-to-end/let-bind.sico`: `let x = if` with
   intrinsic-call arms and identifier arms; `let x = match` over
   `Result` (both arms) and a user enum; value used after the join
   (returned/encoded); byte-exact via the real runner; `limit+1` nesting
