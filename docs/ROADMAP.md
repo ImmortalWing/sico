@@ -19,7 +19,7 @@
 > - previous update: 2026-09-24 (STEP-0263: M26 registered per owner directive — PDF document processing: structural reading, merge, rotate as a versioned package, plus a GUI PDF tool authored over the Sico-language native UI library; no STEP numbers reserved)
 > - previous update: 2026-09-22 (STEP-0258: M24 pilot target re-designated — block-game pilot deleted, GUI format converter (JPEG↔PNG first increment) becomes the M18 portfolio-4 application pilot; M24 plan renamed; STEP-0257 superseded)
 > - source of phase definitions: [`DEVELOPMENT.md`](../DEVELOPMENT.md)
-> - current phase: M14 GO; M15/M16 declared-scope GO; M17 NO-GO; M18 historical GO 4/5 with converter and external pilot open; M19 partial GO; M20 NO-GO; M21 historical GO with quality review open; M22 NO-GO（进行中；永久 stop-loss 已取消 2026-12-15，前沿 STEP-0735）; M23 GO（STEP-0500，2026-10-21）; M24 进行中（门 5 NO-GO）; M25 NO-GO; M26 进行中（Sico Prism，STEP-0718）; M27 进行中（实现已合，编译自源不可达）; M28 进行中（STEP-0730/0732/0737 已落地）。
+> - current phase: M14 GO; M15/M16 declared-scope GO; M17 NO-GO; M18 historical GO 4/5 with converter and external pilot open; M19 partial GO; M20 NO-GO; M21 historical GO with quality review open; M22 NO-GO（进行中；永久 stop-loss 已取消 2026-12-15，前沿 STEP-0735）; M23 GO（STEP-0500，2026-10-21）; M24 进行中（门 5 NO-GO）; M25 NO-GO; M26 进行中（Sico Prism，STEP-0718）; M27 进行中（实现已合；env 时钟对 STEP-0741 已从编译源可达，env `get`/`list_keys`/`platform` 与 process@1.2.0 / fs-dir@1.2.0 仍不可达）; M28 进行中（STEP-0730/0732/0737/0738/0740 已落地）。
 > - governance (owner 2026-11-19): 里程碑只记录语言核心；应用/外部项目（GUI 格式转换器、M26 PDF、Three.js 类似、vision 包）用独立编号 `sico案例程序/<name>/` + `PRJ-xxxx`（仓库外），不占 M/STEP 序列。核心 = M0–M13 语言基础、M14 oracle、M15/M16 宿主机制、M22 自举、M23 语言批、M24 原生 UI 库机制、M25 release；外部 = M17 vision 包、M18 GUI 格式转换器、M26 Sico Prism v1 + PDF、Three.js 类似（2026-12-14 拆分：GUI 项目归 Sico Prism（M26），M24 重定 = sico 侧 UI 基础能力）。取代 DIRECTION.md §2 2026-09-22/24 应用层部分；M25 发布门只依赖语言核心。
 > - phase context: M7 public rollout and M6 mobile remain externally blocked; live-model re-measurement, platform parity runners, public identity and device inputs are owner-gated and never implied by internal GO verdicts
 
@@ -438,7 +438,7 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 ## M27: Harness-AI script and orchestration profile（planned; 2026-12-14）
 
-状态：`进行中 / owner directive（2026-12-14「做计划写入里程碑，让它成为harness-ai第一语言选择」）；实现已合、编译自源不可达——`env@1` STEP-0729 / `process@1` STEP-0730 / `fs-dir@1` STEP-0727 / 能力臂 STEP-0731 / build 清单校验 STEP-0733 / env 源绑定裁定 STEP-0739 已落地`
+状态：`进行中 / owner directive（2026-12-14「做计划写入里程碑，让它成为harness-ai第一语言选择」）；实现已合，env 时钟对（`now_monotonic_ms`/`elapsed_ms`，STEP-0741）已从编译源可达，env `get`/`list_keys`/`platform` 与 process@1.2.0 / fs-dir@1.2.0 仍不可从编译源触达——`env@1` STEP-0729 / `process@1` STEP-0730 / `fs-dir@1` STEP-0727 / 能力臂 STEP-0731 / build 清单校验 STEP-0733 / env 源绑定裁定 STEP-0739 / env 时钟片 STEP-0741 已落地`
 
 核心语言/Runtime/Host 能力轨（不阻塞 M25 v1.0 发布门），目标是让 Sico 成为 **AI 编写与运行的 Harness（构建/验证编排、仓库静态审计、日志与数据管道、受控工具插件）第一语言选择**，在不破坏默认拒绝与确定性红线的前提下，替代日常 `.ps1` / `.py` / `.mjs` 胶水脚本。主要交付：
 
@@ -457,7 +457,7 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 ## M28: Native UI interaction, motion engine and extended controls（planned; 2026-12-14）
 
-状态：`进行中 / owner directive（2026-12-14「补充里程碑文档」）；STEP-0730 U1a 非忙等交互事件循环、STEP-0732 U1b console-control 夹具、STEP-0737 process ABI Lift/Lower 证明已落地`
+状态：`进行中 / owner directive（2026-12-14「补充里程碑文档」）；STEP-0730 U1a 非忙等交互事件循环、STEP-0732 U1b console-control 夹具、STEP-0737 process ABI Lift/Lower 证明、STEP-0738 门 3 Unix 隔离残余复证、STEP-0740 门 3 Linux 零孤儿断言非常量化已落地`
 
 核心原生 UI 机制演进轨（不阻塞 M25 v1.0 发布门；`sico` 基座保持独立，不反向依赖 `Sico Prism`）。定位：把 M24 的最小确定性原生 UI 底座升级为具备真实桌面交互手感、可开关呈现层动效与完备基础控件的原生 UI 引擎，`Sico Prism` 仅消费其能力并定义设计规范参数与上层应用。主要交付：
 
