@@ -10,7 +10,7 @@ This directory is the machine-readable source of truth for M10 observability and
 - [`contracts/dap-claimed-subset-v0.json`](./contracts/dap-claimed-subset-v0.json): sole DAP request/event allowlist;
 - [`contracts/cancellation-race-v0.json`](./contracts/cancellation-race-v0.json): typed cancellation cases and both-order race expectations;
 - [`fixtures/contract-cases-v0.json`](./fixtures/contract-cases-v0.json): positive documents plus unknown-field, duplicate, unsafe-integer, stale-digest and over-limit rejection fixtures;
-- [`tools/validate-step-0095.ps1`](../tools/validate-step-0095.ps1): offline strict validator.
+- `tools/validate-step-0095.ps1`: offline strict validator — no longer in `tools/`; removed there in `518f9bc` and archived to branch `archive-v0.0.2-history` under the same path (see [Validate](#validate)).
 
 ## Current evidence boundary
 
@@ -18,8 +18,10 @@ STEP-0096 proves deterministic debug artifacts, STEP-0097 proves typed Runtime s
 
 ## Validate
 
+The three one-off observability validators are not on `dev`: `tools/validate-step-0095.ps1`, `tools/validate-step-0096.ps1` and `tools/validate-step-0098.ps1` were removed from `tools/` in `518f9bc` and archived to branch `archive-v0.0.2-history`, where they keep those same `tools/` paths. No live replacement validator exists on `dev`, so to re-run the archived checks read them off the archive branch:
+
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/validate-step-0095.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/validate-step-0096.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/validate-step-0098.ps1
+git show origin/archive-v0.0.2-history:tools/validate-step-0095.ps1
+git show origin/archive-v0.0.2-history:tools/validate-step-0096.ps1
+git show origin/archive-v0.0.2-history:tools/validate-step-0098.ps1
 ```

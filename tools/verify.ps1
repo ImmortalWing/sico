@@ -10,7 +10,7 @@ printed to stdout unless -VerboseOutput is set.
 
 .PARAMETER Scope
 Verification scope:
-  - docs   : validate-step-0124.ps1 + validate-v1-version-single-source.ps1 + user-guide switcher + git diff --check
+  - docs   : validate-step-0124.ps1 + validate-v1-version-single-source.ps1 + user-guide switcher + status-truth guard + git diff --check
   - match  : census-m22-match-sites.py --check (offline closure-digest freshness)
   - ui     : M24 runner UI e2e tests (ui_guest_visible, ui_frame_determinism,
              ui_click_routing, ui_authority, ui_source)
@@ -124,6 +124,9 @@ try {
             }
             Invoke-LoggedStep -Label 'user-guide switcher' -Action {
                 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'docs\user-guide\check-switcher.ps1')
+            }
+            Invoke-LoggedStep -Label 'status-truth guard' -Action {
+                & (Join-Path $repoRoot 'tools\check-status-truth.ps1')
             }
             Invoke-LoggedStep -Label 'git diff --check' -Action {
                 & git diff --check

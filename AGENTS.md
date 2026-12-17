@@ -29,7 +29,8 @@
 优先使用统一验证入口（参数非法会报错提示，长日志落盘只输出摘要）：
 
 ```powershell
-.\tools\verify.ps1 -Scope docs      # 文档/规划合同（validate-step-0124 + git diff --check）
+.\tools\verify.ps1 -Scope docs      # 文档/规划合同（validate-step-0124 + validate-v1-version-single-source + user-guide switcher + status-truth guard + git diff --check）
+.\tools\verify.ps1 -Scope match     # M22 匹配站点账本离线新鲜度校验（census-m22-match-sites.py --check）
 .\tools\verify.ps1 -Scope ui        # M24 runner UI e2e 与 gui-converter 试点
 .\tools\verify.ps1 -Scope runner    # runner/sico-runner 独立 workspace 全部测试
 .\tools\verify.ps1 -Scope core      # 根 workspace fmt + clippy + test + module boundaries
