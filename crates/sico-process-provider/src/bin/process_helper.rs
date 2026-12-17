@@ -52,6 +52,13 @@ fn emit(bytes: u64, err: bool) {
     let chunk = [b'x'; 4096];
     let mut remaining = bytes;
     while remaining > 0 {
+        // `chunk` is a fixed 4096-byte array, so `take` is at most 4096 and
+        // always fits a `usize` even on 32-bit targets — the narrowing is
+        // lossless for every value this loop can produce.
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "take is bounded by the 4096-byte chunk, so it always fits a usize"
+        )]
         let take = remaining.min(chunk.len() as u64) as usize;
         let _ = sink.write_all(&chunk[..take]);
         remaining -= take as u64;
@@ -73,7 +80,17 @@ fn main() {
     match mode.as_str() {
         "--argv" => print_argv_byte_exact(&args[1..]),
         "--sleep-ms" => sleep_ms(parse_u64(&arg(&args, 1))),
-        "--exit" => std::process::exit(parse_u64(&arg(&args, 1)) as i32),
+        "--exit" => {
+            // `process::exit` takes an `i32`; the fixture is only ever invoked
+            // with small in-range exit codes, and for an out-of-range arg the
+            // wrap is the long-standing contract (never exercised by any test).
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "exit codes used by the corpus are small i32 values; the wrap for out-of-range args is the legacy contract"
+            )]
+            let code = parse_u64(&arg(&args, 1)) as i32;
+            std::process::exit(code)
+        }
         "--grandchild" => spawn_grandchild(parse_u64(&arg(&args, 1))),
         "--stdout" => emit(parse_u64(&arg(&args, 1)), false),
         "--stderr" => emit(parse_u64(&arg(&args, 1)), true),
@@ -91,10 +108,11 @@ fn main() {
             let value = std::env::var(&key).unwrap_or_else(|_| "ABSENT".to_owned());
             println!("{value}");
         }
-        "--cwd" => println!("{}", std::env::current_dir().map_or_else(
-            |_| "ABSENT".to_owned(),
-            |path| path.display().to_string(),
-        )),
+        "--cwd" => println!(
+            "{}",
+            std::env::current_dir()
+                .map_or_else(|_| "ABSENT".to_owned(), |path| path.display().to_string(),)
+        ),
         _ => {
             eprintln!("process_helper: unknown mode");
             std::process::exit(2);
