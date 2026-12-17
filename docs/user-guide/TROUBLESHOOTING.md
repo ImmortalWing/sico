@@ -1,4 +1,4 @@
-> [English](TROUBLESHOOTING.en.md) · [中文](TROUBLESHOOTING.md)
+> [English](./TROUBLESHOOTING.en.md) · [中文](./TROUBLESHOOTING.md)
 
 # 故障排查
 
