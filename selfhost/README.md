@@ -22,7 +22,8 @@
 |---|---|
 | `corpus-v0.json` | 235 条语料（全部 strict，DIVERGENCE_WAIVER = 0） |
 | `corpus-w1/` | W1 增量（SHA 冻结） |
-| `script-build-corpus-v0.json` | 构建语料（42 accepted / 193 refused） |
+| `script-build-corpus-v0.json` | 构建语料（42 accepted / 193 refused）——**测试实际加载的语料**：`runner/sico-runner/tests/selfhost_compiler.rs` 在 15348/15611/15906/17057/17208 行引用它，任何测试不加载 v1（STEP-0744） |
+| `script-build-corpus-v1.json` | 构建语料 v1（42 accepted / 193 refused）——**ADR-0015 声明的验收目标语料**（ADR-0015:116 修正案 §1）；当前无测试加载它，接线到测试须 owner 授权版本化重冻结（STEP-0744） |
 | `corpus-parity-v0.json` / `corpus-parity-map-v1.json` | 语料 parity 期望与映射契约 |
 | `codegen-corpus-v0.json` | codegen 语料 |
 | `emitter-vocabulary-v1.json` | 发射词表普查工件 |
