@@ -4,6 +4,7 @@
 
 | Plan | Status | Scope |
 |---|---|---|
+| [`Strategy review and execution replan v1`](./strategy-review-replan-v1.md) | planning baseline accepted by owner 2026-12-17; implementation pending; no STEP reserved | 当前有效决策与 release-gate contract、M25 最小可信发布、M27 垂直切片、`ui@1.1` 基础交互优先、M22 records 重基线及 ADR 处置 |
 | [`Core contract optimization`](./core-contract-optimization.md) | in progress | 治理与验收口径收敛、自举验收轴拆分、Script 可增长内存、WIT 错误/枚举兼容与 owner 决策项 |
 | [`M1 compiler frontend`](./M1-compiler-frontend.md) | complete | Rust source/span、lossless lexer/parser、恢复、formatter、`sico check`、outline 与 M1 audit |
 | [`M2 static semantics`](./M2-static-semantics.md) | complete | full HIR、names/types/control/effects/resources、semantic diagnostics/index 与 M2 audit |
