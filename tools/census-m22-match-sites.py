@@ -369,10 +369,14 @@ def site_key(site: dict[str, object]) -> str:
     return f"{site['path']}:{site['function']}:{site['ordinal']}"
 
 
-def load_ledger() -> dict[str, dict[str, object]]:
-    if not LEDGER.exists():
-        return {}
-    data = json.loads(LEDGER.read_text(encoding="utf-8"))
+def _keyed_ledger(data: dict[str, object]) -> dict[str, dict[str, object]]:
+    """Key the ledger's records the way `site_key` names a site.
+
+    The ledger records do not carry an ordinal, so the key is derived from the
+    per-scope position in file order -- the same position `enumerate_sites`
+    assigns.  This is the identity `--check` and the rewrite use, so a record
+    keeps its own verdict only while it sits at the ordinal that matches.
+    """
     out: dict[str, dict[str, object]] = {}
     counters: dict[str, int] = {}
     for site in data.get("sites", []):
@@ -381,6 +385,77 @@ def load_ledger() -> dict[str, dict[str, object]]:
         counters[scope] = ordinal + 1
         out[f"{scope}:{ordinal}"] = site
     return out
+
+
+def load_ledger() -> dict[str, dict[str, object]]:
+    if not LEDGER.exists():
+        return {}
+    return _keyed_ledger(json.loads(LEDGER.read_text(encoding="utf-8")))
+
+
+def load_committed_ledger() -> dict[str, dict[str, object]]:
+    """The ledger as committed at HEAD, the reference for "was measured".
+
+    A hand-corruption that fully zeroes a measured record (verdict -> pending,
+    digests emptied) is indistinguishable from a genuinely new site to a pure
+    re-derivation, so the downgrade guard in the rewrite compares the on-disk
+    record against this committed baseline to detect the erasure.  When git or
+    the committed path is unavailable this degrades to ``{}`` and the guard
+    falls back to the on-disk evidence alone; the firmware test's
+    unmeasured/unnamed asserts remain the ultimate backstop either way.
+    """
+    import subprocess
+
+    rel = LEDGER.relative_to(REPO)
+    try:
+        out = subprocess.run(
+            ["git", "show", f"HEAD:{rel.as_posix()}"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout
+        return _keyed_ledger(json.loads(out))
+    except Exception:
+        return {}
+
+
+def record_measured(record: dict[str, object]) -> bool:
+    """True when a ledger record carries a measurement (a real verdict or any
+    compared digest/epoch).  A pending record with empty fields is the honest
+    "never measured" state and is not measured.
+    """
+    return (
+        str(record.get("verdict", "")) not in ("", "pending")
+        or any(
+            record.get(f)
+            for f in ("source_sha256", "ir_sha256", "component_sha256", "measurement_epoch")
+        )
+    )
+
+
+def baseline_record(
+    site: dict[str, object], baseline: dict[str, dict[str, object]]
+) -> dict[str, object]:
+    """The committed record for a site, mirroring the rewrite's key/head logic.
+
+    A record is claimed only while it sits at the site's own key with the same
+    head; a displaced record is re-homed by head (the first record carrying
+    that head, matching `moved_by_head`).  A site whose head is nowhere is new
+    and returns ``{}``.
+    """
+    record = baseline.get(site_key(site), {})
+    if str(record.get("head", "")) != str(site["head"]):
+        record = next(
+            (
+                r
+                for r in baseline.values()
+                if str(r.get("head", "")) == str(site["head"])
+            ),
+            {},
+        )
+    return record
 
 
 def load_actuals() -> dict[tuple[str, str], dict[str, str]]:
@@ -413,6 +488,10 @@ def main() -> int:
         print(f"CENSUS_MISMATCH expected={EXPECTED_SITES} actual={len(sites)}")
         return 1
     previous = load_ledger()
+    # `--check` keeps its pending acceptance as-is (it names `pending-carries-
+    # measurement`); only the rewrite needs the committed baseline, so it is
+    # loaded only then and `--check` stays a pure, git-free offline check.
+    committed = {} if arguments.check else load_committed_ledger()
     actuals = load_actuals()
 
     # STEP-0690: a report is only admissible when its measured closure digest
@@ -503,8 +582,47 @@ def main() -> int:
         if verdict == "pending":
             # Pending means "never measured".  A pending record must carry no
             # digest and no epoch, so the regeneration is idempotent even when
-            # an older record was corrupted into carrying one; the check below
-            # then names the corruption instead of inheriting it.
+            # an older record was corrupted into carrying one; --check then
+            # names that corruption via `pending-carries-measurement`.
+            #
+            # The *rewrite* goes further and closes the downgrade hole: a site
+            # that previously carried a measurement must never be reset to
+            # pending, because that would drop real evidence while the offline
+            # gate stayed green.  Two corruption classes are refused with a
+            # typed error naming the site and the old verdict:
+            #   * the on-disk record still carries evidence (a measured verdict
+            #     or any compared digest/epoch), or
+            #   * the committed baseline shows it was measured and the on-disk
+            #     record was fully zeroed (pending + empty fields), which a
+            #     pure re-derivation cannot otherwise distinguish from a new
+            #     site.
+            # `--check` keeps its pending acceptance as-is so it can still
+            # report the exact corruption; only the rewrite refuses it.
+            was_measured = record_measured(old)
+            baseline = baseline_record(site, committed)
+            was_measured_baseline = record_measured(baseline)
+            if not arguments.check and (was_measured or was_measured_baseline):
+                carried = [
+                    field
+                    for field in (
+                        "source_sha256",
+                        "ir_sha256",
+                        "component_sha256",
+                        "measurement_epoch",
+                    )
+                    if old.get(field)
+                ]
+                if carried:
+                    detail = f"pending carrying {', '.join(carried)}"
+                elif was_measured_baseline:
+                    detail = str(baseline.get("verdict", "")) or "measured"
+                else:
+                    detail = str(old.get("verdict", "")) or "measured"
+                print(
+                    f"CENSUS_DOWNGRADE {site['path']}:{site['function']} was "
+                    f"{detail}, refusing pending reset"
+                )
+                return 1
             source_digest = ir_digest = component_digest = ""
             note = ""
             measured_epoch = ""
