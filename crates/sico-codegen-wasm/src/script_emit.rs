@@ -68,6 +68,11 @@ pub(crate) struct ScriptEmit {
     ui_error_table: Option<u32>,
     /// Absolute data-segment address of the `poll_event` event-kind table
     /// (four pointer+length pairs), when used.
+    /// STEP-0741 (RFC-0062 §Clock contract): the program calls a
+    /// `sico.env.*` clock intrinsic (env@1.2.0).
+    env: bool,
+    /// Core function indices of the used `sico.env.*` imports, by intrinsic.
+    env_indices: BTreeMap<&'static str, u32>,
     /// RFC-0039 §2.4 (STEP-0147): user-WIT package imports, deterministic
     /// (instance-name, function-name) order, with their core indices.
     user_imports: Vec<canonical::UserImport>,
@@ -112,6 +117,7 @@ pub(crate) fn compile_script_program_parts(
     let mut http2 = false;
     let mut picker = false;
     let mut ui = false;
+    let mut env = false;
     let mut user_call_names = std::collections::BTreeSet::new();
     for function in &module.functions {
         for block in &function.blocks {
@@ -146,6 +152,10 @@ pub(crate) fn compile_script_program_parts(
                         | "sico.ui.draw_image"
                         | "sico.ui.poll_event"
                         | "sico.ui.run" => ui = true,
+                        // STEP-0741 (RFC-0062 §Clock contract): only the
+                        // S1 clock pair is reachable; get/list_keys/platform
+                        // stay typed refusals (never silent non-imports).
+                        "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => env = true,
                         _ => {}
                     }
                     // RFC-0039 §2.4 (STEP-0147): user-WIT package imports
@@ -290,7 +300,14 @@ pub(crate) fn compile_script_program_parts(
     }
     let arena_base = (u32::try_from(data_bytes.len()).unwrap_or(0) + 7) & !7;
     let import_count = u32::from(
-        fs.any() || streams.any() || http || http2 || picker || ui || !user_imports.is_empty(),
+        fs.any()
+            || streams.any()
+            || http
+            || http2
+            || picker
+            || ui
+            || env
+            || !user_imports.is_empty(),
     ) + (fs.import_count() - u32::from(fs.any()))
         + streams.import_count()
         + u32::from(http)
@@ -301,6 +318,9 @@ pub(crate) fn compile_script_program_parts(
         + u32::try_from(canonical::UI_IMPORTS.len())
             .map_err(|_| unsupported("run", "ui import table exceeds arena"))?
             * u32::from(ui)
+        + u32::try_from(canonical::ENV_IMPORTS.len())
+            .map_err(|_| unsupported("run", "env import table exceeds arena"))?
+            * u32::from(env)
         + user_function_count;
     let function_indices = module
         .functions
@@ -324,6 +344,7 @@ pub(crate) fn compile_script_program_parts(
     let mut http2_index = None;
     let mut picker_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut ui_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
+    let mut env_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut user_indices: BTreeMap<String, u32> = BTreeMap::new();
     {
         let mut next = 1_u32; // core import 0 is the transport realloc
@@ -364,6 +385,15 @@ pub(crate) fn compile_script_program_parts(
                 );
             }
             next += u32::try_from(canonical::UI_IMPORTS.len()).unwrap_or(u32::MAX);
+        }
+        if env {
+            for (index, import) in canonical::ENV_IMPORTS.iter().enumerate() {
+                env_indices.insert(
+                    import.intrinsic,
+                    next + u32::try_from(index).unwrap_or(u32::MAX),
+                );
+            }
+            next += u32::try_from(canonical::ENV_IMPORTS.len()).unwrap_or(u32::MAX);
         }
         for import in &user_imports {
             for function in &import.functions {
@@ -419,6 +449,8 @@ pub(crate) fn compile_script_program_parts(
         ui,
         ui_indices,
         ui_error_table,
+        env,
+        env_indices,
         user_imports,
         user_indices,
     };
@@ -438,6 +470,7 @@ pub(crate) fn compile_script_program_parts(
         http2,
         picker,
         ui,
+        env,
         &emit.user_imports,
         arena_base,
     )?;
@@ -494,6 +527,7 @@ fn build_script_core(
             || emit.http2
             || emit.picker
             || emit.ui
+            || emit.env
             || !emit.user_imports.is_empty(),
     ) + (emit.fs.import_count() - u32::from(emit.fs.any()))
         + emit.streams.import_count()
@@ -507,6 +541,10 @@ fn build_script_core(
             .map_err(|_| unsupported("run", "ui import table exceeds arena"))
             .unwrap_or(u32::MAX)
             * u32::from(emit.ui)
+        + u32::try_from(canonical::ENV_IMPORTS.len())
+            .map_err(|_| unsupported("run", "env import table exceeds arena"))
+            .unwrap_or(u32::MAX)
+            * u32::from(emit.env)
         + emit
             .user_imports
             .iter()
@@ -518,6 +556,7 @@ fn build_script_core(
         || emit.http2
         || emit.picker
         || emit.ui
+        || emit.env
         || !emit.user_imports.is_empty()
     {
         // Import types occupy type indices 0..import_count so the
@@ -608,6 +647,28 @@ fn build_script_core(
                         })
                         .collect::<Vec<_>>(),
                     [],
+                );
+            }
+        }
+        if emit.env {
+            for import in canonical::ENV_IMPORTS {
+                types.ty().function(
+                    import
+                        .core_params
+                        .iter()
+                        .map(|flat| match flat {
+                            Flat::I32 => ValType::I32,
+                            Flat::I64 => ValType::I64,
+                        })
+                        .collect::<Vec<_>>(),
+                    import
+                        .core_results
+                        .iter()
+                        .map(|flat| match flat {
+                            Flat::I32 => ValType::I32,
+                            Flat::I64 => ValType::I64,
+                        })
+                        .collect::<Vec<_>>(),
                 );
             }
         }
@@ -727,6 +788,7 @@ fn build_script_core(
         || emit.http2
         || emit.picker
         || emit.ui
+        || emit.env
         || !emit.user_imports.is_empty()
     {
         // The transport module owns the memory and the bump allocator; the
@@ -808,6 +870,7 @@ fn build_script_core(
         || emit.http2
         || emit.picker
         || emit.ui
+        || emit.env
         || !emit.user_imports.is_empty();
     if transport && arena_used {
         return Err(unsupported(
@@ -836,6 +899,7 @@ fn finish_script_core(
         || emit.http2
         || emit.picker
         || emit.ui
+        || emit.env
         || !emit.user_imports.is_empty();
     let imports = transport.then(|| script_transport_imports(emit));
     let mut memories = MemorySection::new();
@@ -985,6 +1049,16 @@ fn script_transport_imports(emit: &ScriptEmit) -> ImportSection {
         for import in canonical::UI_IMPORTS {
             imports.import(
                 canonical::UI_INTERFACE,
+                import.function,
+                EntityType::Function(type_index),
+            );
+            type_index += 1;
+        }
+    }
+    if emit.env {
+        for import in canonical::ENV_IMPORTS {
+            imports.import(
+                canonical::ENV_INTERFACE,
                 import.function,
                 EntityType::Function(type_index),
             );
@@ -3630,6 +3704,39 @@ fn emit_ui_poll_event(
     body.instruction(&Instruction::End);
     Ok(())
 }
+/// Lowers one `sico.env.*` clock call (STEP-0741, RFC-0062 §Clock contract).
+/// The clock functions take no parameters and return a plain `u64`: the
+/// canonical ABI lowers the single flat `u64` result directly, so the call
+/// is a bare core `() -> i64` and the guest stores the returned i64 into
+/// the result's single slot. No caller-allocated area, no transport memory.
+fn emit_env_clock_call(
+    context: &CompileContext<'_>,
+    body: &mut Function,
+    instruction: &sico_ir::Instruction,
+    name: &str,
+    _arguments: &[ValueId],
+) -> Result<(), CodegenError> {
+    let function = context.function;
+    let layout = context.layout;
+    let Some(emit) = context.script else {
+        return Err(unsupported(
+            &function.name,
+            "env clock call outside script profile",
+        ));
+    };
+    let import = emit
+        .env_indices
+        .get(name)
+        .copied()
+        .ok_or_else(|| unsupported(&function.name, "env clock import layout"))?;
+
+    let [value] = layout.get(&function.name, instruction.result)? else {
+        return Err(unsupported(&function.name, "env clock result layout"));
+    };
+    body.instruction(&Instruction::Call(import));
+    body.instruction(&Instruction::LocalSet(*value));
+    Ok(())
+}
 /// Lowers one `sico.picker.*` call (STEP-0627, RFC-0055). The guest-facing
 /// result is the flattened `Result[Text, Text]`: tag byte @0; the union
 /// start @4 (string pointer on ok, picker-error discriminant on error) and
@@ -4313,6 +4420,11 @@ fn emit_intrinsic(
         }
         "sico.ui.poll_event" => {
             emit_ui_poll_event(context, body, instruction, arguments)?;
+        }
+        // STEP-0741 (RFC-0062 §Clock contract): the S1 clock pair — a
+        // plain `u64` returned directly by the canonical ABI.
+        "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => {
+            emit_env_clock_call(context, body, instruction, name, arguments)?;
         }
         _ if name.starts_with("sico:user/") => {
             emit_user_call(context, body, instruction, name, arguments)?;

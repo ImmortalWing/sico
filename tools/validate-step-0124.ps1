@@ -198,5 +198,5 @@ if ($SelfTest) {
 }
 
 # Historical per-STEP execution logs (`docs/steps/`) were archived on branch
-# `dev0.0.2`; future STEP numbers remain unreserved by the plan invariant above.
+# `archive-v0.0.2-history`; future STEP numbers remain unreserved by the plan invariant above.
 Write-Output 'STEP_0124_OK milestones=M14-M28 steps=unreserved layers=language,web-ui,native-automation,external-vision-model,external-applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,native-ui-mechanism,release-v1-completion,external-pdf-document-processing,harness-ai-script-orchestration,native-ui-interaction-motion-controls'

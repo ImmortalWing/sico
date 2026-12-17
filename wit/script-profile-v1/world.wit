@@ -17,7 +17,7 @@
 // profile's additive minor is `1.2.0` — the gap is intentional, not a typo.
 //
 // Exact three-component import strings, per the repository's accepted
-// convention (crates/sico-package/src/lib.rs:85-93, 800-819
+// convention (crates/sico-package/src/lib.rs:806-866
 // `capabilities_for_imports` matches by exact import string):
 //   sico:script/fs-dir@1.2.0
 //   sico:script/process@1.2.0
@@ -26,35 +26,33 @@
 //
 // Capability names are FROZEN, one dotted name per interface (matching the
 // existing `storage.read` / `clock.read` / `network.connect` style), mapped
-// by exact import string in `crates/sico-package/src/lib.rs:778-819`
-// (`capabilities_for_imports`) and admitted in `:823-837`
+// by exact import string in `crates/sico-package/src/lib.rs:806-866`
+// (`capabilities_for_imports`) and admitted in `:868-885`
 // (`is_supported_capability`).
 //
 // The world's full import closure is
 // {fs-read@0.1.0, fs-write@0.1.0, streams@0.1.0, http@0.2.0, fs-dir@1.2.0,
-// process@1.2.0, env@1.2.0, types@0.1.0}. Two of those already have arms
-// (the `sico:script/fs-read@` / `fs-write@` prefix arms -> storage.read /
-// storage.write) and one is a types-only arm (`types@0.1.0` continues with no
-// capability), so the implementation STEP MUST add exactly FIVE arms, one per
-// remaining string:
-//   sico:script/streams@0.1.0  -> script.stdio
-//   sico:script/http@0.2.0     -> network.connect
-//   sico:script/fs-dir@1.2.0   -> storage.dir
-//   sico:script/process@1.2.0  -> process.spawn
-//   sico:script/env@1.2.0       -> env.read
+// process@1.2.0, env@1.2.0, types@0.1.0}. Two of those already had arms
+// before STEP-0731 (the `sico:script/fs-read@` / `fs-write@` prefix arms ->
+// storage.read / storage.write) and one is a types-only arm (`types@0.1.0`
+// continues with no capability); STEP-0731 added the remaining five arms, one
+// per string:
+//   sico:script/streams@0.1.0  -> script.stdio   (lib.rs:841-845)
+//   sico:script/http@0.2.0     -> network.connect (lib.rs:846-851)
+//   sico:script/fs-dir@1.2.0   -> storage.dir    (lib.rs:852-853)
+//   sico:script/process@1.2.0  -> process.spawn  (lib.rs:854-855)
+//   sico:script/env@1.2.0      -> env.read       (lib.rs:856-857)
 // `script.stdio` (lib.rs:89) and `network.connect` are existing capability
-// NAMES, not existing arms: `capabilities_for_imports` (lib.rs:778-819) maps
-// only fs-read@*/fs-write@*, exact http@0.1.0 (:794), exact types@0.1.0,
-// SCRIPT_UI_INTERFACE_V1 and WASI, so neither `sico:script/streams@0.1.0` nor
-// `sico:script/http@0.2.0` matches today. The implementation STEP MUST add
-// ALL five arms — an implementer who adds only the three new interfaces still
-// leaves the world refusing as UnknownCapability at both gates. Both gates
-// that call `capabilities_for_imports` (`lib.rs:462` v1 build and `:743` v1
-// verify) refuse an unmapped string, and fs-dir's
+// NAMES; `capabilities_for_imports` (lib.rs:806-866) also maps fs-read@*/
+// fs-write@*, exact http@0.1.0 (:822), exact types@0.1.0,
+// SCRIPT_UI_INTERFACE_V1 and WASI. Both gates that call
+// `capabilities_for_imports` (`build_script_v1` lib.rs:481 and `authorize`
+// lib.rs:771) refuse an unmapped string, and fs-dir's
 // `use sico:script/streams@0.1.0.{input-stream, output-stream}` (below) pulls
 // the streams instance into every component that consumes fs-dir, so an
-// fs-dir-only harness needs the streams arm too. Until all five arms land the
-// imports below are refused as UnknownCapability (default-deny, RFC-0017).
+// fs-dir-only harness needs the streams arm too. Every import below maps to a
+// capability (STEP-0731), so none is refused as `UnknownCapability`; the
+// default-deny grant behavior is the next paragraph.
 //
 // Every capability here is default-deny (ADR-0021 D1-D8): empty grants fail
 // closed, every bound is checked before allocation, and `limit + 1` is a
@@ -389,9 +387,9 @@ world program {
 
   // New in 1.2.0 (exact import strings sico:script/fs-dir@1.2.0,
   // sico:script/process@1.2.0, sico:script/env@1.2.0); imported unqualified.
-  // Their capabilities (storage.dir / process.spawn / env.read) are NOT yet
-  // wired into capabilities_for_imports / is_supported_capability, so until
-  // the implementation STEP lands they are refused as UnknownCapability.
+  // STEP-0731 wired their capabilities (storage.dir / process.spawn /
+  // env.read) into capabilities_for_imports / is_supported_capability, so
+  // none is refused as UnknownCapability.
   import fs-dir;
   import process;
   import env;

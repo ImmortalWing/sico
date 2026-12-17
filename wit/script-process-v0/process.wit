@@ -12,9 +12,12 @@
 // THIS FILE IS NOT AN IMPLEMENTATION CLAIM: the runner wires this surface by
 // hand via `func_wrap` (`runner/sico-runner/src/process_host.rs::link_process`),
 // and the compiler frontend does not yet emit `sico:script/process@1.2.0`
-// imports (`crates/sico-package/src/lib.rs` `capabilities_for_imports` does not
-// yet map `sico:script/process@1.2.0` -> `process.spawn`, so until that arm
-// lands the import is refused as `UnknownCapability`, default-deny RFC-0017).
+// imports (no `sico.process` source binding). The package-side capability arm
+// DOES exist (STEP-0731): `crates/sico-package/src/lib.rs:854-855`
+// `capabilities_for_imports` maps `sico:script/process@1.2.0` ->
+// `process.spawn`, so a hand-emitted import is admitted (mapped to
+// `process.spawn`), not refused as `UnknownCapability`. The capability is still
+// default-deny (RFC-0017): an empty grant set fails closed.
 // Runner-level evidence uses directly-encoded Program Components (the same
 // technique as the `sico:script/http@0.2.0` and `sico:script/env@1.2.0`
 // runner fixtures).

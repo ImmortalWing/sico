@@ -1,3 +1,5 @@
+> [English](RELEASE-NOTES-v1.0.en.md) · [中文](RELEASE-NOTES-v1.0.md)
+
 # v1.0 release notes（候选；尚未发布）
 
 > status: **candidate / release NO-GO until clean-host drill and full regression are recorded**（2026-12-03）
