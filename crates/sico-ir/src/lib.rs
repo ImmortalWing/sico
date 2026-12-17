@@ -1537,7 +1537,14 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
         // STEP-0484 arena treadmill (RFC-0029 amendment): owned-arena
         // (non-transport) script cores only; the codegen refuses these in
         // transport modules at build.
-        "sico.arena.enter_scratch" | "sico.arena.exit_scratch" => (vec![], Type::U64),
+        // STEP-0741 (RFC-0062 §Clock contract, env.wit:86-99): the S1 env
+        // clock pair — no parameters, a plain `U64`. The three
+        // unimplemented env functions stay `None` here (typed refusal at
+        // lowering, no silent non-import).
+        "sico.arena.enter_scratch"
+        | "sico.arena.exit_scratch"
+        | "sico.env.now_monotonic_ms"
+        | "sico.env.elapsed_ms" => (vec![], Type::U64),
         "sico.fs.read" => (
             vec![Type::String],
             Type::Result {
@@ -2173,4 +2180,43 @@ fn canonical_integer(value: &str) -> bool {
     !digits.is_empty()
         && !digits.starts_with('0')
         && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod env_clock_tests {
+    use super::intrinsic_signature;
+    use crate::Type;
+
+    /// STEP-0741 (RFC-0062 §Clock contract): the S1 clock pair lowers as a
+    /// plain `U64` with no parameters.
+    #[test]
+    fn env_clock_pair_signature_is_u64() {
+        assert_eq!(
+            intrinsic_signature("sico.env.now_monotonic_ms"),
+            Some((vec![], Type::U64))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.env.elapsed_ms"),
+            Some((vec![], Type::U64))
+        );
+    }
+
+    /// The three unimplemented env functions and an unknown name stay
+    /// `None` here — a typed refusal at lowering (no silent non-import, no
+    /// text alias), mirroring the checker's E2031 path.
+    #[test]
+    fn unimplemented_env_functions_stay_typed_refusals() {
+        for name in [
+            "sico.env.get",
+            "sico.env.list_keys",
+            "sico.env.platform",
+            "sico.env.bogus",
+        ] {
+            assert_eq!(
+                intrinsic_signature(name),
+                None,
+                "{name} must stay a typed refusal"
+            );
+        }
+    }
 }
