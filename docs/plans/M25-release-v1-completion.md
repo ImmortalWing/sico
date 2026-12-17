@@ -38,13 +38,19 @@ AGENT_GOAL §13. A completed audit is not itself either GO verdict:
   GO**. The GUI format converter is an external `PRJ-xxxx` project and is not
   a release gate. M17 acceleration and external-adoption verdicts remain
   separately named.
-- M22 dual-implementation row explicit: S7 GO or an R3 stop-loss NO-GO
-  with Route-B re-baseline registered. The latter may enter this audit but
-  must never be described as self-host GO.
-  > Owner 2026-12-03 (STEP-0706 O1): the second branch is now explicit by
-  > owner override — R3's pre-registered condition was **not** met; M22 is
-  > declared stop-loss with Route-B re-baseline, and stays NO-GO forever in
-  > the register. This satisfies the row formally, not the self-host goal.
+- M22 dual-implementation row explicit: M22 overall is **currently NO-GO**
+  and is **explicitly decoupled from the v1.0 release gate** — a
+  parallel/post-v1.0 self-host track, not a release gate. The row must carry
+  the current M22 verdict (NO-GO) and must never be described as self-host
+  GO; M22 self-host progress is recorded in the dual-implementation register
+  but neither gates nor blocks this audit.
+  > Owner 2026-12-03 (STEP-0706 O1) declared M22 stop-loss with Route-B
+  > re-baseline; owner 2026-12-15 (STEP-0728) **cancelled the permanent
+  > stop-loss** and reopened M22 as an ordinary milestone (eight gate values
+  > unchanged; M22 overall remains NO-GO). The revoked permanent stop-loss
+  > verdict is no longer a dependence of this gate — the row now rests on
+  > M22's current NO-GO status and its explicit decoupling from the release
+  > gate.
 - M19 CI/release engineering green and current (run-ci green on the
   release candidate).
 - Owner inputs for production/external items either provided or

@@ -3,6 +3,7 @@
 > - status: **current**（v1.0 审计时点快照；M25 §3 出口门 5 的承载制品）
 > - date: 2026-12-03
 > - refresh: 2026-12-14（§2 self-host 行三处计数按当前 dev 树重实测：9 个 `.sico` 文件 / `parser.sico` 546 站·136 组 / 整文件 byte-exact 3/9；命令见 §2 复核注与 §4 行）
+> - amendment: 2026-12-15（[STEP-0728](./../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)，合同状态修正，非翻门）——owner 取消 M22 的永久 stop-loss / Route-B 指定，M22 回到普通里程碑；八个门值未变，M22 overall 仍 **NO-GO**。本 register 的 M22 行与 M25 §2 依赖随之改为「M22 当前 NO-GO + 明确解耦 v1.0 发布门」（见 §2.1）。
 > - phase: M25 release v1.0
 > - owner: STEP-0697
 > - 纪律：本 register **只登记事实与既有裁决**，不新增裁决。表中任何 `NO-GO` 不得被读作 `GO`，缺失行不得读作成功（M25 计划 §2 末句）。
@@ -49,7 +50,9 @@
 
 **R3 stop-loss 条件（预注册，route replan §4）**：连续 4 个 STEP 零 canary 增长 **且** 拒绝前沿不动。实测反例：STEP-0692→0696 每一片都把整文件前沿前移（`CALL-TYPE`→`CALL-TARGET`，`CALL-ARGUMENT`→`EXPRESSION`），STEP-0705 又从 `CALL-TARGET` 推进到 `EXPRESSION` ⇒ **该预注册条件从未满足**。
 
-**2026-12-03 owner 例外裁决（[STEP-0706](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0706-m25-owner-decisions-o1-o6.md) O1）**：owner 以 override 形式宣布 M22 进入 **stop-loss**，并登记 **Route-B 重基线**。该结论固定为「M22 未闭合自举」，M22 overall 永久保持 NO-GO，不得被描述为 self-host GO，也不得把本次例外重写成 R3 条件已满足。M25 §2 的 M22 行据此形式上成立（owner 裁决已显式给出），但 M25 其余门仍需独立满足。
+**2026-12-03 owner 例外裁决（[STEP-0706](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0706-m25-owner-decisions-o1-o6.md) O1）**：owner 以 override 形式宣布 M22 进入 **stop-loss**，并登记 **Route-B 重基线**。该结论固定为「M22 未闭合自举」，不得被描述为 self-host GO，也不得把本次例外重写成 R3 条件已满足（M25 §2 的 M22 行当时据此形式上成立；见下方 2026-12-15 修正）。
+
+**2026-12-15（[STEP-0728](./../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)，合同状态修正，非翻门）**：owner **取消** M22 的永久 stop-loss / Route-B 指定，M22 回到普通里程碑（经七门 + R6 出口审计可达 GO）；八个门值未变，M22 overall 仍 **NO-GO**。据此，M22 的永久 NO-GO / stop-loss 状态**不再是**本 register M22 行或 M25 §2 的依赖：该行现由「M22 当前 NO-GO + 明确解耦 v1.0 发布门」承载（M22 为并行/发布后自举轨，不 gate 也不 block 发布审计），M25 其余门仍需独立满足。
 
 ## 3. AI workflow protocol 行
 
@@ -63,4 +66,4 @@
 
 - 不主张 self-host GO；M22 overall 仍 NO-GO，`selfhost/` **3/9** 文件 byte-exact（`formatter.sico`、`compiler_lexer.sico`、`parser.sico`，判定命令见 §2 表 + 整文件 pin 测试名）不构成不动点。
 - 不主张 Rust oracle 可退役（AGENTS.md §6；M22 计划 §6）。
-- M25 §2 的 M22 行由 2026-12-03 owner 例外裁决（stop-loss + Route-B 重基线）形式上满足；这不代表 M22 self-host GO，也不代表 M25 其余门已满足（见 §2.1）。
+- M25 §2 的 M22 行现由「M22 当前 NO-GO + 明确解耦 v1.0 发布门」承载（2026-12-15，[STEP-0728](./../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md) 取消永久 stop-loss 后；M22 为并行/发布后自举轨，不 gate 也不 block 发布审计）；这不代表 M22 self-host GO，也不代表 M25 其余门已满足（见 §2.1）。
