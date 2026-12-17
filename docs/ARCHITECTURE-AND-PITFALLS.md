@@ -20,7 +20,7 @@
 3. **设计与参考应用（同级仓库 `../Sico Prism`）**
    - 持有视觉规范（`DESIGN.md`）、主干实施步（`STEPS.md`）、参考应用（`apps/converter/`、`apps/gallery/`）、窗口抓帧脚本（`tools/show-capture.ps1`、`close-window.ps1`）与真实渲染参考帧（`reference/`）。
 4. **统一验证入口（`tools/verify.ps1`）**
-   - `-Scope docs`：规划合同（`validate-step-0124`）+ 版本单一真源 + `git diff --check`
+   - `-Scope docs`：规划合同（`validate-step-0124`）+ 版本单一真源 + 语言切换器检查 + 状态真值守卫 + `git diff --check`
    - `-Scope ui`：M24 基座 runner UI 端到端 5 个测试套件（`ui_guest_visible`、`ui_frame_determinism`、`ui_click_routing`、`ui_authority`、`ui_source`）
    - `-Scope runner`：独立 `runner/sico-runner` 全量基座测试
    - `-Scope core`：根 workspace `fmt` + `clippy` + `test` + 模块边界
