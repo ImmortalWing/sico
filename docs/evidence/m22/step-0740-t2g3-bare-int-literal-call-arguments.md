@@ -6,7 +6,7 @@
 ## 0. 结论摘要
 
 - **缺口真实存在且已修**：裸整型/裸布尔单 token user-call 实参此前落穿分类器到 `ERR:E-SH-IR-CALL-ARGUMENT`，与 Rust oracle 不一致。现 guest 输出与 oracle 逐字节一致。
-- **缺口在两个函数，不是 mission 点名的那一个**：pinned source 实际路径走 `straight_environment_operand_pack`（本 STEP 加 Arm B）；mission 点名的 `stc_call_operand_packed`（Arm A）是同型缺口但 pinned source 走不到它。两臂都必需（见 §3）。
+- **缺口在两个函数，不是 mission 点名的那一个**：pinned source 实际路径走 `straight_environment_operand_pack`（本 STEP 加 Arm B）；mission 点名的 `stc_call_operand_packed`（Arm A）是同型缺口但 pinned source 走不到它。**per-arm revert-red 判定（§4）：Arm B 对 pinned 输入必要且充分；Arm A 覆盖 concat-嵌套形式，现由它自己的回归测试钉住。**
 - **权威 parity 重测证明本次改动移动 0 行**：`w3b_measure_accepted_corpus_semantic_parity` 全量 42 行，HEAD 与 ARMED 在 `component_parity` / `guest_validator_status` / `semantic_status` / `guest_error` 四轴上**逐行完全相同**（diff 0/42）。因此 **`w3b-semantic-parity-v1.json` 无任何证据支持的行可 re-freeze**，本片不改动该文件。
 - **冻结 JSON 相对 HEAD 已陈旧 12 行**（预存，与本次改动无关）：6 行 verdict 已从 `guest-unavailable` 变为 `equal`，6 行仅 `guest_error` 文本漂移。这是独立的维护缺口，本片不改，记为 finding（§7）。
 - **代理判据不可信**：`parser_driver.sico` 的 `--emit-ir` 与权威管线（`compiler.sico`）判定相左（§5.1）。本片所有 parity 结论只用后者。
@@ -29,7 +29,7 @@ HEAD 行为：guest 返回 `Domain { code: "invalid-input", message: "ERR:E-SH-I
 
 方法：给 `parser.sico` 全部 106 个 `return "ERR:E-SH-IR-CALL-ARGUMENT"` 站点加行号 marker（`#M<行号>`），跑探针记录命中站点，再定位该站点的 enclosing function。marker 只改返回值文本，不改控制流，故为纯定位手段。
 
-结果（HEAD，`parser_driver` 探针）：pinned source 的拒绝站点落在 `straight_environment_operand_pack`（`fixed_literal_argument` 返回空串之后），**不是** `stc_call_operand_packed`。`stc_call_operand_packed` 只被 `straight_text_concat_packed` 与自身递归调用，pinned source 到不了那里。两处是同型缺口（分类器不接受裸量数），故两臂都加。
+结果（HEAD，`parser_driver` 探针）：pinned source 的拒绝站点落在 `straight_environment_operand_pack`（`fixed_literal_argument` 返回空串之后），**不是** `stc_call_operand_packed`。`stc_call_operand_packed` 只被 `straight_text_concat_packed` 与自身递归调用，pinned source 到不了那里。两处是同型缺口（分类器不接受裸量数），故两臂都加；各自的必要性经 §4 per-arm revert-red 分别钉住。
 
 ## 3. 修复（任务 2/3）
 
@@ -38,11 +38,13 @@ HEAD 行为：guest 返回 `Domain { code: "invalid-input", message: "ERR:E-SH-I
 - **Arm A — `stc_call_operand_packed`（武装版 13144–13253）**：`constant_argument_kind(scco_atom)` 为 `int`/`bool` 且实参段恰为该单 token（`next_index(scco_arg, scco_words_len) == scco_end`）时，按 `scalar_const_instruction_json` 发 `const_int` / `const_bool` 指令。段更长的输入（如 `7 + 1`）不进入此臂，保留既有拒绝。
 - **Arm B — `straight_environment_operand_pack`（武装版 25994–26016）**：`is_canonical_magnitude(seop_atom)` 为真时，用词元真实 span（`word_span_offset` + `sico.bytes.length(sico.text.encode(...))`，U64 溢出走既有 `ERR:E-SH-IR-RANGE`）发 `const_int`，并返回 `"<base>\n1\n<instr>"` 打包串。
 
-两臂都必需：Arm A 覆盖 call 实参位置（`choose(7, ...)`、`add(base, 35)`、`choose(value, true, ...)`），Arm B 覆盖 `let` / `set` / `return` RHS 位置（`let base = 7`）。删任一臂，pinned 测试即红（§4 revert-red 实测两侧）。
+**归因（经 per-arm revert-red，见 §4）：Arm B 对 pinned 输入必要且充分，Arm A 覆盖 concat-嵌套形式。** 两个 pinned source（`choose(7, ready, second)`、`add(base, 35)`）都是语句级直接实参，走 `straight_environment_operand_pack`（Arm B）；它们**到不了** `stc_call_operand_packed`（Arm A）。Arm A 覆盖的是**嵌套** user call 作为 `sico.text.concat` 实参的形式（`let t = sico.text.concat("head", pick(7, "tail"))`）——该形式是 concat 表达式，不是裸量数操作数，Arm B 够不到它，须经 `straight_text_concat_packed` → `stc_call_operand_packed`（Arm A）。§4 的 per-arm 矩阵为证。
 
 ## 4. Revert-red 证据（任务 5）
 
-**红态**（`git checkout -- selfhost/parser.sico` 去掉两臂，武装版已存 `/tmp/parser.armed`）：
+### 4.1 整体：两臂同去 → pinned 红；两臂在位 → 绿
+
+**红态**（`git checkout -- selfhost/parser.sico` 去掉两臂，武装版存 `/tmp/parser.armed2`）：
 
 ```bash
 git checkout -- selfhost/parser.sico
@@ -56,9 +58,59 @@ expected canonical IR output for "function choose(value: Int, ready: Bool, label
 test result: FAILED. 0 passed; 1 failed
 ```
 
-**绿态**（`cp /tmp/parser.armed selfhost/parser.sico`）：`test t2_g3_bare_int_literal_call_arguments_match_the_oracle ... ok`。
+**绿态**（`cp /tmp/parser.armed2 selfhost/parser.sico`）：`test t2_g3_bare_int_literal_call_arguments_match_the_oracle ... ok`。
 
-全量：`test result: ok. 3 passed; 0 failed`（含 `sico_parser_emits_recursive_return_expression_trees` 与 `sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_input`）。
+### 4.2 per-arm 矩阵（文本手术，md5 核对）
+
+| 变体 | Arm A | Arm B | pinned 两输入 | 依据 |
+|---|---|---|---|---|
+| base（a98c284） | 无 | 无 | **RED** `ERR:E-SH-IR-CALL-ARGUMENT` | §4.1 红态 |
+| base+ArmB | 无 | 有 | **GREEN** | md5 `2d4d34f4…`，实测 ok |
+| base+ArmA | 有 | 无 | **RED** | 见注 |
+| armed | 有 | 有 | **GREEN** | §4.1 绿态 / §8 全量 4/4 |
+
+注：base+ArmA 的红态即 pinned 输入在无 Arm B 时被拒（`straight_environment_operand_pack` 裸量数路径缺失），与 base 同判；本片实测的"删单臂"红态是 Arm A 侧（§4.3）。
+
+**结论：Arm B 单独对 pinned 输入必要且充分**；Arm A 不在 pinned 路径上。
+
+### 4.3 Arm A 单独 revert-red（本片新增，任务 5 的精确化）
+
+`stc_call_operand_packed` 的 arm 用 `git show a98c284:selfhost/parser.sico` 中该函数整段换回（仅删 Arm A，Arm B 保留），产物 md5 `2d4d34f4…`（与 §4.2 base+ArmB 一致）。
+
+**红态**（Arm A 移除）：
+
+```bash
+cp .tmp-noA.sico selfhost/parser.sico   # Arm A removed, Arm B kept; md5 2d4d34f470d9f0831558a0eaa5a21212
+cargo.exe test --locked --offline --manifest-path runner/sico-runner/Cargo.toml --test selfhost_parser t2_g3
+```
+
+```
+running 2 tests
+test t2_g3_bare_int_literal_in_concat_nested_call_argument_matches_the_oracle ... FAILED
+test t2_g3_bare_int_literal_call_arguments_match_the_oracle ... ok
+---- t2_g3_bare_int_literal_in_concat_nested_call_argument_matches_the_oracle stdout ----
+thread '...' panicked at tests\selfhost_parser.rs:100:9:
+expected canonical IR output for "function pick(value: Int, label: Text) returns Text:\n  return label\nend function\n\nfunction pipeline() returns Text:\n  let t = sico.text.concat(\"head\", pick(7, \"tail\"))\n  return t\nend function\n", got Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }
+test result: FAILED. 1 passed; 1 failed
+```
+
+**绿态**（两臂在位）：
+
+```bash
+cp /tmp/parser.armed2 selfhost/parser.sico   # both arms; md5 2302d3aedc016ef27889f7f39187ddb8
+cargo.exe test --locked --offline --manifest-path runner/sico-runner/Cargo.toml --test selfhost_parser
+```
+
+```
+running 4 tests
+test sico_parser_emits_recursive_return_expression_trees ... ok
+test t2_g3_bare_int_literal_call_arguments_match_the_oracle ... ok
+test t2_g3_bare_int_literal_in_concat_nested_call_argument_matches_the_oracle ... ok
+test sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_input ... ok
+test result: ok. 4 passed; 0 failed
+```
+
+**即：新 concat-嵌套测试在 Arm A 移除时红（`ERR:E-SH-IR-CALL-ARGUMENT`）、pinned 测试保持绿；两臂在位时 4/4 绿。**
 
 ## 5. Parity 重测（任务 4）— 权威 harness，非 `--emit-ir` 代理
 
@@ -137,7 +189,9 @@ HEAD 上仍 `guest_error` 的 20 行按错误码分布：`CALL-ARGUMENT` **2**�
 
 `runner/sico-runner/tests/selfhost_parser.rs` 的 `t2_g3_bare_int_literal_call_arguments_match_the_oracle`（第 1287 行）由"钉住错误代码"（断言 guest 必须返回 `ERR:E-SH-IR-CALL-ARGUMENT`）翻转为**与 Rust oracle 逐字节比对**：两个 source 走既有 `assert_ir_matches_rust`（第 84–132 行，会 `verify` + 断言 guest 输出等于 `canonical_json(lower_core(source))`）。原 DELETE-ME 说明已删除，替换为本 STEP 的闭合叙述。
 
-另：临时探针测试 `temp_probe_parity_rows`（5 行 `--emit-ir` 语料）已**删除**，`selfhost_parser.rs` 恢复为 3 个测试。
+另：新增 `t2_g3_bare_int_literal_in_concat_nested_call_argument_matches_the_oracle`（第 1303 行），钉住 **Arm A** 的必要性——源 `let t = sico.text.concat("head", pick(7, "tail"))`，同样走 `assert_ir_matches_rust`（guest 输出与 `canonical_json(lower_core(source))` 逐字节相等且过 Rust verifier）。它是 concat-嵌套形式的直接回归测试，见 §4.3 的 per-arm revert-red。
+
+临时探针测试 `temp_probe_parity_rows`（5 行 `--emit-ir` 语料）与 `temp_probe_armA_candidates`（12 形式位置矩阵）均已**删除**，`selfhost_parser.rs` 最终为 4 个测试。
 
 ## 8. 验证清单
 
@@ -145,9 +199,10 @@ HEAD 上仍 `guest_error` 的 20 行按错误码分布：`CALL-ARGUMENT` **2**�
 
 | 命令 | 结果 |
 |---|---|
-| `cargo test --locked --offline --manifest-path runner/sico-runner/Cargo.toml --test selfhost_parser` | ok. 3 passed; 0 failed |
-| 同上 `t2_g3`（HEAD parser） | FAILED：`got Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }`（revert-red） |
-| 同上 `t2_g3`（武装 parser） | ok. 1 passed |
+| `cargo test --locked --offline --manifest-path runner/sico-runner/Cargo.toml --test selfhost_parser`（武装，全量） | ok. 4 passed; 0 failed |
+| 同上 `t2_g3`（HEAD parser，两臂全无） | FAILED：`got Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }`（整体 revert-red） |
+| 同上 `t2_g3`（Arm A 移除、Arm B 保留） | 新 concat-嵌套测试 **FAILED**（`ERR:E-SH-IR-CALL-ARGUMENT`），pinned 测试 **ok**（Arm A per-arm revert-red） |
+| 同上（两臂在位） | 4 测试全 ok |
 | `--test selfhost_compiler w3b_semantic_report_keeps_component_validator_drift_and_execution_axes_independent --exact` | ok |
 | `--test selfhost_compiler w3b_measure_accepted_corpus_semantic_parity -- --ignored --exact`（HEAD，全量 42） | ok，report→`/tmp/w3b-full-head.json` |
 | 同上（ARMED，全量 42） | ok，report→`/tmp/w3b-full-armed.json` |
@@ -165,5 +220,6 @@ HEAD 上仍 `guest_error` 的 20 行按错误码分布：`CALL-ARGUMENT` **2**�
 1. **`block-solver.sico` 与 `stdlib-batch2.sico` 仍是 `ERR:E-SH-IR-CALL-ARGUMENT`**，且 Arm A/B 都不动它们 → 其拒绝点是另一分支（非裸量数单 token）。需独立 STEP 在权威路径（`compiler.sico`）上重新定位站点，再决定是否扩臂。
 2. **`w3b-semantic-parity-v1.json` 的 12 行陈旧**（§6）需要一次独立的重测 re-freeze；本片只交付证据。
 3. **`parser_driver.sico` 与 `compiler.sico` 对同名语料判定相左**（§5.1）。`parser_driver` 走 `straight_environment_operand_pack` 等直路特化，而 `compiler.sico` 不走 → 两者并非同一管线的两个名字。值得单独归因：究竟是 mode 参数差异还是特化分支差异，以及 `--emit-ir` 探针今后应统一走哪个 driver。
-4. **Arm A（`stc_call_operand_packed`）无专门 oracle 用例**：pinned source 在权威路径走 Arm B。Arm A 由全量套件与 42 行 parity 无回归间接背书，但没有直接回归测试钉住它。
+4. **`let` 位置的 concat-嵌套 + 单实参 user call 仍被拒**（`let t = sico.text.concat("h", pick7(7))`）：两臂在位时仍是 `ERR:E-SH-IR-CALL-ARGUMENT`，`return` 位置的同型形式（`return sico.text.concat("h", pick7(7))`）则接受。即该形式在两臂之外另有一分支缺口，且 Rust oracle 侧是否接受未在本片测量。不在本 STEP 范围。
+5. Arm A 现由 `t2_g3_bare_int_literal_in_concat_nested_call_argument_matches_the_oracle` 直接钉住（§4.3），原"无专门 oracle 用例"的缺口已闭合。
 5. 本 STEP 的 marker 定位基于 `parser_driver` 代理；权威路径（`compiler.sico`）的拒绝站点尚未定位。

@@ -1298,3 +1298,19 @@ fn t2_g3_bare_int_literal_call_arguments_match_the_oracle() {
     }
     pool.release(prepared);
 }
+
+#[test]
+fn t2_g3_bare_int_literal_in_concat_nested_call_argument_matches_the_oracle() {
+    let pool = parser_pool();
+    let prepared = pool.acquire();
+    // `let t = sico.text.concat("head", pick(7, "tail"))` — a bare int literal
+    // as the first argument of a *nested* user call sitting inside
+    // `sico.text.concat`. A bare-int operand position like this one is not
+    // reached by the `straight_environment_operand_pack` arm (Arm B), because
+    // the operand is a concat expression, not a magnitude; it is classified
+    // through `straight_text_concat_packed` into `stc_call_operand_packed`
+    // (Arm A), which the statement-level pinned inputs above never visit.
+    let source: &[u8] = b"function pick(value: Int, label: Text) returns Text:\n  return label\nend function\n\nfunction pipeline() returns Text:\n  let t = sico.text.concat(\"head\", pick(7, \"tail\"))\n  return t\nend function\n";
+    assert_ir_matches_rust(&prepared, source);
+    pool.release(prepared);
+}
