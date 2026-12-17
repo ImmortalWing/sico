@@ -1,4 +1,4 @@
-> [English](RELEASE-NOTES-v1.0.en.md) · [中文](RELEASE-NOTES-v1.0.md)
+> [English](./RELEASE-NOTES-v1.0.en.md) · [中文](./RELEASE-NOTES-v1.0.md)
 
 # v1.0 release notes（候选；尚未发布）
 

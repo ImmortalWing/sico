@@ -1,4 +1,4 @@
-> [English](EDITOR.en.md) · [中文](EDITOR.md)
+> [English](./EDITOR.en.md) · [中文](./EDITOR.md)
 
 # 编辑器与 LSP
 
