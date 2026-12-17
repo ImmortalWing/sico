@@ -15,6 +15,7 @@
 //! `runner/sico-runner/tests/process_corpus.rs`; this file is the native
 //! containment half.
 
+use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -38,7 +39,14 @@ fn fixture_bin(name: &str) -> PathBuf {
     // The manifest-relative workspace target is the other common location.
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     candidates.push(manifest.join("..").join("target").join("debug").join(name));
-    candidates.push(manifest.join("..").join("..").join("target").join("debug").join(name));
+    candidates.push(
+        manifest
+            .join("..")
+            .join("..")
+            .join("target")
+            .join("debug")
+            .join(name),
+    );
     for candidate in &candidates {
         if candidate.exists() {
             return candidate.clone();
@@ -55,11 +63,19 @@ fn fixture_bin(name: &str) -> PathBuf {
 }
 
 fn helper() -> PathBuf {
-    fixture_bin(if cfg!(windows) { "process_helper.exe" } else { "process_helper" })
+    fixture_bin(if cfg!(windows) {
+        "process_helper.exe"
+    } else {
+        "process_helper"
+    })
 }
 
 fn argv_probe() -> PathBuf {
-    fixture_bin(if cfg!(windows) { "argv_probe.exe" } else { "argv_probe" })
+    fixture_bin(if cfg!(windows) {
+        "argv_probe.exe"
+    } else {
+        "argv_probe"
+    })
 }
 
 /// A child that stays alive for the given milliseconds (no stdout/stderr).
@@ -79,17 +95,16 @@ fn sleep_options(program: &Path, argv: Vec<String>) -> SpawnOptions {
 fn wait_for_scope_count(scope: &RunScope, want_at_least: u32) {
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
     loop {
-        if let Ok(count) = scope.assigned_process_count() {
-            if count >= want_at_least {
-                return;
-            }
+        if let Ok(count) = scope.assigned_process_count()
+            && count >= want_at_least
+        {
+            return;
         }
-        if std::time::Instant::now() >= deadline {
-            panic!(
-                "scope never reached {want_at_least} processes; count={:?}",
-                scope.assigned_process_count()
-            );
-        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "scope never reached {want_at_least} processes; count={:?}",
+            scope.assigned_process_count()
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -106,9 +121,10 @@ fn observed_count(scope: &RunScope, expected: u32) -> u32 {
         if last == expected {
             return last;
         }
-        if std::time::Instant::now() >= deadline {
-            panic!("scope never reported {expected} processes; last observed {last}");
-        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "scope never reported {expected} processes; last observed {last}"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -146,7 +162,10 @@ fn assigned_process_count_tracks_live_processes_not_a_constant() {
     let two = {
         let scope = RunScope::create().expect("run scope creates");
         let mut spawned = spawn(
-            sleep_options(&helper(), vec!["--grandchild".to_owned(), "60000".to_owned()]),
+            sleep_options(
+                &helper(),
+                vec!["--grandchild".to_owned(), "60000".to_owned()],
+            ),
             &scope,
         )
         .expect("spawn a child that spawns a grandchild");
@@ -194,7 +213,10 @@ fn child_is_contained_and_teardown_kills_it_with_zero_orphans() {
 fn grandchild_is_killed_with_parent_zero_orphans() {
     let scope = RunScope::create().expect("run scope creates");
     let mut spawned = spawn(
-        sleep_options(&helper(), vec!["--grandchild".to_owned(), "60000".to_owned()]),
+        sleep_options(
+            &helper(),
+            vec!["--grandchild".to_owned(), "60000".to_owned()],
+        ),
         &scope,
     )
     .expect("spawn a child that spawns a grandchild");
@@ -218,7 +240,10 @@ fn dropping_the_run_scope_terminates_the_whole_tree() {
     let mut spawned = {
         let scope = RunScope::create().expect("run scope creates");
         let spawned = spawn(
-            sleep_options(&helper(), vec!["--grandchild".to_owned(), "60000".to_owned()]),
+            sleep_options(
+                &helper(),
+                vec!["--grandchild".to_owned(), "60000".to_owned()],
+            ),
             &scope,
         )
         .expect("spawn a child with a grandchild");
@@ -230,15 +255,14 @@ fn dropping_the_run_scope_terminates_the_whole_tree() {
     // The child handle is reaped by the OS when it dies; poll for the exit.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        match spawned.child.try_wait() {
-            Ok(Some(_)) => break,
-            _ => {
-                if std::time::Instant::now() >= deadline {
-                    panic!("child survived the run-scope drop");
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
+        if let Ok(Some(_)) = spawned.child.try_wait() {
+            break;
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "child survived the run-scope drop"
+        );
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -256,7 +280,7 @@ fn literal_argv_reaches_the_child_byte_exact() {
     let scope = RunScope::create().expect("run scope creates");
     // Every shell grammar token, as data: `;`, `&&`, `|`, backticks, `$()`,
     // backslash, a leading `-`, and an embedded newline.
-    let tokens = vec![
+    let tokens = [
         "a; rm -rf /",
         "x && y",
         "a|b",
@@ -268,7 +292,7 @@ fn literal_argv_reaches_the_child_byte_exact() {
     ];
     let mut options = sleep_options(
         &argv_probe(),
-        tokens.iter().map(|token| token.to_string()).collect(),
+        tokens.iter().map(ToString::to_string).collect(),
     );
     options.stdout = Stdio::piped();
     let mut spawned = spawn(options, &scope).expect("spawn argv_probe");
@@ -280,7 +304,7 @@ fn literal_argv_reaches_the_child_byte_exact() {
     // starting at 1 (argv_probe prints `args().enumerate().skip(1)`).
     let mut expected = String::new();
     for (index, token) in tokens.iter().enumerate() {
-        expected.push_str(&format!("{}:{}:", index + 1, token.len()));
+        let _ = write!(expected, "{}:{}:", index + 1, token.len());
         expected.push_str(token);
         expected.push('\n');
     }
