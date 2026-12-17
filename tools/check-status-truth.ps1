@@ -54,7 +54,7 @@ function Test-Absent {
     $i = 0
     Get-Content -LiteralPath $path -Encoding UTF8 | ForEach-Object {
         $i++
-        if ($_ -match $Pattern) {
+        if ([regex]::Match($_, $Pattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant).Success) {
             $failures.Add("$RelativePath`:$i : stale '$Label' reappeared")
         }
     }
@@ -67,7 +67,7 @@ function Test-Present {
         $failures.Add("$RelativePath : MISSING FILE (cannot require '$Label')")
         return
     }
-    if (-not (Select-String -LiteralPath $path -Pattern $Pattern -Encoding UTF8 -Quiet)) {
+    if (-not (Select-String -LiteralPath $path -Pattern $Pattern -Encoding UTF8 -CaseSensitive -Quiet)) {
         $failures.Add("$RelativePath : required '$Label' missing")
     }
 }
@@ -78,6 +78,7 @@ foreach ($f in $files) {
     Test-Absent $f '编译自源不可达' 'blanket env-unreachable claim'
     Test-Absent $f '当前总览（[0-9]{4}' 'dated status overview header'
     Test-Absent $f 'M24–M26 planned' 'stale current-phase snapshot'
+    Test-Absent $f 'Sico_Prism' 'dead Sico_Prism repo name'
     Test-Absent $f 'M23-language-v1-batch-3\.md\) \| planned' 'stale M23 planned row'
     Test-Present $f 'STEP-0741' 'env clock pair STEP-0741'
     Test-Present $f '0738' 'M28 STEP-0738'
