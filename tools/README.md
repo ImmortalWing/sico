@@ -59,6 +59,7 @@ release-windows.ps1
 ## 验证、测量与 AI 评估
 
 - `verify.ps1`：**统一日常验证入口**（`-Scope docs | match | ui | runner | core`，完整日志落盘 `target/verify-logs/`，跨仓库自动解析同级 `../Sico_Prism/apps/converter`）；
+- `check-status-truth.ps1`：里程碑状态真值守卫（`docs/STATUS.md` / `docs/ROADMAP.md` / `docs/plans/README.md` 的陈旧字符串与必需 STEP 断言）；已接入 `verify.ps1 -Scope docs`；
 - `run-ci.ps1`：一键 CI（fmt / clippy / 构建 / 串行 runner 核心 / workspace 测试 / 其余 runner 套件 / 模块边界 / 注释纪律 / 规划合同 / 版本单一真源 / 跨主机矩阵 / 空白检查）；
 - `validate-module-boundaries.ps1`：架构模块边界门禁；
 - `validate-v1-version-single-source.ps1`：v1.0 版本号单一真源守卫；
