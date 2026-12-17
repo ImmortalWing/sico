@@ -1,6 +1,6 @@
 # M22 活跃交接单（Living Handoff）
 
-> 本文件只保留当前活跃状态（保持 **< 3 KB**）；历史流水账已逐字归档至分支 `dev0.0.2` 的 `docs/ledger/handoff-m22-log.md`；主干 addenda 见 [`docs/ledger/m22-plan-log.md`](./ledger/m22-plan-log.md)。
+> 本文件只保留当前活跃状态（保持 **< 3 KB**）；历史流水账已逐字归档至分支 `archive-v0.0.2-history` 的 `docs/ledger/handoff-m22-log.md`；主干 addenda 见 [`docs/ledger/m22-plan-log.md`](./ledger/m22-plan-log.md)。
 
 ## 1. 当前目标
 

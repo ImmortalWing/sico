@@ -8,7 +8,7 @@ description: Sico M24 原生 UI 库（sico-ui-renderer-d2d、Win32 窗口壳、r
 ## 真源入口
 
 - 计划与当前门状态：`docs/plans/M24-vision-closure-gui-application-pilot.md`
-- 关键实现记录：`STEP-0338`、`STEP-0577`、`STEP-0581`（STEP 原文已归档至 Git 分支 `dev0.0.2`，主干只保留编号）
+- 关键实现记录：`STEP-0338`、`STEP-0577`、`STEP-0581`（STEP 原文已归档至 Git 分支 `archive-v0.0.2-history`，主干只保留编号）
 - 核心源码：`crates/sico-ui-renderer-d2d/src/shell/win.rs`、`events.rs`、`runner/sico-runner/src/ui.rs`
 
 ## Win32 / Direct2D 必守规则

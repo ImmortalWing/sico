@@ -1,3 +1,5 @@
+> [English](README.en.md) · [中文](README.md)
+
 # Sico 用户手册
 
 本目录描述 Sico `main` 当前真实可用的模块化用户流程。当前版本以 workspace 清单 [`Cargo.toml`](../../Cargo.toml) 的 `[workspace.package] version` 为唯一来源，运行时以 `sico --version` 为准，本页不复写版本号；已发布的 `v0.0.1` 及其一体化 CLI 保存在标签和归档分支中。<!-- sico-version-single-source: authoritative=Cargo.toml [workspace.package] version; runtime=sico --version; do not hardcode the current version here -->
