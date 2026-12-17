@@ -225,13 +225,18 @@ try {
             $cargo = Resolve-Cargo
             if (-not [string]::IsNullOrWhiteSpace($Toolchain)) {
                 $rustup = Resolve-Rustup
-                $installed = @(& $rustup toolchain list)
-                $found = $false
-                foreach ($line in $installed) {
-                    $name = ($line -split '\s+')[0]
-                    if ($name -ceq $Toolchain) { $found = $true; break }
-                }
-                if (-not $found) {
+                # Resolve the name the way rustup itself does: partial channels
+                # like "1.100.0" (the channel pinned in rust-toolchain.toml)
+                # resolve to the installed <channel>-<host> toolchain. Accept
+                # anything rustup resolves; refuse the rest with one typed line.
+                # EAP is dropped to Continue for the probe because rustup's
+                # stderr would otherwise throw a NativeCommandError.
+                $prevEap = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                & $rustup which --toolchain $Toolchain rustc 2>&1 | Out-Null
+                $probeExit = $LASTEXITCODE
+                $ErrorActionPreference = $prevEap
+                if ($probeExit -ne 0) {
                     Write-Output "ERROR: toolchain '$Toolchain' is not installed by rustup; install it with 'rustup toolchain install $Toolchain' or pass an installed toolchain name."
                     exit 1
                 }
