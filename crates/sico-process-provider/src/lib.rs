@@ -30,6 +30,11 @@
 //!   per-run child-handle registry (in the runner) is the run-level primitive
 //!   (POSIX process groups are flat — `kill(-run-pgid)` cannot reach a child
 //!   that has its own group, so it is never relied on).
+//! - **Unix accounting**: [`RunScope::assigned_process_count`] counts the live
+//!   members of exactly the process groups this run spawned (the scope keeps
+//!   its own registry), so the zero-orphan proof has the same meaning it has
+//!   on Windows; it refuses with a typed error when `/proc` is unreadable,
+//!   rather than fabricating a zero it did not observe.
 //!
 //! # Fail-closed
 //!
@@ -46,6 +51,11 @@
 
 use std::io;
 use std::process::Stdio;
+
+#[cfg(unix)]
+use std::collections::BTreeSet;
+#[cfg(unix)]
+use std::sync::Mutex;
 
 /// The Windows `CREATE_SUSPENDED` flag (WinNT 0x00000004), re-exported so the
 /// runner never has to know the raw value.
@@ -86,6 +96,14 @@ pub struct SpawnOptions {
 pub struct RunScope {
     #[cfg(windows)]
     job: Job,
+    /// Unix: the process groups this run spawned (`pgid == the direct child's
+    /// pid`, one group per child). The scope **owns** these groups: a child is
+    /// registered here at spawn time, and [`RunScope::assigned_process_count`]
+    /// counts the live members of exactly these groups — the same set the
+    /// Windows run job reports. The registry is pruned once a group empties so
+    /// a recycled pid is never counted as this run's child.
+    #[cfg(unix)]
+    child_groups: Mutex<BTreeSet<u32>>,
 }
 
 impl RunScope {
@@ -105,7 +123,9 @@ impl RunScope {
         #[cfg(unix)]
         {
             let _ = crate::unix::RunScopeProbe::probe()?;
-            Ok(RunScope {})
+            Ok(RunScope {
+                child_groups: Mutex::new(BTreeSet::new()),
+            })
         }
         #[cfg(not(any(windows, unix)))]
         {
@@ -155,13 +175,21 @@ impl RunScope {
         }
     }
 
-    /// The number of live processes currently assigned to this run's scope.
-    /// Used by the zero-orphan proof to assert the tree is empty after
-    /// teardown.
+    /// The number of **live** processes currently assigned to this run's scope.
+    ///
+    /// Contract (RFC-0061 §Validation item 1): this is the same set the
+    /// platform containment primitive reaches on teardown — on Windows every
+    /// process in the run job (direct children and all descendants, via job
+    /// inheritance); on Unix every live process in each process group this run
+    /// spawned (a descendant stays in its parent's group unless it `setsid`s,
+    /// the documented escape hole). `0` therefore means "the tree is empty",
+    /// which is what the zero-orphan proof asserts.
     ///
     /// # Errors
     ///
-    /// A host query failure (typed).
+    /// A host query failure (typed). On Unix the count is **refused** when the
+    /// process table (`/proc`) cannot be read — the scope never fabricates a
+    /// zero it did not observe.
     pub fn assigned_process_count(&self) -> io::Result<u32> {
         #[cfg(windows)]
         {
@@ -169,16 +197,46 @@ impl RunScope {
         }
         #[cfg(unix)]
         {
-            // The registry in the runner is authoritative on Unix; this probe
-            // cannot enumerate a process group, so it reports the direct-child
-            // liveness through the caller's registry instead. v0 returns 0
-            // here and the runner's registry drives the Unix proof.
-            Ok(0)
+            let mut groups = self.child_groups.lock().map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::Other,
+                    "process-group registry is poisoned",
+                )
+            })?;
+            let snapshot: Vec<u32> = groups.iter().copied().collect();
+            if snapshot.is_empty() {
+                return Ok(0);
+            }
+            let (count, alive) = crate::unix::count_live_group_members(&snapshot)?;
+            // A group whose whole subtree has exited can never be this run's
+            // child again: drop it so a recycled pid is not later miscounted.
+            if alive.len() < snapshot.len() {
+                groups.retain(|pgid| alive.binary_search(pgid).is_ok());
+            }
+            Ok(count)
         }
         #[cfg(not(any(windows, unix)))]
         {
-            Ok(0)
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "process containment is unavailable on this platform",
+            ))
         }
+    }
+
+    /// Unix: records that this run spawned a child leading the given process
+    /// group, so [`RunScope::assigned_process_count`] can account for it.
+    #[cfg(unix)]
+    fn register_child_group(&self, pgid: u32) {
+        // A panic while holding the guard cannot corrupt the set (it only holds
+        // pids and `insert` never unwinds): recover from poison rather than
+        // silently dropping the registration — a dropped registration would
+        // under-report the count and could hide an orphan behind a zero.
+        let mut groups = self
+            .child_groups
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        groups.insert(pgid);
     }
 }
 
@@ -261,7 +319,7 @@ pub fn spawn(options: SpawnOptions, run_scope: &RunScope) -> io::Result<Spawned>
     }
     #[cfg(unix)]
     {
-        spawn_unix(options)
+        spawn_unix(options, run_scope)
     }
     #[cfg(not(any(windows, unix)))]
     {
@@ -327,7 +385,7 @@ fn spawn_windows(options: SpawnOptions, run_scope: &RunScope) -> io::Result<Spaw
 }
 
 #[cfg(unix)]
-fn spawn_unix(options: SpawnOptions) -> io::Result<Spawned> {
+fn spawn_unix(options: SpawnOptions, run_scope: &RunScope) -> io::Result<Spawned> {
     use std::os::unix::process::CommandExt;
     let mut command = std::process::Command::new(&options.program);
     command.args(&options.argv);
@@ -353,6 +411,10 @@ fn spawn_unix(options: SpawnOptions) -> io::Result<Spawned> {
     }
     let child = command.spawn()?;
     let child_pgid = child.id();
+    // The child is exec'd and in its own group by the time `spawn` returns
+    // (the pre_exec hook ran before exec); register it so the run scope owns
+    // the accounting of the subtree it just launched.
+    run_scope.register_child_group(child_pgid);
     Ok(Spawned {
         child,
         child_pgid,
@@ -546,6 +608,92 @@ mod unix {
         // registry supplies. Best-effort true (the child was started in its
         // own group by `pre_exec`).
         Ok(true)
+    }
+
+    /// The Linux process table. The scope counts what it can observe here;
+    /// when it is not readable the count is refused (`Err`), never faked.
+    const PROC_TABLE: &str = "/proc";
+
+    /// Counts the live members of the given process groups and reports which
+    /// groups still hold at least one live member (the caller prunes the rest).
+    ///
+    /// # Errors
+    ///
+    /// `Err` when the process table cannot be read at all — the count cannot
+    /// be determined, and returning a fabricated zero would hide orphans.
+    pub(super) fn count_live_group_members(
+        pgids: &[u32],
+    ) -> io::Result<(u32, Vec<u32>)> {
+        let mut total: u32 = 0;
+        let mut alive: Vec<u32> = Vec::with_capacity(pgids.len());
+        for &pgid in pgids {
+            let members = count_live_members(pgid)?;
+            if members > 0 {
+                let members = u32::try_from(members).map_err(|_| {
+                    io::Error::other("a process group exceeds the u32 count type")
+                })?;
+                total = total.checked_add(members).ok_or_else(|| {
+                    io::Error::other("assigned process count overflows u32")
+                })?;
+                alive.push(pgid);
+            }
+        }
+        Ok((total, alive))
+    }
+
+    /// Number of live processes whose process-group id equals `pgid`.
+    ///
+    /// # Errors
+    ///
+    /// `Err` only when the process table cannot be opened; an individual
+    /// entry that vanishes mid-scan (a process that exited between the
+    /// `readdir` and its `stat` read) is skipped, not an error.
+    fn count_live_members(pgid: u32) -> io::Result<usize> {
+        let entries = std::fs::read_dir(PROC_TABLE).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("cannot read {PROC_TABLE}: {error}"),
+            )
+        })?;
+        let mut count = 0;
+        for entry in entries {
+            let Ok(entry) = entry else {
+                continue;
+            };
+            if !is_pid_dir(&entry.file_name()) {
+                continue;
+            }
+            let Some((member_pgid, live)) = read_group_and_state(&entry.path()) else {
+                continue;
+            };
+            if member_pgid == pgid && live {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// True when the directory name is a decimal pid (a `/proc` process dir).
+    fn is_pid_dir(name: &std::ffi::OsStr) -> bool {
+        let text = name.to_str().unwrap_or("");
+        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+    }
+
+    /// Reads `/proc/<pid>/stat`: the process-group id (field 5) and whether the
+    /// process is live (field 3, the state — `Z`/`X` are dead-but-unreaped and
+    /// must not be counted as live, otherwise a killed-but-unreaped descendant
+    /// would defeat the zero-orphan assertion). `None` when the entry vanished
+    /// mid-scan or its `comm` could not be located.
+    fn read_group_and_state(pid_dir: &std::path::Path) -> Option<(u32, bool)> {
+        let stat = std::fs::read_to_string(pid_dir.join("stat")).ok()?;
+        // The `comm` field (in parens) may contain spaces and ')' itself, so
+        // the fields after it are located from the last ')'.
+        let close = stat.rfind(')')?;
+        let mut fields = stat[close + 1..].split_whitespace();
+        let state = fields.next()?;
+        let _ppid = fields.next()?;
+        let pgid: u32 = fields.next()?.parse().ok()?;
+        Some((pgid, !matches!(state, "Z" | "X")))
     }
 
     pub(super) fn kill_process_group(pgid: u32) {

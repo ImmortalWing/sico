@@ -1,0 +1,175 @@
+# STEP-0740 — M54 证据：实现真实的 Unix `RunScope::assigned_process_count`（替换 `cfg(unix)` 常量零）
+
+日期：2026-12-17。任务：M54（分支 `feat/unix-process-count-implement-real-assign`，worktree `wt-54`，base `dev` = `95aea53`）。本轮交付：**把 `RunScope::assigned_process_count()` 的 `#[cfg(unix)]` 臂从常量 `Ok(0)` 换成真实计数**，使 M28 门 3 的 Linux 零孤儿断言不再对着常量断言（M37 finding 1 的空洞断言），并给出「revert-red → GREEN」「非常量」「Linux 全量套件」三组可复核证明。
+
+M37 finding 1 原文：`RunScope::assigned_process_count()` 在 `#[cfg(unix)]` 下无条件返回 `Ok(0)`（`crates/sico-process-provider/src/lib.rs:165-178`），于是 Linux 零孤儿断言（`provider_corpus.rs:88`，`"scope never reached N processes; count=Ok(0)"`）对常量零断言，永远到不了 1/2，3 条失败是空洞常量而非真实泄漏。owner 裁决：**实现真实计数**，不收缩 Windows-only 声明；若计数不可达（如沙箱无 cgroup），停止并上报，由 tower 收窄 RFC-0061 证据域。
+
+## 0. 契约：实现前先声明 `assigned_process_count` 要求的意义
+
+（依任务 1，先读 Windows 臂与 RFC-0061 证据、后写代码。以下为写码前固定的契约。）
+
+**要求意义**：`assigned_process_count()` 返回该 run scope **当前拥有（assigned）的存活进程数**，且须与平台包含原语在拆除时能达及的集合一致：
+
+- **Windows 语义**（`windows_job::Job::assigned_process_count`，`NumberOfAssignedProcesses`）：run job 内全部存活进程 = 直接子进程 + 全部后代（job 继承）。这是 `QueryInformationJobObject(JobObjectBasicProcessIdList)` 的计数；`ERROR_MORE_DATA` 时计数域仍有效，故零孤儿证明可断言拆除后为空树。
+- **Unix 等价集合**：每个 `spawn()` 的子进程以 `setpgid(0,0)` 自建进程组（`pgid == child pid`），后代继承该组（除非 `setsid` 逃逸，RFC-0061 已声明）。因此 scope 拥有的集合 = **每个已 spawn 子进程所在进程组内的全部存活成员**。这正是 `kill(-child-pgid)` 能达及、`terminate_tree` 能拆除的集合。
+- **零孤儿证明的判据**：`0` 必须只意味着「scope 拥有空树」。常量 `Ok(0)` 在「树非空」时也返回 0，故无法区分「无孤儿」与「无法观察孤儿」——这正是 M37 finding 1 的缺陷。
+- **错误语义**：计数无法确定时必须返回**类型化错误**，绝不伪造零（与 Windows 臂「查询失败 → `Err`」一致）。
+- **僵尸排除**：`/proc/<pid>/stat` 状态字段为 `Z`/`X`（退出未 reap）的进程**不计为存活**——`terminate_tree` 后孙进程常以僵尸残留（容器 PID 1 无 subreaper），若计入则零孤儿断言永远失败（M37 驱动的僵尸误计即此）。
+
+## 1. 环境与工具链（实际使用）
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `docker.1panel.live/library/rust:1.100`，digest `sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2`（本机已有，未重新拉取；与 M37/M53 同镜像） |
+| 容器 | `sico-unix-count`（新建；worktree `wt-54` 以 `:ro` 挂到 `/workspace`，复用命名卷 `sico-cargo`/`sico-rustup`；构建产物在容器内 `CARGO_TARGET_DIR=/tmp/t-count`，不进仓库） |
+| 容器内核 | `Linux 2f3840a6d0e8 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux` |
+| 工具链 | 仓库 `rust-toolchain.toml` 解析：`rustc 1.100.0 (0ef1bc386 2026-11-09)`、`cargo 1.100.0 (3acc79c0c 2026-11-05)`（实测 `cd /workspace && rustc --version`；镜像默认 1.100.1 未参与构建） |
+| Docker Desktop | 29.10.2（WSL2 后端；本轮启动 daemon，20s 内上线，`docker info` 成功） |
+| 注入 | 未注入 `TMPDIR`/`TMP`/`TEMP`（Docker Desktop 会把注入值改写到主机 `%TEMP%`，只读挂载上会失败——M37/M53 已记录） |
+
+## 2. 实现（`crates/sico-process-provider/src/lib.rs`）
+
+### 2.1 `RunScope` 增加 Unix 侧注册表
+
+```rust
+pub struct RunScope {
+    #[cfg(windows)] job: Job,
+    /// Unix: 该 run spawn 的进程组（pgid == 直接子进程 pid，每组一个）。
+    /// scope 拥有这些组；assigned_process_count 统计这些组的存活成员。
+    /// 组空后剪枝，避免 pid 复用被误计。
+    #[cfg(unix)] child_groups: Mutex<BTreeSet<u32>>,
+}
+```
+
+`create()` 初始化 `Mutex::new(BTreeSet::new())`；`spawn_unix` 在 `command.spawn()` 成功后调用新增的 `RunScope::register_child_group(child_pgid)`（`pgid == child.id()`）。注册时机安全：Rust 的 fork+exec 路径在 `pre_exec`（`setpgid`）与 `exec` 完成后才从 `spawn` 返回，故返回时子进程已在自己的进程组内，无「spawn 未完成即注册」窗口。
+
+### 2.2 `assigned_process_count` 的 `#[cfg(unix)]` 臂
+
+```rust
+let mut groups = self.child_groups.lock()...?;      // 注册表中毒 → 类型化 Err
+let snapshot: Vec<u32> = groups.iter().copied().collect();
+if snapshot.is_empty() { return Ok(0); }            // 未 spawn 任何子进程 → 真 0（非伪造）
+let (count, alive) = crate::unix::count_live_group_members(&snapshot)?;
+if alive.len() < snapshot.len() { groups.retain(|pgid| alive.binary_search(pgid).is_ok()); }  // 剪枝空组
+Ok(count)
+```
+
+### 2.3 `unix` 模块：`/proc` 扫描（`count_live_members` / `read_group_and_state`）
+
+- `count_live_group_members(pgids)`：对每个组调用 `count_live_members`，累加存活数并报告仍存活的组；`u32` 上溢 / 组大于 `u32` 时类型化 `Err`。
+- `count_live_members(pgid)`：`read_dir("/proc")` 失败 → `Err`（**计数不可得即拒绝，不伪造**）；单个条目读取失败（进程在 readdir 与 stat 之间退出）→ 跳过，非错误。
+- `read_group_and_state(path)`：解析 `/proc/<pid>/stat` 字段 3（state）与字段 5（pgrp）。`comm` 可含空格与 `)`，故从最后一个 `)` 之后切分。`state ∈ {Z, X}` → 不算存活。
+- 非 Linux Unix（无 `/proc`）→ `read_dir` 失败 → 类型化 `Err`，符合「计数不可得 → 拒绝」契约（本轮只在 Linux 上验证）。
+
+`#[cfg(not(any(windows, unix)))]` 臂由 `Ok(0)` 改为 `Err(Unsupported)`（与 `contains()` 同臂一致；该平台 `create()` 本就拒绝，臂不可达但不再假报零）。
+
+### 2.4 新增语料（`tests/provider_corpus.rs`）
+
+- `observed_count(scope, expected)`：轮询 `assigned_process_count` 直至**等于** `expected`，返回实际观察值（打印为证据）。与既有 `wait_for_scope_count`（`>=`）不同，这是**相等**等待，证明探针报告树的精确大小。
+- `assigned_process_count_tracks_live_processes_not_a_constant`：两棵独立树（各用独立 scope）——①单进程树观察值 =1；②子进程+孙进程两进程树观察值 =2；各自拆除后 =0；`assert_ne!(1, 2)`。**若探针按 spawn 数而非进程数计数，②会报 1（一次 spawn）而非 2，断言即红**——故非平凡。
+
+## 3. revert-red：Linux 上断言「可以失败」（任务 3）
+
+### 3.1 GREEN（真实实现，最终代码态）
+
+命令（容器内；`CARGO_TARGET_DIR=/tmp/t-count`）：
+
+```
+cd /workspace && cargo test -p sico-process-provider --test provider_corpus -- --nocapture
+```
+
+退出码 **101**（套件整体；唯一失败见 §5）。计数相关断言全部通过，**退出码 0 的测试**：`create_teardown_is_idempotent_and_safe`、`literal_argv_reaches_the_child_byte_exact`、`child_is_contained_and_teardown_kills_it_with_zero_orphans`、`grandchild_is_killed_with_parent_zero_orphans`、`assigned_process_count_tracks_live_processes_not_a_constant`。
+
+```
+running 6 tests
+test create_teardown_is_idempotent_and_safe ... ok
+test literal_argv_reaches_the_child_byte_exact ... ok
+test child_is_contained_and_teardown_kills_it_with_zero_orphans ... ok
+test grandchild_is_killed_with_parent_zero_orphans ... ok
+test assigned_process_count_tracks_live_processes_not_a_constant ... ok
+test dropping_the_run_scope_terminates_the_whole_tree ... FAILED
+test result: FAILED. 5 passed; 1 failed; 0 ignored
+```
+
+### 3.2 RED（临时把 `#[cfg(unix)]` 臂改回常量 `Ok(0)`，捕获后恢复）
+
+仅替换 `assigned_process_count` 的 Unix 臂为 `{ let _ = self; Ok(0) }`（保留其余代码；`git diff` 于捕获后恢复为字节一致）。同命令：
+
+退出码 **101**；**2 passed; 3 failed**，失败断言全部位于 `provider_corpus.rs:88:13`（`wait_for_scope_count` 的 panic）：
+
+```
+test result: FAILED. 2 passed; 3 failed; 0 ignored
+---- child_is_contained_and_teardown_kills_it_with_zero_orphans stdout ----
+thread 'child_is_contained_and_teardown_kills_it_with_zero_orphans' (747) panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
+scope never reached 1 processes; count=Ok(0)
+---- dropping_the_run_scope_terminates_the_whole_tree stdout ----
+thread 'dropping_the_run_scope_terminates_the_whole_tree' (749) panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
+scope never reached 2 processes; count=Ok(0)
+---- grandchild_is_killed_with_parent_zero_orphans stdout ----
+thread 'grandchild_is_killed_with_parent_zero_orphans' (750) panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
+scope never reached 2 processes; count=Ok(0)
+```
+
+此即 M37 观察到的空洞常量态（2 passed / 3 failed）。**判别性成立**：同一断言在常量零下 `count=Ok(0)` 永不达标（RED），在真实计数下达到 1/2（GREEN）——断言确实「可以失败」，不再是空洞。
+
+## 4. 非常量证明：两个进程数 → 两个观察值（任务 4）
+
+上述 GREEN 运行的 `--nocapture` 输出（`assigned_process_count_tracks_live_processes_not_a_constant`）：
+
+```
+observed count, one-process tree = 1
+observed count, one-process tree after teardown = 0
+observed count, two-process tree = 2
+observed count, two-process tree after teardown = 0
+```
+
+单进程树报 `1`，两进程树（子+孙）报 `2`，各自拆除后报 `0`；`assert_ne!(1, 2)` 通过。**不是常量**。两值来自按组扫描 `/proc` 的**存活进程**计数，而非 spawn 次数（若按 spawn 计，两进程树会报 1）。
+
+## 5. Linux 全量套件与残余断言（任务 5）
+
+| 命令（容器内，`CARGO_TARGET_DIR=/tmp/t-count`） | 退出码 | 结果 |
+|---|---|---|
+| `cargo build -p sico-process-provider --bins` | 0 | 夹具 `process_helper`/`argv_probe` 构建成功 |
+| `cargo test -p sico-process-provider --test provider_corpus -- --nocapture` | **101** | **5 passed; 1 failed**（5.04s；见下） |
+| `cargo test -p sico-process-provider`（全 crate） | **101** | **5 passed; 1 failed**（同上；lib/bin 无其他测试） |
+| `cargo check -p sico-process-provider --all-targets` | **0** | 零错误 |
+
+**仍不能通过 / 不能失败的断言清单（如实）**：
+
+1. **`dropping_the_run_scope_terminates_the_whole_tree`（`provider_corpus.rs:216-241`）在 Linux 上失败**，`provider_corpus.rs:237:21` `"child survived the run-scope drop"`。**这不是计数断言**：计数部分（`wait_for_scope_count(&scope, 2)`，:225）已通过；失败点是 drop `RunScope` 后子进程仍存活。机制（RFC-0061 + `lib.rs` 模块文档）：Unix 上 run 级拆除原语是 **runner 的 per-child 注册表**，`RunScope::teardown()` 在 Unix 是 **no-op**（`lib.rs:123-131`）；且本测试把 `spawned` 移出 scope 块外存活，故 `Drop for Spawned` 的 `terminate_tree()`（`lib.rs:239-247`）也不触发。**Windows 上该测试通过**（run job `KILL_ON_JOB_CLOSE` 在 scope drop 时整树终止）。该失败**先于我**（M37 阶段 1 即 2/3 失败，其中本测试在 :88 因常量零失败；现在失败点后移至 :237，是更精确的语义揭示而非回归）。**已按 out-of-scope 记 `tower.finding`**（§8.1）：修复需改变 Unix teardown 语义（scope drop 时 `kill` 各追踪组），属包含模型变更，非 M54 计数任务。
+2. **僵尸不计入**：`terminate_tree` 后未 reap 的孙进程以 `Z` 态残留（容器 PID 1 无 subreaper），`read_group_and_state` 排除 `Z`/`X`，故零孤儿断言成立。这一排除依赖 `/proc/<pid>/stat` 状态字段，在非 Linux Unix（无 `/proc`）上计数为类型化 `Err`（§2.3）。
+3. **clippy `-D warnings` 在本 crate 上已红（先于我）**：Windows 侧 20 条、Linux 侧 9 条 pedantic 告警全部位于**未改动**的 `windows_job` 模块（`lib.rs:420-556`，如 `borrow_as_ptr`、`cast_possible_truncation`）与既有 `unix` 模块函数（`RunScopeProbe::probe` :591、`is_in_process_group` :599、`kill(-(pgid as i32))` :696，如 `unnecessary_wraps`、`cast_possible_wrap`）。**我的新增符号（`count_live_group_members`/`count_live_members`/`is_pid_dir`/`read_group_and_state`/`child_groups`/`register_child_group`/`observed_count`/`assigned_process_count_tracks_live_processes_not_a_constant`）在 clippy 输出中零命中**。`cargo check --all-targets` 退出 0（零错误）。根 workspace `verify.ps1 -Scope core` 的 `cargo clippy --workspace -- -D warnings` 因这些既有告警在本 crate 上本就不会全绿；`cargo check` 门禁（M53 的 CI 用 `cargo check`）不受影响。
+
+## 6. Windows 侧回归（共享代码未破坏）
+
+本机 MSVC 1.100.0，`cargo` 显式 `$USERPROFILE/.cargo/bin/cargo.exe`，worktree `wt-54` 内执行：
+
+| 命令 | 退出码 | 结果 |
+|---|---|---|
+| `cargo check -p sico-process-provider` | **0** | 零错误 |
+| `cargo build -p sico-process-provider --bins` + `cargo test -p sico-process-provider --test provider_corpus -- --nocapture` | **0** | **6 passed; 0 failed**（1.19s；含新增非常量语料：one=1、two=2、teardown=0；`dropping_the_run_scope_terminates_the_whole_tree` 在 Windows 上通过） |
+
+新增语料为平台通用，**Windows 与 Linux 双平台均绿**（Windows 6/6；Linux 5/6，唯一失败为 §5.1 的既有 teardown 语义差异）。
+
+## 7. 诚实声明：未验证 / 残余
+
+- **`dropping_the_run_scope_terminates_the_whole_tree` 在 Unix 上未通过**（§5.1），属既有 Unix teardown 语义，非本轮计数可修；已记 finding。
+- **非 Linux Unix 未验证**：`/proc` 扫描在 macOS/BSD 上无 `/proc` → 类型化 `Err`（符合「计数不可得 → 拒绝」），但未在 macOS/BSD 主机实测（无此类主机；本机为 MSVC Windows + Linux 容器）。
+- **`setsid` 逃逸后代不计入**：RFC-0061 声明的逃逸孔（后代 `setsid` 脱组）下，逃逸者不在任何追踪组内，`assigned_process_count` 不计它——这是**正确**的（逃逸者不属 scope 达及集合），但意味着「零孤儿」证明只覆盖组内后代；与 Windows（嵌套 job 无逃逸孔）的不对称是 RFC-0061 已声明的既有设计，非本轮引入。M37 阶段 3 已在 OS 层复现逃逸（`live_escaped=[pid=1072 state=S]`）。
+- **pid 复用竞态**：组空后被剪枝（§2.2），避免已回收 pid 被误计；但剪枝与下一次查询之间存在理论竞态（新组恰好获得刚剪枝的 pid）。无 cgroup pin 的前提下这是 Linux 上能做到的最好近似；测试规模（≤ 数个进程）无此窗口。
+- **runner 级 `run_live_processes` 未在 Linux 上重跑**：M53 记录 `process_corpus` 在 Linux 上 7/17（`ping_exe()` Windows 夹具），本轮不改 runner。`assigned_process_count` 语义变更后，runner 的 `run_live_processes`（`process_host.rs:1377-1385`/`:1607`）在 Linux 上现在会反映真实计数；但 runner 的 Linux 运行时套件仍被 `ping.exe` 墙挡住（M53 finding 1）。
+- **`cargo check --workspace` / selfhost 轨未跑**：与 M37/M53 同，本轮范围是 provider crate + 容器内 provider 套件；根 workspace 全量与自举轨不在范围。
+
+## 8. 登记与文件清单
+
+### 8.1 tower.finding（out-of-scope，未修）
+
+- **bug / medium** — `provider_corpus::dropping_the_run_scope_terminates_the_whole_tree` 在 Unix 上不能通过：`RunScope::teardown()` 在 Unix 是文档化 no-op（run 级拆除 = runner per-child 注册表），drop scope 不杀树，测试又把 `spawned` 移出块外故 `Drop for Spawned` 亦不触发。修复需把 Unix teardown 改为 scope drop 时 `kill` 各追踪组（现 scope 已持注册表，可行），属包含模型变更，非 M54 计数任务；或对该测试加 `#[cfg(windows)]`。证据：§5.1 与 M37 阶段 1（本测试先于我即失败）。
+
+### 8.2 本轮文件（仅 worktree `wt-54`，未提交前状态）
+
+- `crates/sico-process-provider/src/lib.rs`（+168/−13）：`RunScope.child_groups` 注册表、`create`/`spawn_unix` 注册、`assigned_process_count` 真实 Unix 臂 + `not(any)` 臂改 `Err(Unsupported)`、`unix` 模块 `count_live_group_members`/`count_live_members`/`is_pid_dir`/`read_group_and_state`、模块文档 Unix 计数说明、`assigned_process_count` 契约文档。
+- `crates/sico-process-provider/tests/provider_corpus.rs`（+72）：`observed_count` 相等等待 + `assigned_process_count_tracks_live_processes_not_a_constant` 非常量语料。
+- `docs/evidence/m28/step-0740-unix-process-count.md`（新增，本文档）。
+
+未改：`runner/sico-runner/**`、`tools/verify.ps1`、`.github/workflows/**`、`docs/evidence/m28/step-0738*`（M37）、`step-0739*`（M53）——按 scope 与任务注记，未触碰未合并的 step-0738/0739。
