@@ -1,4 +1,4 @@
-中文 | [English](./INSTALLATION.en.md)
+> [English](./INSTALLATION.en.md) · [中文](./INSTALLATION.md)
 
 # 安装与构建
 

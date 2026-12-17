@@ -1,4 +1,4 @@
-中文 | [English](./CLI.en.md)
+> [English](./CLI.en.md) · [中文](./CLI.md)
 
 # CLI 参数
 

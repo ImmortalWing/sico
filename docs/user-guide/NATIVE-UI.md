@@ -1,4 +1,4 @@
-> [English](NATIVE-UI.en.md) · [中文](NATIVE-UI.md)
+> [English](./NATIVE-UI.en.md) · [中文](./NATIVE-UI.md)
 
 # 原生 UI 库当前能力（M24 §8.6.1）
 
