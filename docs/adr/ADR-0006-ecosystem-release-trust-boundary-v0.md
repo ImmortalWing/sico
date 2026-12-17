@@ -62,7 +62,7 @@ Cost: production publication needs multiple signed record types, retained client
 
 - [`threat-matrix.json`](../../tests/ecosystem/threat-matrix.json) enumerates 32 publisher, namespace, registry, update, dependency, disclosure, rollback and compatibility threats.
 - [`compatibility-matrix.json`](../../tests/ecosystem/compatibility-matrix.json) keeps 12 version/trust surfaces separate.
-- [`validate-step-0062.ps1`](../../tools/validate-step-0062.ps1) checks coverage, unique identities, accepted documents and the retained mobile blocker.
+- `validate-step-0062.ps1` checks coverage, unique identities, accepted documents and the retained mobile blocker. The validator was removed from `tools/` in `518f9bc` and archived to branch `archive-v0.0.2-history` (`tools/validate-step-0062.ps1`).
 - No production key, registry service, public namespace or live signing was created in STEP-0062.
 
 ## Revisit conditions

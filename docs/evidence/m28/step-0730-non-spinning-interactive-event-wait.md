@@ -138,3 +138,19 @@
 | **P2-3** | `pub fn process_cpu_ticks()` 仅测试使用，却扩大 backend 公共面。 | 加 `#[doc(hidden)]` 并在文档注释写明用途（runner `unsafe_code = "forbid"`，测试无法自调 `GetProcessTimes`）；未引入 test-support feature，保持最小。 |
 
 复审文件：`.tower/comms/reviews/review-feat-m28-u1a-non-spinning-interactive-event-l-m29-uiwait-review-r1-r1.md`（reviewer `m29-uiwait-review-r1`，`reviewed_commit` `efca4f4`）。复审对语义层（RFC-0064 S1 / ADR-0022 决策 4 逐字引用、`MsgWaitForMultipleObjects` + `QS_ALLINPUT` 无 `MWMO_INPUTAVAILABLE`、shell 线程承载等待、`poll_event` 严格非阻塞、无 `ShowWindow`、离线语料逐字节不变、无越界文件改动）均已独立复核为通过；本轮仅修上述 4 项。
+
+
+## 12. 附录：STEP-0730 编号撞号记录（2026-12-16 追加）
+
+> **追加记录**：本节为后续追加，不改写上文任何语句。§1 关于「本步按序取 STEP-0730，经 `grep -rl STEP-0730` 确认仓库与并行 worktree 均未占用」的陈述逐字保留——它是**取号时点**（2026-12-16，M29 worktree `wt-29`）的观察。
+
+**撞号事实**（2026-12-16 复核）：`docs/evidence/m27/step-0730-process-1-allowlisted-subprocess-provider.md`（M27 H2b，RFC-0061 `process@1.2.0` allowlisted、无 shell 子进程 provider，worktree `wt-28`）占用同一 **STEP-0730** 编号。当前占用 STEP-0730 的证据文件恰为两份：
+
+| 记录 | 轨道 / STEP 归属 | worktree |
+|---|---|---|
+| `docs/evidence/m27/step-0730-process-1-allowlisted-subprocess-provider.md` | M27 H2b（`process@1`） | `wt-28` |
+| `docs/evidence/m28/step-0730-non-spinning-interactive-event-wait.md` | M28 U1a（非忙等事件等待） | `wt-29` |
+
+两轨于同一天（2026-12-16）并行取号，各自 worktree 的落盘记录在对方取号时尚未合并入同一仓库，故各自 `grep -rl STEP-0730` 未见对方。**本记录不主张取号时点的 grep 结论为假**（当时并行 worktree 记录确未合并），只记录当前共享 M/STEP 序列已**双占用 STEP-0730** 这一事实。
+
+**引用与后续**：M/STEP 共享序列不回收、不重排（证据为 append-only）。`docs/STATUS.md` M27 行对 STEP-0730 的引用（`process@1`（STEP-0730…））属 M27 H2b，与 M28 U1a 的 STEP-0730 属不同轨道——引用方应同时指明轨道。后续取号应在 `grep -rl STEP-07NN` 时覆盖全部并行 worktree（含 `.tower/worktrees/*`），并对同一编号已存在证据记录的情形显式登记撞号（本文件即为一例，与 §1 所述 STEP-0729 双占用同型：`docs/evidence/m22/step-0729-*.md` 与 `docs/evidence/m27/step-0729-env-1-allowlisted-environment-provider.md`）。

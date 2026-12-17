@@ -73,4 +73,4 @@ Android 与小体积优势明显，但当前官方功能表没有足够的 Compo
 
 - Step: [`STEP-0011`](../steps/STEP-0011-runtime-desktop-android-feasibility.md)
 - Report: [`runtime-desktop-android-v0`](../reports/runtime-desktop-android-v0.md)
-- Prototype: [`component-host-call`](../../prototypes/component-host-call/README.md)
+- Prototype: `component-host-call` — archived to branch `archive-v0.0.2-history` (`prototypes/component-host-call/README.md`)

@@ -30,7 +30,7 @@ guest 无法做事件归因——不知道点的是哪个按钮、选的哪一�
 
 | 实测 | 结论 |
 |---|---|
-| p3/p4 带绑定臂（单元数/二元数） | lower 哨兵拒：`unsupported match payload binding`（`crates/sico-ir/src/lower.rs:2955-2994`，仅 `ok`/`error`+`Type::Result` 放行） |
+| p3/p4 带绑定臂（单元数/二元数） | lower 哨兵拒：`unsupported match payload binding`（`crates/sico-ir/src/lower/match_ir.rs:23-128`，仅 `ok`/`error`+`Type::Result` 放行） |
 | p4b 嵌套臂 `Wrap.Box(Notice.Stop)` | 语义按**叉积**展开 + E3001 完备性（`Wrap.Box\|Notice.Message, …`）——嵌套语义需独立裁决，不在本片顺手放开 |
 | p1/p2 enum 作函数返回/形参 | 两 profile 同拒 `unsupported non-scalar parameter/result` |
 | p7 瞬态 enum 值（不跨函数边界） | **完整构建成功**（1294 B）⇒ 发射器缺的只是「判别字读取 + payload 投影」的局部布局，不是 enum 值的 first-class |
@@ -68,7 +68,7 @@ guest 无法做事件归因——不知道点的是哪个按钮、选的哪一�
   （语义层 v0 不强制 sealed-exhaustiveness）。`none` 与 `some` 构造受
   expected-type 约束（对齐 `unconstrained ok` 拒绝模式）。绑定臂体形状
   遵守 Result 绑定路径的现行规则
-  （`crates/sico-ir/src/lower.rs:2983` 的 return-body 约束保持）。
+  （`crates/sico-ir/src/lower/match_ir.rs:240-241` 的 return-body 约束保持）。
 - **宿主面 enum 形状表（D5）**。程序引用 `sico.ui.poll_event` 时，语义层要求
   已声明 `enum ui_event`，形状逐字匹配钉死表
   `click(U64) | select(U64, U64) | closed`（名/序/payload 类型；
@@ -112,7 +112,7 @@ guest 无法做事件归因——不知道点的是哪个按钮、选的哪一�
 
 - **HIR**：match 模式绑定从 Result 特例泛化到声明 enum / Option；
   模式文法不变（`parse_pattern` 已产出嵌套 `Pattern::Variant`，
-  `crates/sico-ir/src/lower.rs:4053-4075`）。
+  `crates/sico-ir/src/lower/match_ir.rs:474-501`）。
 - **IR schema（D2）**：`Module.enums` 声明表，镜像 RFC-0047 D4 的
   `records` 先例——`BTreeMap<String, Vec<EnumVariant{name, payload}>>`，
   `serde(default)` 空表省略 ⇒ 冻结序列化字节不变；lowerer 在

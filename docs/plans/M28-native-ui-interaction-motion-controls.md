@@ -3,14 +3,14 @@
 > - status: `planned` (registered 2026-12-14 per owner directive: "补充里程碑文档")
 > - scope: core native UI mechanism track (`sico-ui-renderer-d2d` / `sico-runner` / `sico-desktop-host` / `wit/script-ui-*`; does **not** block M25 v1.0 release gate)
 > - step reservation: **no STEP numbers reserved** (allocated only when entry gates and accepted RFC/ADR contracts are satisfied)
-> - repository boundary: **`sico` is the standalone language and UI base** — it owns widget primitives, interactive state machines, event waiting, window presentation, and the toggleable motion engine; **`Sico_Prism`** is an external consumer repository owning design-system parameters (`DESIGN.md`), reference applications (`apps/gallery`, `apps/converter`), and visual reference frames, with zero reverse dependency from `sico` to `Sico_Prism`
+> - repository boundary: **`sico` is the standalone language and UI base** — it owns widget primitives, interactive state machines, event waiting, window presentation, and the toggleable motion engine; **`Sico Prism`** is an external consumer repository owning design-system parameters (`DESIGN.md`), reference applications (`apps/gallery`, `apps/converter`), and visual reference frames, with zero reverse dependency from `sico` to `Sico Prism`
 > - evidence discipline: offline frame/layout corpora remain strictly pure functions of `(tree, client-size, token-set)` with zero clock reads; interactive motion, hover/pressed feedback, and real double-click `.sapp` launch must be proven with real Windows x64 runner evidence
 
 ---
 
 ## 1. Mission and target positioning
 
-M24 established the minimal native UI foundation (`sico:script/ui@1`, deterministic offscreen Direct2D/DirectWrite rendering, Win32 window shell, point→handle hit-testing, and default-deny UI authority). However, real desktop applications authored on top of Sico (such as `Sico_Prism` Gallery and Converter) currently hit four concrete platform-base gaps:
+M24 established the minimal native UI foundation (`sico:script/ui@1`, deterministic offscreen Direct2D/DirectWrite rendering, Win32 window shell, point→handle hit-testing, and default-deny UI authority). However, real desktop applications authored on top of Sico (such as `Sico Prism` Gallery and Converter) currently hit four concrete platform-base gaps:
 
 1. **Interactive event loop & window visibility**: `poll_event()` is strictly non-blocking (causing busy-spin loops to exhaust fuel and burn CPU), and windows default to hidden (`CreateWindowExW` without `ShowWindow`) for headless test isolation.
 2. **Interactive feedback & motion**: Buttons and dropdowns have no hover/pressed state machine, no dropdown popup menu or `select` dispatch, and no smooth color/panel transitions (120ms–180ms ease-out).
@@ -28,7 +28,7 @@ Implementation work in M28 may start only when the following entry conditions ho
 | # | Condition | Current status |
 |---|---|---|
 | 1 | M24 core renderer (`sico-ui-renderer-d2d`), `ui@1` runner wiring, and deterministic layout/frame/event corpora green | **satisfied** (`verify.ps1 -Scope ui` green) |
-| 2 | Unidirectional base boundary enforced (`sico` has zero reverse dependency on `Sico_Prism`) | **satisfied** (2026-12-14) |
+| 2 | Unidirectional base boundary enforced (`sico` has zero reverse dependency on `Sico Prism`) | **satisfied** (2026-12-14) |
 | 3 | M28 architecture ADR (toggleable presentation-layer motion + interactive window mode) and per-phase WIT RFCs accepted by owner | **pending** (Phase U0) |
 | 4 | Non-interference invariant: M28 does not delay or alter M25 v1.0 release gates | **active policy** |
 
@@ -47,7 +47,7 @@ All M28 deliverables must obey the repository layering and Win32/D2D safety rule
    - Motion interpolation (120ms hover/pressed, 160ms panel expand, 180ms overlay) lives exclusively in the interactive window-shell presentation loop, can be toggled off, and degrades to instant state switching when reduced motion (`SPI_GETCLIENTAREAANIMATION` = false) is requested.
 4. **Explicit semantics, zero guessing**: Primary/secondary button roles, disabled states, and widget kinds must be declared via typed WIT/API parameters — never inferred from label text, position, or handle IDs.
 5. **Typed fail-closed everywhere**: Unknown handles, wrong parent/node kinds, `limit+1` budgets (nodes, depth, text bytes, options, scroll bounds), and ungranted capabilities fail before allocation or OS side effects.
-6. **Unidirectional consumer relationship**: `sico` never imports files or tests from `Sico_Prism`; `Sico_Prism` consumes `sico` binaries and contracts from the sibling repository.
+6. **Unidirectional consumer relationship**: `sico` never imports files or tests from `Sico Prism`; `Sico Prism` consumes `sico` binaries and contracts from the sibling repository.
 
 ---
 
@@ -95,7 +95,7 @@ All M28 deliverables must obey the repository layering and Win32/D2D safety rule
 - **Deliverables**:
   - Full `sico-ui-renderer-d2d` + `verify.ps1 -Scope ui` / `-Scope runner` / `-Scope core` / `-Scope docs` green with zero `ENV_LIMIT`.
   - Measured interactive budgets: idle CPU < 1% while waiting for events, bounded memory/handle count across 1,000+ frames and window open/close cycles, clean teardown with exit code 0.
-  - Consumer compatibility confirmation: external `Sico_Prism` apps (`gallery`, `converter`) build and run cleanly on the upgraded `sico` base with zero compiler/runtime patches.
+  - Consumer compatibility confirmation: external `Sico Prism` apps (`gallery`, `converter`) build and run cleanly on the upgraded `sico` base with zero compiler/runtime patches.
   - M28 exit audit report.
 
 ---
@@ -104,7 +104,7 @@ All M28 deliverables must obey the repository layering and Win32/D2D safety rule
 
 M28 explicitly does **not** include:
 
-- Moving `Sico_Prism` design docs, reference apps (`converter`, `gallery`), or cross-repo tests back into the `sico` repository.
+- Moving `Sico Prism` design docs, reference apps (`converter`, `gallery`), or cross-repo tests back into the `sico` repository.
 - Decorative looping animations, physics/spring particle engines, 3D/GPU shader pipelines, or reading system dark-mode/accent/clock into deterministic offline frames.
 - Replacing `sico-ui-renderer-d2d` with Electron, WebView2, WinUI 3 / Windows App SDK runtime, or any external GUI framework.
 - Claiming macOS, Linux, or Android native UI parity without real native runner evidence on those platforms.
@@ -120,4 +120,4 @@ M28 is GO only when all gates below pass with verifiable evidence:
 3. **Accessibility & roles**: Primary/secondary buttons, disabled controls, and keyboard focus order/ring pass automated tests and visual audit.
 4. **Extended controls**: All Phase U3 widgets pass layout, hit-test, frame determinism, `limit+1`, and `ScriptedUi` parity suites.
 5. **Win32/D2D safety**: Zero unhandled Win32 errors, zero leaked GDI/COM/window handles, explicit `!Send`/`!Sync` negative compile assertions intact, clean process exit 0.
-6. **Regression & boundary**: `tools/validate-module-boundaries.ps1`, `verify.ps1 -Scope ui|runner|core|docs` green, and `sico` remains 100% independent of `Sico_Prism`.
+6. **Regression & boundary**: `tools/validate-module-boundaries.ps1`, `verify.ps1 -Scope ui|runner|core|docs` green, and `sico` remains 100% independent of `Sico Prism`.
