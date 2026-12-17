@@ -31,6 +31,6 @@ rewrite `length(acc) == U64.literal(0)` into match form, STEP-0162/0164).
 
 ## Corpus
 
-`tests/end-to-end/infix-equality.sico` (+ `.test.json`): typed-literal
+`tests/end-to-end/infix-equality.sico`: typed-literal
 equality, `text.length(...) == U64.literal(0)`, and equality inside
 checked-arithmetic match arms — byte-exact via the real runner.

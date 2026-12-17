@@ -128,7 +128,7 @@ slice must agree byte-exactly on the frozen corpus.
 
 ## 8. Exit corpus and evidence bar (implementation STEP, gated separately)
 
-- `tests/end-to-end/infix-comparisons.sico` (+ `.test.json`): every
+- `tests/end-to-end/infix-comparisons.sico`: every
   operator on `I64` and `U64`, boundary equalities (`<=`/`>=` at the
   boundary), `&&` nesting (3 deep), a swap-form with atom operands, and
   an `!=` inversion — byte-exact via the real runner, `limit+1` nesting
