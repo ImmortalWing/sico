@@ -49,7 +49,11 @@ docker run --rm -e SICO_UNIX_VERIFY_IN_CONTAINER=1 -e CARGO_NET_GIT_FETCH_WITH_C
 
 > 实测陷阱（记录于下，供后续复用）：**不得**以 `-e TMPDIR=...` 注入 `TMPDIR/TMP/TEMP` —— Docker Desktop 在该主机上把注入值替换为主机 `%TEMP%`（`C:/Users/.../Temp`），cargo 遂在只读挂载下创建 `/workspace/C:/Users/.../Temp` 失败。不注入时容器内**无** `TMPDIR`，cargo 用 `/tmp`，构建正常（§4 阶段 1/2 即以此通过）。
 
-> 阶段 3 布局（round-1 P2-4 后）：容器侧现为 **3b probe** → **3c 七个隔离相位循环**（`--phase=`，每相独立进程，PRIMARY 证据，§6.2 判定即依此）→ **3d 全程顺序运行**（旁证，§6.3）。脚本内循环为真实 for 循环（`tree stdin-in-group stdin-setsid capture-in-group capture-setsid drop-in-group drop-setsid`）；未知相位名驱动以退出码 2 拒绝（实测 `--phase=bogus` → `unknown --phase=bogus`，exit 2），故循环非桩（§11.3）。
+> 阶段 3 布局（round-1 P2-4 后）：容器侧现为 **3b probe** → **3c 七个隔离相位循环**（`--phase=`，每相独立进程，PRIMARY 证据，§6.2 判定即依此）→ **3d 全程顺序运行**（旁证，§6.3）。脚本内循环为真实 for 循环（`tree stdin-in-group stdin-setsid capture-in-group capture-setsid drop-in-group drop-setsid`）；未知相位名驱动以退出码 2 拒绝（实测 `--phase=bogus` → `unknown --phase=bogus`，exit 2），故循环非桩（§11）。
+
+> 阶段 2 布局（round-2 P2-2 后）：`process_corpus` 的 `fixture_bin()` 由编译期 `CARGO_MANIFEST_DIR` 解析 `<repo-root>/target/debug/<name>`（`tests/process_corpus.rs:45-61`），而 worktree 以 `:ro` 挂载，`/workspace/target` 无法创建 → 阶段 2 在只读挂载下**确定性 0/24**（夹具 bin 不存在）。故阶段 2 在容器内**先 `cp -a` 到可写副本 `/tmp/ws-unix-verify`**（不设 `CARGO_TARGET_DIR`，bins 落在副本自身的 `target/debug/`），再分两步：
+> - **2a 按检出原样**：编译墙（finding 2，E0599 at `process_host.rs:585`）；
+> - **2b 仅在副本上套用 finding 2 的编译修法**（import + `signal as u64`，不触碰仓库产品代码）：语料墙 **7 passed / 17 failed**（夹具未构建时 0/24，见 §9 墙 2、§11）。
 
 ## 4. 运行结果（三阶段）
 
@@ -209,7 +213,12 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 
 - 阶段 2（runner process_corpus）**无法运行**，且是**两道墙**（round-1 P2-2，必填）：
   - **墙 1（编译）**：`sico-runner` 在 Linux 上编译失败（§4 阶段 2，E0599 + 修正后再现的 E0277）。修复需在 `runner/sico-runner`（出域），已升级为 finding 2。
-  - **墙 2（语料夹具，修复编译后仍挡住）**：在 scratch 副本应用 finding 2 的完整修法后，`cargo test --test process_corpus` 仍退出 101 —— 本容器 **0 passed / 24 failed**（reviewer 在其夹具设置下复现为 **7 passed / 17 failed**）。主要失败是 Windows 专属夹具：`panicked at tests/process_corpus.rs:95:10: grant under the corpus: InvalidPath` 与 `:87:38 copy ping.exe to a temp grant path: Os { code: 2, kind: NotFound }` —— `temp_exe` 复制 `ping_exe()`，后者在 SystemRoot 未设时解析为 `/System32/ping.exe`，而该夹具**无 `cfg(unix)` 守卫**；另有数条失败于各自前置 `:56:5 fixture process_helper not built`。**结论：runner 级 Unix 证明还需一个 Linux 夹具或对语料加 cfg 门**（属出域修复，随 finding 2 一并升级；M37 不编辑）。
+  - **墙 2（语料夹具，修复编译后仍挡住；round-2 P2-2 更正）**：`cargo test --test process_corpus` 在 Linux 上的结果**取决于前置** —— 需先在**可写检出**中 `cargo build -p sico-process-provider --bins` 构建夹具 bin（`fixture_bin()` 由编译期 `CARGO_MANIFEST_DIR` 解析 `<repo-root>/target/debug/<name>`，`tests/process_corpus.rs:45-61`）。同一容器实测两种状态：
+    - **夹具 bin 未构建：0 passed / 24 failed**（0.00s）——只表示「夹具未构建」，不是墙本身。
+    - **构建后：7 passed / 17 failed**（0.32s）——**24 = 17 + 7**：17 条为真实 Windows 墙（仅 Windows 的 `ping_exe()`：12× `:95:10 grant under the corpus: InvalidPath`、3× `:87:38 copy ping.exe NotFound`、1× `:176:56`、1× `:203:53`；两种状态都失败），7 条只需 `process_helper`/`argv_probe`，bin 存在即通过（缺失时在 `:56:5 fixture … not built` panic）。
+    - **7 passed / 17 failed 是有意义数字**；0/24 仅表示夹具未构建（M53 以 7/17 为准）。
+    - **行号基准（round-2 P2-2 追加）**：上述 spans（`:95:10`/`:87:38`/`:56:5`/`:176:56`/`:203:53`）为本分支 merge-base **`f6475f8`** 的行号；在 `dev`（`d2c7868` 缩短该文件 module doc 两行后）为 **`:97:10`/`:89:38`/`:58:5`/`:178:56`/`:205:53`**（M53 报告的即 dev 号）。
+    - `temp_exe` 复制 `ping_exe()`，SystemRoot 未设时解析为 `/System32/ping.exe`，夹具**无 `cfg(unix)` 守卫**。**结论：runner 级 Unix 证明还需一个 Linux 夹具或对语料加 cfg 门**（出域修复，随 finding 2 一并升级；M37 不编辑）。
 - runner 层 run 完成 / stdin-join 有界性**未直接运行**：需 `sico-runner` 编译（墙 1）+ 语料可跑（墙 2）。§6 给出 provider 层机制证明与 runner 层后果推断。
 - **README 声明与现状不符（round-1 P2-3，必填，仅记录不改）**：`README.md:7` 声称 `当前 runtime-verified 平台：Windows x86_64 与 Linux x64（runner 已在这两个平台实证：STEP-0126 …、STEP-0127 …、STEP-0141 …）`。这些 STEP 先于 `process@1.2.0`；`signal_of`（`process_host.rs:582-592`）由 commit **`2586521`**（`M28 STEP: RFC-0061 process@1.2.0 allowlisted subprocess (intermediate)`，2026-12-16 15:15:10 +0800）引入，而该函数 `cfg(unix)` 臂在 Linux 上不编译（墙 1），故 `process@1.2.0` 的 Linux 运行时验证**当前并不成立**——README 的 Linux 行引用的是 process@1.2.0 之前、且不覆盖 process 路径的 STEP。**docs/STATUS.md 不携带 Linux 声明**（仅 `:11` 一条 macOS/Android 平台广度备注），「STATUS 声称 Linux 已验证」这一信念无依据。按 scope 与 review 指示，README.md 与 docs/STATUS.md **本步不改**，修正归 follow-up mission（M53）。
 - **工具链**：三阶段实际用 `rustc 1.100.0`（工作区 `rust-toolchain.toml` 解析，§2 实测确认）；镜像默认 1.100.1 未参与构建，无偏差。
@@ -224,6 +233,8 @@ error: could not compile `sico-runner` (lib) due to 1 previous error
 > 提交说明：初版 commit `9a3eeac` 提交了工具与证据骨架；本文档与 `tools/unix-containment-driver/src/main.rs` 的**阶段 3 实测与驱动修复**（stdin/stdout 取管时机、僵尸判定、单相隔离与归因、Drop 相 fork settle）在本轮第二次提交中落盘。`Cargo.lock` 未因修复变化。`sico-process-provider` 仅编译（依赖），零文件改动。
 >
 > **round-1 review 更正提交**（p2-5items → 已落）：`tools/verify-unix-containment.sh` 容器侧 stage 3 改为 3b probe / **3c 七相隔离循环（PRIMARY）** / 3d 全程顺序；`src/main.rs` 的 `tree` 相 `descendant_survivor` 改基线差分（删 `process_surviving`）；本文档追加 §4 阶段 2 的 E0277 更正（P2-1）、§6.2 注（P2-5）、§9 的两道墙与 README 声明（P2-2/P2-3）、§11 更正表。最终以最终驱动重跑七相：4 GREEN + 3 RED，与 §6.2 判定逐条一致（仅 PID 变化）。
+>
+> **round-2 review 更正提交**（p2-1items → 已落）：`tools/verify-unix-containment.sh` 容器侧 stage 2 改为**可写副本**（`cp -a /workspace → /tmp/ws-unix-verify`，`unset CARGO_TARGET_DIR`，先 `cargo build -p sico-process-provider --bins` 构建夹具 bin）后再分 **2a 按检出原样**（E0599 红态）/ **2b 仅副本套修法**（编译绿 + **7 passed / 17 failed**）；本文档追加 §3 stage-2 布局注、§9 墙 2 按双态数字与机制改写（24=17+7、7/17 有意义、行号基准 f6475f8 vs dev）、§11 P2-2 行更新、§12 round-2 更正表（含 revert-red 红/绿输出）。产品代码零改动；`bash -n` 通过；复跑整体 `CONTAINER_EXIT=0`。
 
 ## 11. round-1 review 更正（p2-5items → 本轮落盘）
 
@@ -232,9 +243,62 @@ review-m37-r1 独立复现了阶段 1/2、七个隔离相位、输入翻转判�
 | # | 更正 | 处置 |
 |---|---|---|
 | P2-1 | finding 2 Suggested Fix 不编译：仅加 import 再出 E0277（`u64: From<i32>`，`status.signal()` 为 `Option<i32>`）；可行修法为 import + `status.signal().map(\|signal\| signal as u64)` | **已落**：§4 阶段 2 加更正段（两个错误按序）；§7 finding 2 注明；finding 记录以更正版 `…-out-of-s-2.md` 为准（初版因无更新 API 保留原文）；scratch 逐步复现 E0599→E0277→exit 0 |
-| P2-2 | 修复编译后 `process_corpus` 仍退出 101：ping.exe 夹具 `temp_exe`=`/System32/ping.exe`（SystemRoot 未设）无 cfg 守卫 → `InvalidPath`；需 Linux 夹具或 cfg 门 | **已落**：§9 记录第二道墙（0/24 本容器，reviewer 7/17；`:95:10`/`:87:38`/`:56:5`）；随 finding 2 一并升级，M37 不修 |
+| P2-2 | 修复编译后 `process_corpus` 仍退出 101：ping.exe 夹具 `temp_exe`=`/System32/ping.exe`（SystemRoot 未设）无 cfg 守卫 → `InvalidPath`；需 Linux 夹具或 cfg 门 | **已落**：§9 记录第二道墙，含**两种状态**（夹具未构建 0/24；构建后 7/17，24=17+7）与机制（17 条真实 Windows 墙 + 7 条只需夹具 bin）；**7/17 为有意义数字**，0/24 仅表示夹具未构建；行号基准注明（merge-base `f6475f8`，dev 为 `:97:10`/`:89:38`/`:58:5`/`:178:56`/`:205:53`）；随 finding 2 一并升级，M37 不修 |
 | P2-3 | `README.md:7` 的 Linux runtime-verified 声明先于 `process@1.2.0` 且当前不成立（`signal_of` 由 `2586521` 引入、Linux 不编译）；`docs/STATUS.md` 无 Linux 声明 | **已落**：§9 以 file:line + commit `2586521`（2026-12-16 15:15:10 +0800）记录；README/STATUS 本步不改，归 M53 |
 | P2-4 | 脚本 stage 3c 只跑全程顺序，未覆盖七相隔离主证据 | **已落**：脚本容器侧改 3b probe → **3c 七相隔离循环（PRIMARY）** → 3d 全程顺序（旁证）；实测 `--phase=tree`/`--phase=stdin-in-group` 复现、`--phase=bogus` 退出 2（非桩）；`bash -n` 语法通过 |
 | P2-5 | `tree` 相 `descendant_survivor` 为全局 `/proc` 扫描，会把上一轮逃逸者误报 | **已落**：改为 `LeakTracker` 基线差分；重跑证据（先 `stdin-setsid` 留逃逸者 `pid=14086` 活，再 `tree` → `descendant_survivor=[]`）见 §6.2 注 |
 
 证据中 reviewer 已复现的数字（§6.2 七相、§6.3 全程、§4 阶段 1/2 退出码与断言文本）**未改动**，仅追加更正/注记。工具与证据在 scope 内（`tools/**`、`docs/evidence/m28/step-0738-*`）；产品代码（`runner/sico-runner`、`sico-process-provider`）零改动；README.md、docs/STATUS.md 未触碰。
+
+## 12. round-2 review 更正（p2-1items → 本轮落盘）
+
+review-m37-r2 判 `p2-1items / fix-then-merge`：阶段 2 在只读挂载下**只能**打印 **0/24**（`fixture_bin()` 由编译期 `CARGO_MANIFEST_DIR` 解析 `<repo-root>/target/debug/<name>`，`tests/process_corpus.rs:45-61`；worktree `:ro` 下 `/workspace/target` 无法创建），要求 stage 2 在容器内**可写副本**上跑、复现 **7 passed / 17 failed**；另要求重跑 P2-1 的 revert-red 证明（红/绿两态）。本轮全部达成；§9 的墙 2 已按双态数字与行号基准改写（见 §9）。
+
+### 12.1 阶段 2 改为可写副本运行（脚本容器侧，round-2 修正）
+
+容器侧进入 stage 2 前先 `cp -a "$REPO/." /tmp/ws-unix-verify`（随后 `rm -f .git`），`unset CARGO_TARGET_DIR`（`fixture_bin()` 读副本自身 `target/debug/`，不得指向 `/tmp/t-*`），再在副本根 workspace `cargo build -p sico-process-provider --bins`（**`STAGE2_FIXTURE_BUILD_EXIT=0`**，bins 落副本 `target/debug/`）。随后两个状态同容器、同副本：
+
+- **2a 按检出原样**（revert-red 红态）；
+- **2b 仅对副本套用 finding 2 编译修法**（`python3` 就地替换 `status.signal().map(u64::from)` 为 import + `status.signal().map(|signal| signal as u64)`；仓库产品代码零改动）。
+
+### 12.2 revert-red 证明（P2-1 重跑，同容器同副本）
+
+**红态（2a）** —— 命令 `cd /tmp/ws-unix-verify/runner/sico-runner && cargo test --test process_corpus`，grep 捕获：
+
+```text
+error[E0599]: no method named `signal` found for reference `&ExitStatus` in the current scope
+   --> src/process_host.rs:585:16
+error: could not compile `sico-runner` (lib) due to 1 previous error
+```
+
+`STAGE2A_COMPILE_WALL_EXIT=101`（编译墙，E0599，与 finding 2 一致；`test result:` 不存在）。
+
+**绿态（2b）** —— 修法应用到副本后重跑同命令（`tail -40` 捕获尾部）：
+
+```text
+finding-2 compile fix applied to the copy (import + signal as u64)
+grant under the corpus: InvalidPath
+
+---- refusal_diagnostics_carry_no_host_text stdout ----
+
+thread 'refusal_diagnostics_carry_no_host_text' (6063) panicked at tests/process_corpus.rs:87:38:
+copy ping.exe to a temp grant path: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+…
+test result: FAILED. 7 passed; 17 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+```
+
+`STAGE2_PROCESS_CORPUS_EXIT=101`：**编译绿**（`could not compile` 不再出现），语料墙 **7 passed / 17 failed** —— 本轮实测复现。失败断言定位 `:87:38`、`:176:56`（`valid grant: InvalidPath`）与 merge-base `f6475f8` 基准一致；`:95:10` 的 panic 定位行在 `tail -40` 截断窗口之外（其消息文本 `grant under the corpus: InvalidPath` 仍在，见上），该行号引自 §9 / reviewer 复现（f6475f8 基准），两源一致。
+
+### 12.3 双态数字、机制与行号基准（落盘，与 §9 一致）
+
+- 夹具 bin 未构建 → **0 passed / 24 failed**（仅表示「夹具未构建」，每案前置 `:56:5 fixture … not built`）。
+- 副本构建后 → **7 passed / 17 failed**，**24 = 17 + 7**：17 条真实 Windows 墙（`temp_exe` 复制 `ping_exe()`，SystemRoot 未设 → `/System32/ping.exe`，夹具无 `cfg(unix)` 守卫；12× `:95:10`、3× `:87:38`、1× `:176:56`、1× `:203:53`，两种状态都失败）+ 7 条只需夹具 bin（存在即通过）。
+- **7/17 为有意义数字**；0/24 仅表示夹具未构建（M53 以 7/17 为准）。
+- **行号基准**：`:95:10`/`:87:38`/`:56:5`/`:176:56`/`:203:53` = merge-base **`f6475f8`**；`dev`（`d2c7868` 缩短 module doc 两行后）= **`:97:10`/`:89:38`/`:58:5`/`:178:56`/`:205:53`**（M53 报告即 dev 号）。
+
+### 12.4 本轮复跑整体结果（stage 1/2/3 一并复核，数字与 §4/§6 一致）
+
+- 阶段 1：`STAGE1_PROVIDER_CORPUS_EXIT=101`，`test result: FAILED. 2 passed; 3 failed`，`provider_corpus.rs:88:13` `count=Ok(0)`（与 round-1 逐字一致）。
+- 阶段 3c 七相隔离：**4 GREEN + 3 RED** —— tree `descendant_survivor=[]`；stdin-in-group / capture-in-group `bounded (0ms)`；stdin-setsid / capture-setsid `HANG (> 8000ms)` 且 `live_escaped=["pid=6450 state=S …"]`/`["pid=6458 …"]`；drop-in-group `exited_within_watchdog=true`（僵尸）；drop-setsid `exited_within_watchdog=true` 但 `live_escaped=["pid=6465 state=S …"]`（逃逸存活）。与 §6.2 判定逐条一致（仅 PID 变化）。
+- 容器：`CONTAINER_EXIT=0`；宿主机半段退出码为脚本尾部 `echo "CONTAINER_EXIT=$?"` 的退出码（恒 0，非容器结果），故**以 `CONTAINER_EXIT=` 为容器权威结果**（本轮 0，无脚本/阶段失败伪装）。
+- 复跑日志（宿主重定向）见 `step-0738-round2.log`；工具链 `rustc 1.100.0 (0ef1bc386 2026-11-09)`（worktree `rust-toolchain.toml` 解析，镜像默认 1.100.1 未参与构建），与 §2 一致。

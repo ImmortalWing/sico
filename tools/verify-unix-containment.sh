@@ -64,10 +64,41 @@ if [ "${SICO_UNIX_VERIFY_IN_CONTAINER:-0}" = "1" ]; then
   echo "STAGE1_PROVIDER_CORPUS_EXIT=${PIPESTATUS[0]}"
 
   # Stage 2: runner/sico-runner process_corpus (separate workspace).
+  # Two walls, both shown. The corpus's fixture_bin() resolves
+  # <repo-root>/target/debug/<name> from the compile-time CARGO_MANIFEST_DIR
+  # (tests/process_corpus.rs:45-61), and the worktree is mounted read-only, so
+  # /workspace/target cannot be created there. Run against a WRITABLE copy:
+  #   2a  as committed — the compile wall (finding 2, E0599 at process_host.rs:585);
+  #   2b  with finding 2's compile fix applied to the COPY only — the corpus
+  #       wall (7 passed / 17 failed; 0 passed / 24 failed without the bins).
   echo
-  echo "=== STAGE 2: runner/sico-runner process_corpus ==="
-  export CARGO_TARGET_DIR=/tmp/t-runner
-  (cd "$REPO/runner/sico-runner" && cargo test --test process_corpus 2>&1 | tail -40)
+  echo "=== STAGE 2: runner/sico-runner process_corpus (writable copy) ==="
+  WS_COPY=/tmp/ws-unix-verify
+  rm -rf "$WS_COPY"
+  cp -a "$REPO/." "$WS_COPY/"
+  rm -f "$WS_COPY/.git"
+  # No CARGO_TARGET_DIR here: fixture_bin() reads the copy's own target/ dir
+  # (repo_root()/target/debug/<name>), so the fixture build and the test must
+  # both use the copy's default targets, not /tmp/t-*.
+  unset CARGO_TARGET_DIR
+  echo "=== building provider fixture bins (root workspace of the copy) ==="
+  (cd "$WS_COPY" && cargo build -p sico-process-provider --bins 2>&1 | tail -6)
+  echo "STAGE2_FIXTURE_BUILD_EXIT=${PIPESTATUS[0]}"
+  echo "=== STAGE 2a: process_corpus as committed (compile wall, finding 2 — revert-red red state) ==="
+  (cd "$WS_COPY/runner/sico-runner" && cargo test --test process_corpus 2>&1 | grep -E "error\[E0599\]|--> src/process_host\.rs:5|error: could not compile|test result:" | head -10)
+  echo "STAGE2A_COMPILE_WALL_EXIT=${PIPESTATUS[0]}"
+  echo "=== STAGE 2b: finding-2 compile fix applied to the COPY only, then process_corpus ==="
+  python3 - "$WS_COPY/runner/sico-runner/src/process_host.rs" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "        status.signal().map(u64::from)"
+new = "        use std::os::unix::process::ExitStatusExt;\n        status.signal().map(|signal| signal as u64)"
+assert s.count(old) == 1, "expected exactly one map(u64::from) in process_host.rs"
+open(p, "w").write(s.replace(old, new, 1))
+print("finding-2 compile fix applied to the copy (import + signal as u64)")
+PY
+  (cd "$WS_COPY/runner/sico-runner" && cargo test --test process_corpus 2>&1 | tail -40)
   echo "STAGE2_PROCESS_CORPUS_EXIT=${PIPESTATUS[0]}"
 
   # Stage 3: the residual harness (builds sico-runner + the setsid helper).
@@ -116,6 +147,7 @@ case "$MOUNT_SRC" in
 esac
 DOCKER_CMD=(docker run --rm -e SICO_UNIX_VERIFY_IN_CONTAINER=1 \
   -e CARGO_NET_GIT_FETCH_WITH_CLI=true \
+  -e RUSTUP_DIST_SERVER=https://rsproxy.cn \
   -v "${MOUNT_SRC}:/workspace:ro" \
   "$IMAGE" bash -c 'cd /workspace && /workspace/tools/verify-unix-containment.sh')
 
