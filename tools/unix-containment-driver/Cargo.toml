@@ -1,0 +1,35 @@
+[package]
+name = "unix-containment-driver"
+description = "M28 gate 3 residual verification harness: run the cfg(unix) process-containment paths on a real Linux host (STEP-0738)"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Standalone: this harness is a verification tool, not a product crate, and
+# must stay out of the root Sico workspace (tools/** is script-only) and out
+# of the `runner/sico-runner` workspace. It only ever *consumes* the product
+# crates through path dependencies.
+[workspace]
+
+[dependencies]
+sico-process-provider = { path = "../../crates/sico-process-provider" }
+libc = "0.2"
+
+[[bin]]
+name = "unix-containment-driver"
+path = "src/main.rs"
+
+[[bin]]
+name = "unix_setsid_helper"
+path = "src/bin/unix_setsid_helper.rs"
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = 0
+
+[lints.rust]
+unsafe_code = "allow"

@@ -1,3 +1,5 @@
+> [English](AI-TOOLS.en.md) · [中文](AI-TOOLS.md)
+
 # AI 工具
 
 `sico-ai-tool` 是 compiler-backed JSON 工具，不是模型客户端。它不会访问文件系统、启动进程、联网或调用模型。

@@ -62,3 +62,36 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'runner cargo fetch failed' }
           & powershell -ExecutionPolicy Bypass -File .\tools\run-ci.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # Linux build gate (M53, 2026-12-16): the historical `windows-gnu` job above
+  # is the only build CI and it never compiles the `cfg(unix)` arms of either
+  # Cargo workspace, so a Windows-only compile error (e.g. a missing
+  # `std::os::unix::process::ExitStatusExt` import, E0599, that broke
+  # `sico-runner` on Linux) passed every gate. This job compiles BOTH
+  # workspaces on a real Linux host so that class can never merge again.
+  #
+  # Scope of the gate: the product surface of each workspace
+  # (`cargo check --workspace` = libs + bins). Test-code-only compile breaks
+  # are NOT gated here: `cargo check --workspace --all-targets` on the runner
+  # is currently red for an unrelated pre-existing reason (test
+  # `ui_click_routing` uses `WindowedUiBackend::new().expect_err(...)`, which
+  # needs `WindowedUiBackend: Debug`; the non-Windows backend variant does not
+  # implement `Debug`). That is a separate finding, not a product-code break,
+  # and adding `--all-targets` to this job would keep the gate red on a fixed
+  # tree. Revisit when that finding lands.
+  linux-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup show active-toolchain
+      - name: Compile the root workspace for Linux (cfg(unix) arms)
+        shell: bash
+        run: cargo check --locked --workspace
+      - name: Compile the runner workspace for Linux (cfg(unix) arms)
+        shell: bash
+        run: cargo check --locked --workspace --manifest-path runner/sico-runner/Cargo.toml
