@@ -1,4 +1,4 @@
-> [English](NATIVE-UI.en.md) · [中文](NATIVE-UI.md)
+> [English](./NATIVE-UI.en.md) · [中文](./NATIVE-UI.md)
 
 # Native UI library current capability (M24 §8.6.1)
 

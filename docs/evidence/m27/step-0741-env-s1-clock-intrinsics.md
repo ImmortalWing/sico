@@ -126,7 +126,9 @@ Script IR → `compile_script_program` → 组件通过真实 `wasmparser::Valid
 - `docs/rfc/RFC-0062-script-env-v1.md` §"Implementation status"（append-only，2026-12-16 追加）——
   **唯一**逐函数记录源绑定形态与切片序的文件；其行 `Current status: no function of this interface
   has a source binding today.` 在 S1 落地后**已过时**（时钟对已有源绑定）。该文件不在本片文件范围内，
-  其更新属文档一致性更新（STEP-0739 裁定项 3：非合同变更，不需 owner 门），**已作为后续项上报**。
+  其更新属文档一致性更新（STEP-0739 裁定项 3：非合同变更，不需 owner 门），**已作为后续项上报**；
+  该后续项于 2026-12-17 由 M61 落地（`RFC-0062` §Implementation status 追加状态注释：时钟对可达，
+  其余三函数保持 E2031 类型化拒绝）。
 - `docs/reports/m27-host-reachability-audit.md` §4 S1——工作订单（点审计报告，非支持矩阵）。
 - `docs/reports/script-standard-library-v0.md`——Script stdlib v0 历史报告；枚举 bytes/list/text 等，
   **不含 env 域**（先于 M27 env）。
