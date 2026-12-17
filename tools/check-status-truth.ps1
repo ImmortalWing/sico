@@ -18,7 +18,7 @@
     - stale M23 "planned" index row             (H2 survey finding)
     - STEP-0741 present in all three files      (env clock pair landed)
     - STEP-0738 / STEP-0740 present in all three files (M28 landed list)
-    - env clock intrinsic arm present in checker.rs (pins the arm form, not the bare name)
+    - env clock pair arms present in checker.rs (pins both arm forms, not the bare names)
 
   The M27/M28 headings pinned by tools/validate-step-0124.ps1 are NOT guarded
   here (they are checked there); this file guards the status prose only.
@@ -86,8 +86,10 @@ foreach ($f in $files) {
 }
 
 # The env-reachability sentence must agree with the intrinsic table: the
-# checker must actually carry the sico.env clock arms that STEP-0741 added.
+# checker must actually carry the sico.env clock pair arms that STEP-0741
+# added (now_monotonic_ms and elapsed_ms written as two alternatives).
 Test-Present 'crates\sico-semantics\src\checker.rs' '"sico\.env\.elapsed_ms" => \(vec!\[\], named\("U64"\)\)' 'env clock intrinsic arm in checker.rs'
+Test-Present 'crates\sico-semantics\src\checker.rs' '\| "sico\.env\.now_monotonic_ms"' 'env clock now_monotonic_ms arm in checker.rs'
 
 if ($failures.Count -gt 0) {
     Write-Output 'STATUS_TRUTH_FAIL'
