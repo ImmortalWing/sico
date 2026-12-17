@@ -16,8 +16,8 @@ Reconciliation (commands run against HEAD in the seven scope trees):
 - live evidence overlap: **zero** — all targeted STEP numbers are 0002-0712 while the live
   `docs/evidence/mNN/step-XXXX-*.md` records begin at 0719, so every target
   maps to the archive branch
-- post-rewrite: **209** links rewritten in **121** files to **137** unique archive URLs
-  (3 pairs of pre-rewrite spellings collapse to the same destination: `../../docs/steps/STEP-0498`/`../steps/STEP-0498`, `./../steps/STEP-0642`/`../steps/STEP-0642#7-...`, `./../steps/STEP-0706`/`../steps/STEP-0706`)
+- post-rewrite: **208** links rewritten + 1 restored inline-code literal (209 occurrences recorded pre-rework)
+  (2 pairs collapse as exact URLs, 3 pairs point at the same page ignoring anchors: `../../docs/steps/STEP-0498`/`../steps/STEP-0498`, `./../steps/STEP-0642`/`../steps/STEP-0642#7-...`, `./../steps/STEP-0706`/`../steps/STEP-0706`)
 
 ## Verification
 
@@ -25,7 +25,7 @@ Checker: `tools/check-doc-links.ps1` (repo-wide relative-link checker over `docs
 - delivered state: `docs links checked: 1606 in 347 files`, `FOUND 11 dead in-repo link(s)` — **zero** of them are `../steps/` or `docs/steps/` links
 - the 11 remaining dead links are pre-existing and byte-identical on HEAD (confirmed via `git show HEAD:<file> | grep -qF <target>` for all 11): `../handoffs/README.md`, `../../prototypes/*/README.md`, `../../案例项目/gui-converter/converter.sico`, `../plans/M22-option-c-split-scalar-ir-proposal.md`. Out of M65 scope; they are the M44 finding-M6 dead paths.
 - revert-red proof: the checker exits 1 on a deliberately re-broken link and 0 once restored; `verify -Scope docs` also passes.
-- `docs/steps/` occurrences that are not part of a Markdown link destination and not part of a URL (prose or inline-code text, URLs excluded): **89** across **24** docs, **76** in `docs/reports/`. Left untouched — a non-link mention is not a link, so no remap applies; only the 2 `docs/steps/` *markdown-link* targets in the reconciliation above were rewritten.
+- `docs/steps/` occurrences that are not part of a Markdown link destination and not part of a URL (prose or inline-code text, URLs excluded): **89** measured at `f53d134`; **91** at the delivered tip (this bullet itself accounts for 2 `docs/steps/` mentions); docs/-wide, **20** of the **24** docs inside the seven scope trees; **76** in `docs/reports/` at `f53d134`, **78** at the delivered tip. Left untouched — a non-link mention is not a link, so no remap applies.
 
 | Old target | Occ | Replacement |
 |---|---|---|
