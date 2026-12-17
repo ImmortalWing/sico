@@ -115,7 +115,7 @@ G1/G2/G3 达成、G4 **未整体达成**（G4a `click` 达成、G4b `select` 缺
 - 分项证据：`STEP-0581`（接线）、`STEP-0591`（G2/G3）、`STEP-0592`（布局+命中）、
   `STEP-0595`（G5）、`STEP-0597`（G4a `click`）、`STEP-0599`（G4b `select` 判定）、
   `STEP-0716`（prism-v1 令牌冻结）、`STEP-0717`（图像引擎：等比缩放 + 圆角裁剪 + 空状态）。
-- 修正案：`docs/rfc/RFC-0052-amendment-A2-*.md`（PROPOSED，只读，独立裁决）、
+- 修正案：`docs/rfc/RFC-0052-amendment-A2-ui-error-render-failed-and-event-visibility.md`（PROPOSED，只读，独立裁决）、
   `docs/rfc/RFC-0052-amendment-A3-ui-selection-model.md`（**ACCEPTED — A1 合同收窄**，
   2026-11-07）。
 - 合同与架构：`docs/rfc/RFC-0052-native-ui-source-binding-v0.md`（accepted）、

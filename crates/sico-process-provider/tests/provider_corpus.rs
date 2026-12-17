@@ -94,6 +94,78 @@ fn wait_for_scope_count(scope: &RunScope, want_at_least: u32) {
     }
 }
 
+/// Polls `assigned_process_count` until it reports `expected`, returning the
+/// value it actually reported (printed by the caller as evidence).
+///
+/// Unlike `wait_for_scope_count`, this is an **equality** wait: it proves the
+/// probe reports the tree's exact size rather than merely some non-zero value.
+fn observed_count(scope: &RunScope, expected: u32) -> u32 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        let last = scope.assigned_process_count().expect("count query");
+        if last == expected {
+            return last;
+        }
+        if std::time::Instant::now() >= deadline {
+            panic!("scope never reported {expected} processes; last observed {last}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Proves `assigned_process_count` is not a constant: a one-process tree reports
+/// a different value than a two-process tree, and each returns to 0 once its
+/// tree is torn down.
+///
+/// The two values come from counting **live processes** in each group the scope
+/// spawned — not from counting spawns. If the probe counted spawns instead of
+/// processes, the grandchild tree below would report 1 (one `spawn` call) rather
+/// than 2 (child + grandchild), and the equality assertion would fail.
+#[test]
+fn assigned_process_count_tracks_live_processes_not_a_constant() {
+    // Tree 1: a single sleeping child.
+    let one = {
+        let scope = RunScope::create().expect("run scope creates");
+        let mut spawned = spawn(
+            sleep_options(&helper(), vec!["--sleep-ms".to_owned(), "60000".to_owned()]),
+            &scope,
+        )
+        .expect("spawn one sleeping child");
+        let count = observed_count(&scope, 1);
+        println!("observed count, one-process tree = {count}");
+        spawned.terminate_tree();
+        let _ = spawned.child.wait();
+        let zero = observed_count(&scope, 0);
+        println!("observed count, one-process tree after teardown = {zero}");
+        assert_eq!(zero, 0, "teardown returns the tree to zero");
+        count
+    };
+
+    // Tree 2: a child plus the grandchild it spawns (two live processes in one
+    // group). Each scope owns only its own groups, so the two trees do not add.
+    let two = {
+        let scope = RunScope::create().expect("run scope creates");
+        let mut spawned = spawn(
+            sleep_options(&helper(), vec!["--grandchild".to_owned(), "60000".to_owned()]),
+            &scope,
+        )
+        .expect("spawn a child that spawns a grandchild");
+        let count = observed_count(&scope, 2);
+        println!("observed count, two-process tree = {count}");
+        spawned.terminate_tree();
+        let _ = spawned.child.wait();
+        let zero = observed_count(&scope, 0);
+        println!("observed count, two-process tree after teardown = {zero}");
+        assert_eq!(zero, 0, "teardown returns the tree to zero");
+        count
+    };
+
+    assert_ne!(
+        one, two,
+        "assigned_process_count must not be a constant ({one} vs {two})"
+    );
+}
+
 #[test]
 fn child_is_contained_and_teardown_kills_it_with_zero_orphans() {
     let scope = RunScope::create().expect("run scope creates");
