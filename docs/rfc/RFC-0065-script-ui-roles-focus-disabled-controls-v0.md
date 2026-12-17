@@ -204,7 +204,7 @@ The `ui-error` enum is append-only (`ui.wit:25-26`): the six existing discrimina
 3. **Activation.** Enter/Space on a focused button/dropdown/checkbox/toggle/text-input/tab produces the corresponding event; a disabled focused-eligible control refuses with `not-enabled`.
 4. **Widget suites.** Each of the 8 primitives passes layout/hit corpus, deterministic offline frame corpus, `limit+1` refusal tests and `ScriptedUi` parity (U3 exit evidence).
 5. **Refusal matrix.** Every row of S5 has a negative test proving the typed refusal fires before allocation; no path truncates or clamps. **Exempt:** `closed-overlay` (no op can target an overlay today — declared-but-unproduced, RFC-0064 §S2), `event-overflow` (no producer exists: the overflow flag is host-side only and `poll-event` has no error channel — declared-but-unproduced), and `wrong-role` (an out-of-set value is not expressible at the typed boundary — declared-defensive) are exempt from the per-row negative test until an op can produce them; the gap is stated explicitly (RFC-0052 Amendment A2 §1.2 (C-B), line 87 posture).
-6. **Regression.** `verify.ps1 -Scope ui` / `-Scope runner` / `-Scope core` / `-Scope docs` green; `tools/validate-module-boundaries.ps1` green; `sico` remains 100% independent of `Sico_Prism` (M28 §3.6).
+6. **Regression.** `verify.ps1 -Scope ui` / `-Scope runner` / `-Scope core` / `-Scope docs` green; `tools/validate-module-boundaries.ps1` green; `sico` remains 100% independent of `Sico Prism` (M28 §3.6).
 
 ## Acceptance criteria for owner ratification
 
