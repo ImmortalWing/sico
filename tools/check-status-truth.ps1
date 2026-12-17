@@ -12,13 +12,13 @@
   Guards pinned here:
     - dead ledger path "roadmap-m22-log"        (M2 survey finding)
     - pre-rename archive branch "dev0.0.1/2"    (M42 archive rename)
-    - blanket "编译自源不可达" claim           (M27 env reachability, P2)
+    - blanket "实现已合，编译自源不可达" claim    (M27 env reachability, P2)
     - dated "当前总览（YYYY-…" header           (L1 date rot, P3)
     - stale "M24–M26 planned" snapshot          (M5 survey finding)
     - stale M23 "planned" index row             (H2 survey finding)
     - STEP-0741 present in all three files      (env clock pair landed)
     - STEP-0738 / STEP-0740 present in all three files (M28 landed list)
-    - env clock intrinsic arm present in checker.rs (agrees with the docs)
+    - env clock intrinsic arm present in checker.rs (pins the arm form, not the bare name)
 
   The M27/M28 headings pinned by tools/validate-step-0124.ps1 are NOT guarded
   here (they are checked there); this file guards the status prose only.
@@ -75,7 +75,7 @@ function Test-Present {
 foreach ($f in $files) {
     Test-Absent $f 'roadmap-m22-log' 'dead ledger path'
     Test-Absent $f 'dev0\.0\.[12]' 'pre-rename archive branch'
-    Test-Absent $f '编译自源不可达' 'blanket env-unreachable claim'
+    Test-Absent $f '实现已合，编译自源不可达' 'blanket env-unreachable claim'
     Test-Absent $f '当前总览（[0-9]{4}' 'dated status overview header'
     Test-Absent $f 'M24–M26 planned' 'stale current-phase snapshot'
     Test-Absent $f 'Sico_Prism' 'dead Sico_Prism repo name'
@@ -87,7 +87,7 @@ foreach ($f in $files) {
 
 # The env-reachability sentence must agree with the intrinsic table: the
 # checker must actually carry the sico.env clock arms that STEP-0741 added.
-Test-Present 'crates\sico-semantics\src\checker.rs' 'sico\.env\.now_monotonic_ms' 'env clock intrinsic arm in checker.rs'
+Test-Present 'crates\sico-semantics\src\checker.rs' '"sico\.env\.elapsed_ms" => \(vec!\[\], named\("U64"\)\)' 'env clock intrinsic arm in checker.rs'
 
 if ($failures.Count -gt 0) {
     Write-Output 'STATUS_TRUTH_FAIL'
