@@ -23,6 +23,12 @@ Optional cargo test filter string (applies to -Scope ui, runner, or core).
 .PARAMETER LogDir
 Directory for full verification logs. Defaults to <repo>/target/verify-logs.
 
+.PARAMETER Toolchain
+Optional rustup toolchain name (e.g. 1.100.0-x86_64-pc-windows-msvc) to use for
+the core scope. When omitted, the ambient toolchain declared by rust-toolchain.toml
+is used. A named toolchain that rustup does not have installed fails with one typed
+line naming it instead of a bare cargo exit code.
+
 .PARAMETER VerboseOutput
 Stream raw command output directly to stdout in addition to the log file.
 #>
@@ -35,6 +41,8 @@ param(
     [string]$Filter = '',
 
     [string]$LogDir = '',
+
+    [string]$Toolchain = '',
 
     [switch]$VerboseOutput
 )
@@ -60,6 +68,14 @@ function Resolve-Cargo {
     $cmd = Get-Command cargo -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
     throw "cargo executable not found at '$preferred' or in PATH."
+}
+
+function Resolve-Rustup {
+    $preferred = Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe'
+    if (Test-Path -LiteralPath $preferred) { return $preferred }
+    $cmd = Get-Command rustup -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    throw "rustup executable not found at '$preferred' or in PATH."
 }
 
 function Invoke-LoggedStep {
@@ -207,7 +223,23 @@ try {
         }
         'core' {
             $cargo = Resolve-Cargo
-            $env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'
+            if (-not [string]::IsNullOrWhiteSpace($Toolchain)) {
+                $rustup = Resolve-Rustup
+                $installed = @(& $rustup toolchain list)
+                $found = $false
+                foreach ($line in $installed) {
+                    $name = ($line -split '\s+')[0]
+                    if ($name -ceq $Toolchain) { $found = $true; break }
+                }
+                if (-not $found) {
+                    Write-Output "ERROR: toolchain '$Toolchain' is not installed by rustup; install it with 'rustup toolchain install $Toolchain' or pass an installed toolchain name."
+                    exit 1
+                }
+                $env:RUSTUP_TOOLCHAIN = $Toolchain
+            }
+            elseif (Test-Path -LiteralPath Env:RUSTUP_TOOLCHAIN) {
+                Remove-Item -LiteralPath Env:RUSTUP_TOOLCHAIN
+            }
             $env:SICO_TEST_WASMTIME = & (Join-Path $repoRoot 'tools\ensure-wasmtime.ps1')
 
             Invoke-LoggedStep -Label 'cargo fmt --check' -Action {
