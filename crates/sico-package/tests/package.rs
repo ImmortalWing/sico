@@ -720,7 +720,8 @@ fn archive(manifest: &sico_package::Manifest, component: &[u8]) -> Vec<u8> {
         ("app.component.wasm", component.to_vec()),
     ] {
         let path = path.as_bytes();
-        bytes.extend_from_slice(&(path.len() as u16).to_le_bytes());
+        let path_len = u16::try_from(path.len()).expect("archive entry path length fits u16");
+        bytes.extend_from_slice(&path_len.to_le_bytes());
         bytes.extend_from_slice(&(content.len() as u64).to_le_bytes());
         bytes.extend_from_slice(path);
         bytes.extend_from_slice(&content);
