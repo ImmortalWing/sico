@@ -1,3 +1,5 @@
+> [English](./README.en.md) · [中文](./README.md)
+
 # Sico 用户手册
 
 <p align="center">
