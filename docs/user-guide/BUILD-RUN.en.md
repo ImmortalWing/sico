@@ -1,4 +1,4 @@
-English | [中文](./BUILD-RUN.md)
+> [English](./BUILD-RUN.en.md) · [中文](./BUILD-RUN.md)
 
 # Compile, Pack and Run
 

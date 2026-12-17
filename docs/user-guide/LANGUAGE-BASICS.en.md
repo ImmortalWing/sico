@@ -1,4 +1,4 @@
-English | [中文](./LANGUAGE-BASICS.md)
+> [English](./LANGUAGE-BASICS.en.md) · [中文](./LANGUAGE-BASICS.md)
 
 # Language Basics and the Runnable Subset
 

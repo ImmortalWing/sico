@@ -1,4 +1,4 @@
-English | [中文](./CLI.md)
+> [English](./CLI.en.md) · [中文](./CLI.md)
 
 # CLI Arguments
 
