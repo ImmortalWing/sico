@@ -14,7 +14,7 @@
 
 ### 1.1 五个引用站点（全部指向 v0，无一指向 v1）
 
-`git grep -n "script-build-corpus-v" -- runner/sico-runner/tests/selfhost_compiler.rs`（在工作树 `wt-69`，HEAD `2d5fa8a`）：
+`git grep -n "script-build-corpus-v" -- runner/sico-runner/tests/selfhost_compiler.rs`（在工作树 `wt-69`，基提交 `2d5fa8a`）：
 
 ```
 runner/sico-runner/tests/selfhost_compiler.rs:15320: /// `accepted` entry of the frozen `script-build-corpus-v0.json` on both axes.
@@ -56,7 +56,7 @@ $ git grep -n "script-build-corpus-v1" -- '*.rs' '*.py' '*.ps1'
 
 ### 1.4 两语料计数与摘要（本 STEP 前后一致，未改）
 
-| 语料 | schema | accepted | refused | 冻结摘要（HEAD `2d5fa8a`） |
+| 语料 | schema | accepted | refused | 冻结摘要（基提交 `2d5fa8a`，= tip `c593391` 的父提交；`2d5fa8a..c593391` 未触碰语料文件，故 tip 摘要相同） |
 |---|---|---|---|---|
 | `script-build-corpus-v0.json` | `sico.m22.script-build-corpus.v0` | 42 | 193 | `dd0104978e…bbb87c9` |
 | `script-build-corpus-v1.json` | `sico.m22.script-build-corpus.v1` | 42 | 193 | `c78d9472c0…095db9c` |
@@ -102,16 +102,16 @@ $ git grep -n "script-build-corpus-v1" -- '*.rs' '*.py' '*.ps1'
 
 ## 5. 验证清单
 
-**已跑（本机，Windows，工作树 `wt-69`，HEAD `2d5fa8a`）**
+**已跑（本机，Windows，工作树 `wt-69`，tip `c593391`；测量以基提交 `2d5fa8a` 为对照，`2d5fa8a..c593391` 只触碰本文档/ADR/README 三文件，故 §1 测量在 tip 上仍成立）**
 
 | 命令 | 结果 |
 |---|---|
 | `git status --short`（改前） | 干净（无既有修改） |
-| `git diff --stat`（改后） | `docs/adr/ADR-0015-…md` +18 / `selfhost/README.md` +2 / `docs/evidence/m22/step-0744-….md` 新增 |
+| `git diff --stat dev...c593391`（已提交，tip） | `docs/adr/ADR-0015-…md` **+30/−0** / `docs/evidence/m22/step-0744-….md` **+157/−0**（新增）/ `selfhost/README.md` **+2/−1**；合计 **189 insertions, 1 deletion** |
 | `git diff --check` | 干净（exit 0） |
-| `git diff --stat -- selfhost/script-build-corpus-v0.json selfhost/script-build-corpus-v1.json runner/sico-runner/tests/selfhost_compiler.rs docs/ROADMAP.md` | 空（语料 JSON、测试文件、ROADMAP:439/:458 均未动） |
+| `git diff --stat dev...c593391 -- selfhost/script-build-corpus-v0.json selfhost/script-build-corpus-v1.json runner/sico-runner/tests/selfhost_compiler.rs docs/ROADMAP.md` | 空（语料 JSON、测试文件、ROADMAP:439/:458 均未动） |
 | README 旧措辞单行检查（§6，revert-red） | 旧行**红**（不匹配）、新行**绿**（匹配） |
-| `.\tools\verify.ps1 -Scope docs` | 待跑（见 §7） |
+| `.\tools\verify.ps1 -Scope docs` | **`VERIFY_OK scope=docs` exit 0**（2026-12-17，`validate-step-0124` PASS、`validate-v1-version-single-source` PASS、user-guide switcher PASS、`git diff --check` PASS；log `target/verify-logs/verify-docs-20261217-142201.log`） |
 
 **未跑（主动不跑，理由）**
 
@@ -131,15 +131,15 @@ grep -qF '| `script-build-corpus-v0.json` | 构建语料（42 accepted / 193 ref
 - **红态（旧行）**：把 `selfhost/README.md:25` 换回旧措辞 `| \`script-build-corpus-v0.json\` | 构建语料（42 accepted / 193 refused） |`，上述检查**退出码 1（不匹配）**——旧措辞不含「测试实际加载的语料」标记。
 - **绿态（新行）**：当前（修正后）`selfhost/README.md` 含该标记，上述检查**退出码 0（匹配）**。
 
-实测（`grep -qF`，固定字符串；红态用 `git show HEAD:` 取旧文件内容做单行判定，不修改工作树；等价于把该行换回旧措辞）：
+实测（`grep -qF`，固定字符串；红态取旧措辞所在的 `dev` 文件内容做单行判定，不修改工作树；等价于把该行换回旧措辞。注意 tip `c593391` 的 `HEAD:selfhost/README.md` 已是**新**措辞，故红态必须从 `dev` 取）：
 
 ```bash
 # 绿态（当前文件）
 $ grep -qF '| `script-build-corpus-v0.json` | 构建语料（42 accepted / 193 refused）——**测试实际加载的语料**' selfhost/README.md; echo $?
 0
 
-# 红态（旧 HEAD 行；旧行确在 HEAD 中，grep -cF 计数 = 1）
-$ git show HEAD:selfhost/README.md | grep -qF '| `script-build-corpus-v0.json` | 构建语料（42 accepted / 193 refused）——**测试实际加载的语料**'; echo $?
+# 红态（旧 `dev` 行；旧行确在 dev 中，grep -cF 计数 = 1）
+$ git show dev:selfhost/README.md | grep -qF '| `script-build-corpus-v0.json` | 构建语料（42 accepted / 193 refused）——**测试实际加载的语料**'; echo $?
 1
 ```
 
@@ -147,7 +147,7 @@ $ git show HEAD:selfhost/README.md | grep -qF '| `script-build-corpus-v0.json` |
 
 ## 7. 复跑与确认（完成前检查）
 
-- 从干净状态重跑 `.\tools\verify.ps1 -Scope docs`（文档/规划合同 `validate-step-0124` + `git diff --check`）。
+- **已复跑**：`.\tools\verify.ps1 -Scope docs`（文档/规划合同 `validate-step-0124` + `validate-v1-version-single-source` + user-guide switcher + `git diff --check`）→ **`VERIFY_OK scope=docs` exit 0**（2026-12-17，log `target/verify-logs/verify-docs-20261217-142201.log`）。
 - 区分本次改动与既有未提交文件（改前 `git status --short` 为空，故全部未提交文件即本次改动）。
 - 报告确切命令、平台、证据等级与残留阻塞，不粉饰。
 
