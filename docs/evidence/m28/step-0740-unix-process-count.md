@@ -203,4 +203,12 @@ observed count, two-process tree after teardown = 0
 
 | # | 更正 | 处置 |
 |---|---|---|
-| P1 | §8.2 把 `src/lib.rs` 记作 `+168/−13`；提交 diff 实为 `+161/−13`（`git diff 194003c...HEAD --numstat` = `161 13`；`194003c` = 分支 rebase 到的 dev tip，`merge-base(dev, HEAD)`）。根因：r1 用 `--stat` 读取，其首列数字是**插入+删除**（174），被误当插入数。 | **已落**：§8.2 改 `+161/−13` 并注明以 `--numstat` 为准；`tests/provider_corpus.rs`（`72 0`）与 `step-0740`（`198 0`）经 `--numstat` 复核无误。今后任何逐文件计数一律用 `--numstat`（评审 r2 指示）。 |
+| P1 | §8.2 把 `src/lib.rs` 记作 `+168/−13`；提交 diff 实为 `+161/−13`（`git diff 194003c...HEAD --numstat` = `161 13`；`194003c` = 分支 rebase 到的 dev tip，`merge-base(dev, HEAD)`）。根因：r1 用 `--stat` 读取，其首列数字是**插入+删除**（174），被误当插入数。 | **已落**：§8.2 改 `+161/−13` 并注明以 `--numstat` 为准；`tests/provider_corpus.rs`（`72 0`）经 `--numstat` 复核无误（`step-0740` 自身计数不再记录，见 §11）。今后任何逐文件计数一律用 `--numstat`（评审 r2 指示）。 |
+
+## 11. 评审 r3 更正（p3-1items → 本轮落盘）
+
+评审 `review-m54-r3`（`p3-1items`）裁定：§10 处置栏把证据文件自身计数记作 `step-0740`（`198 0`），但那是**父提交值**——`git diff 194003c...5cd057c --numstat` = `198 0`，而 tip `ae57abb` 上是 `206 0`（r2 更正提交自身编辑该文件 +9/−1），即该数字在落盘时已过时，属 r2 指出的同类计数错误被提交复引。其余全部通过：提交仅证据、`src/lib.rs` `161 13`、`tests/provider_corpus.rs` `72 0`、§10 对 `--stat` 的算术（`161 + 13 = 174`）无误、`crates/sico-process-provider/**` 五 blob 仍与 `88b024c` 字节相同、§7 未验证清单完整。唯一需更正：
+
+| # | 更正 | 处置 |
+|---|---|---|
+| P1 | 文档记录自身行数（`step-0740` = `198 0`）属自指陈述：数字是父提交值而非 tip 值，读者无从获益，且任何后续更正提交都会再次使其过时。 | **已落**：§10 处置栏删除 `step-0740` 自身计数，仅保留 `tests/provider_corpus.rs`（`72 0`）与产品文件的复核结论；本文档不再记录自身行数。今后逐文件计数只针对产品/测试文件，不记录证据文档自身。 |
