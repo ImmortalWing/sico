@@ -1,0 +1,169 @@
+# STEP-0740（M39 / T2-g3）— 裸整数字面量 call-operand 缺口：修好并归因，但 parity 重测证明本次改动不移动任何一行
+
+日期：2026-12-16。分支：`feat/t2g3-bare-int-literal-call-arguments-clo`（基 `dev`，工作树 `wt-39`）。
+范围：`selfhost/parser.sico`（单写者）、`runner/sico-runner/tests/selfhost_parser.rs`、本文档。未触碰 `selfhost/codegen.sico`、冻结语料 `selfhost/script-build-corpus-v0.json`、冻结 parity 报告 `selfhost/w3b-semantic-parity-v1.json`、任何门数值。
+
+## 0. 结论摘要
+
+- **缺口真实存在且已修**：裸整型/裸布尔单 token user-call 实参此前落穿分类器到 `ERR:E-SH-IR-CALL-ARGUMENT`，与 Rust oracle 不一致。现 guest 输出与 oracle 逐字节一致。
+- **缺口在两个函数，不是 mission 点名的那一个**：pinned source 实际路径走 `straight_environment_operand_pack`（本 STEP 加 Arm B）；mission 点名的 `stc_call_operand_packed`（Arm A）是同型缺口但 pinned source 走不到它。两臂都必需（见 §3）。
+- **权威 parity 重测证明本次改动移动 0 行**：`w3b_measure_accepted_corpus_semantic_parity` 全量 42 行，HEAD 与 ARMED 在 `component_parity` / `guest_validator_status` / `semantic_status` / `guest_error` 四轴上**逐行完全相同**（diff 0/42）。因此 **`w3b-semantic-parity-v1.json` 无任何证据支持的行可 re-freeze**，本片不改动该文件。
+- **冻结 JSON 相对 HEAD 已陈旧 12 行**（预存，与本次改动无关）：6 行 verdict 已从 `guest-unavailable` 变为 `equal`，6 行仅 `guest_error` 文本漂移。这是独立的维护缺口，本片不改，记为 finding（§7）。
+- **代理判据不可信**：`parser_driver.sico` 的 `--emit-ir` 与权威管线（`compiler.sico`）判定相左（§5.1）。本片所有 parity 结论只用后者。
+
+## 1. 复现（任务 1）
+
+工具链：`RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-gnu`。`runner/sico-runner` 为独立 Cargo workspace。
+
+缺口输入（pinned 测试两个 source）：
+
+```
+function choose(value: Int, ready: Bool, label: Text) returns Text: ... let third = choose(7, ready, second)
+function add(left: Int, right: Int) returns Int: ... let base = 7
+                                                      let total = add(base, 35)
+```
+
+HEAD 行为：guest 返回 `Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }`，而 Rust oracle（`lower_core` + `canonical_json`）接受并 lower。即 oracle 把单个 `Integer` / `True` / `False` token 降到 `const_int` / `const_bool`，guest 分类器只认 param / local / string / `U64.literal(n)`，裸量数落穿为空串后整条 call 被拒。
+
+## 2. 根因定位（两个缺口，方法）
+
+方法：给 `parser.sico` 全部 106 个 `return "ERR:E-SH-IR-CALL-ARGUMENT"` 站点加行号 marker（`#M<行号>`），跑探针记录命中站点，再定位该站点的 enclosing function。marker 只改返回值文本，不改控制流，故为纯定位手段。
+
+结果（HEAD，`parser_driver` 探针）：pinned source 的拒绝站点落在 `straight_environment_operand_pack`（`fixed_literal_argument` 返回空串之后），**不是** `stc_call_operand_packed`。`stc_call_operand_packed` 只被 `straight_text_concat_packed` 与自身递归调用，pinned source 到不了那里。两处是同型缺口（分类器不接受裸量数），故两臂都加。
+
+## 3. 修复（任务 2/3）
+
+`selfhost/parser.sico`，两臂，共 +139/−107 行（含注释与既有分支的等价重排）：
+
+- **Arm A — `stc_call_operand_packed`（武装版 13144–13253）**：`constant_argument_kind(scco_atom)` 为 `int`/`bool` 且实参段恰为该单 token（`next_index(scco_arg, scco_words_len) == scco_end`）时，按 `scalar_const_instruction_json` 发 `const_int` / `const_bool` 指令。段更长的输入（如 `7 + 1`）不进入此臂，保留既有拒绝。
+- **Arm B — `straight_environment_operand_pack`（武装版 25994–26016）**：`is_canonical_magnitude(seop_atom)` 为真时，用词元真实 span（`word_span_offset` + `sico.bytes.length(sico.text.encode(...))`，U64 溢出走既有 `ERR:E-SH-IR-RANGE`）发 `const_int`，并返回 `"<base>\n1\n<instr>"` 打包串。
+
+两臂都必需：Arm A 覆盖 call 实参位置（`choose(7, ...)`、`add(base, 35)`、`choose(value, true, ...)`），Arm B 覆盖 `let` / `set` / `return` RHS 位置（`let base = 7`）。删任一臂，pinned 测试即红（§4 revert-red 实测两侧）。
+
+## 4. Revert-red 证据（任务 5）
+
+**红态**（`git checkout -- selfhost/parser.sico` 去掉两臂，武装版已存 `/tmp/parser.armed`）：
+
+```bash
+git checkout -- selfhost/parser.sico
+cargo.exe test --locked --offline --manifest-path runner/sico-runner/Cargo.toml --test selfhost_parser t2_g3
+```
+
+```
+---- t2_g3_bare_int_literal_call_arguments_match_the_oracle stdout ----
+thread '...' panicked at tests\selfhost_parser.rs:100:9:
+expected canonical IR output for "function choose(value: Int, ready: Bool, label: Text) returns Text:\n ...", got Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }
+test result: FAILED. 0 passed; 1 failed
+```
+
+**绿态**（`cp /tmp/parser.armed selfhost/parser.sico`）：`test t2_g3_bare_int_literal_call_arguments_match_the_oracle ... ok`。
+
+全量：`test result: ok. 3 passed; 0 failed`（含 `sico_parser_emits_recursive_return_expression_trees` 与 `sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_input`）。
+
+## 5. Parity 重测（任务 4）— 权威 harness，非 `--emit-ir` 代理
+
+### 5.1 判据修正：`parser_driver.sico` 的 `--emit-ir` 不是 parity 的忠实代理
+
+两个 driver 各自支持 `--emit-ir`，但对同一批语料判定相左（均 HEAD、均武装无关，实测对照）：
+
+| 语料 | `parser_driver.sico --emit-ir`（探针） | `compiler.sico --emit-ir`（权威同阶段） | `compiler.sico --emit-component-hex`（parity harness） |
+|---|---|---|---|
+| script-stream-pump | Domain CALL-ARGUMENT | **OUTPUT exit=0** | **equal / accepted** |
+| script-stream-read-once | Domain CALL-ARGUMENT | **OUTPUT exit=0** | **equal / accepted** |
+| script-stream-use-after-close | Domain CALL-ARGUMENT | **OUTPUT exit=0** | **equal / accepted** |
+| block-solver | Domain CALL-ARGUMENT | Domain CALL-ARGUMENT | guest-unavailable / CALL-ARGUMENT |
+| stdlib-batch2 | Domain CALL-ARGUMENT | Domain CALL-ARGUMENT | guest-unavailable / CALL-ARGUMENT |
+
+故本片**不以 `parser_driver` 探针作 parity 结论**。§2 的 marker 定位同样基于该代理，其给出的站点号只描述 `parser_driver` 路径；权威路径的拒绝站点另属（本片未再定位，见 §7）。
+
+### 5.2 权威 harness 及其命令
+
+权威测量器：`runner/sico-runner/tests/selfhost_compiler.rs:15547` `w3b_measure_accepted_corpus_semantic_parity`（`#[ignore]`）。它对 42 个 `rust_script_build = accepted` 语料各跑一遍：Rust 侧 `sico build --profile script-v0`，guest 侧全编译器（`compiler.sico` + `compiler_lexer` / `compiler_parser` / `codegen` / `parser`）以 `--emit-component-hex` 产出 component，逐字节比 sha256，再用 3 组语义输入（empty / text / binary）比执行结果。读回门：`:17204` `w3b_semantic_report_keeps_component_validator_drift_and_execution_axes_independent`。
+
+```bash
+# 全量（写回冻结报告；本片用 SICO_M22_W3B_REPORT 指向临时路径，不落盘冻结文件）
+SICO_M22_W3B_REPORT=/tmp/w3b-full-head.json \
+cargo.exe test --locked --offline --manifest-path runner/sico-runner/Cargo.toml \
+  --test selfhost_compiler w3b_measure_accepted_corpus_semantic_parity -- --ignored --exact
+```
+
+### 5.3 结果：HEAD 与 ARMED 全 42 行逐行相同（本次改动移动 0 行）
+
+两次全量测量（HEAD 用纯 `HEAD:selfhost/parser.sico`，ARMED 用 `/tmp/parser.armed`；cargo 均重建 `sico-runner`，15.16s / 8.63s，证 `include_str!` 确实吃到新源）：
+
+| 轴 | HEAD 全量 | ARMED 全量 | diff |
+|---|---|---|---|
+| `component_parity` | equal 22 / guest-unavailable 20 | equal 22 / guest-unavailable 20 | 0 |
+| `frozen_digest` | drift 42 | drift 42 | 0 |
+| `rust_validator_status` | accepted 42 | accepted 42 | 0 |
+| `guest_validator_status` | accepted 22 / not-run 20 | accepted 22 / not-run 20 | 0 |
+| `semantic_status` | equal 22 / not-run 20 | equal 22 / not-run 20 | 0 |
+| `semantic_case_verdicts` | equal 66 / not-run 60 | equal 66 / not-run 60 | 0 |
+
+逐行按 `path` 对齐四轴（`component_parity` / `guest_validator_status` / `semantic_status` / `guest_error`）比较：**差异 0/42**。两次报告 `measured_entries` 均为 42、`complete` 均为 `true`。
+
+### 5.4 对冻结 JSON 中 5 个 `CALL-ARGUMENT` 行的逐行裁决
+
+冻结 JSON 记录的 5 行 `guest_error = guest-domain:invalid-input:ERR:E-SH-IR-CALL-ARGUMENT`，权威重测后：
+
+| 行（`tests/end-to-end/`） | 冻结 JSON | HEAD 重测 | ARMED 重测 | 本次是否移动 |
+|---|---|---|---|---|
+| block-solver.sico | guest-unavailable / CALL-ARGUMENT | guest-unavailable / **CALL-ARGUMENT** | 同 HEAD | **否**（根因不同） |
+| stdlib-batch2.sico | guest-unavailable / CALL-ARGUMENT | guest-unavailable / **CALL-ARGUMENT** | 同 HEAD | **否**（根因不同） |
+| script-stream-pump.sico | guest-unavailable / CALL-ARGUMENT | **equal / 无 error** | 同 HEAD | **否**（HEAD 即已 equal，JSON 预存陈旧） |
+| script-stream-read-once.sico | guest-unavailable / CALL-ARGUMENT | **equal / 无 error** | 同 HEAD | **否**（同上） |
+| script-stream-use-after-close.sico | guest-unavailable / CALL-ARGUMENT | **equal / 无 error** | 同 HEAD | **否**（同上） |
+
+即：**5 行中没有任何一行是"因本次改动而移动"**。3 行 script-stream 在 HEAD 上就已 `equal`（guest 已接受），冻结 JSON 里的 `CALL-ARGUMENT` 是更早 STEP 修好 parser 后未重跑测量的陈旧记录；2 行（block-solver、stdlib-batch2）确实仍以 `CALL-ARGUMENT` 拒绝，但 ARMED 下不变，说明其拒绝点**不是**裸量数单 token 这一分支，加本臂改不动它。
+
+**故本次改动没有任何证据支持的行可 re-freeze，`selfhost/w3b-semantic-parity-v1.json` 保持不动。** 明确裁决：**本次"刻意 re-freeze"是一个 0 行的 no-op** —— changed-row 清单为空，每行的理由都是"HEAD 与 ARMED 在该行的四轴判定完全相同"（§5.3）。反过来，若按全量 harness 输出直接写回冻结文件，会连带搬走 §6 的 12 行预存陈旧（6 行 verdict 已前进、6 行 error 文本漂移）；那些移动**与本次改动无关**，按"任何无关行移动即为失败"的约束，全量写回是不被允许的，故本片未跑全量 harness 到冻结路径。读回门在该未改动文件上通过：
+
+```
+test w3b_semantic_report_keeps_component_validator_drift_and_execution_axes_independent ... ok
+```
+
+## 6. 冻结 JSON 的预存陈旧（任务 4 附带发现，非本片改动）
+
+HEAD 全量重测 vs 冻结 JSON 逐行比较，**12/42 行不一致**（本次改动前即存在）：
+
+- **6 行 verdict 已前进**（`guest-unavailable` → `equal`，即更早的 parser 改动已修好但未重跑测量）：`for-loop-i64.sico`、`for-loop-words.sico`、`script-stream-passthrough.sico`、`script-stream-pump.sico`、`script-stream-read-once.sico`、`script-stream-use-after-close.sico`。
+- **6 行仅 `guest_error` 文本漂移**（verdict 轴未变）：`modules-report/main.sico`、`script-file-transform.sico`、`script-fs-escape.sico`、`script-http-request.sico`、`script-json-filter.sico`、`script-word-count.sico`。
+
+HEAD 上仍 `guest_error` 的 20 行按错误码分布：`CALL-ARGUMENT` **2**（block-solver、stdlib-batch2）、`CALL-TYPE` 6、`EXPRESSION` 6、`CALL-SHAPE` 2、`GWPACK-OTHER` 1、`CONSTRUCT-VAL` 1。除那 2 行外，剩余 18 行属其它缺口族，与本 STEP 范围无关。
+
+**结论**：冻结 JSON 需要一次独立的"陈旧重测 re-freeze"来跟上更早的 parser 改动，但那是维护任务，不属于本 STEP 的证据范围；且按"每行 moved row 都要有 oracle 输出背书、不按样子相似一起搬"的约束，本片只交付 HEAD/ARMED 测量证据，不写回冻结文件。
+
+## 7. 测试侧改动（任务 6）：pin 翻转为 oracle 比对
+
+`runner/sico-runner/tests/selfhost_parser.rs` 的 `t2_g3_bare_int_literal_call_arguments_match_the_oracle`（第 1287 行）由"钉住错误代码"（断言 guest 必须返回 `ERR:E-SH-IR-CALL-ARGUMENT`）翻转为**与 Rust oracle 逐字节比对**：两个 source 走既有 `assert_ir_matches_rust`（第 84–132 行，会 `verify` + 断言 guest 输出等于 `canonical_json(lower_core(source))`）。原 DELETE-ME 说明已删除，替换为本 STEP 的闭合叙述。
+
+另：临时探针测试 `temp_probe_parity_rows`（5 行 `--emit-ir` 语料）已**删除**，`selfhost_parser.rs` 恢复为 3 个测试。
+
+## 8. 验证清单
+
+**已跑（本机，Windows，工具链 1.100.0-x86_64-pc-windows-gnu）**
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --locked --offline --manifest-path runner/sico-runner/Cargo.toml --test selfhost_parser` | ok. 3 passed; 0 failed |
+| 同上 `t2_g3`（HEAD parser） | FAILED：`got Domain { code: "invalid-input", message: "ERR:E-SH-IR-CALL-ARGUMENT" }`（revert-red） |
+| 同上 `t2_g3`（武装 parser） | ok. 1 passed |
+| `--test selfhost_compiler w3b_semantic_report_keeps_component_validator_drift_and_execution_axes_independent --exact` | ok |
+| `--test selfhost_compiler w3b_measure_accepted_corpus_semantic_parity -- --ignored --exact`（HEAD，全量 42） | ok，report→`/tmp/w3b-full-head.json` |
+| 同上（ARMED，全量 42） | ok，report→`/tmp/w3b-full-armed.json` |
+| `git diff --check` | 干净（exit 0） |
+
+**未跑（本片主动不跑，理由）**
+
+- 根 workspace 全量：`-Scope core`（`cargo fmt --check` / clippy / 全 workspace test / module boundaries）。本片只改 1 个 guest 源 + 1 个测试文件，未触碰任何 Rust crate 或边界；`parser.sico` 是 guest 语法，不参与 Rust fmt/clippy。
+- `-Scope runner` 全量（runner workspace 全部测试）与 `-Scope ui` / `-Scope docs`。
+- M22 7 门出口与 S5 dev 门。
+- 权威 parity harness 的 `S5` 相关测量（本片未改动 S5 夹具或燃料档位）。
+
+## 9. 开放 follow-up（不在本 STEP 内）
+
+1. **`block-solver.sico` 与 `stdlib-batch2.sico` 仍是 `ERR:E-SH-IR-CALL-ARGUMENT`**，且 Arm A/B 都不动它们 → 其拒绝点是另一分支（非裸量数单 token）。需独立 STEP 在权威路径（`compiler.sico`）上重新定位站点，再决定是否扩臂。
+2. **`w3b-semantic-parity-v1.json` 的 12 行陈旧**（§6）需要一次独立的重测 re-freeze；本片只交付证据。
+3. **`parser_driver.sico` 与 `compiler.sico` 对同名语料判定相左**（§5.1）。`parser_driver` 走 `straight_environment_operand_pack` 等直路特化，而 `compiler.sico` 不走 → 两者并非同一管线的两个名字。值得单独归因：究竟是 mode 参数差异还是特化分支差异，以及 `--emit-ir` 探针今后应统一走哪个 driver。
+4. **Arm A（`stc_call_operand_packed`）无专门 oracle 用例**：pinned source 在权威路径走 Arm B。Arm A 由全量套件与 42 行 parity 无回归间接背书，但没有直接回归测试钉住它。
+5. 本 STEP 的 marker 定位基于 `parser_driver` 代理；权威路径（`compiler.sico`）的拒绝站点尚未定位。
