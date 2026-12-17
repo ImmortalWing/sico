@@ -57,10 +57,10 @@ use std::collections::BTreeSet;
 #[cfg(unix)]
 use std::sync::Mutex;
 
-/// The Windows `CREATE_SUSPENDED` flag (WinNT 0x00000004), re-exported so the
+/// The Windows `CREATE_SUSPENDED` flag (`WinNT` 0x00000004), re-exported so the
 /// runner never has to know the raw value.
 pub const CREATE_SUSPENDED: u32 = 0x0000_0004;
-/// The Windows `CREATE_NO_WINDOW` flag (WinNT 0x08000000).
+/// The Windows `CREATE_NO_WINDOW` flag (`WinNT` 0x08000000).
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Everything the runner's typed layer needs to launch one contained child.
@@ -198,10 +198,7 @@ impl RunScope {
         #[cfg(unix)]
         {
             let mut groups = self.child_groups.lock().map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::Other,
-                    "process-group registry is poisoned",
-                )
+                io::Error::new(io::ErrorKind::Other, "process-group registry is poisoned")
             })?;
             let snapshot: Vec<u32> = groups.iter().copied().collect();
             if snapshot.is_empty() {
@@ -378,10 +375,7 @@ fn spawn_windows(options: SpawnOptions, run_scope: &RunScope) -> io::Result<Spaw
         return Err(error);
     }
     resume_primary_thread(&child)?;
-    Ok(Spawned {
-        child,
-        child_job,
-    })
+    Ok(Spawned { child, child_job })
 }
 
 #[cfg(unix)]
@@ -415,26 +409,42 @@ fn spawn_unix(options: SpawnOptions, run_scope: &RunScope) -> io::Result<Spawned
     // (the pre_exec hook ran before exec); register it so the run scope owns
     // the accounting of the subtree it just launched.
     run_scope.register_child_group(child_pgid);
-    Ok(Spawned {
-        child,
-        child_pgid,
-    })
+    Ok(Spawned { child, child_pgid })
 }
 
 #[cfg(windows)]
 mod windows_job {
-    use super::*;
+    // `io` is the only parent item this module uses (every Win32 call returns
+    // `io::Result`); the wildcard import would drag in the whole safe surface.
+    use super::io;
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
-    use windows::core::PCWSTR;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
-        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
-        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
-        JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_BASIC_LIMIT_INFORMATION,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_LIMIT_INFORMATION,
+        JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        SetInformationJobObject, TerminateJobObject,
     };
+    use windows::core::PCWSTR;
+
+    // Win32 `...Length` parameters are `u32`. The ABI structs passed to them
+    // are fixed-size compile-time constants far below `u32::MAX` on every
+    // supported target, so the `as u32` narrowing is lossless. The assert
+    // checks that bound on the `usize` size **before** the narrowing, so it is
+    // a real check rather than a tautology on the already-truncated `u32`: the
+    // compiler rejects this file if a struct ever grew past `u32::MAX` bytes.
+    // That bound is the invariant the scoped allow rests on — `u32::try_from`
+    // is not const-callable here, so this names the invariant instead of
+    // hiding it.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "fixed ABI struct size is a compile-time constant < u32::MAX (asserted below)"
+    )]
+    const JOB_INFO_LEN: u32 = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+    const _: () =
+        assert!(std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() <= u32::MAX as usize);
 
     /// Owned Windows Job Object handle. Dropped = `CloseHandle`, which with
     /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` also terminates the tree.
@@ -453,17 +463,19 @@ mod windows_job {
             let handle = unsafe { CreateJobObjectW(None, PCWSTR::null()) }
                 .map_err(|error| io::Error::other(format!("CreateJobObjectW: {error}")))?;
             if kill_on_close {
-                let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-                info.BasicLimitInformation = JOBOBJECT_BASIC_LIMIT_INFORMATION {
-                    LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                let info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+                    BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+                        LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 };
                 unsafe {
                     SetInformationJobObject(
                         handle,
                         JobObjectExtendedLimitInformation,
-                        &info as *const _ as *const c_void,
-                        std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                        (&raw const info).cast::<c_void>(),
+                        JOB_INFO_LEN,
                     )
                 }
                 .map_err(|error| io::Error::other(format!("SetInformationJobObject: {error}")))?;
@@ -472,10 +484,8 @@ mod windows_job {
         }
 
         pub(super) fn assign_child(&self, child: &std::process::Child) -> io::Result<()> {
-            unsafe {
-                AssignProcessToJobObject(self.handle, HANDLE(child.as_raw_handle() as isize))
-            }
-            .map_err(|error| io::Error::other(format!("AssignProcessToJobObject: {error}")))
+            unsafe { AssignProcessToJobObject(self.handle, HANDLE(child.as_raw_handle() as isize)) }
+                .map_err(|error| io::Error::other(format!("AssignProcessToJobObject: {error}")))
         }
 
         pub(super) fn terminate(&self, exit_code: u32) -> io::Result<()> {
@@ -489,7 +499,7 @@ mod windows_job {
                 IsProcessInJob(
                     HANDLE(child.as_raw_handle() as isize),
                     self.handle,
-                    &mut present,
+                    &raw mut present,
                 )
             }
             .map_err(|error| io::Error::other(format!("IsProcessInJob: {error}")))?;
@@ -504,26 +514,47 @@ mod windows_job {
                 + 63 * std::mem::size_of::<usize>();
             let mut buffer = vec![0_u8; list_len];
             let mut return_len = 0_u32;
+            // The query length parameter is `u32`. The buffer is 512 bytes on
+            // 64-bit targets (8 + 63 * 8), so this conversion is lossless; the
+            // checked conversion surfaces a typed error rather than silently
+            // truncating if the layout ever grew past `u32::MAX` bytes.
+            let buffer_len = u32::try_from(buffer.len())
+                .map_err(|_| io::Error::other("job-process-id query buffer exceeds u32 length"))?;
             let result = unsafe {
                 QueryInformationJobObject(
                     self.handle,
                     JobObjectBasicProcessIdList,
-                    buffer.as_mut_ptr() as *mut c_void,
-                    buffer.len() as u32,
-                    Some(&mut return_len),
+                    buffer.as_mut_ptr().cast::<c_void>(),
+                    buffer_len,
+                    Some(&raw mut return_len),
                 )
             };
             if let Err(error) = result {
                 // ERROR_MORE_DATA (234) means more than the buffer held; the
-                // count field is still valid.
-                let code = error.code().0 as u32 & 0xFFFF;
+                // count field is still valid. `HRESULT` stores the NTSTATUS in
+                // its low 32 bits; the Win32 error code is the low 16 bits, and
+                // `cast_unsigned` reinterprets the sign bit as a bit (the `&`
+                // mask below keeps only those 16 bits, so the value matches the
+                // original `as u32 & 0xFFFF`).
+                let code = error.code().0.cast_unsigned() & 0xFFFF;
                 if code != 234 {
                     return Err(io::Error::other(format!(
                         "QueryInformationJobObject: {error}"
                     )));
                 }
             }
-            let list = unsafe { &*(buffer.as_ptr() as *const JOBOBJECT_BASIC_PROCESS_ID_LIST) };
+            // `QueryInformationJobObject` fills the buffer with the
+            // `JOBOBJECT_BASIC_PROCESS_ID_LIST` layout at offset 0; only the
+            // first field (`NumberOfAssignedProcesses`) is read. Reading it
+            // through the typed pointer needs 8-byte alignment, which the
+            // buffer carries: the global allocator returns max-aligned memory.
+            // A `Vec<u8>` data pointer is not *guaranteed* 8-aligned by the
+            // language, hence the scoped allow naming that allocator fact.
+            #[allow(
+                clippy::cast_ptr_alignment,
+                reason = "the Vec<u8> query buffer is allocator max-aligned and the Win32 layout begins at offset 0"
+            )]
+            let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
             Ok(list.NumberOfAssignedProcesses)
         }
     }
@@ -541,25 +572,38 @@ mod windows_job {
     /// Resumes the suspended primary thread of a freshly spawned child.
     pub(super) fn resume_primary_thread(child: &std::process::Child) -> io::Result<()> {
         use windows::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Thread32First, Thread32Next, THREADENTRY32, TH32CS_SNAPTHREAD,
+            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
         };
         use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+        // `dwSize` is a `u32`; the fixed ABI struct size is a compile-time
+        // constant far below `u32::MAX`. The assert checks the bound on the
+        // `usize` size **before** the narrowing (a real check, not a tautology
+        // on the truncated `u32`), so the compiler rejects this file if the
+        // struct ever grew past `u32::MAX` bytes. `u32::try_from` is not
+        // const-callable here, so the scoped allow names that invariant
+        // instead of hiding it.
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "fixed ABI struct size is a compile-time constant < u32::MAX (asserted below)"
+        )]
+        const THREAD_ENTRY_SIZE: u32 = std::mem::size_of::<THREADENTRY32>() as u32;
+        const _: () = assert!(std::mem::size_of::<THREADENTRY32>() <= u32::MAX as usize);
         let pid = child.id();
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
             .map_err(|error| io::Error::other(format!("CreateToolhelp32Snapshot: {error}")))?;
         let mut entry = THREADENTRY32 {
-            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+            dwSize: THREAD_ENTRY_SIZE,
             ..Default::default()
         };
         let mut thread_id = None;
-        let mut step = unsafe { Thread32First(snapshot, &mut entry) };
+        let mut step = unsafe { Thread32First(snapshot, &raw mut entry) };
         while step.is_ok() {
             if entry.th32OwnerProcessID == pid {
                 thread_id = Some(entry.th32ThreadID);
                 break;
             }
-            entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
-            step = unsafe { Thread32Next(snapshot, &mut entry) };
+            entry.dwSize = THREAD_ENTRY_SIZE;
+            step = unsafe { Thread32Next(snapshot, &raw mut entry) };
         }
         unsafe {
             let _ = CloseHandle(snapshot);
@@ -585,7 +629,7 @@ mod windows_job {
 }
 
 #[cfg(windows)]
-use windows_job::{resume_primary_thread, Job};
+use windows_job::{Job, resume_primary_thread};
 
 #[cfg(unix)]
 mod unix {
@@ -621,20 +665,17 @@ mod unix {
     ///
     /// `Err` when the process table cannot be read at all — the count cannot
     /// be determined, and returning a fabricated zero would hide orphans.
-    pub(super) fn count_live_group_members(
-        pgids: &[u32],
-    ) -> io::Result<(u32, Vec<u32>)> {
+    pub(super) fn count_live_group_members(pgids: &[u32]) -> io::Result<(u32, Vec<u32>)> {
         let mut total: u32 = 0;
         let mut alive: Vec<u32> = Vec::with_capacity(pgids.len());
         for &pgid in pgids {
             let members = count_live_members(pgid)?;
             if members > 0 {
-                let members = u32::try_from(members).map_err(|_| {
-                    io::Error::other("a process group exceeds the u32 count type")
-                })?;
-                total = total.checked_add(members).ok_or_else(|| {
-                    io::Error::other("assigned process count overflows u32")
-                })?;
+                let members = u32::try_from(members)
+                    .map_err(|_| io::Error::other("a process group exceeds the u32 count type"))?;
+                total = total
+                    .checked_add(members)
+                    .ok_or_else(|| io::Error::other("assigned process count overflows u32"))?;
                 alive.push(pgid);
             }
         }
@@ -650,10 +691,7 @@ mod unix {
     /// `readdir` and its `stat` read) is skipped, not an error.
     fn count_live_members(pgid: u32) -> io::Result<usize> {
         let entries = std::fs::read_dir(PROC_TABLE).map_err(|error| {
-            io::Error::new(
-                error.kind(),
-                format!("cannot read {PROC_TABLE}: {error}"),
-            )
+            io::Error::new(error.kind(), format!("cannot read {PROC_TABLE}: {error}"))
         })?;
         let mut count = 0;
         for entry in entries {
