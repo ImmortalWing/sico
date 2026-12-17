@@ -1,4 +1,4 @@
-> [English](LIMITATIONS.en.md) · [中文](LIMITATIONS.md)
+> [English](./LIMITATIONS.en.md) · [中文](./LIMITATIONS.md)
 
 # 限制与平台状态
 
