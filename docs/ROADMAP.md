@@ -1,13 +1,13 @@
 # Sico audited roadmap
 
-> - updated: 2026-12-14 (M28 registered per owner directive: Native UI interaction, motion engine and extended controls — non-spinning event wait, interactive window visibility, toggleable 120ms–180ms presentation-layer motion, hover/pressed/focus/disabled/roles, dropdown popup `select`, and desktop widget primitives; decoupled from M25 v1.0 release gate and strictly independent of `Sico_Prism`; no STEP numbers reserved)
+> - updated: 2026-12-14 (M28 registered per owner directive: Native UI interaction, motion engine and extended controls — non-spinning event wait, interactive window visibility, toggleable 120ms–180ms presentation-layer motion, hover/pressed/focus/disabled/roles, dropdown popup `select`, and desktop widget primitives; decoupled from M25 v1.0 release gate and strictly independent of `Sico Prism`; no STEP numbers reserved)
 > - updated: 2026-12-14 (M27 registered per owner directive: Harness-AI script and orchestration profile — `fs-dir@1` / `process@1` / `env@1` + harness stdlib + `tools/` dogfooding, making Sico the first-choice language for AI-operated harnesses without blocking M25 v1.0 release; no STEP numbers reserved)
 > - updated: 2026-11-28 (STEP-0667：W4 拒绝对账按 owner 裁决收口——parity map 33→46 条（+13 纯插入）清零全部 structural，工具冻结基线 178→193；当前源快照双语料复测 check 162 = 162 exact / 0 structural / 0 zero、build 193 = 162 exact / 31 not-guest-reachable 且 `composition_matches_frozen=True`；收口全来自映射合同，`compiler.sico` SHA 与 STEP-0665 逐位相同。未翻门，M22 still NO-GO。)
 > - updated: 2026-11-28 (STEP-0666：guest 前端顶层单次 `List[I64]`/`List[Text]` for-loop 降低；`w3b_for_` 7/7 回归，两个真实 fixture canonical IR 全等、words Component 全等且 validator 接受；越界形状 typed 拒绝。未翻门，M22 still NO-GO。)
 > - updated: 2026-11-28 (STEP-0665：W3-b 组件面当前源快照复测 42 条 = 17 component-equal-frozen-drift + 25 guest-domain typed 拒（冻结报告 13/29 未改写）；W4 新固定快照 160 exact / 2 structural / 0 zero，0664 剩余 7 条 structural 归因为双侧拒绝对并注册 7 条映射。未翻门，M22 still NO-GO。)
 > - updated: 2026-11-28 (STEP-0664：逐条核验 56 条旧式/syntax-C enum 均为 Rust `LEXICAL` 与 guest `ENUM-END` 双侧拒收，注册粗粒度映射；W4 重分类为 162 条 = 155 exact / 7 structural / 0 zero。未改解析器或支持声称，未翻门，M22 still NO-GO。)
 > - updated: 2026-11-28 (STEP-0663：记录投影 SSA/local 物化与 `if` 窄 infix `==` 差分通过；W3-b guest 16/42 可发射、48/48 已执行语义一致、26 条 guest 不可用；W4 同一固定快照重映射为 162 条 = 99 exact / 63 structural / 0 zero，声音洞清零。严格 v0 仍 0/42，未翻门，M22 still NO-GO。)
-> - updated: 2026-11-28 (路线图结构修订：M22 历史流水账逐字迁入 `docs/ledger/roadmap-m22-log.md`；M22 解耦出 M25 v1.0 发布阻塞链并松绑开发期与 Rust 逐字节一致约束；修正 M24 原生 UI 依赖归属为 M14/M15；将 Core contract optimization 与 language v1 batch 4 纳入主依赖图；清理 M14–M20 过时 `planned` 标签与 M0–M4 旧依赖链。)
+> - updated: 2026-11-28 (路线图结构修订：M22 历史流水账逐字迁入 `docs/ledger/`（完整档案随提交 `518f9bc` 归档于 Git 分支 `archive-v0.0.2-history`；主干延续记录 [`docs/ledger/m22-plan-log.md`](./ledger/m22-plan-log.md)）；M22 解耦出 M25 v1.0 发布阻塞链并松绑开发期与 Rust 逐字节一致约束；修正 M24 原生 UI 依赖归属为 M14/M15；将 Core contract optimization 与 language v1 batch 4 纳入主依赖图；清理 M14–M20 过时 `planned` 标签与 M0–M4 旧依赖链。)
 > - updated: 2026-11-28 (STEP-0662：M22 guest 解析器三处收敛，W3-b 重测为 Rust validator 42/42、guest 15/42 可发射、已执行语义 case 45/45 一致；27 条 guest typed 拒与 42 条 frozen drift 保留。W4 固定快照全量对账 check-refused 162 条 = 95 exact / 63 structural / 4 zero-lowered，独立校验通过。严格 v0 仍 0/42，未翻门，M22 still NO-GO。)
 > - updated: 2026-11-28 (STEP-0661：M22 W3-b 独立组件字节、两侧 validator、v0 frozen drift 与真实 typed outcome 报告落地；Rust validator 42/42，guest 13/42 可发射，已执行语义 case 39/39 一致，29 条 guest typed 拒与 42 条 frozen drift 显式保留。严格 v0 仍 0/42，未翻门，M22 still NO-GO。)
 > - updated: 2026-11-27 (STEP-0660：修复 E2029 对顺序同名 `for` 重绑定的误报，语义 16/16、真实 runner `for-loop-collections` 通过；235 条重放 verdict 235/235、accepted 42/42。新增不覆盖 v0 的 `script-build-corpus-v1.json`：42 个组件双构建一致并全部过 wasmparser 0.253.0；v0→v1 accepted SHA 42/42 不同，严格冻结口径仍 0/42，M22 still NO-GO。)
@@ -19,7 +19,7 @@
 > - previous update: 2026-09-24 (STEP-0263: M26 registered per owner directive — PDF document processing: structural reading, merge, rotate as a versioned package, plus a GUI PDF tool authored over the Sico-language native UI library; no STEP numbers reserved)
 > - previous update: 2026-09-22 (STEP-0258: M24 pilot target re-designated — block-game pilot deleted, GUI format converter (JPEG↔PNG first increment) becomes the M18 portfolio-4 application pilot; M24 plan renamed; STEP-0257 superseded)
 > - source of phase definitions: [`DEVELOPMENT.md`](../DEVELOPMENT.md)
-> - current phase: M14 GO; M15/M16 declared-scope GO; M17 NO-GO; M18 historical GO 4/5 with converter and external pilot open; M19 partial GO; M20 NO-GO; M21 historical GO with quality review open; M22 NO-GO with W1 and 22-C S1/S2 GO on separate isolated CI-tested commits; M23 item 1/2 landed (STEP-0328/0329, owner parallel directive; item 3 deferred-external, item 4 closed) with exit audit issued; M24–M26 planned.
+> - current phase: M14 GO; M15/M16 declared-scope GO; M17 NO-GO; M18 historical GO 4/5 with converter and external pilot open; M19 partial GO; M20 NO-GO; M21 historical GO with quality review open; M22 NO-GO（进行中；永久 stop-loss 已取消 2026-12-15，前沿 STEP-0735）; M23 GO（STEP-0500，2026-10-21）; M24 进行中（门 5 NO-GO）; M25 NO-GO; M26 进行中（Sico Prism，STEP-0718）; M27 进行中（实现已合；env 时钟对 STEP-0741 已从编译源可达，env 时钟端到端 STEP-0742 已落地，env `get`/`list_keys`/`platform` 与 process@1.2.0 / fs-dir@1.2.0 仍不可达）; M28 进行中（STEP-0730/0732/0737/0738/0740/0739 已落地；0739 为 cfg(unix) 编译断裂修复 + Linux 构建门禁）。
 > - governance (owner 2026-11-19): 里程碑只记录语言核心；应用/外部项目（GUI 格式转换器、M26 PDF、Three.js 类似、vision 包）用独立编号 `sico案例程序/<name>/` + `PRJ-xxxx`（仓库外），不占 M/STEP 序列。核心 = M0–M13 语言基础、M14 oracle、M15/M16 宿主机制、M22 自举、M23 语言批、M24 原生 UI 库机制、M25 release；外部 = M17 vision 包、M18 GUI 格式转换器、M26 Sico Prism v1 + PDF、Three.js 类似（2026-12-14 拆分：GUI 项目归 Sico Prism（M26），M24 重定 = sico 侧 UI 基础能力）。取代 DIRECTION.md §2 2026-09-22/24 应用层部分；M25 发布门只依赖语言核心。
 > - phase context: M7 public rollout and M6 mobile remain externally blocked; live-model re-measurement, platform parity runners, public identity and device inputs are owner-gated and never implied by internal GO verdicts
 
@@ -351,7 +351,7 @@ M10–M12 之所以在此时推进内部基建，是因为 production domain/ide
 
 - **已保留的关键成果**：S1/S2 声明子集、W1 独立 CI GO、W3-a 整份 `formatter.sico` 组件逐字节闭环（STEP-0626）、整份 `parser.sico` canonical IR 闭合（10,084,963 B，STEP-0655）、E2029 修复与 `script-build-corpus-v1.json` 42/42 accepted 校验（STEP-0660），以及 W3-b 独立验收轴（STEP-0661）与解析器收敛（STEP-0662/0663：Rust validator 42/42、guest 16/42 可发射、已执行语义 case 48/48 一致；STEP-0664：W4 固定快照 162 条 = 155 exact / 7 structural / 0 zero；STEP-0665：组件面复测 17/42 component-equal + 7 条映射注册；STEP-0666：guest 有界 `List[I64]`/`List[Text]` for-loop；严格 v0 仍 0/42）、**W4 拒绝对账收口（STEP-0667：双语料 structural = 0 / zero = 0、build 基线对齐 193 且 `matches_frozen=True`、parity map 46 条）**和 2026-11-28 底层优化（RFC-0029 4 MiB 可增长内存、`text.concat`/`map.put`/`set.add` 均摊原地追加、`sico-ir::binary` 紧凑二进制 IR v1 底座）。
 - **2026-11-28 路线图修订与路径修剪（owner 批准）**：① M22 不再阻塞 M25 v1.0 发布；② 解绑“guest 发射 Wasm 必须与 Rust oracle 逐字节相同”的跨实现约束，改为以 **语义等价 + `wasmparser` 通过 + 运行输出一致 + 自举自身不动点 `B == C`** 收口（[`ADR-0015`](./adr/ADR-0015-compiler-bootstrap-closure-v0.md) 增补 2026-11-28 修正案，历史原文保留不删）；③ R1 519 站点账本退回纯定位工具、[`RFC-0058`](./rfc/RFC-0058-m22-split-scalar-ir-component-axis-v0.md) 记为 `deferred`；④ W4 以 `zero = 0` + 清零剩余 7 条 `structural` + 基线对齐 193 收口（不追 span 三元组）；⑤ 停止追补外部脚本全集剩余窄路由，主线收缩为 **接入 `sico-ir::binary` 紧凑二进制 IR 传输 → 补齐 `selfhost/` 最小自编译子集（W5）→ 闭合 `B == C` 不动点、`.sapp` 信任链与门 4 预算实测**。
-- **历史执行流水账**：STEP-0246–0660 共 101 条原内联记录已**逐字迁移**至 `docs/ledger/roadmap-m22-log.md`（归档于 Git 分支 `archive-v0.0.2-history`；零信息丢失）；逐步现行台账以 [`docs/STATUS.md`](./STATUS.md) 与 [`M22 计划`](./plans/M22-compiler-self-host.md) 为准。
+- **历史执行流水账**：STEP-0246–0660 共 101 条原内联记录已**逐字迁移**至 `docs/ledger/`（完整档案随提交 `518f9bc` 归档于 Git 分支 `archive-v0.0.2-history`；当前主干延续记录见 [`docs/ledger/m22-plan-log.md`](./ledger/m22-plan-log.md)；零信息丢失）；逐步现行台账以 [`docs/STATUS.md`](./STATUS.md) 与 [`M22 计划`](./plans/M22-compiler-self-host.md) 为准。
 
 ## M23: Language v1 batch 3 — expression ergonomics（implementation complete locally; 2026-09-17 registered, 2026-09-30 landed）
 > - **2026-11-19 更新（language v1 batch 4，STEP-0629..0632；非 M23 项、独立 batch 轨）**：闭合 STEP-0628 登记的 `poll_event` 语言缺口——payload enum match 绑定泛化 + `Option`/`some`/`none` + `ui_event` 宿主面约定（RFC-0056 **accepted**，owner 2026-11-19），`sico.ui.poll_event` 源签名回 `Option[ui_event]` 且 ui.wit/runner 字节不动、guest Text 解码面退役；runner `ui_source` 6/6 绿（handle/index 归因）、探针 13/13、workspace clippy 绿。v0 边界：user enum/Option 不跨函数签名；嵌套绑定模式 v0 拒。实现切片与证据见计划 [`language-v1-batch4`](./plans/language-v1-batch4-option-variant-match.md)；**不改 M23 任何裁决**，自举 re-baseline 影响按 D6 登记为「guest 前端 typed refusal 可接受中间态、零 selfhost 热文件改动」。
@@ -390,7 +390,7 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 ## M24: Vision closure and GUI application pilot（in-progress; core scope = native UI library mechanism）
 
-状态：**executing / §3 audit = NO-GO on this host**（2026-09-30，详见 STEP-0333）。前置合同已由 STEP-0330 owner 复裁决全部接受（[`RFC-0050`](./rfc/RFC-0050-image-codec-jpeg-png-v0.md)+A1、[`RFC-0051`](./rfc/RFC-0051-model-provenance-manifest-v0.md)、[`RFC-0052`](./rfc/RFC-0052-native-ui-source-binding-v0.md)+A1、[`ADR-0018`](./adr/ADR-0018-native-renderer-fluent-subset-v0.md) + 新增 [`ADR-0019`](./adr/ADR-0019-rust-compiled-package-core-production-v0.md)）。逐门裁决：**gate 2 加速器=具名外部门**（无具名硬件，reference-only 不翻）；**#2 PNG codec ✓**（STEP-0331，digest-pinned Rust core，runner 5/5）；**#5 `ui@1` 绑定 + 默认拒绝授权 ✓ 含 end-to-end runtime-verified**（STEP-0332，`tests/ui_authority.rs` 2/2；受权真实渲染帧仍 gated on #4）；**gate 4 model provenance=未达但本机唯一可离线推进项**（fixture model 路线不需硬件/JPEG/Direct2D/record；**STEP-0334 已落 `sico.m17.provenance.v0` 封闭 schema + 载入校验原语（`sico-package::provenance`，10/10 单测），gate 仍未达**——余 budget/cancel 的 runner 接线 + 一份冻结 fixture model 载荷）；**gate 3 roster=#E8017 合同门阻挡**（record 返回类型不在已接受包接口值集，须 owner 裁决 region 编码，见 STEP-0330 §8）；**#3 JPEG / #4 Direct2D=具名外部门**（离线无 JPEG crate / 无 Direct2D 绑定）；**gate 5 GUI 转换器随 #3/#4/roster 延期 NO-GO**。⇒ **M24 本机不翻 full GO**；不替代、不静默改合同。M17 gate 2/4/roster 分别裁决，M17 整体保持 NO-GO。
+状态：**进行中（门 5 NO-GO）**（2026-09-30 的「§3 audit = NO-GO on this host」前提已被下方 2026-10-21/2026-11-29 增补的实测证据推翻——本机可编译链接 Direct2D 并出真实像素、窗口壳 + 事件泵 + runner `ui@1` 接线已落地；§3 门 3/6/7 与门 5 真双击证据仍未闭合，门 5 残余四项已按 2026-12-14 交棒 M28 U1/U2，详见 STEP-0333 及其后续）。前置合同已由 STEP-0330 owner 复裁决全部接受（[`RFC-0050`](./rfc/RFC-0050-image-codec-jpeg-png-v0.md)+A1、[`RFC-0051`](./rfc/RFC-0051-model-provenance-manifest-v0.md)、[`RFC-0052`](./rfc/RFC-0052-native-ui-source-binding-v0.md)+A1、[`ADR-0018`](./adr/ADR-0018-native-renderer-fluent-subset-v0.md) + 新增 [`ADR-0019`](./adr/ADR-0019-rust-compiled-package-core-production-v0.md)）。逐门裁决：**gate 2 加速器=具名外部门**（无具名硬件，reference-only 不翻）；**#2 PNG codec ✓**（STEP-0331，digest-pinned Rust core，runner 5/5）；**#5 `ui@1` 绑定 + 默认拒绝授权 ✓ 含 end-to-end runtime-verified**（STEP-0332，`tests/ui_authority.rs` 2/2；受权真实渲染帧仍 gated on #4）；**gate 4 model provenance=未达但本机唯一可离线推进项**（fixture model 路线不需硬件/JPEG/Direct2D/record；**STEP-0334 已落 `sico.m17.provenance.v0` 封闭 schema + 载入校验原语（`sico-package::provenance`，10/10 单测），gate 仍未达**——余 budget/cancel 的 runner 接线 + 一份冻结 fixture model 载荷）；**gate 3 roster=#E8017 合同门阻挡**（record 返回类型不在已接受包接口值集，须 owner 裁决 region 编码，见 STEP-0330 §8）；**#3 JPEG / #4 Direct2D=具名外部门**（离线无 JPEG crate / 无 Direct2D 绑定）；**gate 5 GUI 转换器随 #3/#4/roster 延期 NO-GO**。⇒ **M24 本机不翻 full GO**；不替代、不静默改合同。M17 gate 2/4/roster 分别裁决，M17 整体保持 NO-GO。
 
 2026-10-21 增补（STEP-0338）：**#4 Direct2D 的「本机不可用」前提已被实测推翻**——`windows-sys` 0.52/0.61 根本不含 Direct2D/DirectWrite（须用完整 `windows` crate），且须钉在 **0.52**（0.62 走 `raw-dylib` → 需 `dlltool` → 本机无 binutils；0.52 走已缓存的预编译合并 import lib `libwindows.0.52.0.a`）⇒ 零新增工具链可编译链接并出真实像素。据此交付 `crates/sico-ui-renderer-d2d`：**冻结 Fluent token 表**（`fluent-subset-v0`）+ 离屏确定性帧语料（4 场景 SHA-256 钉死、跨进程一致、5/5 绿）。证据级别 = **internal-fixture / runtime-verified renderer-frame**；**不翻任何 §3 gate**：本片只是渲染器核心，**OS 窗口壳 + 事件泵 + runner 侧 `ui@1` 接线未做** ⇒ 此刻**无 guest 可见 UI 能力**；帧哈希为**证据主机局部**；**M24 overall 本机仍 NO-GO**（#3 JPEG 仍具名外部门、gate 1 加速器仍需具名硬件、gate 4 余「预算运行期强制+取消」、gate 5 转换器待收口）。
 
@@ -408,9 +408,9 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 > 治理重分类（owner 2026-11-19）：本里程碑的 **GUI 格式转换器试点** 与 **M17 视觉收口** 属**外部项目**（`sico案例程序/` + `PRJ-xxxx`，仓库外），不进里程碑门；里程碑核心部分 = 原生 UI 库机制（ADR-0018/RFC-0052）与验证。M17 vision 包同归外部。
 
-## M25: Release v1.0 — platform breadth, completion audit and product exit（planned; 2026-09-17）
+## M25: Release v1.0 — platform breadth, completion audit and product exit（NO-GO; 2026-09-17）
 
-状态：`planned / owner session directive（2026-09-17）；no step numbers reserved yet`
+状态：`NO-GO / owner session directive（2026-09-17）；STEP-0707 可复现双次 clean 构建绿、STEP-0683 版本单一真源守卫已落地；残余（M24 机制面 G1–G6 证据、干净主机沙箱验证、Authenticode 签名显式延期）见 [`STATUS.md`](./STATUS.md) M25 行`
 
 以 AGENT_GOAL §13 为准发布版本化 v1.0 产品结论：语言 v1 freeze（batch 1–3 纳入版本化发布：规范/语料/诊断/格式化互洽 + 迁移说明）；§13 逐项审计以 M21–M24 全证据链重发（每项 GO 或显式 deferred + 外部门名称）；M19 残余 gate 在输入允许处收口（全范围签名安装演练、registry 对 v1.0 bundle 的发布演练——公网 rollout 仍 owner 门控，不作声明）；平台广度按 owner 实际提供的 runner 声明（无 runner 处 contract-verified；Android 按 M20 两路出口记录）；v1.0 release bundle 经 M19 管线可复现（两次独立构建字节相同）。
 
@@ -422,9 +422,9 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 ## M26: PDF document processing（external project / PRJ-xxxx）
 
-状态：`planned / owner directive（2026-09-24「确认，要使用sico原生UI库」+「如果原生UI库不完善那就完善M24」，STEP-0263 登记）；no step numbers reserved yet`
+状态：`进行中 / 外部项目（PRJ-xxxx）——owner 2026-09-24 指令（STEP-0263 登记）；2026-12-14 重定为 Sico Prism v1 + PDF（STEP-0718 已落地，转换器参考应用迁至 Prism）`
 
-2026-12-14 里程碑拆分（STEP-0718）：**M26 重定 = Sico Prism v1（设计系统、参考应用、galaxy 演示、参考帧）+ PDF 文档处理**。Sico Prism 为本仓库 GUI 项目，转换器参考应用已由 STEP-0718 逐字节迁至 `Sico Prism/apps/converter/`（`SICO_PRISM_APP_DIR` 跨仓库耦合显式且大声失败），M24 GUI-pilot 退出证据改由 Prism 持有；STEP-0716（渲染器令牌集 `prism-v1` 重冻）与 STEP-0717（M6 图像引擎 image-preview 等比缩放 + 圆角裁剪 + 空状态）为 Prism v1 相邻能力片，**均不构成 Prism v1 GO**（证据主机 CI → 本机待 owner 追认）。PDF 仍为既有外部项（[`RFC-0053`](./rfc/RFC-0053-pdf-structural-reading-v0.md)/[`RFC-0054`](./rfc/RFC-0054-pdf-limits-refusals-writer-v0.md) draft），进入仍以 M25 v1.0 release GO 为前提；本里程碑当前无实现 STEP。
+2026-12-14 里程碑拆分（STEP-0718）：**M26 重定 = Sico Prism v1（设计系统、参考应用、galaxy 演示、参考帧）+ PDF 文档处理**。Sico Prism 为本仓库 GUI 项目，转换器参考应用已由 STEP-0718 逐字节迁至 `Sico Prism/apps/converter/`（`SICO_PRISM_APP_DIR` 跨仓库耦合显式且大声失败），M24 GUI-pilot 退出证据改由 Prism 持有；STEP-0716（渲染器令牌集 `prism-v1` 重冻）与 STEP-0717（M6 图像引擎 image-preview 等比缩放 + 圆角裁剪 + 空状态）为 Prism v1 相邻能力片，**均不构成 Prism v1 GO**（证据主机 CI → 本机待 owner 追认）。PDF 仍为既有外部项（[`RFC-0053`](./rfc/RFC-0053-pdf-structural-reading-v0.md)/[`RFC-0054`](./rfc/RFC-0054-pdf-limits-refusals-writer-v0.md) draft），进入仍以 M25 v1.0 release GO 为前提；本里程碑已落地实现 STEP：STEP-0718（转换器参考应用迁至 `Sico Prism/apps/converter/`，2026-12-14）；PDF 阅读/合并/旋转本身尚无实现 STEP。
 
 以 versioned package（RFC-0043 roster 模式）提供 PDF 结构化阅读（对象模型、xref table/stream、对象流、页树、元数据、页面几何、内容流原始访问）、合并（页树嫁接、对象重编号、xref 重建、字节稳定输出）与旋转（`/Rotate` 90° 步进读写、继承解析）。GUI 试点为以 Sico 语言原生界面库（M24 计划 §8.6.1，WinUI 3-like Fluent）编写的 PDF 工具应用：文件打开/保存对话框、页列表/元数据视图、旋转与合并操作，authority 沿用 M24 格式转换器先例（本地应用 + 用户选定路径 + 既有文件能力）。纯能力里程碑：不进核心语言语义，不新增宿主 authority，标准库/包助手只收窄不扩权。
 
@@ -438,7 +438,7 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 ## M27: Harness-AI script and orchestration profile（planned; 2026-12-14）
 
-状态：`planned / owner directive（2026-12-14「做计划写入里程碑，让它成为harness-ai第一语言选择」）；no step numbers reserved yet`
+状态：`进行中 / owner directive（2026-12-14「做计划写入里程碑，让它成为harness-ai第一语言选择」）；实现已合，env 时钟对（`now_monotonic_ms`/`elapsed_ms`，STEP-0741）已从编译源可达，env `get`/`list_keys`/`platform` 与 process@1.2.0 / fs-dir@1.2.0 仍不可从编译源触达——`env@1` STEP-0729 / `process@1` STEP-0730 / `fs-dir@1` STEP-0727 / 能力臂 STEP-0731 / build 清单校验 STEP-0733 / env 源绑定裁定 STEP-0739 / env 时钟片 STEP-0741 / env 时钟端到端（S6，时钟对 swap 守卫）STEP-0742 已落地`
 
 核心语言/Runtime/Host 能力轨（不阻塞 M25 v1.0 发布门），目标是让 Sico 成为 **AI 编写与运行的 Harness（构建/验证编排、仓库静态审计、日志与数据管道、受控工具插件）第一语言选择**，在不破坏默认拒绝与确定性红线的前提下，替代日常 `.ps1` / `.py` / `.mjs` 胶水脚本。主要交付：
 
@@ -457,9 +457,9 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 ## M28: Native UI interaction, motion engine and extended controls（planned; 2026-12-14）
 
-状态：`planned / owner directive（2026-12-14「补充里程碑文档」）；no step numbers reserved yet`
+状态：`进行中 / owner directive（2026-12-14「补充里程碑文档」）；STEP-0730 U1a 非忙等交互事件循环、STEP-0732 U1b console-control 夹具、STEP-0737 process ABI Lift/Lower 证明、STEP-0738 门 3 Unix 隔离残余复证、STEP-0740 门 3 Linux 零孤儿断言非常量化、STEP-0739（cfg(unix) 编译断裂修复 + Linux 构建门禁）已落地`
 
-核心原生 UI 机制演进轨（不阻塞 M25 v1.0 发布门；`sico` 基座保持独立，不反向依赖 `Sico_Prism`）。定位：把 M24 的最小确定性原生 UI 底座升级为具备真实桌面交互手感、可开关呈现层动效与完备基础控件的原生 UI 引擎，`Sico_Prism` 仅消费其能力并定义设计规范参数与上层应用。主要交付：
+核心原生 UI 机制演进轨（不阻塞 M25 v1.0 发布门；`sico` 基座保持独立，不反向依赖 `Sico Prism`）。定位：把 M24 的最小确定性原生 UI 底座升级为具备真实桌面交互手感、可开关呈现层动效与完备基础控件的原生 UI 引擎，`Sico Prism` 仅消费其能力并定义设计规范参数与上层应用。主要交付：
 
 - **U0 合同与架构冻结**：呈现层可开关动效与交互窗口模式 ADR，非忙等事件等待与下拉框弹出 RFC，组件显式角色/焦点/禁用态与扩展控件原语（`ui@1.1` / `ui@2`）RFC；
 - **U1 交互手感与动效 v0**：非忙等事件等待（消除空转烧 fuel/CPU）、交互窗口可见性（含 `.sapp` 双击弹出）、按钮/下拉框 hover/pressed 状态与 120ms 缓出过渡、下拉框弹出浮层与 `ui_event.select` 派发；
@@ -467,7 +467,7 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 - **U3 高频基础控件原语**：`text_input`、`checkbox`/`toggle`、`slider`、`card`/`divider`、`scroll`、`tabs`，全部附确定性布局/命中/帧语料与 `limit+1` 负向测试；
 - **U4 预算实测与出口审计**：空等 CPU < 1%、无句柄/内存泄漏、离线确定性帧零时钟依赖、全量回归与出口审计。
 
-进入条件：M24 基座渲染器与 `verify.ps1 -Scope ui` 绿 ✓；`sico` 与 `Sico_Prism` 单向基座解耦完成 ✓；实现前须先接受 U0 ADR/RFC；不得影响或推迟 M25 v1.0 发布门。
+进入条件：M24 基座渲染器与 `verify.ps1 -Scope ui` 绿 ✓；`sico` 与 `Sico Prism` 单向基座解耦完成 ✓；实现前须先接受 U0 ADR/RFC；不得影响或推迟 M25 v1.0 发布门。
 
 退出条件：交互/动效/无障碍/扩展控件全部通过真实 Windows x64 窗口与离线确定性语料测试，零未处理 Win32 错误与资源泄漏，模块边界与 `ui`/`runner`/`core`/`docs` 全量绿，并发布 M28 出口审计。
 
