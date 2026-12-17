@@ -1134,6 +1134,13 @@ fn windowed_backend_refuses_typed_off_windows() {
     // The Direct2D/win32 backend is a Windows implementation; on any other host
     // it must refuse with the typed `no-window` (folded from UnsupportedPlatform),
     // never panic and never pretend to own a window.
-    let error = WindowedUiBackend::new().expect_err("the backend must refuse off Windows");
+    // `expect_err`/`unwrap_err` would require `WindowedUiBackend: Debug`, which
+    // the production backend deliberately does not implement; the match keeps
+    // this `cfg(not(windows))` arm compilable under `cargo check --all-targets`
+    // (the Linux build gate) without adding a `Debug` impl to the backend.
+    let error = match WindowedUiBackend::new() {
+        Ok(_) => panic!("the backend must refuse off Windows"),
+        Err(error) => error,
+    };
     assert_eq!(error, UiBackendError::UnsupportedPlatform);
 }
