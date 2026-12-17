@@ -21,7 +21,7 @@ Sico match 的 case 名只有 `else`/`ok`/`error`/`Enum.variant`/`true`/`false`
 （STEP-0494 fact-fix：`some(...)` 报 `E2031`）。STEP-0628 以 codegen 侧 Text 解码
 （`UI_EVENT_TEXTS`，`crates/sico-codegen-wasm/src/canonical.rs:140`）绕过，
 代价是 guest 失去静态类型且当前实现丢失事件 payload（handle/index 未读，
-`crates/sico-codegen-wasm/src/script_emit.rs:3499-3632`）。本批闭合该语言缺口。
+`crates/sico-codegen-wasm/src/script_emit.rs:3573-3706`）。本批闭合该语言缺口。
 
 ## 2. 现状实测基线（STEP-0629 实测钉死，2026-11-19；`docs/steps/STEP-0629-language-v1-batch4-frontier-probe.md`）
 
@@ -74,7 +74,7 @@ Sico match 的 case 名只有 `else`/`ok`/`error`/`Enum.variant`/`true`/`false`
   `selfhost/parser.sico` 与 `selfhost/codegen.sico`** ⇒ 零热文件改动、
   不触发 ledger/vocabulary 重冻结。
 - **D7 STEP-0628 Text 面回收**：`emit_ui_poll_event`
-  （`crates/sico-codegen-wasm/src/script_emit.rs:3499-3632`）改 typed 发射——
+  （`crates/sico-codegen-wasm/src/script_emit.rs:3573-3706`）改 typed 发射——
   复用 `UI_EVENT_RESULT_SIZE`（`canonical.rs:118-123`）的 canonical ABI 读取，
   把 `some/none` 判别与 payload 绑进 guest 局部；`UI_EVENT_TEXTS` 表退役；
   `runner/sico-runner/tests/ui_source.rs` transcript 改带 handle/index 的
@@ -111,7 +111,7 @@ semantic-cases 增补、新 typed refusal 身份登记。
    （两 profile 同形），但**瞬态 enum 值完整走通**（p7 构建成功）⇒ G1/G3 的
    发射器工作收窄为「match 判别 + payload 投影局部布局」；残余未证实点 =
    **运行期判别字取值的正确性**（`emit_match_condition`，
-   `crates/sico-codegen-wasm/src/script_emit.rs:1727` 附近）——G1 实现片的第一道测试任务。
+   `crates/sico-codegen-wasm/src/script_emit.rs:1801` 附近）——G1 实现片的第一道测试任务。
 2. 构造侧语义对 payload 元数/类型的校验存在性（只追到 lowering）。
 3. ~~RFC-0052 在 dev 仍为 draft~~（**2026-11-19 更新：RFC-0056 已获 owner 接受**，
    D5 宿主面 enum 约定随接受冻结为合同；RFC-0052 本身的 A3 裁决仍开放，若 owner

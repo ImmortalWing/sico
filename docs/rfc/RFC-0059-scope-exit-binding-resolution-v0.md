@@ -71,7 +71,7 @@ Note: even after (1)+(2) are fixed, an out-of-scope identifier currently
 resolves to `Type::Unknown` at `crates/sico-semantics/src/checker.rs:2469`
 (`locals.get(…).unwrap_or(Type::Unknown)`) with no diagnostic. `Type::Unknown`
 is a deliberate tolerant-inference device (used for `ok`/`error` payload
-arguments at `checker.rs:3566-3567` and elsewhere) and must **not** be globally
+arguments at `checker.rs:3574-3575` and elsewhere) and must **not** be globally
 rejected. A targeted scope-exit diagnostic is therefore required (§4).
 
 ## 4. Decisions (proposed)
