@@ -18,7 +18,7 @@
 
 STEP-0635 实测确认的代表性场景与当前缺口：
 
-- `sico.bytes.at(bytes: Bytes, index: U64, fallback: I64) -> I64`（semantics `lib.rs:4159-4162`）**只回 `I64`**，guest 无法直接从字节缓冲得到 `U64`。
+- `sico.bytes.at(bytes: Bytes, index: U64, fallback: I64) -> I64`（semantics `crates/sico-semantics/src/checker.rs:3349-3352`）**只回 `I64`**，guest 无法直接从字节缓冲得到 `U64`。
 - 探针实测：`U64.shl(U64.literal(1), <I64>)` → **E2001 expected U64, found I64**；`U64.literal(<I64 var>)` → **E2001 expected Int, found I64** + 范围校验拒。即 v0 **无 `I64`→`U64` 的任何转换路径**（显式或隐式）。
 - `image-codec@1` 的 `decode_png` 返回 16 字节 LE u64 头（宽度 w、高度 h 各 8 字节），而 `encode_png(pixels, width: U64, height: U64)` 的宽高是 `U64`。
 - 包接口戳记门 **E8016** 禁止把接口参数声明为 `I64`（与冻结戳 `u64` 冲突 → 拒绝），故**不能**靠把接口改成 `I64` 绕过。
@@ -160,5 +160,5 @@ encode_png(pixels, w, h)?                       # 可表达
 
 - 实测来源：STEP-0635 §3.1（v0 语言缺口实测）。
 - 受益项目：[`案例项目/gui-converter/converter.sico`](../../案例项目/gui-converter/converter.sico)（PRJ-0001；原 `pilots/g6-converter/`，依 owner 2026-11-19 治理政策迁为外部应用项目）。
-- 相关：M24 计划 §8.5（转换器 fail-closed corpora）；`image-codec@1` 包契约（`guests/image-codec/`）；语义 `sico.bytes.at`（`crates/sico-runtime/src/.../lib.rs:4159`）。
+- 相关：M24 计划 §8.5（转换器 fail-closed corpora）；`image-codec@1` 包契约（`guests/image-codec/`）；语义 `sico.bytes.at`（`crates/sico-semantics/src/checker.rs:3349-3352`）。
 - 纪律：AGENTS §5（前端支持面/typed refusal）、§10.2（合同先 RFC 冻结）。
