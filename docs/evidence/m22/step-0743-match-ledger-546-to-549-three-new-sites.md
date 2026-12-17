@@ -1,6 +1,6 @@
-# STEP-0743 — M22 match 账本 546→549：定位 STEP-0740 三个新增站点并进入 pending（含 354 站闭包摘要陈旧的重测阻塞）
+# STEP-0743 — M22 match 账本 546→549：定位 STEP-0740 三个新增站点并进入 pending（含 354 站陈旧的重测阻塞与固件测试前置）
 
-日期：2026-12-17。任务：M72（分支 `feat/match-ledger-freshness-locate-the-three`，worktree `wt-72`，dev base `27e123a`，账本冻结点 `d65e828`）。承接 owner 路线 `docs/plans/strategy-review-replan-v1.md` §10 WP0-A 第一项：「查明 match 账本从 546 到 549 的三个新增站点，按既有 census 流程恢复新鲜度；不得只改期望数字掩盖差异。新站点先进入 `pending`，只有真实固件测量后才能取得 verdict。」本记录是**证据/账本恢复步**，不是门翻转：账本已恢复到 549 站（3 站 pending、其余保持原测量），但 **`-Scope match` 仍红**——STEP-0740 对 `parser.sico` 的改动使 **354 站 / 54 组的闭包摘要陈旧**，需按 STEP-0729 §5.1.1 的受影响集口径以真实固件重测，本步未运行固件测试（见 §6/§7）。
+日期：2026-12-17。任务：M72（分支 `feat/match-ledger-freshness-locate-the-three`，worktree `wt-72`，dev base `27e123a`，账本冻结点 `d65e828`）。承接 owner 路线 `docs/plans/strategy-review-replan-v1.md` §10 WP0-A 第一项：「查明 match 账本从 546 到 549 的三个新增站点，按既有 census 流程恢复新鲜度；不得只改期望数字掩盖差异。新站点先进入 `pending`，只有真实固件测量后才能取得 verdict。」本记录是**证据/账本恢复步**，不是门翻转：账本已恢复到 549 站（3 站 pending、其余保持原测量），但 **`-Scope match` 仍红**——STEP-0740 对 `parser.sico` 的改动使 **354 站 / 54 组陈旧**（329 站 / 53 组闭包摘要 + 25 站 / 1 组 `bound-reason`，见 §0/§6），需按 STEP-0729 §5.1.1 的受影响集口径以真实固件重测，本步未运行固件测试（见 §6/§7）。
 
 ## 0. 结论摘要
 
@@ -8,7 +8,7 @@
 - **三个站点已按 census 流程进入 `pending`**（`LEDGER_WRITTEN sites=549 pending=3`），**无任何伪造测量**：`source_sha256` / `ir_sha256` / `component_sha256` / `measurement_epoch` 全空。
 - **发现并修复 census 脚本一个真实的身份错配缺陷**（§4）：同函数内序号（ordinal）前移时，旧逻辑把 `previous.get(key)` 的测量**盲目继承给不同站点**——新站点会错误继承相邻旧站点的 verdict（= 伪造测量），而真正前移的已测站点反被置为 pending（= 丢失证据）。这是「只改期望数字掩盖差异」的隐蔽形态。已改为**按 head 配平**（key 仅在同 head 时认领；否则按 head 重新归巢）。
 - **`--check` 新增 pending 通道**（§5）：`verdict == "pending"` 且无任何 digest/epoch 的记录被接受；若 pending 记录被塞入测量（= 伪造），`--check` 以 `pending-carries-measurement` 点名拒绝（§5.2 revert-red 证明）。
-- **遗留阻塞（本步不修，报明）**：`--check` 仍 `LEDGER_STALE sites=549 reasons=354`，全部为 `closure-digest`（54 组 / 354 站，全部在 `parser.sico`）。STEP-0740 改动 `parser.sico` 使这些组的闭包摘要不再匹配当前 S；按 STEP-0729 §5.1.1 的教训（受影响集不能只凭 digest 界定，须以真实固件全量实测为准），恢复绿需要固件测试 `sico_compiler_reproduces_the_frozen_match_site_ledger` 对受影响集重测 + `census --update`。**本步未运行固件测试**（AGENTS.md / 任务红线：不为新站点跑自举编译器取 verdict）。
+- **遗留阻塞（本步不修，报明）**：`--check` 仍 `LEDGER_STALE sites=549 reasons=354`。**构成 = 329 条 `closure-digest`（53 组，全部在 `parser.sico`）+ 25 条 `bound-reason closure-too-large:191fn/1071038B`（1 组，`parser.sico:scalar_ir`）**。前者是这些组的闭包摘要不再匹配当前 S；后者是 `scalar_ir` 的 25 个 `closure-too-large` 记录的 verdict 内嵌**旧**闭包尺寸界 `191fn/1066590B`，而 STEP-0740 使该闭包长到 `191fn/1071038B`，`--check` 的 bound-reason 比较因此触发——这 25 站的 `source_sha256` 按设计为空（`closure-too-large` 记录无对比 digest），故「354 站的 `source_sha256` 不再匹配」只对 329 站为真，对 25 站为「bound-reason 前移」。按 STEP-0729 §5.1.1 的教训（受影响集不能只凭 digest 界定，须以真实固件全量实测为准），恢复绿需要固件测试 `sico_compiler_reproduces_the_frozen_match_site_ledger` 对受影响集重测 + `census --update`。**本步未运行固件测试**（AGENTS.md / 任务红线：不为新站点跑自举编译器取 verdict）。
 - **`docs/STATUS.md` 已对账**：546 站 / 136 组 → **549 站 / 136 组**（`epoch=sico-m22-match-harness-v1`），并如实注明 3 站 pending + 354 站 / 54 组闭包摘要陈旧、其余 82 组保持新鲜。
 
 ## 1. 复现（原失败）
@@ -59,25 +59,55 @@ census 规则（`tools/census-m22-match-sites.py`）：`selfhost/*.sico` 中每�
 
 `verdict == "pending"` 表示「站点存在但从未测量」。诚实状态必须**不带任何测量**：`source_sha256` / `ir_sha256` / `component_sha256` / `measurement_epoch` 全空、`note` 空。`--check` 对 pending 记录只验证「确无测量」，不要求 digest/epoch 匹配当前 S（未测即无证据可比）；若 pending 记录被塞入任一测量字段，报 `pending-carries-measurement`。
 
-同时，重写路径对 `pending` 强制清零四个测量字段与 note，使账本再生成幂等——即使旧记录被损坏成「pending + 假测量」，再生成也不继承损坏，`--check` 点名损坏而非固化它。
+同时，重写路径对 `pending` 强制清零四个测量字段与 note，使账本再生成幂等——即使旧记录被损坏成「pending + 假测量」，再生成也不继承损坏。**但重写先闭降级洞（§5.3）**：一个此前**已测量**的站点绝不允许被重置回 `pending`，否则会静默丢弃真实证据而离线 gate 照绿。重写对两类降级以 `CENSUS_DOWNGRADE` 类型化拒绝（点名站点与旧态），`--check` 的 pending 接受保持原样（它负责点名 `pending-carries-measurement`，见 §5.2）。
 
-### 5.2 revert-red 证明（gate 真实）
+### 5.2 revert-red 证明（gate 真实，提交后脚本上重放）
+
+下表在**提交后的脚本**（非中间草稿态）上重放，与本步账本 / 冻结源 / harness 相同。`MS-244 = parser.sico:stc_call_operand_packed:3`（pending，新站）：
 
 | 状态 | 操作 | `--check` 结果 |
 |---|---|---|
-| 诚实基线 | 账本 549 站 / 3 pending | `LEDGER_STALE sites=549 reasons=354`（全部 `closure-digest`，STEP-0740 源移动，见 §6） |
-| **红** | 将 MS-244（`stc_call_operand_packed:3`，pending）改为 `verdict=ir-equal+component-equal` + 填满四 digest + epoch（= 伪造测量） | `LEDGER_STALE sites=549 reasons=359`（多出 5 条：`:verdict` `:source_sha256` `:ir_sha256` `:component_sha256` `:measurement_epoch` 字段失配 + `pending-carries-measurement`） |
-| **红** | 将 MS-244 保持 `verdict=pending` 但填入 `source_sha256`+`measurement_epoch`（= pending 携带测量） | `LEDGER_STALE sites=549 reasons=355`，点名 `parser.sico:stc_call_operand_packed:3:pending-carries-measurement` |
-| **恢复** | `cp` 回诚实基线 | `LEDGER_STALE sites=549 reasons=354`（与基线逐条一致） |
+| 诚实基线 | 账本 549 站 / 3 pending | `LEDGER_STALE sites=549 reasons=354`，exit 1（329 `closure-digest` + 25 `bound-reason`，见 §6） |
+| **红** | MS-244 → `verdict=ir-equal+component-equal` + 三 digest + `measurement_epoch`（= 伪造测量） | `LEDGER_STALE sites=549 reasons=355`，恰 1 条 `parser.sico:stc_call_operand_packed:3:closure-digest 6e7e7475cb05` |
+| **红** | MS-244 → `verdict=pending` + 三 digest + `measurement_epoch`（= pending 携带测量） | `LEDGER_STALE sites=549 reasons=359`，5 条：`:source_sha256` `:ir_sha256` `:component_sha256` `:measurement_epoch` 字段失配 + `:pending-carries-measurement` |
+| **红** | MS-244 → `verdict=pending` + `source_sha256` + `measurement_epoch` | `LEDGER_STALE sites=549 reasons=357`，3 条：`:source_sha256` `:measurement_epoch` + `:pending-carries-measurement` |
+| **恢复** | `cp` 回诚实基线 | `LEDGER_STALE sites=549 reasons=354`，sha256 `9bfb57c599ba5043b49850d31d8e5295e87d537c940194bd1e1ddb33730c4e36`，与基线逐字节一致 |
 
-即：**gate 能识别「改期望数字掩盖差异」的两种形态（伪造 verdict / pending 携带测量），恢复后回到确定性基线**。本步未能在「伪造后恢复显示绿」上闭环——基线本身因 §6 的 354 条闭包摘要陈旧而红，非本步引入。
+机制：第一行（伪造 verdict）**无字段失配**——重写对「head 匹配且 verdict 非 pending」的记录**逐字保留**，故 `--check` 只能以该伪造 `source_sha256` ≠ 当前闭包 digest 点名（`closure-digest`），且 `pending-carries-measurement` 因 verdict 非 pending 不触发；后两行（pending + 测量）由重写的 pending 清零产生字段失配，`pending-carries-measurement` 触发。
+
+> r1 证据的 §5.2 误记 359 / 355，源于**旧脚本草稿态**（pending 清零落地前），在提交后脚本上不成立；本表为提交后脚本上的真值（`355 / 359 / 357 / 恢复 354`），与本步重放一致。r2 审查者（review-m72-r1）独立复现同值。
+
+即：**gate 能识别「改期望数字掩盖差异」的两种形态（伪造 verdict / pending 携带测量），恢复后回到确定性基线**。本步未能在「伪造后恢复显示绿」上闭环——基线本身因 §6 的 354 条陈旧而红，非本步引入。
+
+### 5.3 降级洞闭合（重写拒绝，`--check` 原样）
+
+**洞**：r1 的重写 pending 通道接受任何 `verdict == "pending"` 且测量字段全空的记录——一个**已测量**的站点被手改成 `pending` + 空字段后，重写把它当新站再生成，测量被静默抹除，而 `--check` 仍绿（demo：`codegen.sico:cg_next:0` / MS-001 改为 `pending` + 空四字段 → `--check` 仍 `reasons=354`，0 条点名 MS-001）。这正是 owner 明令禁止的「只改期望数字掩盖差异」，且由本步自己引入。
+
+**修复**：重写路径在 pending 清零前先判**降级**——若站点此前携带测量，则拒绝。两类判定：
+1. **盘上记录仍带证据**（verdict 非空非 pending，或任一 digest/epoch 非空）→ 拒绝；
+2. **盘上记录已被清零但提交基线（`git show HEAD:…`）显示其已测量** → 拒绝（纯再生成无法区分「全清零降级」与「真新站」，故以提交基线为参照；git 不可用时降级为仅判 1，固件测试为最终兜底）。
+
+拒绝报 `CENSUS_DOWNGRADE <path>:<function> was <旧态>, refusing pending reset`，exit 1，**账本不写**。`--check` 的 pending 接受保持原样，故 `--check` 仍以 `pending-carries-measurement` 点名「pending 携带测量」（§5.2 后两行），对「全清零降级」它无法察觉（信息已毁，见下）。
+
+**各层捕获矩阵**：重写拒绝「盘上残留证据的降级」与「提交基线已测的全清零降级」；固件测试的 `unmeasured` / `unnamed` 断言后置捕获全部降级（`source_sha256` 空 / verdict 空或 `pending`）；**离线 gate（`--check`）单独无法捕获「全清零」降级**——测量字段已被抹除，无从判别，这是离线检查的信息论边界，非本步缺陷。
+
+**revert-red（重写拒绝）**：
+
+| 状态 | 操作 | 重写（非 `--check`）结果 |
+|---|---|---|
+| **红** | MS-001（已测 `ir-equal+component-equal`）→ `pending` + 清空四字段 | `CENSUS_DOWNGRADE codegen.sico:cg_next was ir-equal+component-equal, refusing pending reset`，exit 1，账本未写 |
+| **红** | MS-244（pending）→ `pending` + 三 digest + epoch | `CENSUS_DOWNGRADE parser.sico:stc_call_operand_packed was pending carrying source_sha256, ir_sha256, component_sha256, measurement_epoch, refusing pending reset`，exit 1 |
+| **恢复** | `cp` 回诚实基线 | `LEDGER_WRITTEN sites=549 pending=3`，`--check` → `reasons=354`，sha256 `9bfb57c…` 逐字节一致 |
 
 ## 6. 第二重陈旧（计数检查遮蔽的）
 
-`--check` 的计数守卫（`len(sites) != EXPECTED_SITES`）在 digest 循环**之前**短路，故原失败只报 `CENSUS_MISMATCH`，**遮蔽了更深的陈旧**。恢复计数后暴露：
+`--check` 的计数守卫（`len(sites) != EXPECTED_SITES`）在 digest 循环**之前**短路，故原失败只报 `CENSUS_MISMATCH`，**遮蔽了更深的陈旧**。恢复计数后暴露 **354 条陈旧理由 = 329 `closure-digest`（53 组）+ 25 `bound-reason`（1 组，`parser.sico:scalar_ir`）**：
 
-- **354 站 / 54 组**的 `source_sha256` 不再匹配当前 S（全部 `parser.sico`），`--check` 报 `closure-digest`（每站一条）。原因：`3cee1b8`（STEP-0740）改动 `parser.sico`，使这些组的**闭包文本**改变 → 闭包 digest 改变；而账本记录的 digest 是冻结点 `d65e828` 的。54 组中 2 组（`stc_call_operand_packed`、`straight_environment_operand_pack`）含 3 个新 pending 站。
+- **329 站 / 53 组**的 `source_sha256` 不再匹配当前 S（全部 `parser.sico`），`--check` 报 `closure-digest <digest[:12]>`（每站一条）。原因：`3cee1b8`（STEP-0740）改动 `parser.sico`，使这些组的**闭包文本**改变 → 闭包 digest 改变；而账本记录的 digest 是冻结点 `d65e828` 的。54 组中 2 组（`stc_call_operand_packed`、`straight_environment_operand_pack`）含 3 个新 pending 站。
+- **25 站 / 1 组（`parser.sico:scalar_ir`）报 `bound-reason closure-too-large:191fn/1071038B`**。这 25 站的记录 verdict 是 `closure-too-large:191fn/1066590B`，其 `source_sha256` **按设计为空**（`closure-too-large` 记录无对比 digest，IR 由整文件 pin 见证）。STEP-0740 使该闭包长到 `191fn/1071038B`，故 `--check` 的 bound-reason 比较（记录的 verdict 须以当前 bound reason 起头）触发。注意：**「354 站的 `source_sha256` 不再匹配」只对 329 站为真**；这 25 站是 bound-reason 前移，非 digest 失配。
 - 其余 **82 组 / 192 站** digest 逐字节未动、非 pending，**保持新鲜**（`--check` 未报）。
+
+**复现构成**（导入脚本模块重放 `--check` 的理由判定，账本 / 冻结源 / harness 不变）：`TOTAL_REASONS=354`，`closure-digest: 329`、`bound-reason: 25`（其 25 站全部 `verdict=closure-too-large:191fn/1066590B`、`source_sha256=""`），`pending-carries-measurement: 0`。
 
 **为何不可只重算 digest**：闭包 digest 是「该 verdict 是在哪个源上测得的」的凭据。源改动后，旧 verdict 对当前 S 无证据（STEP-0740 的守卫可能改变同闭包内其它站点的 IR 判定），重算 digest 而不重测＝声称「新源上同 verdict」＝语义漂移降级，AGENTS.md 明令禁止。
 
@@ -85,13 +115,27 @@ census 规则（`tools/census-m22-match-sites.py`）：`selfhost/*.sico` 中每�
 
 **恢复绿的测量**：对受影响集（按 STEP-0729 §5.1.1 口径至少含全部 digest 陈旧组 + 全部历史不稳定/真值错组，r2 实际是全量 136 组）跑固件测试 `sico_compiler_reproduces_the_frozen_match_site_ledger`（写 `%TEMP%\sico-m22-match-coverage\actual.json`），再 `py tools/census-m22-match-sites.py --update` → `--check`。该测试运行自举编译器（每组 IR 轴 ~25s + Component 轴 ~195-213s，全量约 50 分钟）。
 
+### 6.1 固件测试前置（route-to-green 的硬前提，本步只记录）
+
+§6 的「恢复绿测量」**无法直接启动**：`sico_compiler_reproduces_the_frozen_match_site_ledger` 在测量**任何东西之前**就断言账本站数为 546，且拒绝空 `source_sha256` 与 `pending` verdict——故它连本步的 3 个诚实 pending 站都会拒（即使站数已修正）。测量任务的第一步因此是**更新该 Rust 测试**，不是运行它。本步范围外，未改；tower 已将后续测量任务 **M74** 扩权含此。
+
+**硬编码 546（测量前断言）**：`runner/sico-runner/tests/selfhost_compiler.rs` 中 `assert_eq!(ledger.sites.len(), 546, "the ledger registers the 546 candidate sites")` 于 `:12135`（字面 `546` 在 `:12137`，消息在 `:12138`）；`every_match_site_is_measured_on_the_component_axis` 内同断言于 `:12388`（`546` 在 `:12390`，消息在 `:12391`）。
+
+**拒绝 pending / 未测**：`unmeasured` 断言（`source_sha256` 为空且非 pin-backed `closure-too-large`）于 `:12424`；`unnamed` 过滤（`verdict` 空或 `== "pending"`）于 `:12430`、断言消息于 `:12435`。三者都会点名本步的 3 个 pending 站（`stc_call_operand_packed:3`/`:4`、`straight_environment_operand_pack:5`），故修正 546→549 后测试仍红，直至该断言接受「无源 digest 的 pin-backed / pending」站。
+
+**观察到的失败**（r2 审查者独立运行，`firmware-test.log`；`RUSTUP_TOOLCHAIN=1.100.0-x86_64-pc-windows-msvc cargo test --locked --offline --test selfhost_compiler sico_compiler_reproduces_the_frozen_match_site_ledger -- --exact --nocapture`，构建 ~4m55s，测试 0.01s 失败）：`assertion left == right failed: the ledger registers the 546 candidate sites; left: 549; right: 546`，`test result: FAILED … finished in 0.01s`，panic 于 `selfhost_compiler.rs:12135`。
+
+**本步只读确认**（`grep` / `sed`，未改测试）：上述 :12135/:12137/:12138、:12388/:12390/:12391、:12424、:12430、:12435 的断言与字面全部在场；本步未运行该测试（重跑需 ~5min 构建，且 r2 已给出失败日志，本步只记录前置）。
+
 ## 7. 未做与诚实判读
 
 - **未运行固件测试 / 未跑自举编译器**：任务红线「不为新站点运行自举编译器取 verdict」；§6 的重测是恢复 `-Scope match` 绿的必需测量，本步只记录所需测量，不虚构。因此 **`-Scope match` 仍红**（`LEDGER_STALE reasons=354`），exit 1。账本保持「549 站 / 3 pending / 354 站陈旧」的诚实态。
+- **未改 Rust 固件测试（§6.1 前置，属 M74）**：route-to-green 的第一任务是更新 `runner/sico-runner/tests/selfhost_compiler.rs`（硬编码 `546` → `549`，并让 `unmeasured` / `unnamed` 断言接受 3 个诚实 pending 站）。该测试在本步范围外，本步只读确认其断言行号并记录观察到的失败，**未运行、未修改**；tower 已把后续测量任务扩权为 **M74** 含此。
 - **未改任何门值**：门 1/5 GO、门 2 PARTIAL、门 3/6/7 NO-GO、门 4 不沿用 GO；M22 overall 仍 NO-GO。未改 `runner/`、`crates/`、冻结语料、闭包定义（`MATCH_CLOSURE_FUNCTION_LIMIT=256` / `MATCH_CLOSURE_BYTE_LIMIT=1MiB` 未动）。
 - **未跑根 workspace 全量**（`-Scope core` / `ui` / `runner`）：本步只改 1 个 guest 源相关的 census 脚本 + 账本 + STATUS；census 是离线纯 Python 检查，不涉及 Rust 构建。
 - **未改写历史报告**：`docs/evidence/m22/step-07xx` 既有记录保持原文。
 - **`docs/plans/strategy-review-replan-v1.md` 未动**（owner 计划，任务外；只读引用）。
+- **离线 gate 的信息论边界（§5.3）**：`--check` 单独**无法**捕获「已测量站被全清零降级为 pending」——测量字段已被抹除，无从判别。该层由重写拒绝 + 固件测试后置兜底，见 §5.3 各层捕获矩阵。
 
 ## 8. 验证清单（本机，Windows）
 
@@ -99,15 +143,18 @@ census 规则（`tools/census-m22-match-sites.py`）：`selfhost/*.sico` 中每�
 |---|---|
 | `tools/verify.ps1 -Scope match`（基线前，546 账本） | `[FAIL]` `CENSUS_MISMATCH expected=546 actual=549`，exit 1 |
 | `py tools/census-m22-match-sites.py --check`（基线前） | `CENSUS_MISMATCH expected=546 actual=549`，exit 1 |
-| `py tools/census-m22-match-sites.py`（重写，进 pending） | `LEDGER_WRITTEN sites=549 pending=3 measured=34 adopted_legacy=0`，exit 0 |
-| `py tools/census-m22-match-sites.py --check`（恢复后） | `LEDGER_STALE sites=549 reasons=354`，exit 1（全部 `closure-digest`） |
+| `py tools/census-m22-match-sites.py`（重写，进 pending） | `LEDGER_WRITTEN sites=549 pending=3 measured=<N> adopted_legacy=0`，exit 0 |
+| `py tools/census-m22-match-sites.py --check`（恢复后） | `LEDGER_STALE sites=549 reasons=354`，exit 1（329 `closure-digest` + 25 `bound-reason`，见 §6） |
+| 理由构成复现（导入脚本模块重放 `--check` 判定，§6） | `TOTAL_REASONS=354`：`closure-digest: 329`、`bound-reason: 25`（全部 `scalar_ir`，verdict `closure-too-large:191fn/1066590B`、`source_sha256=""`）、`pending-carries-measurement: 0` |
 | `tools/verify.ps1 -Scope match`（恢复后） | `[FAIL]` `LEDGER_STALE sites=549 reasons=354`，exit 1 |
+| revert-red `--check` 三形态（§5.2） | 355 / 359 / 357，恢复 → 354（sha256 `9bfb57c…` 逐字节一致） |
+| revert-red 重写拒绝（§5.3，F4） | MS-001 全清零降级 → `CENSUS_DOWNGRADE codegen.sico:cg_next was ir-equal+component-equal, refusing pending reset`，exit 1，账本不写；MS-244 pending+测量 → `CENSUS_DOWNGRADE … was pending carrying source_sha256, ir_sha256, component_sha256, measurement_epoch, …`，exit 1；恢复 → 354 逐字节一致 |
+| 诚实重冻结幂等（重写后 `git hash-object`） | `c2d75ffad4dc7b69dce75e603f5134d11e8cb12e`，与提交账本逐字节一致（降级守卫对 3 个真新站不触发） |
 | `py -m py_compile tools/census-m22-match-sites.py` | 通过（SYNTAX_OK） |
-| revert-red 三种形态（§5.2） | 359 / 355 / 恢复 354，均如列 |
 | `git diff --check` | 干净（exit 0） |
 | `tools/verify.ps1 -Scope docs` | 见 §9 |
 
-> `measured=34` 为 `load_actuals()` 读到的临时 `actual.json` 条目数（既有遗留报告，`--update` 未传故不消费），非本次测量。
+> `measured=<N>` 为 `load_actuals()` 读到的临时 `actual.json` 条目数（既有遗留报告，`--update` 未传故**不消费**），非本次测量。该临时文件在本机随时间变化（本步观测到 34 / 36 / 37），**不影响账本**——重写结果逐字节恒等于提交账本（上表 hash 行）。
 
 ## 9. `-Scope docs`（统一验证入口）
 
@@ -119,6 +166,6 @@ census 规则（`tools/census-m22-match-sites.py`）：`selfhost/*.sico` 中每�
 
 ## 10. 开放 follow-up（不在本步内）
 
-1. **恢复 `-Scope match` 绿**：对 §6 受影响集（至少 54 组 digest 陈旧 + 全部历史不稳定/真值错组；r2 口径为全量 136 组）跑固件测试 + `census --update`。需要运行自举编译器，属独立测量步。
+1. **恢复 `-Scope match` 绿（属 M74；第一步是改 Rust 测试，不是跑测试）**：先更新 `runner/sico-runner/tests/selfhost_compiler.rs`——硬编码 `546` → `549`（`assert_eq!` 于 `:12135` / `:12388`），并让 `unmeasured`（`:12424`）/ `unnamed`（`:12430`–`:12435`）断言接受 3 个诚实 pending 站；**再**对 §6 受影响集（至少 54 组陈旧 + 全部历史不稳定/真值错组；r2 口径为全量 136 组）跑固件测试 + `census --update`。前置细节见 §6.1。需要运行自举编译器，属独立测量步。
 2. **其余「546 站」陈旧引用**（本步范围外，未改）：`docs/handoff-m22.md:14`、`docs/ledger/m22-plan-log.md:18/44`、`docs/plans/M22-compiler-self-host.md:19`、`docs/reports/dual-implementation-register-v1.md:5/35`、`docs/evidence/m22/step-0725-*.md`（历史报告原文保留）。这些属 WP0-A 后续「同步 M22 最新裁决传播」，非本步 match 账本范围。
 3. **`selfhost/match-component-coverage-v1.json` 的 3 个 pending 站**：取得 verdict 的唯一途径是固件测试对 `stc_call_operand_packed` / `straight_environment_operand_pack` 两组的实测；此前它们保持 pending 是诚实态。
