@@ -2,8 +2,13 @@
 
 日期：2026-12-16。任务：M40（worktree `wt-40`，分支 `feat/env-s1-clock-intrinsics-make-sico-env-no`，base `dev`）。
 实现 `docs/reports/m27-host-reachability-audit.md` §4 S1（:187-192）——RFC-0062 §Clock contract
-（`wit/script-env-v0/env.wit:86-99`）的时钟对。**只做时钟对**：S2 list-keys / S3 get / S4 platform
+（`wit/script-env-v0/env.wit:86-100`）的时钟对。**只做时钟对**：S2 list-keys / S3 get / S4 platform
 不启动，三个函数保持类型化拒绝（绝不静默不导入，绝不用文本别名）。
+
+> **继承范围漂移说明（r3）**：`env.wit:86-99` 的范围继承自任务上下文与审计 §4 S1（`:189`），
+> 而 `now-monotonic-ms` 实际在 `:92`、`elapsed-ms` 在 `:100`，故扩展为 `:86-100`。审计 `:189`
+> 引用的 `env.wit:86-99` 同样短一行——**审计不在本片文件范围内，未改动**；其独立修正应另行排期
+> （本片仅在本证据文档中校正并记录，链条单独修复）。
 
 **塔台裁定背景**（STEP-0739 §1）：`env.get` 原生绑定为 `Result[Option[Text], EnvError]`；
 扁平化为 `Text`（`""`-as-`none`）被拒绝（语义漂移）。本片无参、无 option、无 record，无需形状门。
@@ -35,7 +40,7 @@
   `core_params: &[]`、`core_results: &[Flat::I64]` —— canonical ABI 对单平坦 `u64` 结果**直接返回**
   （`() -> i64`，无 caller-allocated return area；与 picker/http2 的 retptr 形态不同，后者结果非平坦）。
 - `env_instance()`（@1714-1725）：`now-monotonic-ms`/`elapsed-ms` 两个 `func() -> u64` 导出，
-  索引空间 0/1。镜像 `runner/sico-runner/tests/env_corpus.rs:455 env_instance_type()` 的宽度子类型模式，
+  索引空间 0/1。镜像 `runner/sico-runner/tests/env_corpus.rs:456 env_instance_type()` 的宽度子类型模式，
   但只含时钟两函数（`env-error`/`option`/`platform-tag` 属 S2/S3/S4，不在此片）。
 - `wrap_script_component` 参数 `env: bool`（@1881）；import 分支（@1940-1943，`if env` 块）；
   transport 条件含 `env`（@1965）；lower wiring（@2082-2101，`lower_func` 逐 `ENV_IMPORTS`）。
