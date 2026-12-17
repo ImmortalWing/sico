@@ -4,7 +4,7 @@
 > - date: 2026-07-16
 > - owners: repository-owner
 > - supersedes: repository-split proposal
-> - archived baseline: `codex/archive-v0.0.1-development-history`
+> - archived baseline: `archive-v0.0.1-history`
 
 > Disposition update (2026-07-17): STEP-0074 adds `sico-app dev` as an explicit convenience orchestrator. It invokes the sibling `sico` executable through a direct process boundary and introduces no compiler crate dependency into `sico-app`; `sico build`, `pack` and `run` remain separately callable and auditable.
 
