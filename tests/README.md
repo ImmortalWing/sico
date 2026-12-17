@@ -15,7 +15,6 @@
 | `cli/` | `sico` 命令行 |
 | `packages/` | `.sapp` 包 |
 | `ecosystem/` | 发布者/注册表/更新/依赖 |
-| `tooling/` | LSP / MCP / AI 工具 |
 | `end-to-end/` | 端到端脚本执行 |
 | `wasm/` | Core WebAssembly 后端 |
 | `architecture/` | 模块边界（`validate-module-boundaries`） |
