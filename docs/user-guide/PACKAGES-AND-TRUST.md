@@ -1,4 +1,4 @@
-中文 | [English](./PACKAGES-AND-TRUST.en.md)
+> [English](./PACKAGES-AND-TRUST.en.md) · [中文](./PACKAGES-AND-TRUST.md)
 
 # 包、签名与信任
 

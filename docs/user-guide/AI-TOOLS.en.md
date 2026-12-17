@@ -1,4 +1,4 @@
-> [English](AI-TOOLS.en.md) · [中文](AI-TOOLS.md)
+> [English](./AI-TOOLS.en.md) · [中文](./AI-TOOLS.md)
 
 # AI tools
 

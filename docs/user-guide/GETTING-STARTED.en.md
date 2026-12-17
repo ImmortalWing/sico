@@ -1,4 +1,4 @@
-English | [中文](./GETTING-STARTED.md)
+> [English](./GETTING-STARTED.en.md) · [中文](./GETTING-STARTED.md)
 
 # Getting Started in Five Minutes
 

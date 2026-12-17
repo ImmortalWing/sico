@@ -1,4 +1,4 @@
-中文 | [English](./LANGUAGE-BASICS.en.md)
+> [English](./LANGUAGE-BASICS.en.md) · [中文](./LANGUAGE-BASICS.md)
 
 # 语言基础与可运行子集
 

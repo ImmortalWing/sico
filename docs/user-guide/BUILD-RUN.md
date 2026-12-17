@@ -1,4 +1,4 @@
-中文 | [English](./BUILD-RUN.en.md)
+> [English](./BUILD-RUN.en.md) · [中文](./BUILD-RUN.md)
 
 # 编译、打包与运行
 
