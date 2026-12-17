@@ -431,17 +431,20 @@ mod windows_job {
 
     // Win32 `...Length` parameters are `u32`. The ABI structs passed to them
     // are fixed-size compile-time constants far below `u32::MAX` on every
-    // supported target, so the `as u32` narrowing is lossless. The assert makes
-    // that bound a compile-time fact (the compiler rejects the file if a struct
-    // ever grew past `u32::MAX`), which is the invariant that justifies the
-    // scoped allow — `u32::try_from` is not const-callable here, so this names
-    // the invariant instead of hiding it.
+    // supported target, so the `as u32` narrowing is lossless. The assert
+    // checks that bound on the `usize` size **before** the narrowing, so it is
+    // a real check rather than a tautology on the already-truncated `u32`: the
+    // compiler rejects this file if a struct ever grew past `u32::MAX` bytes.
+    // That bound is the invariant the scoped allow rests on — `u32::try_from`
+    // is not const-callable here, so this names the invariant instead of
+    // hiding it.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "fixed ABI struct size is a compile-time constant < u32::MAX (asserted below)"
     )]
     const JOB_INFO_LEN: u32 = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
-    const _: () = assert!(JOB_INFO_LEN as usize <= u32::MAX as usize);
+    const _: () =
+        assert!(std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() <= u32::MAX as usize);
 
     /// Owned Windows Job Object handle. Dropped = `CloseHandle`, which with
     /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` also terminates the tree.
@@ -573,15 +576,18 @@ mod windows_job {
         };
         use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
         // `dwSize` is a `u32`; the fixed ABI struct size is a compile-time
-        // constant far below `u32::MAX` (asserted at compile time), so the
-        // narrowing is lossless. `u32::try_from` is not const-callable here,
-        // so the scoped allow names that invariant instead of hiding it.
+        // constant far below `u32::MAX`. The assert checks the bound on the
+        // `usize` size **before** the narrowing (a real check, not a tautology
+        // on the truncated `u32`), so the compiler rejects this file if the
+        // struct ever grew past `u32::MAX` bytes. `u32::try_from` is not
+        // const-callable here, so the scoped allow names that invariant
+        // instead of hiding it.
         #[allow(
             clippy::cast_possible_truncation,
             reason = "fixed ABI struct size is a compile-time constant < u32::MAX (asserted below)"
         )]
         const THREAD_ENTRY_SIZE: u32 = std::mem::size_of::<THREADENTRY32>() as u32;
-        const _: () = assert!(THREAD_ENTRY_SIZE as usize <= u32::MAX as usize);
+        const _: () = assert!(std::mem::size_of::<THREADENTRY32>() <= u32::MAX as usize);
         let pid = child.id();
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
             .map_err(|error| io::Error::other(format!("CreateToolhelp32Snapshot: {error}")))?;
