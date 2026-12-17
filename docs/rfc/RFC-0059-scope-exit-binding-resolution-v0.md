@@ -52,25 +52,26 @@ sico: cannot lower …: unsupported unresolved value n   # exit 2 — correct
 
 ## 3. Root cause (verified in source)
 
-1. `crates/sico-semantics/src/lib.rs:979` declares
+1. `crates/sico-semantics/src/checker.rs:48` declares
    `open_scopes: Vec<(usize, Vec<String>)>`. Across the whole file it is only
-   `retain`ed (`:987`, `:1223`) and iterated to append names to an **already
-   existing** scope (`:1068`, `:1170`, `:1212`). There is **no
-   `open_scopes.push(...)`** anywhere ⇒ the vector is permanently empty, so
-   the `locals.remove(name)` at `:1219-1221` never fires.
-2. `crates/sico-semantics/src/lib.rs:1509-1527` `region_close_map` matches only
-   `While | If | Match` (`:1514`) — **no `LineKind::For`** — so even if (1)
+   `retain`ed (`checker.rs:70`, `checker.rs:338`) and iterated to append
+   names to an **already existing** scope (`checker.rs:160`, `checker.rs:265`,
+   `checker.rs:310`). There is **no `open_scopes.push(...)`** anywhere ⇒ the
+   vector is permanently empty, so the `locals.remove(name)` at
+   `checker.rs:333-337` never fires.
+2. `crates/sico-semantics/src/checker.rs:683-703` `region_close_map` matches only
+   `While | If | Match` (`checker.rs:690`) — **no `LineKind::For`** — so even if (1)
    were fixed, a `for` region would have no close index.
-3. `crates/sico-ir/src/lower.rs:1581-1588` (build channel) correctly snapshots
+3. `crates/sico-ir/src/lower/stmt.rs:745-752` (build channel) correctly snapshots
    `bindings`, restores after the region, and `cells.remove(binding)` for the
    loop variable ⇒ build refuses the out-of-scope read. This asymmetry is the
    mismatch.
 
 Note: even after (1)+(2) are fixed, an out-of-scope identifier currently
-resolves to `Type::Unknown` at `sico-semantics/src/lib.rs:3279`
+resolves to `Type::Unknown` at `crates/sico-semantics/src/checker.rs:2469`
 (`locals.get(…).unwrap_or(Type::Unknown)`) with no diagnostic. `Type::Unknown`
 is a deliberate tolerant-inference device (used for `ok`/`error` payload
-arguments at `:4369-4370` and elsewhere) and must **not** be globally
+arguments at `checker.rs:3566-3567` and elsewhere) and must **not** be globally
 rejected. A targeted scope-exit diagnostic is therefore required (§4).
 
 ## 4. Decisions (proposed)
@@ -91,7 +92,7 @@ rejected. A targeted scope-exit diagnostic is therefore required (§4).
   region in this function** (tracked alongside `open_scopes`), so unrelated
   unknown names and legitimate `Type::Unknown` inference are unaffected.
 - **D3 — `set` after scope**: note that `set` on an unknown name is currently a
-  silent no-op (`sico-semantics/src/lib.rs:1106-1113` only acts when
+  silent no-op (`crates/sico-semantics/src/checker.rs:199-205` only acts when
   `locals.get(name)` is `Some`). For the specific case of a region-bound name
   after its close, emit the same `E2029`. Do not change `set` behavior for
   genuinely unknown names (separate concern, out of scope for this RFC).
