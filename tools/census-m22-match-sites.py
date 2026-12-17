@@ -11,7 +11,14 @@ This script owns the ledger `selfhost/match-component-coverage-v1.json`:
 
 * it re-derives the candidate sites from the **frozen** S (every `match`
   statement whose head is `U64.checked_add`, at any parameter count);
-* it keeps the recorded verdict and digests of the sites that did not move;
+* it keeps the recorded verdict and digests of the sites that did not move,
+  matching a recorded site to its successor by `head` so that a site whose
+  ordinal shifts -- or whose enclosing function changes -- keeps its own
+  measurement instead of inheriting a neighbour's;
+* a site with no recorded `head` anywhere is new, and enters the ledger as
+  `pending` with no digest and no epoch.  `--check` accepts a pending record
+  only while it carries no measurement, so a verdict can never appear without
+  the firmware test.
 * with `--update` it merges the actual outcomes measured by the firmware test
   `sico_compiler_reproduces_the_frozen_match_site_ledger` (which writes
   `sico-m22-match-coverage/actual.json` into the temporary directory).
@@ -253,7 +260,12 @@ def validate_actual(entry: dict[str, str], expected: tuple[str, str] | None) -> 
 # to `parser.sico`, whose four checked_add guards (the two operand end
 # offsets, the close-offset end and the `base + count` value slot) raise the
 # candidate set to 546.
-EXPECTED_SITES = 546
+# The STEP-0740 (M39, T2-g3) bare-int/bool single-token user-call operand
+# routes add three more checked_add guards: two in `stc_call_operand_packed`
+# (the bare-integer and bare-boolean call-operand end offsets, Arm A) and one
+# in `straight_environment_operand_pack` (the bare-integer operand end offset,
+# Arm B).  The candidate set is now 549.
+EXPECTED_SITES = 549
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -418,18 +430,27 @@ def main() -> int:
                 print(f"ACTUAL_STALE {path}:{function} {problem}")
                 return 1
 
-    # A site can move between functions when a refactor splits a helper out of
-    # its enclosing function (e.g. the general-while terminator-block match
-    # moving into `gw_terminator_blocks`).  Its identity (path + head) survives;
-    # transfer the recorded verdict/digests when the head uniquely identifies a
-    # site that no longer sits at its old key.
-    removed = {
-        rkey: record
-        for rkey, record in previous.items()
-        if rkey not in {site_key(site) for site in sites}
+    # A site's recorded verdict transfers only when the site can be identified.  The
+    # key is (path, function, ordinal), but an ordinal shifts whenever a new
+    # guard is inserted ahead of an existing one in the same function, so a key
+    # can name a *different* site after the source grows -- or a site can move
+    # between functions when a refactor splits a helper out of its enclosing
+    # function (e.g. the general-while terminator-block match moving into
+    # `gw_terminator_blocks`).  Either way the head survives the move.
+    #
+    # A key is therefore claimed only when the record sitting at that key has the
+    # same `head` as the site now there.  Every other recorded site is
+    # displaced and is re-homed by head.  A site whose head is recorded nowhere
+    # is genuinely new and enters the ledger as `pending`.
+    claimed = {
+        site_key(site)
+        for site in sites
+        if str(previous.get(site_key(site), {}).get("head", "")) == str(site["head"])
     }
     moved_by_head: dict[str, dict[str, object]] = {}
-    for record in removed.values():
+    for rkey, record in previous.items():
+        if rkey in claimed:
+            continue
         moved_by_head.setdefault(record["head"], record)
 
     records = []
@@ -437,8 +458,10 @@ def main() -> int:
     for number, site in enumerate(sites, start=1):
         key = site_key(site)
         old = previous.get(key, {})
+        if str(old.get("head", "")) != str(site["head"]):
+            # The key now names a different site; never inherit its measurement.
+            old = {}
         if not old:
-            # A new key may be a moved site: transfer by unique head.
             old = moved_by_head.get(site["head"], {})
         actual = actuals.get((str(site["path"]), str(site["function"]))) if arguments.update else None
         verdict = str(old.get("verdict", "pending"))
@@ -477,6 +500,14 @@ def main() -> int:
             if current:
                 measured_epoch = epoch
                 adopted_legacy += 1
+        if verdict == "pending":
+            # Pending means "never measured".  A pending record must carry no
+            # digest and no epoch, so the regeneration is idempotent even when
+            # an older record was corrupted into carrying one; the check below
+            # then names the corruption instead of inheriting it.
+            source_digest = ir_digest = component_digest = ""
+            note = ""
+            measured_epoch = ""
         records.append(
             {
                 "id": f"MS-{number:03d}",
@@ -504,7 +535,7 @@ def main() -> int:
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 546 candidate sites of the frozen S (the 396 of "
+            "count -- the 549 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
             "the 2 added by the STEP-0623 variant-construct leading-let scan, "
             "the 1 added by the STEP-0627 no-while general-route gate, "
@@ -538,7 +569,13 @@ def main() -> int:
             "`cg_b_const_bytes`)), and the STEP-0710 `sico.*` result-subject "
             "route adds four guards in `parser.sico` "
             "(`gw_char_at_subject_packed`: the two operand end offsets, the "
-            "close-offset end and the `base + count` value slot))"
+            "close-offset end and the `base + count` value slot), and the "
+            "STEP-0740 (M39, T2-g3) bare-int/bool single-token user-call "
+            "operand routes add three guards in `parser.sico` -- two in "
+            "`stc_call_operand_packed` (the bare-integer and bare-boolean "
+            "call-operand end offsets, Arm A) and one in "
+            "`straight_environment_operand_pack` (the bare-integer operand "
+            "end offset, Arm B))"
         ),
         "sites": records,
     }
@@ -571,12 +608,23 @@ def main() -> int:
                 if str(old.get(field, "")) != str(new.get(field, "")):
                     reasons.append(f"{key}:{field}")
             digest, reason = expected[(str(old["path"]), str(old["function"]))]
-            if reason and not str(old.get("verdict", "")).startswith(reason):
-                reasons.append(f"{key}:bound-reason {reason}")
-            if digest and str(old.get("source_sha256", "")) != digest:
-                reasons.append(f"{key}:closure-digest {digest[:12]}")
-            if str(old.get("measurement_epoch", "")) != epoch:
-                reasons.append(f"{key}:measurement-epoch {old.get('measurement_epoch', '')!r}")
+            if str(old.get("verdict", "")) == "pending":
+                # A pending site is a real candidate that has not been measured.
+                # It is honest only while it carries no measurement at all: any
+                # digest or epoch in it means a verdict was claimed without the
+                # firmware test, which is exactly the drift this guard stops.
+                if any(old.get(field) for field in (
+                    "source_sha256", "ir_sha256", "component_sha256",
+                    "measurement_epoch",
+                )):
+                    reasons.append(f"{key}:pending-carries-measurement")
+            else:
+                if reason and not str(old.get("verdict", "")).startswith(reason):
+                    reasons.append(f"{key}:bound-reason {reason}")
+                if digest and str(old.get("source_sha256", "")) != digest:
+                    reasons.append(f"{key}:closure-digest {digest[:12]}")
+                if str(old.get("measurement_epoch", "")) != epoch:
+                    reasons.append(f"{key}:measurement-epoch {old.get('measurement_epoch', '')!r}")
         if current_text != text or reasons:
             print(f"LEDGER_STALE sites={len(records)} reasons={len(reasons)}")
             for reason in reasons[:12]:
