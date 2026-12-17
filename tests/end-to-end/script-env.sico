@@ -1,0 +1,103 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+// STEP-0742 (M62, S6): compiled-from-source end-to-end probe for the
+// RFC-0062 env@1.2.0 clock pair. The guest samples the two clock intrinsics
+// and reports four u64 values on stdout, space-separated:
+//
+//   e0 n0 n1 e1
+//
+// where e0/e1 are two `sico.env.elapsed_ms` reads and n0/n1 are two
+// `sico.env.now_monotonic_ms` reads. The Rust test parses the line and
+// asserts the RFC-0062 §Clock contract:
+//
+//   - e0 == 0            (elapsed-ms is 0 at the FIRST call in this run);
+//   - n0 > 0             (the pre-spin below proves real time passed, so
+//                          now-monotonic-ms is past its first millisecond);
+//   - n1 >= n0           (now-monotonic-ms never goes backward);
+//   - e1 > e0            (elapsed-ms advances after observable progress).
+//
+// The pre-spin is the deliberate guard against the codegen defect this
+// fixture exists to catch: both clock functions lower to `() -> i64`, so
+// swapping the two import indices keeps the component validating and
+// type-checking. `elapsed-ms` is the ONLY one of the two whose first call
+// is 0. The pre-spin calls `now-monotonic-ms` until it is >= 1, which
+// forces at least one real millisecond to pass and, under either wiring,
+// makes the host's monotonic source read >= 1 by the time `e0` is sampled.
+// With correct wiring the pre-spin touches only the host `now-monotonic-ms`
+// function, so `e0` is the untouched FIRST `elapsed-ms` call -> exactly 0.
+// With swapped wiring the pre-spin consumes the host `elapsed-ms` first
+// call (its now-monotonic slot is actually the host elapsed function), so
+// `e0` reads the host now-monotonic value, which is >= 1 -> the test's
+// `e0 == 0` assertion fails. No structural check can see this; only a real
+// run against a real monotonic clock can.
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  // Pre-spin: make the monotonic source read >= 1 before sampling e0, so
+  // the swap (if present) deterministically turns e0 nonzero. Bounded so a
+  // broken clock still terminates with a typed error rather than hanging.
+  let pre_guard = U64.literal(0)
+  let now_pre = sico.env.now_monotonic_ms()
+  while U64.less_than(now_pre, U64.literal(1)):
+    if U64.less_than(U64.literal(100000), pre_guard):
+      break
+    end if
+    set now_pre = sico.env.now_monotonic_ms()
+    match U64.checked_add(pre_guard, U64.literal(1)):
+      case ok(next_guard):
+        set pre_guard = next_guard
+      case error(_):
+        return error(ScriptError(code: ScriptErrorCode.DomainError, message: "pre-spin guard overflow"))
+    end match
+  end while
+
+  // e0: the FIRST elapsed-ms call in this run (RFC-0062 §Clock: 0).
+  let e0 = sico.env.elapsed_ms()
+  // n0: now-monotonic-ms after the pre-spin -> >= 1.
+  let n0 = sico.env.now_monotonic_ms()
+
+  // Burn: spin until elapsed-ms advances past 0, so the final e1 read is
+  // strictly greater than e0 (observable progress, RFC-0062 §Clock).
+  let burn_guard = U64.literal(0)
+  let seen = e0
+  while U64.less_than(seen, U64.literal(1)):
+    if U64.less_than(U64.literal(100000), burn_guard):
+      break
+    end if
+    set seen = sico.env.elapsed_ms()
+    match U64.checked_add(burn_guard, U64.literal(1)):
+      case ok(next_guard):
+        set burn_guard = next_guard
+      case error(_):
+        return error(ScriptError(code: ScriptErrorCode.DomainError, message: "burn guard overflow"))
+    end match
+  end while
+
+  let n1 = sico.env.now_monotonic_ms()
+  let e1 = sico.env.elapsed_ms()
+
+  let out = sico.text.concat(sico.u64.to_text(e0), " ")
+  set out = sico.text.concat(out, sico.text.concat(sico.u64.to_text(n0), " "))
+  set out = sico.text.concat(out, sico.text.concat(sico.u64.to_text(n1), " "))
+  set out = sico.text.concat(out, sico.u64.to_text(e1))
+  return ok(ScriptOutput(stdout: sico.text.encode(out), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
