@@ -1267,73 +1267,50 @@ fn sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_inpu
     pool.release(prepared);
 }
 
-/// T2-g3 (pin): bare integer literal call arguments are refused by the guest.
+/// T2-g3 (closed, M39 / STEP-0740): bare scalar-literal user-call arguments
+/// lower in the guest exactly as the Rust oracle does.
 ///
 /// The guest's call-operand classifier (`stc_call_operand_packed`,
-/// `selfhost/parser.sico`) accepts parameters, locals, string literals and
-/// `U64.literal(n)` operands; a *bare integer literal* used as a user-function
-/// call argument is rejected with `ERR:E-SH-IR-CALL-ARGUMENT`. The Rust oracle
-/// (`lower_core`) accepts the same source, so this is a real frontend gap, not a
-/// test error.
+/// `selfhost/parser.sico`) used to accept parameters, locals, string literals
+/// and `U64.literal(n)` operands, and refused a *bare integer literal* user-call
+/// argument (`choose(7, ready, second)`, `add(base, 35)`) — and the `true`/`false`
+/// bool literals in the same sources — with `ERR:E-SH-IR-CALL-ARGUMENT` while
+/// `lower_core` accepted it. That was the T2-g3 frontend gap pinned by M33.
+/// The STEP-0740 arm turns a bare `Int`/`Bool` scalar into a `const_int` /
+/// `const_bool` operand, so these inputs now lower and must match the Rust IR
+/// byte-for-byte (oracle equality, not a guest approximation).
 ///
-/// Named **T2-g3** by the tower ruling; the real closure is M39 (STEP-0740).
 /// `docs/reports/m22-support-surface-t2-text-length.md` documents the *sibling*
-/// length-as-operator-operand shape — the bare-int-literal user-call-argument
-/// shape itself is not in that report. The same error identity
-/// (`ERR:E-SH-IR-CALL-ARGUMENT`) is recorded for 5 corpus files in the frozen
-/// parity baseline `selfhost/w3b-semantic-parity-v1.json` (block-solver.sico,
-/// script-stream-pump.sico, script-stream-read-once.sico,
-/// script-stream-use-after-close.sico, stdlib-batch2.sico).
-///
-/// DELETE ME when T2-g3 closes (M39, STEP-0740): this pin asserts the *current*
-/// typed refusal. Once the classifier arm lands in `parser.sico`, these inputs
-/// must move back into
-/// `sico_lowering_emits_verifier_accepted_scalar_ir_and_refuses_noncanonical_input`
-/// as oracle-equality cases.
+/// length-as-operator-operand shape — the bare-scalar-literal user-call-argument
+/// shape itself is not in that report.
 #[test]
-fn t2_g3_bare_int_literal_call_arguments_are_refused_by_the_guest() {
+fn t2_g3_bare_int_literal_call_arguments_match_the_oracle() {
     let pool = parser_pool();
     let prepared = pool.acquire();
     let sources: [&[u8]; 2] = [
-        // `choose(7, ready, second)` — bare int literal `7` as a call argument.
+        // `choose(7, ready, second)` — bare int literal `7` (and `true`) as call args.
         b"function choose(value: Int, ready: Bool, label: Text) returns Text:\n  return label\nend function\n\nfunction pipeline(value: Int, ready: Bool, label: Text) returns Text:\n  let first = choose(value, ready, label)\n  let second = choose(value, true, first)\n  let third = choose(7, ready, second)\n  return third\nend function\n",
         // `add(base, 35)` — bare int literal `35` as a call argument.
         b"function add(left: Int, right: Int) returns Int:\n  return left\nend function\n\nfunction pipeline(ready: Bool) returns Int:\n  let base = 7\n  let total = add(base, 35)\n  return total\nend function\n",
     ];
     for source in sources {
-        let source_text = std::str::from_utf8(source).unwrap();
-        // The Rust oracle accepts the same source — the gap is in the guest.
-        let rust_source = SourceFile::from_text(
-            SourceId::new(0),
-            "selfhost-input.sico",
-            source_text.to_owned(),
-        )
-        .unwrap();
-        assert!(
-            lower_core(&rust_source).is_ok(),
-            "Rust oracle must accept the T2-g3 source: {source_text:?}"
-        );
-        let outcome = prepared
-            .run(
-                &ScriptInput {
-                    arguments: vec!["--emit-ir".to_owned()],
-                    stdin: source.to_vec(),
-                },
-                &RunnerLimits {
-                    fuel: SELFHOST_PARSER_FUEL,
-                    ..RunnerLimits::default()
-                },
-                &CancelToken::new(),
-            )
-            .expect("input bounds hold");
-        assert_eq!(
-            outcome,
-            RunOutcome::Domain {
-                code: "invalid-input".to_owned(),
-                message: "ERR:E-SH-IR-CALL-ARGUMENT".to_owned(),
-            },
-            "T2-g3: bare int literal call arguments are currently refused by the guest"
-        );
+        assert_ir_matches_rust(&prepared, source);
     }
+    pool.release(prepared);
+}
+
+#[test]
+fn t2_g3_bare_int_literal_in_concat_nested_call_argument_matches_the_oracle() {
+    let pool = parser_pool();
+    let prepared = pool.acquire();
+    // `let t = sico.text.concat("head", pick(7, "tail"))` — a bare int literal
+    // as the first argument of a *nested* user call sitting inside
+    // `sico.text.concat`. A bare-int operand position like this one is not
+    // reached by the `straight_environment_operand_pack` arm (Arm B), because
+    // the operand is a concat expression, not a magnitude; it is classified
+    // through `straight_text_concat_packed` into `stc_call_operand_packed`
+    // (Arm A), which the statement-level pinned inputs above never visit.
+    let source: &[u8] = b"function pick(value: Int, label: Text) returns Text:\n  return label\nend function\n\nfunction pipeline() returns Text:\n  let t = sico.text.concat(\"head\", pick(7, \"tail\"))\n  return t\nend function\n";
+    assert_ir_matches_rust(&prepared, source);
     pool.release(prepared);
 }

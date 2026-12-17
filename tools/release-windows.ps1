@@ -92,6 +92,33 @@ function Get-AssetRecord {
     }
 }
 
+function Copy-PayloadDocs {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetRoot,
+        [Parameter(Mandatory = $true)]
+        [string]$DocsDestDir,
+        [Parameter(Mandatory = $true)]
+        [string]$DocsSourceDir
+    )
+
+    # Ship the full bilingual user-guide into the payload docs directory so that the language
+    # switcher on line 1 of every guide and every in-guide cross-reference resolves inside the
+    # payload. The docs are then rewritten (links that leave the shipped docs directory point at
+    # the bundled SOURCE-REPOSITORY.md note) and validated so no relative link dangles.
+    New-Item -ItemType Directory -Path $DocsDestDir -Force | Out-Null
+    $userGuideFiles = @(Get-ChildItem -LiteralPath $DocsSourceDir -File -Filter '*.md' | Sort-Object Name)
+    if ($userGuideFiles.Count -eq 0) {
+        throw "No user-guide docs found in $DocsSourceDir"
+    }
+    foreach ($file in $userGuideFiles) {
+        Copy-Item -LiteralPath $file.FullName -Destination $DocsDestDir
+    }
+    Invoke-Checked -Executable (Join-Path $PSScriptRoot 'validate-payload-docs.ps1') `
+        -Arguments @('-DocsDir', $DocsDestDir, '-PayloadRoot', $TargetRoot, '-Rewrite') `
+        -Description "validate payload docs links ($(Split-Path -Leaf $TargetRoot))"
+}
+
 $repositoryRoot = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
 $cargo = Resolve-NativeTool -Name 'cargo' -PreferredPath (Join-Path $HOME '.cargo/bin/cargo.exe')
 $rustc = Resolve-NativeTool -Name 'rustc' -PreferredPath (Join-Path $HOME '.cargo/bin/rustc.exe')
@@ -315,7 +342,7 @@ end function
 
     Copy-Item -LiteralPath $sico -Destination (Join-Path $compilerPayload 'bin')
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination $compilerPayload
-    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/user-guide/INSTALLATION.md') -Destination (Join-Path $compilerPayload 'docs')
+    Copy-PayloadDocs -TargetRoot $compilerPayload -DocsDestDir (Join-Path $compilerPayload 'docs') -DocsSourceDir (Join-Path $repositoryRoot 'docs/user-guide')
 
     foreach ($binaryName in $binaryNames) {
         Copy-Item -LiteralPath (Join-Path $releaseBin $binaryName) -Destination (Join-Path $sdkPayload 'bin')
@@ -333,8 +360,7 @@ end function
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-windows.ps1') -Destination $sdkPayload
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-windows.cmd') -Destination $sdkPayload
     Copy-Item -LiteralPath $runtimeLicense -Destination (Join-Path $sdkPayload 'licenses/WASMTIME-LICENSE')
-    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/user-guide/INSTALLATION.md') -Destination (Join-Path $sdkPayload 'docs')
-    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/user-guide/BUILD-RUN.md') -Destination (Join-Path $sdkPayload 'docs')
+    Copy-PayloadDocs -TargetRoot $sdkPayload -DocsDestDir (Join-Path $sdkPayload 'docs') -DocsSourceDir (Join-Path $repositoryRoot 'docs/user-guide')
 
     $compilerReadme = @(
         "Sico compiler $Version ($targetTriple)",
