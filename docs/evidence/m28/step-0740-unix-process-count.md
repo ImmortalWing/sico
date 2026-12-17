@@ -95,22 +95,31 @@ test result: FAILED. 5 passed; 1 failed; 0 ignored
 
 仅替换 `assigned_process_count` 的 Unix 臂为 `{ let _ = self; Ok(0) }`（保留其余代码；`git diff` 于捕获后恢复为字节一致）。同命令：
 
-退出码 **101**；**2 passed; 3 failed**，失败断言全部位于 `provider_corpus.rs:88:13`（`wait_for_scope_count` 的 panic）：
+**两种语料体均实跑（评审 r1 更正：明确哪套语料体产生哪个计数）：**
+
+- **5 条语料体**（新增非常量语料之前）：退出码 **101**，**2 passed; 3 failed**，失败断言全部位于 `provider_corpus.rs:88:13`（`wait_for_scope_count` 的 panic）：`child_is_contained_and_teardown_kills_it_with_zero_orphans`（`scope never reached 1 processes; count=Ok(0)`）、`dropping_the_run_scope_terminates_the_whole_tree` 与 `grandchild_is_killed_with_parent_zero_orphans`（均 `scope never reached 2 processes; count=Ok(0)`）。
+- **6 条语料体**（当前，含新增非常量语料）：退出码 **101**，**2 passed; 4 failed**（3.03s）。失败 = 3 条上述 `:88:13`，加新增 `assigned_process_count_tracks_live_processes_not_a_constant` 于 `provider_corpus.rs:110:13`（`observed_count` 的 panic，`last observed 0`）：
 
 ```
-test result: FAILED. 2 passed; 3 failed; 0 ignored
----- child_is_contained_and_teardown_kills_it_with_zero_orphans stdout ----
-thread 'child_is_contained_and_teardown_kills_it_with_zero_orphans' (747) panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
+running 6 tests
+test create_teardown_is_idempotent_and_safe ... ok
+test literal_argv_reaches_the_child_byte_exact ... ok
+test assigned_process_count_tracks_live_processes_not_a_constant ... FAILED
+test child_is_contained_and_teardown_kills_it_with_zero_orphans ... FAILED
+test dropping_the_run_scope_terminates_the_whole_tree ... FAILED
+test grandchild_is_killed_with_parent_zero_orphans ... FAILED
+thread 'assigned_process_count_tracks_live_processes_not_a_constant' panicked at crates/sico-process-provider/tests/provider_corpus.rs:110:13:
+scope never reported 1 processes; last observed 0
+thread 'child_is_contained_and_teardown_kills_it_with_zero_orphans' panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
 scope never reached 1 processes; count=Ok(0)
----- dropping_the_run_scope_terminates_the_whole_tree stdout ----
-thread 'dropping_the_run_scope_terminates_the_whole_tree' (749) panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
+thread 'dropping_the_run_scope_terminates_the_whole_tree' panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
 scope never reached 2 processes; count=Ok(0)
----- grandchild_is_killed_with_parent_zero_orphans stdout ----
-thread 'grandchild_is_killed_with_parent_zero_orphans' (750) panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
+thread 'grandchild_is_killed_with_parent_zero_orphans' panicked at crates/sico-process-provider/tests/provider_corpus.rs:88:13:
 scope never reached 2 processes; count=Ok(0)
+test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.03s
 ```
 
-此即 M37 观察到的空洞常量态（2 passed / 3 failed）。**判别性成立**：同一断言在常量零下 `count=Ok(0)` 永不达标（RED），在真实计数下达到 1/2（GREEN）——断言确实「可以失败」，不再是空洞。
+捕获后恢复真实实现（`git diff` 与 HEAD 零差异，无 `REVERT-RED TOGGLE` 残留）。此即 M37 观察到的空洞常量态（5 条语料体 2/3；M37 阶段 1 即为此态）。**判别性成立**：同一断言在常量零下 `count=Ok(0)` 永不达标（RED），在真实计数下达到 1/2（GREEN）——断言确实「可以失败」，不再是空洞。
 
 ## 4. 非常量证明：两个进程数 → 两个观察值（任务 4）
 
@@ -138,7 +147,9 @@ observed count, two-process tree after teardown = 0
 
 1. **`dropping_the_run_scope_terminates_the_whole_tree`（`provider_corpus.rs:216-241`）在 Linux 上失败**，`provider_corpus.rs:237:21` `"child survived the run-scope drop"`。**这不是计数断言**：计数部分（`wait_for_scope_count(&scope, 2)`，:225）已通过；失败点是 drop `RunScope` 后子进程仍存活。机制（RFC-0061 + `lib.rs` 模块文档）：Unix 上 run 级拆除原语是 **runner 的 per-child 注册表**，`RunScope::teardown()` 在 Unix 是 **no-op**（`lib.rs:123-131`）；且本测试把 `spawned` 移出 scope 块外存活，故 `Drop for Spawned` 的 `terminate_tree()`（`lib.rs:239-247`）也不触发。**Windows 上该测试通过**（run job `KILL_ON_JOB_CLOSE` 在 scope drop 时整树终止）。该失败**先于我**（M37 阶段 1 即 2/3 失败，其中本测试在 :88 因常量零失败；现在失败点后移至 :237，是更精确的语义揭示而非回归）。**已按 out-of-scope 记 `tower.finding`**（§8.1）：修复需改变 Unix teardown 语义（scope drop 时 `kill` 各追踪组），属包含模型变更，非 M54 计数任务。
 2. **僵尸不计入**：`terminate_tree` 后未 reap 的孙进程以 `Z` 态残留（容器 PID 1 无 subreaper），`read_group_and_state` 排除 `Z`/`X`，故零孤儿断言成立。这一排除依赖 `/proc/<pid>/stat` 状态字段，在非 Linux Unix（无 `/proc`）上计数为类型化 `Err`（§2.3）。
-3. **clippy `-D warnings` 在本 crate 上已红（先于我）**：Windows 侧 20 条、Linux 侧 9 条 pedantic 告警全部位于**未改动**的 `windows_job` 模块（`lib.rs:420-556`，如 `borrow_as_ptr`、`cast_possible_truncation`）与既有 `unix` 模块函数（`RunScopeProbe::probe` :591、`is_in_process_group` :599、`kill(-(pgid as i32))` :696，如 `unnecessary_wraps`、`cast_possible_wrap`）。**我的新增符号（`count_live_group_members`/`count_live_members`/`is_pid_dir`/`read_group_and_state`/`child_groups`/`register_child_group`/`observed_count`/`assigned_process_count_tracks_live_processes_not_a_constant`）在 clippy 输出中零命中**。`cargo check --all-targets` 退出 0（零错误）。根 workspace `verify.ps1 -Scope core` 的 `cargo clippy --workspace -- -D warnings` 因这些既有告警在本 crate 上本就不会全绿；`cargo check` 门禁（M53 的 CI 用 `cargo check`）不受影响。
+3. **clippy `-D warnings` 在本 crate 上已红（先于我），本轮净 +1**：`cargo clippy -p sico-process-provider --all-targets -- -D warnings`（实测）退出码 **101**。**base `95aea53` lib 目标 9 条错误 → 分支 lib 目标 10 条**（base 与分支各实跑一遍；base 测量用临时 worktree + 独立容器，`sico-process-provider` 在 `95aea53` 与 `ca50aac` 间零改动）。构成：
+   - **base 9 条**：`unused variable: run_scope`（`lib.rs:257:37`，base 的 `spawn()` Unix 臂不接收 `run_scope`——**M54 修掉**）+ 文档反引号 `:50:42`/`:53:42` + `teardown` 单值块 `:107:13`/`:107:17` + 既有 `unix` 模块 `:530:9`（通配导入）/`:535:9`（`probe` 多余返回）/`:543:5`（`is_in_process_group` 多余 `Result`）/`:554:29`（`kill(-(pgid as i32))` 可能回绕）。
+   - **分支 = base 9 − 1 + 2（新）**：新错误为 `io_other_error`（`lib.rs:201:17`，Unix 臂 poisoned-registry `map_err` 用 `io::Error::new(ErrorKind::Other, ...)`）与 `redundant_closure`（`lib.rs:238:29`，`register_child_group` 内 `unwrap_or_else(|poisoned| poisoned.into_inner())`）——**两者均在 M54 新代码，上一版证据「新增符号零命中」不准确**（`register_child_group` 恰在该「零命中」集合内）。各一行可修（`io::Error::other(...)`、`unwrap_or_else(std::sync::PoisonError::into_inner)`），但按评审 r1 裁定「本轮无需产品代码变更」，**保留未修并如实披露**；`cargo check --all-targets` 退出 0（零错误）。根 workspace `verify.ps1 -Scope core` 的 `cargo clippy --workspace -- -D warnings` 在本 crate 上本就不会全绿（base 已 9 条）；`cargo check` 门禁（M53 的 CI 用 `cargo check`）不受影响。
 
 ## 6. Windows 侧回归（共享代码未破坏）
 
@@ -159,6 +170,7 @@ observed count, two-process tree after teardown = 0
 - **pid 复用竞态**：组空后被剪枝（§2.2），避免已回收 pid 被误计；但剪枝与下一次查询之间存在理论竞态（新组恰好获得刚剪枝的 pid）。无 cgroup pin 的前提下这是 Linux 上能做到的最好近似；测试规模（≤ 数个进程）无此窗口。
 - **runner 级 `run_live_processes` 未在 Linux 上重跑**：M53 记录 `process_corpus` 在 Linux 上 7/17（`ping_exe()` Windows 夹具），本轮不改 runner。`assigned_process_count` 语义变更后，runner 的 `run_live_processes`（`process_host.rs:1377-1385`/`:1607`）在 Linux 上现在会反映真实计数；但 runner 的 Linux 运行时套件仍被 `ping.exe` 墙挡住（M53 finding 1）。
 - **`cargo check --workspace` / selfhost 轨未跑**：与 M37/M53 同，本轮范围是 provider crate + 容器内 provider 套件；根 workspace 全量与自举轨不在范围。
+- **clippy `-D warnings` 净 +1（base 已红）**：见 §5.1.3——两条新错（`io_other_error` :201、`redundant_closure` :238）在 M54 代码，base `95aea53` 已 9 条红；按评审 r1 裁定保留未修（本轮仅证据更正），两处均一行可修。
 
 ## 8. 登记与文件清单
 
@@ -173,3 +185,14 @@ observed count, two-process tree after teardown = 0
 - `docs/evidence/m28/step-0740-unix-process-count.md`（新增，本文档）。
 
 未改：`runner/sico-runner/**`、`tools/verify.ps1`、`.github/workflows/**`、`docs/evidence/m28/step-0738*`（M37）、`step-0739*`（M53）——按 scope 与任务注记，未触碰未合并的 step-0738/0739。
+
+## 9. 评审 r1 更正（p3-1items → 本轮落盘）
+
+评审 `review-m54-r1`（`p3-1items`）独立复现了 revert-red（`:88:13`）、非常量（1/2/0）与残余（`dropping_the_run_scope_terminates_the_whole_tree` 在 `ca50aac` 上先于我即失败、本分支把失败点移至 `:237` 并严格改进 2/3→5/1），确认 Unix 臂实现正确、无需产品代码变更。两项证据更正已落盘：
+
+| # | 更正 | 处置 |
+|---|---|---|
+| P1-1 | §5.1.3 声称「新增符号零 clippy 命中」不准确：`cargo clippy -p sico-process-provider --all-targets -- -D warnings` 在 tip 上红，两条命中在新代码（`io_other_error` `src/lib.rs:201:17`、`redundant_closure` `src/lib.rs:238:29`，后者在 `register_child_group`——恰在该「零命中」集合内）。base 9 条 lib 错误、分支 10 条，净 +1（base 的 `unused variable: run_scope` `:257:37` 由 M54 移除，−1；两条新增，+2）。已重写 §5.1.3：点名两处命中、声明 9→10 净 +1、说明 base 测量（临时 worktree `95aea53` + 独立容器；`sico-process-provider` 在 `95aea53` 与 `ca50aac` 间零改动）。两处各一行可修，按评审裁定保留未修并如实披露。 | §5.1.3（重写）、§7 残余增补 |
+| P1-2 | §3.2 报 3 条失败，但 stub 下当前 6 条语料体为 4 条（新增非常量语料亦在 `:110:13` 失败 `scope never reported 1 processes; last observed 0`）。已如实记录两套语料体：5 条语料体 = 2 passed/3 failed（`:88:13` 三条）；6 条语料体 = 2 passed/4 failed（`:88:13` 三条 + `:110:13` 一条，exit 101，实跑重录）。 | §3.2（重写） |
+
+**reviewed_tip / stale-tip**：评审文件 front matter 未带 `reviewed_tip`，门禁按 `stale-tip` 绑定。本轮提交后，复审所提交的 commit 为审查锚点；请求方在 review-request 中明确「待审查 commit = <本分支 tip hash>」（见提交与 review-request）。
