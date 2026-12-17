@@ -180,7 +180,7 @@ observed count, two-process tree after teardown = 0
 
 ### 8.2 本轮文件（仅 worktree `wt-54`，未提交前状态）
 
-- `crates/sico-process-provider/src/lib.rs`（+168/−13）：`RunScope.child_groups` 注册表、`create`/`spawn_unix` 注册、`assigned_process_count` 真实 Unix 臂 + `not(any)` 臂改 `Err(Unsupported)`、`unix` 模块 `count_live_group_members`/`count_live_members`/`is_pid_dir`/`read_group_and_state`、模块文档 Unix 计数说明、`assigned_process_count` 契约文档。
+- `crates/sico-process-provider/src/lib.rs`（+161/−13，`git diff 194003c...HEAD --numstat`）：`RunScope.child_groups` 注册表、`create`/`spawn_unix` 注册、`assigned_process_count` 真实 Unix 臂 + `not(any)` 臂改 `Err(Unsupported)`、`unix` 模块 `count_live_group_members`/`count_live_members`/`is_pid_dir`/`read_group_and_state`、模块文档 Unix 计数说明、`assigned_process_count` 契约文档。
 - `crates/sico-process-provider/tests/provider_corpus.rs`（+72）：`observed_count` 相等等待 + `assigned_process_count_tracks_live_processes_not_a_constant` 非常量语料。
 - `docs/evidence/m28/step-0740-unix-process-count.md`（新增，本文档）。
 
@@ -196,3 +196,11 @@ observed count, two-process tree after teardown = 0
 | P1-2 | §3.2 报 3 条失败，但 stub 下当前 6 条语料体为 4 条（新增非常量语料亦在 `:110:13` 失败 `scope never reported 1 processes; last observed 0`）。已如实记录两套语料体：5 条语料体 = 2 passed/3 failed（`:88:13` 三条）；6 条语料体 = 2 passed/4 failed（`:88:13` 三条 + `:110:13` 一条，exit 101，实跑重录）。 | §3.2（重写） |
 
 **reviewed_tip / stale-tip**：评审文件 front matter 未带 `reviewed_tip`，门禁按 `stale-tip` 绑定。本轮提交后，复审所提交的 commit 为审查锚点；请求方在 review-request 中明确「待审查 commit = <本分支 tip hash>」（见提交与 review-request）。
+
+## 10. 评审 r2 更正（p3-1items → 本轮落盘）
+
+评审 `review-m54-r2`（`p3-1items`）独立重跑：clippy 计数（base 9、分支 10、`run_scope` 移除、两条新命中在）、6 条语料体 revert-red（2 passed/4 failed，恰好四个失败）、`crates/sico-process-provider/**` 五个 blob 在 `88b024c` 与 `5cd057c` 间字节相同（r1 的 Linux 验证仍成立）、未验证清单已记录。唯一需更正：
+
+| # | 更正 | 处置 |
+|---|---|---|
+| P1 | §8.2 把 `src/lib.rs` 记作 `+168/−13`；提交 diff 实为 `+161/−13`（`git diff 194003c...HEAD --numstat` = `161 13`；`194003c` = 分支 rebase 到的 dev tip，`merge-base(dev, HEAD)`）。根因：r1 用 `--stat` 读取，其首列数字是**插入+删除**（174），被误当插入数。 | **已落**：§8.2 改 `+161/−13` 并注明以 `--numstat` 为准；`tests/provider_corpus.rs`（`72 0`）与 `step-0740`（`198 0`）经 `--numstat` 复核无误。今后任何逐文件计数一律用 `--numstat`（评审 r2 指示）。 |
