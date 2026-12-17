@@ -296,40 +296,29 @@ work package maps each concern to its contract home:
 
 > The GUI project proper — the converter reference app (source, staged
 > packages, lock, README) — has **moved out of this repository** into the
-> sibling `Sico_Prism` repository (`../Sico_Prism`, STEP-0718). The
-> app now lives at `../Sico_Prism/apps/converter`; this repo keeps
+> sibling `Sico Prism` repository (`../Sico Prism`, STEP-0718). The
+> app now lives at `../Sico Prism/apps/converter`; this repo keeps
 > no copy of the converter source (the `案例项目/gui-converter` directory is
 > reduced to a pointer README).
 
 - **Ownership split**: sico owns the language, the runner and the basic UI
   runtime (`sico:script/ui@1`, the Direct2D renderer, the image engine).
   The GUI project (reference apps, Prism design system, reference PNGs,
-  acceptance) lives in `../Sico_Prism`.
-- **Cross-repo path contract**: the end-to-end pilot
-  (`runner/sico-runner/tests/g6_converter_pilot.rs`) and the package
-  regenerator (`crates/sico-cli/tests/generate_pilot_packages.rs`) resolve
-  the app through `SICO_PRISM_APP_DIR`, falling back to the sibling
-  `../Sico_Prism/apps/converter` (or legacy `../Sico Prism/apps/converter`)
-  next to the repository root; a missing app
-  directory is a **loud failure** that names the path and requires the
-  sibling Prism checkout — no silent skip. `tools/verify.ps1` and
-  `tools/run-ci.ps1` both export `SICO_PRISM_APP_DIR` via
-  `tools/lib/resolve-prism-app-dir.ps1` (resolving from the **main checkout**
-  via `git rev-parse --git-common-dir`, so it is correct from a git worktree).
+  acceptance) lives in `../Sico Prism`.
 - **Evidence ownership**: ownership of the GUI project and its acceptance
   (the app plus the §8.5 fail-closed corpora) is owned by the Prism project
-  from now on. This repo keeps the execution harness
-  (`runner/sico-runner/tests/g6_converter_pilot.rs`, which resolves the app
-  from the Prism path) and the evidence record
-  (`docs/evidence/m24/g6-converter-pilot.json`); it does not duplicate the
-  app, and no M24 §3 gate numbering changes.
+  from now on. This repo keeps the evidence record
+  (`docs/evidence/m24/g6-converter-pilot.json`); the execution harness
+  (`runner/sico-runner/tests/g6_converter_pilot.rs`) was removed from `sico`
+  in `b852f4b` (Prism decoupling). It does not duplicate the app, and no
+  M24 §3 gate numbering changes.
 
 ### 8.5 Format-converter evidence contract (fail-closed corpora, enumerated once)
 
 > **Superseded (2026-12-15):** the `runner/sico-runner/tests/g6_converter_pilot.rs`
 > harness named below no longer exists in `sico` (removed in `b852f4b`). The nine
-> enumerated cases below are retained as the `Sico_Prism` project's evidence
-> contract; its acceptance is executed inside `Sico_Prism` (`tools/run-app.ps1`
+> enumerated cases below are retained as the `Sico Prism` project's evidence
+> contract; its acceptance is executed inside `Sico Prism` (`tools/run-app.ps1`
 > + capture). Nothing in this section is a live `sico` wiring claim.
 
 > **Governance note (owner 2026-11-19):** this corpora contract now belongs to

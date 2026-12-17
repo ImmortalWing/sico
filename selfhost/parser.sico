@@ -13141,67 +13141,115 @@ function stc_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, e
               return "ERR:E-SH-IR-CALL-ARGUMENT"
             end if
           else:
-            let scco_next_token = next_index(scco_arg, scco_words_len)
-            if is_word(word_at(words, scco_next_token), "("):
-              let scco_inner_open = scco_next_token
-              let scco_inner_close = matching_close(words, scco_inner_open, scco_end)
-              if is_word(word_at(words, scco_inner_close), ")"):
-                let scco_inner_shape_ok = I64.literal(1)
-              else:
-                return "ERR:E-SH-IR-CALL-SHAPE"
-              end if
-              let scco_inner_atom = word_at(words, scco_arg)
-              let scco_inner_idx = function_declaration_index(words, scco_inner_atom)
-              if U64.less_than(scco_inner_idx, scco_words_len):
-                let scco_inner_ret = declared_return_kind(words, next_index(scco_inner_idx, scco_words_len))
-                if U64.less_than(U64.literal(0), sico.text.length(scco_inner_ret)):
-                  let scco_inner_ret_ok = I64.literal(1)
-                else:
-                  return "ERR:E-SH-IR-CALL-TYPE"
-                end if
-                let scco_inner_start = word_span_offset(words, src, expr_start, receiver_idx, scco_arg)
-                let scco_inner_close_off = word_span_offset(words, src, expr_start, receiver_idx, scco_inner_close)
-                let scco_inner_end = scco_inner_close_off
-                match U64.checked_add(scco_inner_close_off, U64.literal(1)):
-                  case ok(scco_inner_after):
-                    set scco_inner_end = scco_inner_after
+            // STEP-0740 (M39, T2-g3): a bare integer literal (`choose(7, ready, second)`,
+            // `add(base, 35)`) or a bare bool literal (`choose(value, true, first)`) used
+            // as a user-call argument is a scalar `const_int`/`const_bool` operand in the
+            // Rust oracle (`lower_core` lowers one `Integer`/`True`/`False` token to a
+            // const). The classifier accepted only param / local / string /
+            // `U64.literal(n)` here, so these fell through to the intrinsic probe and
+            // refused the whole call with CALL-ARGUMENT. The arm requires the argument
+            // segment to be exactly that one token, matching the oracle's single-token
+            // case; anything longer (e.g. `7 + 1`) keeps its existing refusal.
+            let scco_scalar_kind = constant_argument_kind(scco_atom)
+            let scco_scalar = I64.literal(0)
+            if is_word(scco_scalar_kind, "int"):
+              if U64.equal(next_index(scco_arg, scco_words_len), scco_end):
+                let scco_int_off = word_span_offset(words, src, expr_start, receiver_idx, scco_arg)
+                let scco_int_end = scco_int_off
+                match U64.checked_add(scco_int_off, sico.bytes.length(sico.text.encode(scco_atom))):
+                  case ok(scco_int_after):
+                    set scco_int_end = scco_int_after
                   case error(_):
                     return "ERR:E-SH-IR-RANGE"
                 end match
-                let scco_inner_first = next_index(scco_inner_open, scco_words_len)
-                if U64.equal(scco_inner_first, scco_inner_close):
-                  let scco_inner_result = scco_value
-                  let scco_inner_call = call_instruction_json(scco_inner_result, scco_inner_ret, function_declaration_ordinal(words, scco_inner_idx), "[]", scco_inner_start, scco_inner_end)
-                  set scco_arg_value = scco_inner_result
-                  set scco_arg_advance = U64.literal(1)
-                  set scco_arg_instr = scco_inner_call
-                else:
-                  let scco_inner_pack = stc_call_operand_packed(words, src, name_idx, expr_start, receiver_idx, scco_inner_open, scco_inner_close, scco_inner_start, scco_inner_end, mode, local_names, local_kinds, local_values, parameter_count, scco_value, scco_inner_ret, function_declaration_ordinal(words, scco_inner_idx))
-                  if sico.text.starts_with(scco_inner_pack, "ERR:"):
-                    return scco_inner_pack
-                  end if
-                  let scco_inner_parts = sico.text.split_lines(scco_inner_pack)
-                  set scco_arg_value = gw_decimal_value(word_at(scco_inner_parts, U64.literal(1)))
-                  set scco_arg_advance = gw_decimal_value(word_at(scco_inner_parts, U64.literal(0)))
-                  set scco_arg_instr = word_at(scco_inner_parts, U64.literal(2))
-                end if
-              else:
-                return "ERR:E-SH-IR-CALL-ARGUMENT"
+                let scco_int_data = sico.text.concat("\"", scco_atom)
+                set scco_int_data = sico.text.concat(scco_int_data, "\"")
+                set scco_arg_instr = scalar_const_instruction_json(scco_value, "int", scco_int_data, scco_int_off, scco_int_end)
+                set scco_arg_value = scco_value
+                set scco_arg_advance = U64.literal(1)
+                set scco_scalar = I64.literal(1)
               end if
             else:
-              let scca_pack = stc_intrinsic_argument_packed(words, src, name_idx, expr_start, receiver_idx, scco_arg, scco_end, mode, local_names, local_kinds, local_values, parameter_count, scco_value)
-              if sico.text.starts_with(scca_pack, "ERR:"):
-                return scca_pack
+              if is_word(scco_scalar_kind, "bool"):
+                if U64.equal(next_index(scco_arg, scco_words_len), scco_end):
+                  let scco_bool_off = word_span_offset(words, src, expr_start, receiver_idx, scco_arg)
+                  let scco_bool_end = scco_bool_off
+                  match U64.checked_add(scco_bool_off, sico.bytes.length(sico.text.encode(scco_atom))):
+                    case ok(scco_bool_after):
+                      set scco_bool_end = scco_bool_after
+                    case error(_):
+                      return "ERR:E-SH-IR-RANGE"
+                  end match
+                  set scco_arg_instr = scalar_const_instruction_json(scco_value, "bool", scco_atom, scco_bool_off, scco_bool_end)
+                  set scco_arg_value = scco_value
+                  set scco_arg_advance = U64.literal(1)
+                  set scco_scalar = I64.literal(1)
+                end if
               end if
-              if U64.equal(sico.text.length(scca_pack), U64.literal(0)):
-                return "ERR:E-SH-IR-CALL-ARGUMENT"
-              end if
-              let scca_parts = sico.text.split_lines(scca_pack)
-              set scco_arg_advance = gw_decimal_value(word_at(scca_parts, U64.literal(0)))
-              set scco_arg_value = gw_decimal_value(word_at(scca_parts, U64.literal(1)))
-              set scco_arg_instr = word_at(scca_parts, U64.literal(2))
-              if is_word(scco_arg_instr, "-"):
-                set scco_arg_instr = ""
+            end if
+            if I64.equal(scco_scalar, I64.literal(0)):
+              let scco_next_token = next_index(scco_arg, scco_words_len)
+              if is_word(word_at(words, scco_next_token), "("):
+                let scco_inner_open = scco_next_token
+                let scco_inner_close = matching_close(words, scco_inner_open, scco_end)
+                if is_word(word_at(words, scco_inner_close), ")"):
+                  let scco_inner_shape_ok = I64.literal(1)
+                else:
+                  return "ERR:E-SH-IR-CALL-SHAPE"
+                end if
+                let scco_inner_atom = word_at(words, scco_arg)
+                let scco_inner_idx = function_declaration_index(words, scco_inner_atom)
+                if U64.less_than(scco_inner_idx, scco_words_len):
+                  let scco_inner_ret = declared_return_kind(words, next_index(scco_inner_idx, scco_words_len))
+                  if U64.less_than(U64.literal(0), sico.text.length(scco_inner_ret)):
+                    let scco_inner_ret_ok = I64.literal(1)
+                  else:
+                    return "ERR:E-SH-IR-CALL-TYPE"
+                  end if
+                  let scco_inner_start = word_span_offset(words, src, expr_start, receiver_idx, scco_arg)
+                  let scco_inner_close_off = word_span_offset(words, src, expr_start, receiver_idx, scco_inner_close)
+                  let scco_inner_end = scco_inner_close_off
+                  match U64.checked_add(scco_inner_close_off, U64.literal(1)):
+                    case ok(scco_inner_after):
+                      set scco_inner_end = scco_inner_after
+                    case error(_):
+                      return "ERR:E-SH-IR-RANGE"
+                  end match
+                  let scco_inner_first = next_index(scco_inner_open, scco_words_len)
+                  if U64.equal(scco_inner_first, scco_inner_close):
+                    let scco_inner_result = scco_value
+                    let scco_inner_call = call_instruction_json(scco_inner_result, scco_inner_ret, function_declaration_ordinal(words, scco_inner_idx), "[]", scco_inner_start, scco_inner_end)
+                    set scco_arg_value = scco_inner_result
+                    set scco_arg_advance = U64.literal(1)
+                    set scco_arg_instr = scco_inner_call
+                  else:
+                    let scco_inner_pack = stc_call_operand_packed(words, src, name_idx, expr_start, receiver_idx, scco_inner_open, scco_inner_close, scco_inner_start, scco_inner_end, mode, local_names, local_kinds, local_values, parameter_count, scco_value, scco_inner_ret, function_declaration_ordinal(words, scco_inner_idx))
+                    if sico.text.starts_with(scco_inner_pack, "ERR:"):
+                      return scco_inner_pack
+                    end if
+                    let scco_inner_parts = sico.text.split_lines(scco_inner_pack)
+                    set scco_arg_value = gw_decimal_value(word_at(scco_inner_parts, U64.literal(1)))
+                    set scco_arg_advance = gw_decimal_value(word_at(scco_inner_parts, U64.literal(0)))
+                    set scco_arg_instr = word_at(scco_inner_parts, U64.literal(2))
+                  end if
+                else:
+                  return "ERR:E-SH-IR-CALL-ARGUMENT"
+                end if
+              else:
+                let scca_pack = stc_intrinsic_argument_packed(words, src, name_idx, expr_start, receiver_idx, scco_arg, scco_end, mode, local_names, local_kinds, local_values, parameter_count, scco_value)
+                if sico.text.starts_with(scca_pack, "ERR:"):
+                  return scca_pack
+                end if
+                if U64.equal(sico.text.length(scca_pack), U64.literal(0)):
+                  return "ERR:E-SH-IR-CALL-ARGUMENT"
+                end if
+                let scca_parts = sico.text.split_lines(scca_pack)
+                set scco_arg_advance = gw_decimal_value(word_at(scca_parts, U64.literal(0)))
+                set scco_arg_value = gw_decimal_value(word_at(scca_parts, U64.literal(1)))
+                set scco_arg_instr = word_at(scca_parts, U64.literal(2))
+                if is_word(scco_arg_instr, "-"):
+                  set scco_arg_instr = ""
+                end if
               end if
             end if
           end if
@@ -25942,6 +25990,29 @@ function straight_environment_operand_pack(words: List[Text], src: Bytes, caller
     let __flat_seop_false = sico.text.concat(sico.u64.to_text(base), "\n1\n")
     set __flat_seop_false = sico.text.concat(__flat_seop_false, seop_false_instr)
     return __flat_seop_false
+  end if
+  // STEP-0740 (M39, T2-g3): a bare integer literal used as a user-call argument
+  // (`choose(7, ready, second)`, `add(base, 35)`) is a scalar `const_int`
+  // operand in the Rust oracle (`lower_core` lowers one `Integer` token to a
+  // const). The classifier accepted param / local / nested call / intrinsic /
+  // string / `true` / `false` / `I64.literal(n)` operands here, so a bare
+  // magnitude fell through `fixed_literal_argument` (empty) and refused the
+  // whole statement with CALL-ARGUMENT while the oracle lowered it.
+  if is_canonical_magnitude(seop_atom):
+    let seop_int_off = word_span_offset(words, src, anchor_offset, anchor_idx, operand_atom_idx)
+    let seop_int_end = seop_int_off
+    match U64.checked_add(seop_int_off, sico.bytes.length(sico.text.encode(seop_atom))):
+      case ok(seop_int_after):
+        set seop_int_end = seop_int_after
+      case error(_):
+        return "ERR:E-SH-IR-RANGE"
+    end match
+    let seop_int_data = sico.text.concat("\"", seop_atom)
+    set seop_int_data = sico.text.concat(seop_int_data, "\"")
+    let seop_int_instr = scalar_const_instruction_json(base, "int", seop_int_data, seop_int_off, seop_int_end)
+    let __flat_seop_int = sico.text.concat(sico.u64.to_text(base), "\n1\n")
+    set __flat_seop_int = sico.text.concat(__flat_seop_int, seop_int_instr)
+    return __flat_seop_int
   end if
   let seop_literal_kind = fixed_literal_argument(words, operand_atom_idx)
   if sico.text.starts_with(seop_literal_kind, "ERR:"):

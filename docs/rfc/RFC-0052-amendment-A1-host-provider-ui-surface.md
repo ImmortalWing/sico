@@ -17,7 +17,7 @@ shows that home is wrong on two independent counts:
    `record UiPoint { x: I64, y: I64 }`, and `poll_event() -> Option[UiEvent]`
    where `UiEvent` is a variant (`click(handle) | select(handle, index) |
    closed`). `interface_value_offender` (RFC-0039 §2.4 A7) fires on **every
-   versioned `interface` declaration in Sico source** (`sico-semantics/src/lib.rs:497-518`)
+   versioned `interface` declaration in Sico source** (`crates/sico-semantics/src/resolver.rs:270-291`)
    and accepts only scalars, one level of `List/Option` over a scalar, and
    `Result[ok, scalar-error]`. Records and variants are refused with **E8017**.
    So a Sico-source-authored `sico:user/ui@1` interface cannot carry §2's
