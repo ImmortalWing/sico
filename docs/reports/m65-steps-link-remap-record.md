@@ -22,9 +22,10 @@ Reconciliation (commands run against HEAD in the seven scope trees):
 ## Verification
 
 Checker: `tools/check-doc-links.ps1` (repo-wide relative-link checker over `docs/`).
-- delivered state: `docs links checked: 1558 in 346 files`, `FOUND 11 dead in-repo link(s)` — **zero** of them are `../steps/` or `docs/steps/` links
+- delivered state: `docs links checked: 1606 in 347 files`, `FOUND 11 dead in-repo link(s)` — **zero** of them are `../steps/` or `docs/steps/` links
 - the 11 remaining dead links are pre-existing and byte-identical on HEAD (confirmed via `git show HEAD:<file> | grep -qF <target>` for all 11): `../handoffs/README.md`, `../../prototypes/*/README.md`, `../../案例项目/gui-converter/converter.sico`, `../plans/M22-option-c-split-scalar-ir-proposal.md`. Out of M65 scope; they are the M44 finding-M6 dead paths.
 - revert-red proof: the checker exits 1 on a deliberately re-broken link and 0 once restored; `verify -Scope docs` also passes.
+- `docs/steps/` occurrences that are not part of a Markdown link destination and not part of a URL (prose or inline-code text, URLs excluded): **89** across **24** docs, **76** in `docs/reports/`. Left untouched — a non-link mention is not a link, so no remap applies; only the 2 `docs/steps/` *markdown-link* targets in the reconciliation above were rewritten.
 
 | Old target | Occ | Replacement |
 |---|---|---|

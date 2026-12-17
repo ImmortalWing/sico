@@ -51,19 +51,36 @@ $checkedLinks = 0
 $filesScanned = 0
 
 function Test-IsExternalUrl([string]$dest) {
-    return ($dest -match '^(https?|mailto|tel|ftp)://') -or ($dest -match '^//') -or
-           ($dest -match '^[a-z][a-z0-9+.-]*://')
+    # Non-path schemes the checker cannot resolve to a filesystem path:
+    # http(s), mailto, tel, ftp, data, and any scheme with a ':' that is not a
+    # Windows drive letter (e.g. C:\...). A bare '//' is a protocol-relative URL.
+    if ($dest -match '^//') { return $true }
+    if ($dest -match '^[a-z][a-z0-9+.-]*://') { return $true }
+    # Scheme without '//': mailto:someone, tel:+8610000, data:...
+    if ($dest -match '^[a-z][a-z0-9+.-]*:') {
+        # A Windows absolute path like C:\repo\file.md has a single-letter scheme
+        # that IS a path, not a URL scheme.
+        if ($dest -match '^[a-zA-Z]:[\\/]') { return $false }
+        return $true
+    }
+    return $false
 }
 
 function Resolve-UnderRepo([string]$baseDir, [string]$dest) {
     # Returns the absolute path if dest resolves inside the repo root,
-    # otherwise $null. Splits off any #anchor fragment first.
+    # otherwise $null. Splits off any #anchor fragment first. Any path that
+    # cannot be normalized (non-path scheme, invalid characters) is treated as
+    # outside-repo rather than crashing the checker.
     $pathOnly = $dest
     $hash = $dest.IndexOf('#')
     if ($hash -ge 0) { $pathOnly = $dest.Substring(0, $hash) }
     if ([string]::IsNullOrWhiteSpace($pathOnly)) { return $null }
     $pathOnly = $pathOnly -replace '/', [IO.Path]::DirectorySeparatorChar
-    $combined = [IO.Path]::GetFullPath((Join-Path $baseDir $pathOnly))
+    try {
+        $combined = [IO.Path]::GetFullPath((Join-Path $baseDir $pathOnly))
+    } catch {
+        return $null
+    }
     $repoPrefix = $repoRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     if ($combined.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         return $combined
@@ -93,7 +110,7 @@ foreach ($file in $files) {
             $dead.Add([pscustomobject]@{
                 File = $relFile
                 Dest = $dest
-                Resolved = ($resolved -replace [regex]::Escape($repoRoot + '\'), '') 
+                Resolved = ($resolved -replace [regex]::Escape($repoRoot + '\'), '')
             })
         }
     }
