@@ -217,6 +217,23 @@ is still unreachable from compiled Sico source (the capability arm `env.read` an
 runner's `link_env` registration exist, but no `.sico` source can produce the import —
 see `docs/reports/m27-host-reachability-audit.md`, pending merge, tip `12a1e62`).
 
+> **Status annotation, added 2026-12-17.** The "no function ... today" sentence above
+> was accurate when written on 2026-12-16 and is kept verbatim; it is **superseded for
+> the clock pair** since M40 (STEP-0741) landed. Two of the five functions now have a
+> source binding: a real `.sico` source calling `sico.env.now_monotonic_ms` and
+> `sico.env.elapsed_ms` passes `sico check` and `sico build --profile script-v0`, and
+> the produced Component validates and imports exactly `sico:script/env@1.2.0` with the
+> two wire functions `now-monotonic-ms` and `elapsed-ms`, each `func() -> u64`
+> (evidence: [`docs/evidence/m27/step-0741-env-s1-clock-intrinsics.md`](../evidence/m27/step-0741-env-s1-clock-intrinsics.md);
+> the reachability audit it implements is merged at
+> `docs/reports/m27-host-reachability-audit.md` §4 S1). The other three —
+> `get` / `list-keys` / `platform` — remain **typed refusals** (`E2031
+> UNRESOLVED_CALL_TARGET`), so the interface is **partly reachable**, not wholly
+> unreachable: the clock pair is bound from source, the other three are not. This
+> annotation records implementation status only: it adds no contract, changes no
+> semantic, re-numbers nothing, and leaves the RFC accepted exactly as recorded at
+> the header above.
+
 ### Source bindings: no flattening, sequence around RFC-0056
 
 `option<string>` is **not** flattened to `Text` with `""` = `none` (the RFC-0055 picker
