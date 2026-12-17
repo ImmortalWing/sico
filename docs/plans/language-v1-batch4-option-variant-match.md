@@ -17,20 +17,20 @@
 
 `wit/script-ui-v1/ui.wit:83` 的 `poll-event: func() -> option<ui-event>` 在源语言不可表达：
 Sico match 的 case 名只有 `else`/`ok`/`error`/`Enum.variant`/`true`/`false`
-（`crates/sico-semantics/src/lib.rs:2865-2916`），且无 `Option` 构造表达式
+（`crates/sico-semantics/src/checker.rs:2060-2123`），且无 `Option` 构造表达式
 （STEP-0494 fact-fix：`some(...)` 报 `E2031`）。STEP-0628 以 codegen 侧 Text 解码
 （`UI_EVENT_TEXTS`，`crates/sico-codegen-wasm/src/canonical.rs:140`）绕过，
 代价是 guest 失去静态类型且当前实现丢失事件 payload（handle/index 未读，
-`crates/sico-codegen-wasm/src/lib.rs:4254-4348`）。本批闭合该语言缺口。
+`crates/sico-codegen-wasm/src/script_emit.rs:3499-3640`）。本批闭合该语言缺口。
 
 ## 2. 现状实测基线（STEP-0629 实测钉死，2026-11-19；`docs/steps/STEP-0629-language-v1-batch4-frontier-probe.md`）
 
 | 环节 | 状态 | 证据 |
 |---|---|---|
-| enum payload 声明解析进语义模型 | ✅ 已存在 | `build_enum_variants`，`crates/sico-semantics/src/lib.rs:789-828`（`VariantDefinition{name, payload: Vec<Type>}` :137-140） |
-| 表达式位置带 payload 的 variant 构造 lowering | ✅ 已存在 | `crates/sico-ir/src/lower.rs:3850-3865`（`definitions.variants` → `Operation::Variant{name, payload}`）；STEP-0629 p1 实测 lower 通过、**发射器在函数返回边界拒** `unsupported non-scalar result` |
-| match 模式文法解析 payload 臂（含嵌套） | ✅ 已存在 | `parse_pattern`，`crates/sico-ir/src/lower.rs:4053-4075`；**嵌套臂语义层按叉积展开**（STEP-0629 p4b：`E3001 missing case: Wrap.Box\|Notice.Message, …`） |
-| match 臂 payload **绑定** lowering | ❌ 哨兵拒绝 | `crates/sico-ir/src/lower.rs:2955-2994`：仅 `ok`/`error` + `Type::Result` subject 放行（:2960、:2991），其余 `unsupported("match payload binding")`；STEP-0629 p3/p4 实测逐字 `unsupported match payload binding at bytes …` |
+| enum payload 声明解析进语义模型 | ✅ 已存在 | `build_enum_variants`，`crates/sico-semantics/src/resolver.rs:564-603`（`VariantDefinition{name, payload: Vec<Type>}` `crates/sico-semantics/src/types.rs:62-66`） |
+| 表达式位置带 payload 的 variant 构造 lowering | ✅ 已存在 | `crates/sico-ir/src/lower/expr.rs:873-891`（`definitions.variants` → `Operation::Variant{name, payload}`）；STEP-0629 p1 实测 lower 通过、**发射器在函数返回边界拒** `unsupported non-scalar result` |
+| match 模式文法解析 payload 臂（含嵌套） | ✅ 已存在 | `parse_pattern`，`crates/sico-ir/src/lower/match_ir.rs:474-501`；**嵌套臂语义层按叉积展开**（STEP-0629 p4b：`E3001 missing case: Wrap.Box\|Notice.Message, …`） |
+| match 臂 payload **绑定** lowering | ❌ 哨兵拒绝 | `crates/sico-ir/src/lower/match_ir.rs:23-128`：仅 `ok`/`error` + `Type::Result` subject 放行（`match_ir.rs:77`、`match_ir.rs:79-84`），其余 `unsupported("match payload binding")`；STEP-0629 p3/p4 实测逐字 `unsupported match payload binding at bytes …` |
 | `Option[T]` 类型 | ✅ **已落地（STEP-0632）——本行旧状态已作废** | `Type::Option`，`crates/sico-ir/src/lib.rs:78`（IR 一直有此变体）；**源面构造现已存在**：`some(expr)` → `Option[T]`（`crates/sico-semantics/src/checker.rs:3546-3561`）、`case some(x)` / `case none`（`tests/end-to-end/script-ui-window.sico:121-132`）、Option 值布局（`crates/sico-codegen-wasm/src/script_emit.rs:1544-1571`、`:2337-2360`）、compiled-from-source 端到端（`runner/sico-runner/tests/ui_source.rs:1-30`） |
 | ~~（2026-11-19 登记时的历史状态，已被上一行取代，仅留存审计）~~ | ⚠️ IR 有、源面无构造 | STEP-0629 p5 实测 `E2031 unresolved call target some`（与 STEP-0494 fact-fix 一致）——**该探针已被 STEP-0632 取代，不得再据此判断 Option 源面不可用**；据此推断会导致误判（记录见 [`docs/evidence/m27/step-0739-env-source-binding-ruling.md`](../evidence/m27/step-0739-env-source-binding-ruling.md)） |
 | IR enum 声明表 | ❌ 不存在 | `Module` 有 `records`（RFC-0047 D4）无 enums；verifier project 校验硬编码 `"ok"`，`crates/sico-ir/src/lib.rs:865-869` |
@@ -74,7 +74,7 @@ Sico match 的 case 名只有 `else`/`ok`/`error`/`Enum.variant`/`true`/`false`
   `selfhost/parser.sico` 与 `selfhost/codegen.sico`** ⇒ 零热文件改动、
   不触发 ledger/vocabulary 重冻结。
 - **D7 STEP-0628 Text 面回收**：`emit_ui_poll_event`
-  （`crates/sico-codegen-wasm/src/lib.rs:4254-4348`）改 typed 发射——
+  （`crates/sico-codegen-wasm/src/script_emit.rs:3499-3640`）改 typed 发射——
   复用 `UI_EVENT_RESULT_SIZE`（`canonical.rs:118-123`）的 canonical ABI 读取，
   把 `some/none` 判别与 payload 绑进 guest 局部；`UI_EVENT_TEXTS` 表退役；
   `runner/sico-runner/tests/ui_source.rs` transcript 改带 handle/index 的
@@ -86,8 +86,8 @@ Sico match 的 case 名只有 `else`/`ok`/`error`/`Enum.variant`/`true`/`false`
 | 片 | 内容 | 出口证据 |
 |---|---|---|
 | STEP-0629 | 前沿探针（纯测量，零生产代码）：P1 构造 / P2 无绑定臂 / P3 带绑定臂 / P4 多 payload+嵌套；探针脚本版本化进 `tools/` | **measurement complete（2026-11-19）**：8/8 `FRONTIER_UNCHANGED`；新增 p6 对照锚 + p7 瞬态形状；三点实证修正见 §2/§6 与 [`STEP-0629`](../steps/STEP-0629-language-v1-batch4-frontier-probe.md) |
-| STEP-0630 | G1：Definitions payload 元数据表（挂点 `lower.rs:505-513`）；哨兵泛化（`lower.rs:2955-2994`）；`Module.enums` + verifier 泛化（`lib.rs:865-869`）；单测 + e2e `.sico` fixtures + 拒绝边界 | **implementation complete locally（2026-11-19，三 slice 全落地）**：IR 层（`Module.enums`+verifier 泛化，serde default 冻结序列化不变）；lowering 层（**实测哨兵 4 处全泛化**，共享 `scan_arm_payload_binding`/`resolve_payload_binding`/`arm_has_payload_binding`，Result 字节级回归锚）；codegen 层（`user_enums` 内部并集布局、Variant 全宽值、D3 裸 case field、`apply_enum_fields`）。证据：`cargo test -p sico-ir` 23/24（唯一红=先存 IND-003）、`cargo test -p sico-codegen-wasm` 全绿、clippy/fmt 净、e2e `enum-payload-match` PASS、运行期 p8/p9/p10/p11 四形状实测、探针 11/11（p3/p4 身份移至 `non-scalar-parameter` 并登记）。详见 [`STEP-0630`](../steps/STEP-0630-g1-enum-payload-match-generalization.md) |
-| STEP-0631 | G2：`some`/`none` 构造（模板 `lower.rs:3778-3821`）；`parse_match_pattern` 加 case 名；exhaustiveness 完备规则；codegen Option 布局（判别字+payload 槽） | **implementation complete locally（2026-11-19）**：lexer `SomeKeyword`（`none` 复用既有 `None`）；语义推断+case 名+Result 先例完备性；lower 三路由 `PayloadBinding::Some`；verifier Project 补 Option 臂（e2e 抓出）；codegen Option local + `apply_option_fields`。单测 3 新、探针 11/11、clippy/fmt 净。详见 [`STEP-0631`](../steps/STEP-0631-g2-option-some-none.md) |
+| STEP-0630 | G1：Definitions payload 元数据表（挂点 `lower.rs:505-513`）；哨兵泛化（`crates/sico-ir/src/lower/match_ir.rs:23-128`）；`Module.enums` + verifier 泛化（`lib.rs:865-869`）；单测 + e2e `.sico` fixtures + 拒绝边界 | **implementation complete locally（2026-11-19，三 slice 全落地）**：IR 层（`Module.enums`+verifier 泛化，serde default 冻结序列化不变）；lowering 层（**实测哨兵 4 处全泛化**，共享 `scan_arm_payload_binding`/`resolve_payload_binding`/`arm_has_payload_binding`，Result 字节级回归锚）；codegen 层（`user_enums` 内部并集布局、Variant 全宽值、D3 裸 case field、`apply_enum_fields`）。证据：`cargo test -p sico-ir` 23/24（唯一红=先存 IND-003）、`cargo test -p sico-codegen-wasm` 全绿、clippy/fmt 净、e2e `enum-payload-match` PASS、运行期 p8/p9/p10/p11 四形状实测、探针 11/11（p3/p4 身份移至 `non-scalar-parameter` 并登记）。详见 [`STEP-0630`](../steps/STEP-0630-g1-enum-payload-match-generalization.md) |
+| STEP-0631 | G2：`some`/`none` 构造（模板 `crates/sico-ir/src/lower/expr.rs:776-797`）；`parse_match_pattern` 加 case 名；exhaustiveness 完备规则；codegen Option 布局（判别字+payload 槽） | **implementation complete locally（2026-11-19）**：lexer `SomeKeyword`（`none` 复用既有 `None`）；语义推断+case 名+Result 先例完备性；lower 三路由 `PayloadBinding::Some`；verifier Project 补 Option 臂（e2e 抓出）；codegen Option local + `apply_option_fields`。单测 3 新、探针 11/11、clippy/fmt 净。详见 [`STEP-0631`](../steps/STEP-0631-g2-option-some-none.md) |
 | STEP-0632 | G3-R1：D5 形状表 + 校验；intrinsic 表 poll_event 签名；`emit_ui_poll_event` 按 D7 重写；ui_source.rs 转 typed | **implementation complete locally（2026-11-19）**：E2028 语义形状校验（catalog 登记）；发射重写 + `UI_EVENT_TEXTS` 全退役（源码零命中）；嵌套判别字布局修正（e2e 抓出）；runner `ui_source` **6/6 绿**（click(5)/select(6,2)/closed/none 携带 handle/index）；探针 13/13。详见 [`STEP-0632`](../steps/STEP-0632-g3-r1-ui-event-host-enum-convention.md) |
 | STEP-0633 | 收口：全量验证 + 文档同步 | **closure complete locally（2026-11-19）**：fmt/clippy 绿；根工作区 467/6（6=先存 IND-003 族）；runner 工作区 467/6（同六件，EDR 关闭 + 磁盘清理 + 运行器二进制/SICO_RUNNER 三层解除后实测）；matrix/语料/STATUS/ROADMAP/steps README 同步；selfhost 零改动证实。详见 [`STEP-0633`](../steps/STEP-0633-language-v1-batch4-closure.md) |
 
@@ -111,7 +111,7 @@ semantic-cases 增补、新 typed refusal 身份登记。
    （两 profile 同形），但**瞬态 enum 值完整走通**（p7 构建成功）⇒ G1/G3 的
    发射器工作收窄为「match 判别 + payload 投影局部布局」；残余未证实点 =
    **运行期判别字取值的正确性**（`emit_match_condition`，
-   `crates/sico-codegen-wasm/src/lib.rs:2530` 附近）——G1 实现片的第一道测试任务。
+   `crates/sico-codegen-wasm/src/script_emit.rs:1727` 附近）——G1 实现片的第一道测试任务。
 2. 构造侧语义对 payload 元数/类型的校验存在性（只追到 lowering）。
 3. ~~RFC-0052 在 dev 仍为 draft~~（**2026-11-19 更新：RFC-0056 已获 owner 接受**，
    D5 宿主面 enum 约定随接受冻结为合同；RFC-0052 本身的 A3 裁决仍开放，若 owner

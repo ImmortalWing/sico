@@ -26,7 +26,7 @@ end match
 
 — lowering through the **already-landed cell + branch writes + join read
 machinery** (the `let y = expr?` desugar of RFC-0046 D2,
-`lower_propagating_let`, `crates/sico-ir/src/lower.rs:1894) with **no new
+`lower_propagating_let`, `crates/sico-ir/src/lower/stmt.rs:1775) with **no new
 IR operations**. General expression-position conditions (`if`/`match` as
 an operand inside a larger expression, in call arguments, in `return`
 position, or nested inside another condition) stay refused in v0.
