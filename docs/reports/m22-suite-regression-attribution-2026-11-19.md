@@ -5,7 +5,7 @@
 
 ## 1. M22 门 7 交付（本人，绿）
 
-- `every_match_site_is_measured_on_the_component_axis` 按选项 B 重定范围（接纳 25 个 `scalar_ir` pin 背书 not-comparable 残差），**套件上下文实测 ok**。见 [`STEP-0639`](../steps/STEP-0639-m22-gate7-component-axis-option-b-narrowing.md)，commit `71dcf71`。
+- `every_match_site_is_measured_on_the_component_axis` 按选项 B 重定范围（接纳 25 个 `scalar_ir` pin 背书 not-comparable 残差），**套件上下文实测 ok**。见 [`STEP-0639`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0639-m22-gate7-component-axis-option-b-narrowing.md)，commit `71dcf71`。
 - 该改动**只触及那一个测试函数体**；测试函数相互独立，改一个不可能改变其它测试结果。
 
 ## 2. 回归现象

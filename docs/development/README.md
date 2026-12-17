@@ -37,7 +37,7 @@
 - [执行计划](../plans/README.md)
 - [ADR](../adr/README.md)
 - [RFC](../rfc/README.md)
-- [STEP 执行记录](../steps/README.md)
+- [STEP 执行记录](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/README.md)
 - [验证报告](../reports/README.md)
 - [任务交接](../handoffs/README.md)
 

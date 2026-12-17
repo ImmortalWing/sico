@@ -43,4 +43,4 @@
 
 - [`RFC-0004`](./RFC-0004-resource-async-mapping-v0.md)
 - [`async-flow WIT`](../../wit/async-flow-v0/world.wit)
-- [`STEP-0035`](../steps/STEP-0035-async-task-stream-backend.md)
+- [`STEP-0035`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0035-async-task-stream-backend.md)

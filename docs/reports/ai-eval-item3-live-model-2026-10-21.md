@@ -7,7 +7,7 @@
 >   for the M23 item 3 AI-corpus leg; the numeric budget cap applied by the
 >   adapter was **USD 10** (hard stop, not approached)
 > - scope of this report: the AI-corpus leg only. The selfhost leg is
->   recorded in [`STEP-0490`](../../docs/steps/STEP-0490-m23-item3-bare-literal-preparation.md)
+>   recorded in [`STEP-0490`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0490-m23-item3-bare-literal-preparation.md)
 >   and in the M23 plan §10.1.
 > - **This report does not decide D3.** The owner reviewed the corpus on
 >   2026-10-21 and the decision record is written in
@@ -15,7 +15,7 @@
 >   ("D3 stands" — no grammar change); the frozen corpus is committed at
 >   [`ai-eval/runs/item3-2026-10-21/`](../../ai-eval/runs/item3-2026-10-21/)
 >   and the step record is
->   [`STEP-0498`](../../docs/steps/STEP-0498-m23-item3-corpus-freeze-and-d3-record.md).
+>   [`STEP-0498`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0498-m23-item3-corpus-freeze-and-d3-record.md).
 >   This report is the measurement record those two decisions rest on; it
 >   proposes no grammar change of its own.
 

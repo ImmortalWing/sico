@@ -32,7 +32,7 @@ STEP_0017_OK b_cases=54 syntax_accept=54 designed_accept=25 semantic_reject_not_
 
 ## 5. Links
 
-- [`STEP-0017`](../steps/STEP-0017-b-grammar-lossless-parser.md)
+- [`STEP-0017`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0017-b-grammar-lossless-parser.md)
 - [`AST snapshots`](../../tests/parser/b-ast-shapes.txt)
 - [`parser`](../../crates/sico-parser/src/lib.rs)
 - [`syntax`](../../crates/sico-syntax/src/lib.rs)

@@ -43,4 +43,4 @@ Acceptance requires eight Rust tests, 24 machine cases, 512 malformed/oversized 
 - [Debug Adapter Protocol overview](https://microsoft.github.io/debug-adapter-protocol/overview)
 - [RFC-0001 diagnostics](./RFC-0001-diagnostics-protocol-v0.md)
 - [RFC-0002 Semantic Index](./RFC-0002-semantic-index-query-v0.md)
-- [STEP-0067](../steps/STEP-0067-language-server-editor-workflow.md)
+- [STEP-0067](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0067-language-server-editor-workflow.md)

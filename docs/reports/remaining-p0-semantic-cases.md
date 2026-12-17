@@ -39,7 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-ai-eval.ps1
 - B/C 镜像：[`syntax-candidates/`](../../syntax-candidates/README.md)；
 - 机器可读组计数：[`manifest.json`](../../semantic-cases/manifest.json)；
 - 校验器：[`validate-semantic-cases.ps1`](../../tools/validate-semantic-cases.ps1)；
-- 执行记录：[`STEP-0005`](../steps/STEP-0005-remaining-p0-semantic-cases.md)。
+- 执行记录：[`STEP-0005`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0005-remaining-p0-semantic-cases.md)。
 
 ## 5. Results
 

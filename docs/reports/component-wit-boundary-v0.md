@@ -35,7 +35,7 @@ compiler 尚未生成 aggregate memory adapters、WIT imports 或 resource table
 
 ## 5. Links
 
-- [`STEP-0034`](../steps/STEP-0034-component-wit-boundary.md)
+- [`STEP-0034`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0034-component-wit-boundary.md)
 - [`RFC-0012`](../rfc/RFC-0012-component-wit-boundary-v0.md)
 - [`boundary WIT`](../../wit/boundary-probe-v0/world.wit)
 - [`Component artifacts`](../../tests/wasm/artifacts.hex)

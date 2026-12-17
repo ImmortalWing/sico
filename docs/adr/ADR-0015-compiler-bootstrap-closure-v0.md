@@ -125,4 +125,4 @@ The original v0 decision above (`A == B == C`) is preserved verbatim as the hist
 - [`RFC-0015`](../rfc/RFC-0015-sapp-package-format-v0.md)
 - [`RFC-0016`](../rfc/RFC-0016-development-signing-trust-v0.md)
 - [`ADR-0006`](./ADR-0006-ecosystem-release-trust-boundary-v0.md)
-- [`STEP-0198`](../steps/STEP-0198-m22-bootstrap-architecture.md)
+- [`STEP-0198`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0198-m22-bootstrap-architecture.md)

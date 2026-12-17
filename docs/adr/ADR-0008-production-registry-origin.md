@@ -64,6 +64,6 @@ Acceptance requires HTTP tests for health/readiness, exact GET/HEAD bytes, metho
 
 ## Links
 
-- [STEP-0074](../steps/STEP-0074-production-deployment-origin-and-ux.md)
+- [STEP-0074](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0074-production-deployment-origin-and-ux.md)
 - [ADR-0006](./ADR-0006-ecosystem-release-trust-boundary-v0.md)
 - [RFC-0024](../rfc/RFC-0024-signed-registry-metadata-v0.md)

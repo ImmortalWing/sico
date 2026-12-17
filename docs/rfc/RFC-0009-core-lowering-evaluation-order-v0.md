@@ -54,4 +54,4 @@ payload-binding match、closure/map_error、if/revision、effect/capability/comp
 ## Links
 
 - [`RFC-0008`](./RFC-0008-typed-sico-ir-contract-v0.md)
-- [`STEP-0031`](../steps/STEP-0031-core-lowering-evaluation-order.md)
+- [`STEP-0031`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0031-core-lowering-evaluation-order.md)

@@ -226,7 +226,7 @@ All other DAP requests and events are unclaimed. Requests receive a typed unsupp
 
 ### STEP-0095: observability/debug/source-identity RFC
 
-Status: complete. Contract and evidence: [`RFC-0035`](../rfc/RFC-0035-runtime-observability-debug-v0.md), [`STEP-0095`](../steps/STEP-0095-observability-debug-contract.md) and [`observability/`](../../observability/README.md).
+Status: complete. Contract and evidence: [`RFC-0035`](../rfc/RFC-0035-runtime-observability-debug-v0.md), [`STEP-0095`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0095-observability-debug-contract.md) and [`observability/`](../../observability/README.md).
 
 Deliver:
 
@@ -246,7 +246,7 @@ Exit evidence:
 
 ### STEP-0096: deterministic compiler debug-map artifact
 
-Status: complete. Implementation and evidence: [`STEP-0096`](../steps/STEP-0096-deterministic-compiler-debug-map.md), [`report`](../reports/deterministic-debug-map-v0.md), `sico-observability` and `tools/validate-step-0096.ps1`.
+Status: complete. Implementation and evidence: [`STEP-0096`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0096-deterministic-compiler-debug-map.md), [`report`](../reports/deterministic-debug-map-v0.md), `sico-observability` and `tools/validate-step-0096.ps1`.
 
 Deliver:
 
@@ -314,7 +314,7 @@ Exit evidence:
 
 ### STEP-0100: minimal DAP implementation
 
-Status: complete / GO. Implementation and evidence: [`STEP-0100`](../steps/STEP-0100-minimal-dap-implementation.md), `sico-tooling-protocol`, `sico-runner`, `sico-dap` and `tools/validate-step-0100.ps1`.
+Status: complete / GO. Implementation and evidence: [`STEP-0100`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0100-minimal-dap-implementation.md), `sico-tooling-protocol`, `sico-runner`, `sico-dap` and `tools/validate-step-0100.ps1`.
 
 Deliver:
 
@@ -336,7 +336,7 @@ If Wasmtime/runtime hooks cannot support real pause/breakpoint semantics without
 
 ### STEP-0101: editor and AI execution feedback integration
 
-Status: complete / GO. Implementation and evidence: [`STEP-0101`](../steps/STEP-0101-editor-ai-execution-feedback.md), `sico.debug-launch-plan.v0`, LSP/AI protocol tests and `tools/validate-step-0101.ps1`.
+Status: complete / GO. Implementation and evidence: [`STEP-0101`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0101-editor-ai-execution-feedback.md), `sico.debug-launch-plan.v0`, LSP/AI protocol tests and `tools/validate-step-0101.ps1`.
 
 Deliver:
 
@@ -354,7 +354,7 @@ Exit evidence:
 
 ### STEP-0102: M10 security, performance and platform exit audit
 
-Status: complete / GO. Aggregate evidence: [`STEP-0102`](../steps/STEP-0102-m10-exit-audit.md), [`M10 exit audit`](../reports/m10-exit-audit-v0.md) and `tools/validate-step-0102.ps1`.
+Status: complete / GO. Aggregate evidence: [`STEP-0102`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0102-m10-exit-audit.md), [`M10 exit audit`](../reports/m10-exit-audit-v0.md) and `tools/validate-step-0102.ps1`.
 
 Deliver:
 

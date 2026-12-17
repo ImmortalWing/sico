@@ -41,5 +41,5 @@ The tool validates proposed patches but does not generate them. v0 intentionally
 ## Links
 
 - [RFC-0028](../rfc/RFC-0028-ai-tooling-inspect-fix-v0.md)
-- [STEP-0068](../steps/STEP-0068-ai-tooling-measured-evaluation.md)
+- [STEP-0068](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0068-ai-tooling-measured-evaluation.md)
 - [tool protocol](../../ai-eval/tooling-protocol.md)

@@ -32,6 +32,6 @@ match arm 暂不接收 payload binding，Result `map_error` closure 和 revision
 
 ## 5. Links
 
-- [`STEP-0031`](../steps/STEP-0031-core-lowering-evaluation-order.md)
+- [`STEP-0031`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0031-core-lowering-evaluation-order.md)
 - [`RFC-0009`](../rfc/RFC-0009-core-lowering-evaluation-order-v0.md)
 - [`core snapshots`](../../tests/ir/core-lowering.snap)

@@ -58,7 +58,7 @@ Acceptance requires strict canonical roundtrip; deterministic signed fixtures; a
 
 ## Links
 
-- [STEP-0063](../steps/STEP-0063-production-publisher-identity-key-lifecycle.md)
+- [STEP-0063](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0063-production-publisher-identity-key-lifecycle.md)
 - [ADR-0006](../adr/ADR-0006-ecosystem-release-trust-boundary-v0.md)
 - [RFC-0022](./RFC-0022-ecosystem-compatibility-contract-v0.md)
 - [TUF specification 1.0.34](https://theupdateframework.github.io/specification/v1.0.34/)

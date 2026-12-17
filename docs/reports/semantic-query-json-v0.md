@@ -41,7 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-ai-eval.ps1
 - index fixture：[`index.json`](../../semantic-index/fixtures/index.json)；
 - 查询 fixtures：[`fixtures/`](../../semantic-index/fixtures/README.md)；
 - 校验器：[`validate-semantic-query.ps1`](../../tools/validate-semantic-query.ps1)；
-- 执行记录：[`STEP-0007`](../steps/STEP-0007-semantic-query-json-v0.md)。
+- 执行记录：[`STEP-0007`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0007-semantic-query-json-v0.md)。
 
 ## 5. Results
 

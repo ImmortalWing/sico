@@ -149,8 +149,8 @@ RFC 的 M0 接受依据是：162 个镜像程序通过元数据校验；全量�
 
 ## Links
 
-- [`STEP-0013`](../steps/STEP-0013-syntax-baseline-decision.md)
-- [`STEP-0012`](../steps/STEP-0012-syntax-evidence-completion.md)
+- [`STEP-0013`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0013-syntax-baseline-decision.md)
+- [`STEP-0012`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0012-syntax-evidence-completion.md)
 - [`syntax evidence v1`](../reports/syntax-evidence-v1.md)
 - [`SYNTAX.md`](../../SYNTAX.md)
 - [`syntax-candidates/`](../../syntax-candidates/README.md)

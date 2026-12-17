@@ -65,9 +65,9 @@ can converge without changing the language surface or weakening ADR-0015.
   - **阻断纪律不变**：早梯级的 typed refusal 或 trap 阻断后梯级的完成声明（原文保留）。
   - **本修订不改**：任何出口门、`A == B == C` 合同、证据等级或支持面主张。
   - **登记**：owner 于 2026-10-22 会话中授权该会话"全权拍板"，据此登记为 A1；执行记录见
-    [STEP-0514](../steps/STEP-0514-m22-w2-s5-s6-closure-ladder.md)，阶梯全文见
+    [STEP-0514](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0514-m22-w2-s5-s6-closure-ladder.md)，阶梯全文见
     [M22 计划 §3.3](../plans/M22-compiler-self-host.md)。STEP-0486 §2.4 的原表述按
-    [该 STEP 的对齐注记](../steps/STEP-0486-m22-w2-s5-codegen-wave.md)保留原句以便追溯。
+    [该 STEP 的对齐注记](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0486-m22-w2-s5-codegen-wave.md)保留原句以便追溯。
 
 ## Consequences
 
@@ -91,5 +91,5 @@ baselines and the absence of the former exact-source fallback.
 
 - [`M22 plan`](../plans/M22-compiler-self-host.md)
 - [`ADR-0015`](./ADR-0015-compiler-bootstrap-closure-v0.md)
-- [`STEP-0246`](../steps/STEP-0246-m22-soa-convergence-baseline.md)
+- [`STEP-0246`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0246-m22-soa-convergence-baseline.md)
 
