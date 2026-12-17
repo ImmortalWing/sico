@@ -1,6 +1,8 @@
 # M22–M26 单步执行卡（2026-09-25）
 
 > 本文是交接用的**下一步边界**，不是新的能力合同或 GO 裁决。权威顺序：实际可执行结果与最新 STEP → 已接受 RFC/ADR → [STATUS](../STATUS.md) 与 [审查表](../reports/m14-m26-milestone-audit-2026-09-24.md) → 各里程碑计划 → 本文。冲突时取较低支持结论，在同一 STEP 修复现行文档。每次只交给执行者**一张卡**；完成或遇停手条件后重新读状态，不按表格自动推进。未来实现 STEP 编号不预留。
+>
+> **2026-12-17 增补（M73）**：本文件为路线时代执行卡（2026-09-25 起）。owner 2026-12-15（[STEP-0728](../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)）取消 M22 永久 stop-loss 后，R3 四步止损与 Route B 均不再适用；**25-A 的 M25 入口前置现按 [`M25 release v1.0 completion`](./M25-release-v1-completion.md) §2——M22 当前 NO-GO + 明确解耦 v1.0 发布门**（不再有「S7 GO 或 R3 止损登记」的入口依赖）。M22/M25 现行路线按 owner 接受的 [`strategy-review-replan-v1.md`](./strategy-review-replan-v1.md)（WP0-A）执行；正文保留原文。
 
 ## 0. 每张卡的共同协议
 

@@ -5,6 +5,8 @@
 > document — it re-slices scheduling and gates, freezes no contract by
 > itself; the R0 architecture decision it mandates is a separate ADR/RFC;
 > no STEP numbers reserved.
+>
+> **2026-12-17 增补（M73）**：本文件为历史路线设计记录。owner 2026-12-15（[STEP-0728](../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)）取消 M22 永久 stop-loss 后，**R3 四步 stop-loss 预注册已撤回**（正文保留原文）；M22/M25 现行路线与入口按 owner 接受的 [`strategy-review-replan-v1.md`](./strategy-review-replan-v1.md)（WP0-A）执行，本文件不再作为现行 R3 或 M25 入口的权威。
 
 ## 1. Trigger and evidence
 
