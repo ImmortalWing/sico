@@ -68,7 +68,7 @@ Adopted: the overlay keeps the guest tree (and hence the offline corpus) untouch
 - **Offline determinism preserved**: `verify.ps1 -Scope ui` green with motion code compiled in; the `ui_frame_determinism` and frame/layout corpora byte-identical, since the offline path performs no time read.
 - **Interactive mode**: real-window test on Windows x64 verifying hover/pressed/dropdown-open behaviour, an instant switch under reduced motion (`SPI_GETCLIENTAREAANIMATION` = `false`), and idle CPU near 0% while waiting for input.
 - **Safety invariants intact**: explicit `!Send`/`!Sync` compile-time negative assertions on the shell survive; no unhandled Win32 error, no leaked GDI/COM/window handle, clean exit 0.
-- **Non-interference**: `verify.ps1 -Scope runner` / `-Scope core` / `-Scope docs` green; `sico` remains 100% independent of `Sico_Prism`.
+- **Non-interference**: `verify.ps1 -Scope runner` / `-Scope core` / `-Scope docs` green; `sico` remains 100% independent of `Sico Prism`.
 
 ## Revisit conditions
 
