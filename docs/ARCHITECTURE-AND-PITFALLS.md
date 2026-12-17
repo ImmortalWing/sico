@@ -47,7 +47,7 @@
 - **M22 自举无止损消耗**：自举前端/发射器陷入燃料墙（O(L²) 字符串拼接）与 `scalar_ir` 单函数 256 local 上限、8 MiB 通道超限。**教训**：必须设止损条件（Route-B，STEP-0706），核心发布不能被自举无限阻塞。
 - **ADR 编号撞号（双 `ADR-0019`）**：早期接受的 `ADR-0019`（Rust 包核心）未登记进 `docs/adr/README.md`，导致 2026-12-14 新增 Prism 令牌 ADR 时再次占用 `ADR-0019`。**教训**：新增 ADR/RFC 前必须先扫描目录实际文件而非只看索引，现已更正为 `ADR-0020`。
 - **文档与代码脱节（假声称）**：`apps/converter/README.md` 曾声称已接入 RFC-0057 PNG→PNG 重编码，但实际 `converter.sico` 仍是旧版解码切片。**教训**：一切能力以真实源码与测试断言为准，文档只能低于或等于实测能力。
-- **把 `gallery` 误读成 `galaxy`**：前序执行流误将「控件集合演示（UI Gallery）」理解成「螺旋星系（Galaxy）」，生成了 1,800+ 行星系像素渲染脚本与产物。**教训**：需求词汇有歧义时必须核对已有代码（仓库里早有 `examples/desktop/ui-gallery.sico`）。
+- **把 `gallery` 误读成 `galaxy`**：前序执行流误将「控件集合演示（UI Gallery）」理解成「螺旋星系（Galaxy）」，生成了 1,800+ 行星系像素渲染脚本与产物。**教训**：需求词汇有歧义时必须核对已有代码（该控件集合演示脚本现已随跨仓库依赖从 `sico` 剔除，见下节单向依赖边界）。
 
 ### 2. 跨仓库与环境坑
 - **单向依赖边界**：`sico` 作为语言与 UI 基座不得反向依赖 `Sico_Prism` 仓库（原跨仓库 `g6_converter_pilot` / `resolve-prism-app-dir.ps1` / `examples/desktop/ui-gallery.*` 已从 `sico` 剔除）；所有 Prism 侧脚本使用相对兄弟路径 `../sico` 调用基座，禁止硬编码个人机器路径。
