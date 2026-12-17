@@ -1,14 +1,14 @@
 # Sico & Sico Prism 核心主线逻辑与踩坑总结
 
-本文件面向维护者与后续智能体，只保留两件事：**当前真实有效的主干逻辑**，以及**历史上走过的歪路与硬教训**。完整历史流水账、早期原型与逐日步骤日志已归档于 Git 分支 `dev0.0.2`，本文不再复述已废弃的中间过程。
+本文件面向维护者与后续智能体，只保留两件事：**当前真实有效的主干逻辑**，以及**历史上走过的歪路与硬教训**。完整历史流水账、早期原型与逐日步骤日志已归档于 Git 分支 `archive-v0.0.2-history`，本文不再复述已废弃的中间过程。
 
 ---
 
 ## 一、双仓库主干架构
 
-`sico` 与同级仓库 `../Sico_Prism` 为联动双仓库：
+`sico` 与同级仓库 `../Sico Prism` 为联动双仓库：
 
-1. **语言与编译链（`sico` 根 workspace，29 个 crate）**
+1. **语言与编译链（`sico` 根 workspace，30 个 crate）**
    - 分层硬边界（由 `tools/validate-module-boundaries.ps1` 机械强制）：
      - `sico-lexer` → `sico-parser` → `sico-semantics` → `sico-ir` → `sico-codegen-wasm` → `sico-cli`（纯编译器核，禁止依赖 runtime / host / 平台 crate）。
      - `sico-package` / `sico-runtime` / `sico-app-cli` / `sico-desktop-host`（打包 `.sapp`、签名校验、Wasmtime 宿主运行与默认拒绝能力授权）。
@@ -16,8 +16,8 @@
    - 单一版本真源：`Cargo.toml` `[workspace.package].version`（由 `tools/validate-v1-version-single-source.ps1` 强制）。
 2. **脚本运行器（独立 workspace：`runner/sico-runner/`）**
    - 负责 Wasmtime Store 生命周期、fuel 限额、取消令牌、`ui@1` / `picker` / `fs` / `http` 能力授权与类型化错误折叠。
-   - **单向基座边界**：`sico` 语言与 runner 基座完全独立自包含，不反向依赖外部 `Sico_Prism` 仓库；`Sico_Prism` 应用直接构建并运行在 `sico` 基座之上。
-3. **设计与参考应用（同级仓库 `../Sico_Prism`）**
+   - **单向基座边界**：`sico` 语言与 runner 基座完全独立自包含，不反向依赖外部 `Sico Prism` 仓库；`Sico Prism` 应用直接构建并运行在 `sico` 基座之上。
+3. **设计与参考应用（同级仓库 `../Sico Prism`）**
    - 持有视觉规范（`DESIGN.md`）、主干实施步（`STEPS.md`）、参考应用（`apps/converter/`、`apps/gallery/`）、窗口抓帧脚本（`tools/show-capture.ps1`、`close-window.ps1`）与真实渲染参考帧（`reference/`）。
 4. **统一验证入口（`tools/verify.ps1`）**
    - `-Scope docs`：规划合同（`validate-step-0124`）+ 版本单一真源 + `git diff --check`
@@ -33,7 +33,7 @@
 | 轨道 | 定位 | 当前真实状态 | 关键卡点 |
 |---|---|---|---|
 | **M0–M16、M21、M23** | 语言基础、脚本/并发/HTTP 宿主、v1 表达式批 | **GO**（已闭环） | 无 |
-| **M22（编译器自举）** | `selfhost/` 自编译 | **已止损（永久 NO-GO，走 Route-B）**（STEP-0706） | 不再作为 v1.0 发布门；`codegen.sico` 整文件仍停在类型化拒绝前沿 |
+| **M22（编译器自举）** | `selfhost/` 自编译 | **NO-GO（进行中；永久 stop-loss 已由 owner 2026-12-15 取消）**（STEP-0728） | 经普通七门 + R6 出口审计可达 GO（路线 A 已重新可用，M21 为其第一扇门）；`codegen.sico` 整文件仍停在类型化拒绝前沿；不再作为 v1.0 发布门 |
 | **M24（原生 UI 机制）** | `sico:script/ui@1` + `sico-ui-renderer-d2d` + runner 接线 | **部分完成（门 5 NO-GO）** | `prism-v1` 令牌（STEP-0716）与图片预览（STEP-0717）已落地；缺组件显式主/次角色、焦点/禁用状态、下拉框文本/`select` 事件与真双击桌面证据 |
 | **M25（v1.0 发布门）** | 语言核（M23）+ 原生 UI 机制（M24）+ 发布打包 | **NO-GO** | 依赖 M24 门 5、干净主机沙箱验证、以及 `ring` 构建依赖 `gcc.exe`（本地外部门） |
 | **Sico Prism（外部应用）** | 设计系统 + `apps/converter` + `apps/gallery` | **进行中** | 转换器待升级完整 Prism 布局与 RFC-0057 重编码；八类参考帧待产出并目视审核 |
@@ -43,14 +43,14 @@
 ## 三、踩过的坑与走歪路的教训
 
 ### 1. 路线与治理坑
-- **里程碑边界漂移导致大量断头路**：早期把应用项目（GUI 格式转换器、PDF、视觉包）混进语言核心 M/STEP 序列，造成发布门被应用需求反复拖垮。**教训**：语言核心（M0–M25）与外部应用（`Sico_Prism` / `PRJ-xxxx`）严格分离，M25 发布门只依赖语言核心与原生 UI 机制。
+- **里程碑边界漂移导致大量断头路**：早期把应用项目（GUI 格式转换器、PDF、视觉包）混进语言核心 M/STEP 序列，造成发布门被应用需求反复拖垮。**教训**：语言核心（M0–M25）与外部应用（`Sico Prism` / `PRJ-xxxx`）严格分离，M25 发布门只依赖语言核心与原生 UI 机制。
 - **M22 自举无止损消耗**：自举前端/发射器陷入燃料墙（O(L²) 字符串拼接）与 `scalar_ir` 单函数 256 local 上限、8 MiB 通道超限。**教训**：必须设止损条件（Route-B，STEP-0706），核心发布不能被自举无限阻塞。
 - **ADR 编号撞号（双 `ADR-0019`）**：早期接受的 `ADR-0019`（Rust 包核心）未登记进 `docs/adr/README.md`，导致 2026-12-14 新增 Prism 令牌 ADR 时再次占用 `ADR-0019`。**教训**：新增 ADR/RFC 前必须先扫描目录实际文件而非只看索引，现已更正为 `ADR-0020`。
 - **文档与代码脱节（假声称）**：`apps/converter/README.md` 曾声称已接入 RFC-0057 PNG→PNG 重编码，但实际 `converter.sico` 仍是旧版解码切片。**教训**：一切能力以真实源码与测试断言为准，文档只能低于或等于实测能力。
 - **把 `gallery` 误读成 `galaxy`**：前序执行流误将「控件集合演示（UI Gallery）」理解成「螺旋星系（Galaxy）」，生成了 1,800+ 行星系像素渲染脚本与产物。**教训**：需求词汇有歧义时必须核对已有代码（该控件集合演示脚本现已随跨仓库依赖从 `sico` 剔除，见下节单向依赖边界）。
 
 ### 2. 跨仓库与环境坑
-- **单向依赖边界**：`sico` 作为语言与 UI 基座不得反向依赖 `Sico_Prism` 仓库（原跨仓库 `g6_converter_pilot` / `resolve-prism-app-dir.ps1` / `examples/desktop/ui-gallery.*` 已从 `sico` 剔除）；所有 Prism 侧脚本使用相对兄弟路径 `../sico` 调用基座，禁止硬编码个人机器路径。
+- **单向依赖边界**：`sico` 作为语言与 UI 基座不得反向依赖 `Sico Prism` 仓库（原跨仓库 `g6_converter_pilot` / `resolve-prism-app-dir.ps1` / `examples/desktop/ui-gallery.*` 已从 `sico` 剔除）；所有 Prism 侧脚本使用相对兄弟路径 `../sico` 调用基座，禁止硬编码个人机器路径。
 - **`sha2_backend="soft"` 与可复现构建**：Windows GNU 工具链构建 `sico-ecosystem` 需 `--cfg sha2_backend="soft"`；两次 clean 构建逐字节一致需固定 `SOURCE_DATE_EPOCH=1700000000`。两者现已固化在 `.cargo/config.toml`。
 - **Windows 工具链与 Python 路径**：不要假设 `python` 在 `PATH` 中（部分主机只有 `py`），脚本统一走 `tools/ensure-python.ps1`；根 workspace 固定走 `1.100.0-x86_64-pc-windows-gnu`，而 `runner/sico-runner` 是独立 Cargo workspace，修改后必须单独做 `fmt`/`clippy`/`test`。
 - **UTF-8 BOM 混入源码**：部分 Windows 编辑器写出的 Rust 源码带 UTF-8 BOM（`EF BB BF`），破坏跨平台一致性。所有源码统一 UTF-8 无 BOM + LF。

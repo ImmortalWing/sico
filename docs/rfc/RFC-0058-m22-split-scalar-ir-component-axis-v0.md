@@ -89,9 +89,9 @@
 
 | helper 形状 | 实测结果 |
 |---|---|
-| ① `returns Result[U64, Text]` + match-case 内 `return ok(sum)` / `return error("ERR:...")` | 前端 typed 拒 **`ERR:E-SH-IR-TYPE-MISMATCH`** —— `U64.checked_add` 实际返回 `Result[U64, NumericError]`（`sico-semantics/src/lib.rs:3826-3828`），error 载荷类型 Text≠NumericError |
+| ① `returns Result[U64, Text]` + match-case 内 `return ok(sum)` / `return error("ERR:...")` | 前端 typed 拒 **`ERR:E-SH-IR-TYPE-MISMATCH`** —— `U64.checked_add` 实际返回 `Result[U64, NumericError]`（`crates/sico-semantics/src/checker.rs:3015-3019`），error 载荷类型 Text≠NumericError |
 | ② `returns Result[U64, NumericError]` + 直返 `return U64.checked_add(a, b)` | 前端 typed 拒 **`ERR:E-SH-IR-EXPRESSION`** —— return 位的宿主内建路由只认 `sico.bytes.length`（STEP-0609 窄路由），不认返回 Result 的内建 |
-| ③ `returns Result[U64, NumericError]` + match-case 内 `return ok(sum)` / `return error(e)` | **前端通过**（scalar_ir 降级成功），但 **oracle codegen panic**：`sico-codegen-wasm/src/lib.rs:2258` `index out of bounds: len is 2 but index is 2`，位于 `Operation::Project` 的 `base.types[*index]`（`case ok(sum):` 从 Result 提取 ok 载荷触发的 Project 指令，其 local layout 的 `fields`/`types` 不自洽） |
+| ③ `returns Result[U64, NumericError]` + match-case 内 `return ok(sum)` / `return error(e)` | **前端通过**（scalar_ir 降级成功），但 **oracle codegen panic**：`crates/sico-codegen-wasm/src/script_emit.rs:1435` `index out of bounds: len is 2 but index is 2`，位于 `Operation::Project` 的 `base.types[*index]`（`case ok(sum):` 从 Result 提取 ok 载荷触发的 Project 指令，其 local layout 的 `fields`/`types` 不自洽） |
 
 **判定**：形状 ③ 证明 **guest 前端（scalar_ir）能降级 Result-returning helper**（这是新前沿能力的正面证据），但 **Rust oracle codegen 在该形状上 panic**——oracle 是永久参照，此 panic 是真缺陷（`Operation::Project` 对非 `main` 的 Result-returning 函数 + match 的 local layout 计算越界）。原 parser.sico **从未用过 Result 返回**（0 处），故此形状是 parser.sico 新前沿，恰好踩中 oracle 此 bug。
 

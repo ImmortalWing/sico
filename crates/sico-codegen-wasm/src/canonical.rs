@@ -168,6 +168,12 @@ pub(crate) const UI_ERROR_TEXTS: &[&str] = &[
 // the typed `Option[ui_event]` union directly, so there is no guest-visible
 // Text vocabulary (and no Host text ever crossed the boundary).
 
+/// STEP-0741 (RFC-0062 §Clock contract): the source-visible S1 clock slice of
+/// `sico:script/env@1.2.0`. The two clock functions take no parameters and
+/// return a plain `u64`; the WIT `env-error`/`option`/`record` shapes are not
+/// part of this slice (they belong to S2/S3/S4 and stay typed refusals).
+pub(crate) const ENV_INTERFACE: &str = "sico:script/env@1.2.0";
+
 /// Which `sico:script/fs-*@0.1.0` functions one program calls.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FsUse {
@@ -506,6 +512,26 @@ pub(crate) const UI_IMPORTS: &[StreamImport] = &[
         function: "run",
         core_params: &[Flat::I32],
         core_results: &[],
+    },
+];
+
+/// STEP-0741 frozen `sico:script/env@1.2.0` clock-slice imports in
+/// deterministic core-import order (matching the `env_instance()` export
+/// order). Each clock function is `func() -> u64`: the canonical ABI
+/// lowers a single flat `u64` result directly, so the core function takes
+/// no parameters and returns one `i64` (no caller-allocated return area).
+pub(crate) const ENV_IMPORTS: &[StreamImport] = &[
+    StreamImport {
+        intrinsic: "sico.env.now_monotonic_ms",
+        function: "now-monotonic-ms",
+        core_params: &[],
+        core_results: &[Flat::I64],
+    },
+    StreamImport {
+        intrinsic: "sico.env.elapsed_ms",
+        function: "elapsed-ms",
+        core_params: &[],
+        core_results: &[Flat::I64],
     },
 ];
 
@@ -1677,6 +1703,27 @@ fn ui_instance() -> InstanceType {
     types
 }
 
+/// Instance type of the `env@1.2.0` clock slice the S1 slice imports
+/// (STEP-0741, RFC-0062 §Clock contract — mirrors the `env_corpus.rs`
+/// `env_instance_type()` pattern but for the two clock functions only, the
+/// `env.wit:86-99` shape). The `env-error`/`option`/`platform-tag` types of
+/// the full interface are NOT part of this slice — they belong to S2/S3/S4.
+/// Type/function index space: 0 = `now-monotonic-ms`, 1 = `elapsed-ms`
+/// (both `func() -> u64`; `Func` exports consume no type index).
+#[must_use]
+fn env_instance() -> InstanceType {
+    let mut instance = InstanceType::new();
+    let mut now = instance.ty().function();
+    now.params(Vec::<(&str, ComponentValType)>::new());
+    now.result(Some(ComponentValType::Primitive(PrimitiveValType::U64)));
+    instance.export("now-monotonic-ms", ComponentTypeRef::Func(0));
+    let mut elapsed = instance.ty().function();
+    elapsed.params(Vec::<(&str, ComponentValType)>::new());
+    elapsed.result(Some(ComponentValType::Primitive(PrimitiveValType::U64)));
+    instance.export("elapsed-ms", ComponentTypeRef::Func(1));
+    instance
+}
+
 /// Instance type of `sico:script/http@0.1.0` (RFC-0031).
 fn http_instance() -> InstanceType {
     let mut types = InstanceType::new();
@@ -1829,6 +1876,9 @@ pub fn wrap_script_component(
     http2: bool,
     picker: bool,
     ui: bool,
+    // STEP-0741 (RFC-0062 §Clock contract): the program calls a
+    // `sico.env.*` clock intrinsic (env@1.2.0).
+    env: bool,
     user_imports: &[UserImport],
     heap_base: u32,
 ) -> Result<Vec<u8>, crate::CodegenError> {
@@ -1883,6 +1933,14 @@ pub fn wrap_script_component(
         let ui_ty = builder.type_instance(Some("ui"), &ui_instance());
         ui_imported = Some(builder.import(UI_INTERFACE, ComponentTypeRef::Instance(ui_ty)));
     }
+    // STEP-0741 (RFC-0062 §Clock contract): the `sico:script/env@1.2.0`
+    // host-provider surface, imported only when the program calls a
+    // `sico.env.*` clock intrinsic.
+    let mut env_imported = None;
+    if env {
+        let env_ty = builder.type_instance(Some("env"), &env_instance());
+        env_imported = Some(builder.import(ENV_INTERFACE, ComponentTypeRef::Instance(env_ty)));
+    }
     // RFC-0039 §2.4 (STEP-0147): one import instance per user-WIT package
     // interface, named by its full `sico:user/<interface>@<version>` identity.
     let mut user_instances: Vec<(String, u32)> = Vec::new();
@@ -1904,7 +1962,8 @@ pub fn wrap_script_component(
     }
 
     let mut transport = None;
-    if fs.any() || streams.any() || http || http2 || picker || ui || !user_imports.is_empty() {
+    if fs.any() || streams.any() || http || http2 || picker || ui || env || !user_imports.is_empty()
+    {
         let module = builder.core_module_raw(Some("fs-transport"), &fs_transport_module(heap_base));
         let instance = builder.core_instantiate(
             Some("fs-transport"),
@@ -2016,6 +2075,26 @@ pub fn wrap_script_component(
                 );
                 lowered
                     .entry(UI_INTERFACE)
+                    .or_default()
+                    .push((import.function, lowered_function));
+            }
+        }
+        if env {
+            let instance = env_imported.expect("env interface imported when used");
+            for import in ENV_IMPORTS {
+                let function =
+                    builder.alias_export(instance, import.function, ComponentExportKind::Func);
+                let lowered_function = builder.lower_func(
+                    Some(import.function),
+                    function,
+                    [
+                        CanonicalOption::UTF8,
+                        CanonicalOption::Memory(memory),
+                        CanonicalOption::Realloc(realloc),
+                    ],
+                );
+                lowered
+                    .entry(ENV_INTERFACE)
                     .or_default()
                     .push((import.function, lowered_function));
             }
@@ -2217,5 +2296,186 @@ mod tests {
             error: Box::new(sico_ir::Type::Named("ScriptError".into())),
         };
         assert_eq!(abi.flat_ir_types(&result).map(|flat| flat.len()), Some(9));
+    }
+
+    /// STEP-0741 (RFC-0062 §Clock contract) exit test: a Script program that
+    /// calls both `sico.env.now_monotonic_ms` and `sico.env.elapsed_ms`
+    /// compiles to a Component that imports exactly `sico:script/env@1.2.0`
+    /// as an instance, and the whole artifact passes the real Wasm
+    /// validator. This is the structural reachability assertion: the
+    /// `env_instance()` type (asserted below) plus the `link_env`
+    /// registration of `now-monotonic-ms` and `elapsed-ms` in `env_host.rs`
+    /// (already merged) is what makes the guest call reach the host.
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn env_clock_source_produces_env_import_that_validates() {
+        let range = sico_ir::SourceRange { start: 0, end: 0 };
+        let script_result = || sico_ir::Type::Result {
+            ok: Box::new(sico_ir::Type::Named("ScriptOutput".into())),
+            error: Box::new(sico_ir::Type::Named("ScriptError".into())),
+        };
+        let mut module = sico_ir::Module::new("env-clock.sico", 0);
+        let mut instructions = Vec::new();
+        let mut next = 1_u32;
+        let mut emit = |ty: sico_ir::Type, operation: sico_ir::Operation| {
+            let id = sico_ir::ValueId(next);
+            next += 1;
+            instructions.push(sico_ir::Instruction {
+                result: id,
+                ty,
+                operation,
+                range,
+            });
+            id
+        };
+        // The two clock reads (the subject of this slice).
+        let now = emit(
+            sico_ir::Type::U64,
+            sico_ir::Operation::Intrinsic {
+                name: "sico.env.now_monotonic_ms".into(),
+                arguments: vec![],
+            },
+        );
+        let elapsed = emit(
+            sico_ir::Type::U64,
+            sico_ir::Operation::Intrinsic {
+                name: "sico.env.elapsed_ms".into(),
+                arguments: vec![],
+            },
+        );
+        // Route both results into the output so the reads are observable
+        // (mirrors a realistic source program that uses the values).
+        let now_text = emit(
+            sico_ir::Type::String,
+            sico_ir::Operation::Intrinsic {
+                name: "sico.u64.to_text".into(),
+                arguments: vec![now],
+            },
+        );
+        let elapsed_text = emit(
+            sico_ir::Type::String,
+            sico_ir::Operation::Intrinsic {
+                name: "sico.u64.to_text".into(),
+                arguments: vec![elapsed],
+            },
+        );
+        let stdout = emit(
+            sico_ir::Type::Bytes,
+            sico_ir::Operation::Intrinsic {
+                name: "sico.text.encode".into(),
+                arguments: vec![now_text],
+            },
+        );
+        let stderr = emit(
+            sico_ir::Type::Bytes,
+            sico_ir::Operation::Intrinsic {
+                name: "sico.text.encode".into(),
+                arguments: vec![elapsed_text],
+            },
+        );
+        let empty = emit(
+            sico_ir::Type::Bytes,
+            sico_ir::Operation::ConstBytes(Vec::new()),
+        );
+        let zero = emit(sico_ir::Type::I64, sico_ir::Operation::ConstI64(0));
+        let output = emit(
+            sico_ir::Type::Named("ScriptOutput".into()),
+            sico_ir::Operation::Construct {
+                name: "ScriptOutput".into(),
+                fields: vec![
+                    sico_ir::ConstructField {
+                        name: "stdout".into(),
+                        value: stdout,
+                    },
+                    sico_ir::ConstructField {
+                        name: "stderr".into(),
+                        value: stderr,
+                    },
+                    sico_ir::ConstructField {
+                        name: "exit_code".into(),
+                        value: zero,
+                    },
+                ],
+            },
+        );
+        let _ = empty;
+        let result = emit(
+            script_result(),
+            sico_ir::Operation::Variant {
+                name: "ok".into(),
+                payload: vec![output],
+            },
+        );
+        module.functions.push(sico_ir::Function {
+            id: sico_ir::FunctionId(1),
+            name: "run".into(),
+            parameters: vec![sico_ir::Parameter {
+                id: sico_ir::ValueId(0),
+                name: "input".into(),
+                ty: sico_ir::Type::Named("ScriptInput".into()),
+                range,
+            }],
+            return_type: script_result(),
+            effects: Vec::new(),
+            locals: Vec::new(),
+            entry: sico_ir::BlockId(0),
+            blocks: vec![sico_ir::Block {
+                id: sico_ir::BlockId(0),
+                instructions,
+                terminator: sico_ir::Terminator::Return(Some(result)),
+                range,
+            }],
+            range,
+        });
+
+        let bytes = crate::compile_script_program(&module).expect("env clock program compiles");
+        // Determinism: the same module builds the same Component.
+        assert_eq!(bytes, crate::compile_script_program(&module).unwrap());
+        // Real validator: a malformed instance type or a mismatched
+        // import-count/function-index would be rejected here.
+        wasmparser::Validator::new()
+            .validate_all(&bytes)
+            .expect("env clock Component must pass the real Wasm validator");
+
+        // The Component imports exactly `sico:script/env@1.2.0` as an
+        // instance, and nothing else under `sico:script/env`.
+        let mut env_imports = Vec::new();
+        for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
+            if let Ok(wasmparser::Payload::ComponentImportSection(section)) = payload {
+                for import in section.into_iter().flatten() {
+                    if import.name.name.starts_with("sico:script/env") {
+                        env_imports.push(import.name.name.to_owned());
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            env_imports,
+            vec!["sico:script/env@1.2.0".to_owned()],
+            "the env clock slice must import exactly env@1.2.0"
+        );
+    }
+
+    /// The wire names the emitter lowers are exactly the WIT clock names
+    /// (env.wit:90/:98). The runner's `link_env` registers these same names
+    /// on `sico:script/env@1.2.0`, so a guest lowering these two imports
+    /// reaches the host `now-monotonic-ms`/`elapsed-ms` functions.
+    #[test]
+    fn env_clock_wire_names_match_the_wit_and_host_registration() {
+        assert_eq!(ENV_INTERFACE, "sico:script/env@1.2.0");
+        let names: Vec<&str> = ENV_IMPORTS.iter().map(|import| import.function).collect();
+        assert_eq!(names, vec!["now-monotonic-ms", "elapsed-ms"]);
+        let intrinsics: Vec<&str> = ENV_IMPORTS.iter().map(|import| import.intrinsic).collect();
+        assert_eq!(
+            intrinsics,
+            vec!["sico.env.now_monotonic_ms", "sico.env.elapsed_ms"]
+        );
+        // The clock pair is an infallible `u64` read: the canonical ABI
+        // lowers the single flat result directly (`() -> i64`), so the core
+        // function has no parameters and one i64 result.
+        for import in ENV_IMPORTS {
+            assert_eq!(import.core_params, []);
+            assert_eq!(import.core_results, &[Flat::I64]);
+        }
     }
 }

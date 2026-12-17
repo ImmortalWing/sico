@@ -4,7 +4,7 @@
 > - date: 2026-09-30 (accepted 2026-10-01)
 > - amends: [`RFC-0043`](./RFC-0043-deterministic-vision-packages-v0.md) §Summary + §A4 (the `region`-returning roster signatures `image-match@1` / `image-grid@1` / `image-contour@1`)
 > - depends: [`RFC-0041`](./RFC-0041-image-data-contract-v0.md) §`record region` (the geometry A1 encodes, does not redefine), RFC-0039 §2.4 (accepted package value set / E8017), [`RFC-0050 Amendment A1`](./RFC-0050-amendment-A1-flattened-surface.md) (the accepted precedent for carrying a `record` in-band as packed `Bytes`)
-> - evidence: `crates/sico-semantics/src/lib.rs:745` `interface_value_offender`/E8017 accepted v0 value set = scalars(`Bool/I64/U64/Text/Bytes`) + level-1 `List<Text>` + `Unit` + `Result[level1|Unit|Bool, scalar]` — **no `record`** (measured, STEP-0330 §8)
+> - evidence: `crates/sico-semantics/src/resolver.rs:520-562` `interface_value_offender`/E8017 accepted v0 value set = scalars(`Bool/I64/U64/Text/Bytes`) + level-1 `List<Text>` + `Unit` + `Result[level1|Unit|Bool, scalar]` — **no `record`** (measured, STEP-0330 §8)
 
 ## 1. Why this amendment exists (measured gate conflict, not preference)
 

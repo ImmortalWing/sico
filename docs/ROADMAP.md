@@ -37,7 +37,7 @@
 
 | Work package | 状态 | 证据/下一步 |
 |---|---|---|
-| v0.0.1 开发历史归档 | complete | `codex/archive-v0.0.1-development-history` 已同步两个远端 |
+| v0.0.1 开发历史归档 | complete | `archive-v0.0.1-history` 已同步三个远端（gitcode / atomgit / github） |
 | OpenJDK-style modular monorepo | complete | [`ADR-0007`](./adr/ADR-0007-openjdk-style-modular-monorepo.md)、STEP-0073 |
 | 语言/应用/Host 命令所有权 | complete | `sico`、`sico-app`、`sico-desktop-host`；机器边界 validator |
 
@@ -351,7 +351,7 @@ M10–M12 之所以在此时推进内部基建，是因为 production domain/ide
 
 - **已保留的关键成果**：S1/S2 声明子集、W1 独立 CI GO、W3-a 整份 `formatter.sico` 组件逐字节闭环（STEP-0626）、整份 `parser.sico` canonical IR 闭合（10,084,963 B，STEP-0655）、E2029 修复与 `script-build-corpus-v1.json` 42/42 accepted 校验（STEP-0660），以及 W3-b 独立验收轴（STEP-0661）与解析器收敛（STEP-0662/0663：Rust validator 42/42、guest 16/42 可发射、已执行语义 case 48/48 一致；STEP-0664：W4 固定快照 162 条 = 155 exact / 7 structural / 0 zero；STEP-0665：组件面复测 17/42 component-equal + 7 条映射注册；STEP-0666：guest 有界 `List[I64]`/`List[Text]` for-loop；严格 v0 仍 0/42）、**W4 拒绝对账收口（STEP-0667：双语料 structural = 0 / zero = 0、build 基线对齐 193 且 `matches_frozen=True`、parity map 46 条）**和 2026-11-28 底层优化（RFC-0029 4 MiB 可增长内存、`text.concat`/`map.put`/`set.add` 均摊原地追加、`sico-ir::binary` 紧凑二进制 IR v1 底座）。
 - **2026-11-28 路线图修订与路径修剪（owner 批准）**：① M22 不再阻塞 M25 v1.0 发布；② 解绑“guest 发射 Wasm 必须与 Rust oracle 逐字节相同”的跨实现约束，改为以 **语义等价 + `wasmparser` 通过 + 运行输出一致 + 自举自身不动点 `B == C`** 收口（[`ADR-0015`](./adr/ADR-0015-compiler-bootstrap-closure-v0.md) 增补 2026-11-28 修正案，历史原文保留不删）；③ R1 519 站点账本退回纯定位工具、[`RFC-0058`](./rfc/RFC-0058-m22-split-scalar-ir-component-axis-v0.md) 记为 `deferred`；④ W4 以 `zero = 0` + 清零剩余 7 条 `structural` + 基线对齐 193 收口（不追 span 三元组）；⑤ 停止追补外部脚本全集剩余窄路由，主线收缩为 **接入 `sico-ir::binary` 紧凑二进制 IR 传输 → 补齐 `selfhost/` 最小自编译子集（W5）→ 闭合 `B == C` 不动点、`.sapp` 信任链与门 4 预算实测**。
-- **历史执行流水账**：STEP-0246–0660 共 101 条原内联记录已**逐字迁移**至 `docs/ledger/roadmap-m22-log.md`（归档于 Git 分支 `dev0.0.2`；零信息丢失）；逐步现行台账以 [`docs/STATUS.md`](./STATUS.md) 与 [`M22 计划`](./plans/M22-compiler-self-host.md) 为准。
+- **历史执行流水账**：STEP-0246–0660 共 101 条原内联记录已**逐字迁移**至 `docs/ledger/roadmap-m22-log.md`（归档于 Git 分支 `archive-v0.0.2-history`；零信息丢失）；逐步现行台账以 [`docs/STATUS.md`](./STATUS.md) 与 [`M22 计划`](./plans/M22-compiler-self-host.md) 为准。
 
 ## M23: Language v1 batch 3 — expression ergonomics（implementation complete locally; 2026-09-17 registered, 2026-09-30 landed）
 > - **2026-11-19 更新（language v1 batch 4，STEP-0629..0632；非 M23 项、独立 batch 轨）**：闭合 STEP-0628 登记的 `poll_event` 语言缺口——payload enum match 绑定泛化 + `Option`/`some`/`none` + `ui_event` 宿主面约定（RFC-0056 **accepted**，owner 2026-11-19），`sico.ui.poll_event` 源签名回 `Option[ui_event]` 且 ui.wit/runner 字节不动、guest Text 解码面退役；runner `ui_source` 6/6 绿（handle/index 归因）、探针 13/13、workspace clippy 绿。v0 边界：user enum/Option 不跨函数签名；嵌套绑定模式 v0 拒。实现切片与证据见计划 [`language-v1-batch4`](./plans/language-v1-batch4-option-variant-match.md)；**不改 M23 任何裁决**，自举 re-baseline 影响按 D6 登记为「guest 前端 typed refusal 可接受中间态、零 selfhost 热文件改动」。
@@ -519,7 +519,7 @@ Core contract optimization (RFC-0029 growable memory + binary IR v1 landed, 2026
   → (parallel / post-v1.0) M28 Native UI interaction, motion engine & extended controls (U0 contracts → U1 wait/hover/motion/dropdown → U2 roles/focus/disabled → U3 extended controls → U4 audit)
 ```
 
-> M0–M4 历史 STEP-0001–0038 执行链已归档于 Git 分支 dev0.0.2（[归档说明](./README.md)）。
+> M0–M4 历史 STEP-0001–0038 执行链已归档于 Git 分支 archive-v0.0.2-history（[归档说明](./README.md)）。
 ### Historical M0 execution sequence
 
 | Step | 目标 | 关键退出证据 |
