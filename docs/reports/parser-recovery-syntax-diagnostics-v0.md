@@ -34,7 +34,7 @@ STEP_0018_OK mutations=12 root_causes=12 diagnostics=12 anchors=5 snapshots=12 c
 
 ## 5. Links
 
-- [`STEP-0018`](../steps/STEP-0018-parser-recovery-syntax-diagnostics.md)
+- [`STEP-0018`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0018-parser-recovery-syntax-diagnostics.md)
 - [`syntax mutation map`](../../diagnostics/syntax-mutation-map.json)
 - [`diagnostic snapshots`](../../tests/diagnostics/b-mutations.snap)
 - [`parser`](../../crates/sico-parser/src/lib.rs)

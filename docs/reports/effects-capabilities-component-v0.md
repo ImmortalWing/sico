@@ -33,6 +33,6 @@ STEP_0025_OK valid=4 invalid=4 exact_primary=4 codes=E4001,E4002,E6001,E6002 cap
 
 ## 5. Links
 
-- [`STEP-0025`](../steps/STEP-0025-effects-capabilities-component.md)
+- [`STEP-0025`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0025-effects-capabilities-component.md)
 - [`sico-semantics`](../../crates/sico-semantics/src/lib.rs)
 - [`diagnostic case map`](../../diagnostics/semantic-case-map.json)

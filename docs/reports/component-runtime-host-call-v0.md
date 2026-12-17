@@ -71,7 +71,7 @@ async Component SHA-256：`e43809a7ce88bdad84e04ee01b413c7b828d641ddd90f57e6013d
 
 ## 9. Links
 
-- [STEP-0010](../steps/STEP-0010-component-runtime-host-call.md)
+- [STEP-0010](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0010-component-runtime-host-call.md)
 - [prototype](../../prototypes/component-host-call/README.md)
 - [RFC-0003](../rfc/RFC-0003-numeric-representation-v0.md)
 - [RFC-0004](../rfc/RFC-0004-resource-async-mapping-v0.md)

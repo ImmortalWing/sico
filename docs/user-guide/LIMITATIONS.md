@@ -37,7 +37,7 @@
 
 ## 发布与信任限制
 
-- **v1.0 Windows bundle 无 Authenticode 签名（显式延期，2026-11-29 owner 裁决）**：打包器 `CAB_ResvCodeSigning=0`，全仓无 `signtool`/证书；唯一的签名是 Sico **包级** `--sign-key`（`.sapp` 组件层），与 Windows Authenticode **不同层面**，不可互相顶替。证书采购与 CI 签名步骤属**外部依赖**，故 v1.0 先显式延期到独立的发布工程里程碑，不阻塞语言 v1 冻结。实测依据见 [STEP-0668 §13/§13.3](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)（证据等级 `internal-fixture`）；
+- **v1.0 Windows bundle 无 Authenticode 签名（显式延期，2026-11-29 owner 裁决）**：打包器 `CAB_ResvCodeSigning=0`，全仓无 `signtool`/证书；唯一的签名是 Sico **包级** `--sign-key`（`.sapp` 组件层），与 Windows Authenticode **不同层面**，不可互相顶替。证书采购与 CI 签名步骤属**外部依赖**，故 v1.0 先显式延期到独立的发布工程里程碑，不阻塞语言 v1 冻结。实测依据见 [STEP-0668 §13/§13.3](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)（证据等级 `internal-fixture`）；
 - 没有 production installer；
 - Windows zip 只是 smoke distribution；
 - development signature 不等于 production identity；

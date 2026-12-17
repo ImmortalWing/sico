@@ -33,7 +33,7 @@ STEP_0020_OK commands=3 input_modes=file,stdin exits=0,1,2 check=text,json forma
 
 ## 5. Links
 
-- [`STEP-0020`](../steps/STEP-0020-cli-check-format-outline.md)
+- [`STEP-0020`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0020-cli-check-format-outline.md)
 - [`CLI contract`](../../tests/cli/contract.txt)
 - [`CLI implementation`](../../crates/sico-cli/src/lib.rs)
 - [`integration tests`](../../crates/sico-cli/tests/cli.rs)

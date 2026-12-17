@@ -3,7 +3,7 @@
 > - 版本：`sico.semantics-draft-bucketing.v0`
 > - 日期：2026-11-29
 > - 范围：[SEMANTICS.md](../../SEMANTICS.md) 的 **45 条【草案】规则**逐条实测其在 v1.0 冻结面的消费情况
-> - 需求来源：[`STEP-0668`](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md) X2「语言 v1 冻结」最后一件制品 + [`AGENT_GOAL.md §13`](../../AGENT_GOAL.md) bullet 1（规范稳定状态）/ bullet 2（正式规则有正反例和诊断）
+> - 需求来源：[`STEP-0668`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md) X2「语言 v1 冻结」最后一件制品 + [`AGENT_GOAL.md §13`](../../AGENT_GOAL.md) bullet 1（规范稳定状态）/ bullet 2（正式规则有正反例和诊断）
 > - 证据等级：**全仓实测**。本文每条数字都由可复现命令产出（见 §3），不引设计文档推断
 > - **本制品只登记与提出建议，未改动任何状态标记**（§7）
 
@@ -133,7 +133,7 @@
 
 ### 5.2 RFC-0003 的无界 `Int` 缺口早已在矩阵登记
 
-矩阵 `refused` 段已有行 `unbounded-int-at-abi`，refusal 消息为 `unbounded Int parameter`。这实质改变了 [`STEP-0668 §10`](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md) 对 RFC-0003 选项 C（「显式登记为 v1.0 限制」）的评估：**该登记在可执行矩阵层已存在**，选项 C 的剩余成本只是把 RFC 状态文字与既有矩阵行对齐，而非新增登记。此点留 owner 裁决，本文不代为决定。
+矩阵 `refused` 段已有行 `unbounded-int-at-abi`，refusal 消息为 `unbounded Int parameter`。这实质改变了 [`STEP-0668 §10`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md) 对 RFC-0003 选项 C（「显式登记为 v1.0 限制」）的评估：**该登记在可执行矩阵层已存在**，选项 C 的剩余成本只是把 RFC 状态文字与既有矩阵行对齐，而非新增登记。此点留 owner 裁决，本文不代为决定。
 
 ---
 
@@ -153,7 +153,7 @@ done
 
 **标题与 ID 完整性核对（2026-11-29）**：SEMANTICS.md 为 **UTF-8**（早期用 git-bash `grep` 抽取时曾被误解码为 GBK 产生乱码，故本核对改走 PowerShell `-Encoding UTF8`）。权威口径实测 **73 条规则标题 = 28【确认】+ 45【草案】**；45 条【草案】的 **ID 与标题逐条与本文 §3 表格比对，45/45 全部一致**，且 A∪C 的 ID 集合与实测集合完全相同（无遗漏、无多余）。本文所引标题均为逐字原文。
 
-**矩阵行归属机器核对（2026-11-29）**：本文与 [`STEP-0668 §13`](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md) 引用的 **33 条矩阵行名逐条验过所在段**（28 条确在 `executable`、5 条确在 `refused`，`BAD=0`）。「主题落在 `executable` 行内」这一判断此前是依行名的人工推断，现改为**对 JSON 两段分片做字符串归属实测**，故桶 A「状态过期」的论证不再是判断而是可复现证据。核对脚本为一次性临时脚本，已删除；口径记录于此以供复跑。
+**矩阵行归属机器核对（2026-11-29）**：本文与 [`STEP-0668 §13`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md) 引用的 **33 条矩阵行名逐条验过所在段**（28 条确在 `executable`、5 条确在 `refused`，`BAD=0`）。「主题落在 `executable` 行内」这一判断此前是依行名的人工推断，现改为**对 JSON 两段分片做字符串归属实测**，故桶 A「状态过期」的论证不再是判断而是可复现证据。核对脚本为一次性临时脚本，已删除；口径记录于此以供复跑。
 
 ### 6.1 桶 A 执行锚点表（2026-11-29 补，**机械核验**）
 
@@ -197,7 +197,7 @@ owner 若授权翻转，所需的是逐条行锚点与「纯标记替换」的�
 ## 7. 本制品未做的事（如实登记）
 
 - **本制品落盘时未改动 SEMANTICS.md 任何状态标记**（状态翻转属语言合同面，AGENTS.md §3「语言或 WIT 合同在实现前须经 RFC 冻结」⇒ 留 owner 裁决）；本文提供的是把 24 条翻转为【确认】所需的全部证据与锚点。
-- **执行记录（2026-11-29，owner 授权后）**：owner 明确授权翻转全部 24 条（「同意」），本步按 §6.1 的行锚点执行，[SEMANTICS.md](../../SEMANTICS.md) 实测 **confirmed=52 / draft=21 / total=73**（原 28/45/73），24 条目标 24/24 已翻、**21 条桶 C 对照组 21/21 未触碰**，diff 恰为 24 行改 / 24 行删且全部为标记翻转。见 [`STEP-0668 §14.1`](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)。
+- **执行记录（2026-11-29，owner 授权后）**：owner 明确授权翻转全部 24 条（「同意」），本步按 §6.1 的行锚点执行，[SEMANTICS.md](../../SEMANTICS.md) 实测 **confirmed=52 / draft=21 / total=73**（原 28/45/73），24 条目标 24/24 已翻、**21 条桶 C 对照组 21/21 未触碰**，diff 恰为 24 行改 / 24 行删且全部为标记翻转。见 [`STEP-0668 §14.1`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)。
 - **未新增任何 oracle 语料**。桶 C 的 16 条需先建正例/反例，本文只列出清单。
 - 「主题是否落在可执行面」一列由矩阵行名与 notes 判断，**不等于**逐例实测该主题的编译/运行结果；凡标「是」的条目在真正翻转状态前，仍应按 AGENTS.md §5 分别验证 check/build/run。
 - 矩阵两处重复行（`for-loops`/`error-propagation` 短名行）仍未处置，见 [`LANGUAGE-V1-MIGRATION.md §4.2`](../user-guide/LANGUAGE-V1-MIGRATION.md)。

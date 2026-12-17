@@ -208,7 +208,7 @@ STEP-0016 的真实实现必须让全部 contract case 成为 executable source/
 
 ## Links
 
-- [`STEP-0015`](../steps/STEP-0015-compiler-workspace-lexical-source.md)
+- [`STEP-0015`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0015-compiler-workspace-lexical-source.md)
 - [`M1 compiler frontend plan`](../plans/M1-compiler-frontend.md)
 - [`RFC-0001 diagnostics`](./RFC-0001-diagnostics-protocol-v0.md)
 - [`RFC-0005 B syntax`](./RFC-0005-labeled-block-syntax-baseline.md)

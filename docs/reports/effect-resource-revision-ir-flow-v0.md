@@ -32,6 +32,6 @@ STEP_0032_OK cumulative_valid=17 deferred_valid=8 flow_valid=5 snapshots=5 effec
 
 ## 5. Links
 
-- [`STEP-0032`](../steps/STEP-0032-effect-resource-revision-flow.md)
+- [`STEP-0032`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0032-effect-resource-revision-flow.md)
 - [`RFC-0010`](../rfc/RFC-0010-effect-resource-revision-ir-flow-v0.md)
 - [`flow snapshots`](../../tests/ir/flow-lowering.snap)

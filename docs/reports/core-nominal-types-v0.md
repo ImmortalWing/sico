@@ -33,6 +33,6 @@ STEP_0023_OK valid=7 invalid=9 exact_primary=9 codes=E2001,E2002,E2010,E2011,E20
 
 ## 5. Links
 
-- [`STEP-0023`](../steps/STEP-0023-core-nominal-types.md)
+- [`STEP-0023`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0023-core-nominal-types.md)
 - [`sico-semantics`](../../crates/sico-semantics/src/lib.rs)
 - [`diagnostic case map`](../../diagnostics/semantic-case-map.json)

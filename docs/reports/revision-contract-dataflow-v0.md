@@ -32,6 +32,6 @@ STEP_0027_OK valid=2 invalid=2 exact_primary=2 codes=E7001,E7002 expected_revisi
 
 ## 5. Links
 
-- [`STEP-0027`](../steps/STEP-0027-revision-contract-dataflow.md)
+- [`STEP-0027`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0027-revision-contract-dataflow.md)
 - [`sico-semantics`](../../crates/sico-semantics/src/lib.rs)
 - [`diagnostic case map`](../../diagnostics/semantic-case-map.json)

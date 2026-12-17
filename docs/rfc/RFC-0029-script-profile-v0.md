@@ -263,9 +263,9 @@ The in-process `sico-runner` (`runner/sico-runner`, built with the MSVC toolchai
 
 - [`M8 plan`](../plans/M8-script-profile.md)
 - [`M9 plan`](../plans/M9-streaming-async-interactive.md)
-- [`STEP-0075`](../steps/STEP-0075-script-profile-contract.md)
-- [`STEP-0076`](../steps/STEP-0076-script-profile-vertical-prototype.md)
-- [`STEP-0077`](../steps/STEP-0077-fixed-width-dynamic-scalars.md)
+- [`STEP-0075`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0075-script-profile-contract.md)
+- [`STEP-0076`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0076-script-profile-vertical-prototype.md)
+- [`STEP-0077`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0077-fixed-width-dynamic-scalars.md)
 - [`fixed-width evidence`](../reports/fixed-width-dynamic-scalars-v0.md)
 - [`composition evidence`](../reports/script-profile-composition-v0.md)
 - [`ADR-0007`](../adr/ADR-0007-openjdk-style-modular-monorepo.md)

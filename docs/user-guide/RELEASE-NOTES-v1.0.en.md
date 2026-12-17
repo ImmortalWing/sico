@@ -4,7 +4,7 @@
 
 > status: **candidate / release NO-GO until a clean-host drill and the full regression are recorded** (2026-12-03)
 > workspace version: `0.1.0` (owner ruling O6: bump to `1.0.0` only on release GO)
-> authority: [STEP-0706](../steps/STEP-0706-m25-owner-decisions-o1-o6.md), [M25 plan §3](../plans/M25-release-v1-completion.md), [STEP-0697 §3](../steps/STEP-0697-m25-release-gate-adjudication.md)
+> authority: [STEP-0706](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0706-m25-owner-decisions-o1-o6.md), [M25 plan §3](../plans/M25-release-v1-completion.md), [STEP-0697 §3](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0697-m25-release-gate-adjudication.md)
 
 ## Freeze scope (O2)
 
@@ -44,10 +44,10 @@ The four external gates are deferred once, by name, **and are not success eviden
 
 ## Reproducible-build requirement
 
-- Two independent clean builds of `sico.exe` / `sico-app.exe` have been measured byte-identical, provided `SOURCE_DATE_EPOCH` is fixed. That value is already pinned in `.cargo/config.toml` (`1700000000`), no manual export needed; SHA256: `3afed5a7…` / `0a76af39…`, evidence in [STEP-0707](../steps/STEP-0707-m25-gate3-gate6-verification.md).
+- Two independent clean builds of `sico.exe` / `sico-app.exe` have been measured byte-identical, provided `SOURCE_DATE_EPOCH` is fixed. That value is already pinned in `.cargo/config.toml` (`1700000000`), no manual export needed; SHA256: `3afed5a7…` / `0a76af39…`, evidence in [STEP-0707](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0707-m25-gate3-gate6-verification.md).
 
 ## Currently open gates
 
 1. The D1–D3 drill inside a clean Windows host (Windows Sandbox) has not been run (the feature is enabled, `RestartNeeded=True`; the reboot point is pending owner scheduling).
-2. The M0–M24 regression has not yet gone green from a single command: root workspace `-Scope core` `cargo clippy` fails because the environment lacks `gcc.exe` (`ring v0.17.14`), which is an external blocker (needs owner-authorised installation); the only runner-side red item `selfhost_local_bounds` (`parser.scalar_ir`/`general_while_function_ir` at 252 locals each, guard ≤248) has been closed by [STEP-0711](../steps/STEP-0711-m22-local-bounds-extract-helpers.md) (252→245, `selfhost_local_bounds` direct run 1 passed, and the whole `parser.sico` module IR is byte-identical with the Rust oracle), so the only remaining gate-6 blocker is the `gcc.exe` above.
+2. The M0–M24 regression has not yet gone green from a single command: root workspace `-Scope core` `cargo clippy` fails because the environment lacks `gcc.exe` (`ring v0.17.14`), which is an external blocker (needs owner-authorised installation); the only runner-side red item `selfhost_local_bounds` (`parser.scalar_ir`/`general_while_function_ir` at 252 locals each, guard ≤248) has been closed by [STEP-0711](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0711-m22-local-bounds-extract-helpers.md) (252→245, `selfhost_local_bounds` direct run 1 passed, and the whole `parser.sico` module IR is byte-identical with the Rust oracle), so the only remaining gate-6 blocker is the `gcc.exe` above.
 3. The two rulings `v1.0 release GO/NO-GO` and `project §13 completion GO/NO-GO` have not been published yet.

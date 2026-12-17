@@ -37,5 +37,5 @@ Schema names are `sico.desktop.permission.v0` and `sico.ui.model.v0`. New node o
 
 ## Links
 
-- [`STEP-0046`](../steps/STEP-0046-desktop-host-threat-lifecycle-contract.md)
+- [`STEP-0046`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0046-desktop-host-threat-lifecycle-contract.md)
 - [`ADR-0004`](../adr/ADR-0004-desktop-host-identity-lifecycle-platform-v0.md)

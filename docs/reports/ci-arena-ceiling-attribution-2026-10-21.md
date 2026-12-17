@@ -228,7 +228,7 @@ arena-exhaustion trap.
   components, because any limit below the declaration is unsatisfiable
   rather than tighter.
 
-Record: [STEP-0497](../steps/STEP-0497-m22-w2-ci-arena-ceiling-repair.md).
+Record: [STEP-0497](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0497-m22-w2-ci-arena-ceiling-repair.md).
 
 ### 8.4 Independent CI verdict (2026-10-21)
 

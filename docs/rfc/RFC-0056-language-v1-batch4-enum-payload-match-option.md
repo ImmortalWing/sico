@@ -180,7 +180,7 @@ ui@1 的 default-deny 授权面不变；限额检查不变。
 
 ## Links
 
-- [`STEP-0629`](../steps/STEP-0629-language-v1-batch4-frontier-probe.md) 前沿实测
+- [`STEP-0629`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0629-language-v1-batch4-frontier-probe.md) 前沿实测
 - `STEP-0628`（编号预留，记录待实现后另立） poll_event §1 residual
 - [`计划`](../plans/language-v1-batch4-option-variant-match.md) D1–D7
 - [`RFC-0047`](./RFC-0047-record-types-v0.md) D4（Module schema 追加先例）

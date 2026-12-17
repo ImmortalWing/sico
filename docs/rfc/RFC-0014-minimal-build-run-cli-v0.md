@@ -53,7 +53,7 @@ sico run <FILE|-> [--runtime <WASMTIME>]
 
 ## Links
 
-- [`STEP-0036`](../steps/STEP-0036-minimal-end-to-end-cli.md)
+- [`STEP-0036`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0036-minimal-end-to-end-cli.md)
 - [`RFC-0011`](./RFC-0011-deterministic-core-wasm-backend-v0.md)
 - [`RFC-0012`](./RFC-0012-component-wit-boundary-v0.md)
 - [`ADR-0002`](../adr/ADR-0002-runtime-platform-baseline.md)

@@ -36,7 +36,7 @@ v0 只索引当前 compiler declaration facts 和直接 contains relation；跨�
 
 ## 5. Links
 
-- [`STEP-0028`](../steps/STEP-0028-compiler-semantic-index.md)
+- [`STEP-0028`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0028-compiler-semantic-index.md)
 - [`sico-index`](../../crates/sico-index/src/lib.rs)
 - [`RFC-0002`](../rfc/RFC-0002-semantic-index-query-v0.md)
 - [`Semantic Index protocol`](../../semantic-index/README.md)

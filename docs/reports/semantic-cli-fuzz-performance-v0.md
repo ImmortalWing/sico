@@ -42,6 +42,6 @@ STEP_0029_OK cli_valid=25 cli_invalid=29 exact_primary=29 text_json=pass semanti
 
 ## 6. Links
 
-- [`STEP-0029`](../steps/STEP-0029-semantic-cli-fuzz-m2-exit.md)
+- [`STEP-0029`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0029-semantic-cli-fuzz-m2-exit.md)
 - [`M2 exit audit`](./m2-exit-audit.md)
 - [`semantic properties`](../../crates/sico-semantics/tests/semantic_properties.rs)

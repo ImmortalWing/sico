@@ -65,7 +65,7 @@ Acceptance requires all ten assigned threat cases, the 32-case machine corpus, n
 
 ## Links
 
-- [STEP-0064](../steps/STEP-0064-signed-local-registry.md)
+- [STEP-0064](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0064-signed-local-registry.md)
 - [ADR-0006](../adr/ADR-0006-ecosystem-release-trust-boundary-v0.md)
 - [RFC-0022](./RFC-0022-ecosystem-compatibility-contract-v0.md)
 - [RFC-0023](./RFC-0023-production-publisher-policy-v0.md)

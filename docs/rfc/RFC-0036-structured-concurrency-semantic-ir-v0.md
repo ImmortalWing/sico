@@ -21,7 +21,7 @@
 
 `spawn f(x)` 要求 `f` 是 `async function` 且返回 `Future[T]`；结果为 `Task[T]`。语义为 **eager-start**：task 在 spawn 点按源码顺序立即开始执行；在 v1 sequential profile 中 task 没有 guest 可见 suspension，因此 spawn 等价于立即求值并产生已解决的 `Task[T]` handle。effect 顺序因此严格等于源码顺序，与 M9 (STEP-0087) 实测行为逐字节一致。
 
-选择 eager-start 的理由与撤销条件见 [`STEP-0104`](../steps/STEP-0104-semantic-ir-structured-concurrency.md) §4.1。ADR-0010 的 canonical order（creation order、FIFO）与之兼容：eager-start task 按创建顺序完成，collect 返回创建顺序。
+选择 eager-start 的理由与撤销条件见 [`STEP-0104`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0104-semantic-ir-structured-concurrency.md) §4.1。ADR-0010 的 canonical order（creation order、FIFO）与之兼容：eager-start task 按创建顺序完成，collect 返回创建顺序。
 
 ## 3. Scope and affine rules
 

@@ -31,7 +31,7 @@ Limitations: catalog entries are already-verified local inputs; no public index,
 
 ## Links
 
-- [STEP-0066](../steps/STEP-0066-dependency-standard-library-stability.md)
+- [STEP-0066](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0066-dependency-standard-library-stability.md)
 - [RFC-0026](../rfc/RFC-0026-dependency-lock-compatibility-v0.md)
 - [resolver source](../../crates/sico-ecosystem/src/dependency.rs)
 - [case corpus](../../tests/ecosystem/dependency-stability-cases.json)

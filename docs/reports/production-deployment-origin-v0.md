@@ -62,6 +62,6 @@ $env:SICO_TEST_WASMTIME = & .\tools\ensure-wasmtime.ps1
 
 ## Links
 
-- [STEP-0074](../steps/STEP-0074-production-deployment-origin-and-ux.md)
+- [STEP-0074](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0074-production-deployment-origin-and-ux.md)
 - [ADR-0008](../adr/ADR-0008-production-registry-origin.md)
 - [Operator guide](../../deploy/registry-origin/README.md)

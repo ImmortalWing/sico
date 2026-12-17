@@ -135,7 +135,7 @@ After:  # rename, e.g. let none_items = 1;
 | `E2026` | `LET_BIND_ARM_NOT_EXPRESSION` | RFC-0049 |
 | `E2027` | `LET_BIND_MISSING_ELSE` | RFC-0049 |
 | `E2028` | `HOST_ENUM_SHAPE_MISMATCH` | RFC-0056 |
-| `E2029` | `UNRESOLVED_NAME` | sequential same-name `for` rebinding shadow-stack fix ([`STEP-0660`](../steps/STEP-0660-m22-e2029-rebind-and-versioned-corpus-baseline.md)) |
+| `E2029` | `UNRESOLVED_NAME` | sequential same-name `for` rebinding shadow-stack fix ([`STEP-0660`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0660-m22-e2029-rebind-and-versioned-corpus-baseline.md)) |
 
 The measured `message_template` of `E2025`: `non-atom operand in a swap-form {operator} condition; evaluate the operand into a binding first or rewrite as {rewrite}`, `required_arguments = [operator, rewrite]`.
 
@@ -193,5 +193,5 @@ RFC-0046's same feature exists as **two rows**; the long-named row carries the f
 
 - **RFC-0047 (records) is not among the five RFCs of batch 1–4**, but the matrix row `records-v0-user-records` exists; its migration notes stand separately.
 - The measured status marks of [`SEMANTICS.md`](../../SEMANTICS.md) are **28 【确认】 / 45 【草案】**, and the **freeze-status upgrade is not yet done**; the gap has been quantified to a rule-able granularity, see [`semantics-draft-bucketing-v0`](../reports/semantics-draft-bucketing-v0.md): **24 draft rules already have positive/negative examples in the authoritative oracle corpus and their topics are inside executable matrix rows** (the status marks are stale, so promoting them to 【确认】 needs no new design ruling), and **21 have zero positive/negative examples** (of which 16 topics are still on the executable surface and need a corpus built first). **This item is on the language-contract surface and stays with the owner.**
-- [`RFC-0003`](../rfc/RFC-0003-numeric-representation-v0.md) is still `proposed` (the numeric representation surface is not final); the measured matrix `refused` section **already has** the `unbounded-int-at-abi` row (message `unbounded Int parameter`) ⇒ the unbounded `Int` gap **is registered in the executable matrix**, and what v1.0 freezes is the fixed-width `I64/U64` subset. Closure options A/B/C await the owner's ruling (see [`STEP-0668 §10`](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)).
+- [`RFC-0003`](../rfc/RFC-0003-numeric-representation-v0.md) is still `proposed` (the numeric representation surface is not final); the measured matrix `refused` section **already has** the `unbounded-int-at-abi` row (message `unbounded Int parameter`) ⇒ the unbounded `Int` gap **is registered in the executable matrix**, and what v1.0 freezes is the fixed-width `I64/U64` subset. Closure options A/B/C await the owner's ruling (see [`STEP-0668 §10`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)).
 - Disposal of the duplicate short-named matrix rows awaits the owner's ruling (see §4.2).

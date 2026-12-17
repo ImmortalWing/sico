@@ -34,7 +34,7 @@ HIR 当前是 untyped structural representation；expression type、pattern cove
 
 ## 5. Links
 
-- [`STEP-0022`](../steps/STEP-0022-full-hir-name-prelude-contract.md)
+- [`STEP-0022`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0022-full-hir-name-prelude-contract.md)
 - [`RFC-0007`](../rfc/RFC-0007-m2-hir-name-prelude-contract-v0.md)
 - [`prelude manifest`](../../semantics/prelude-v0.json)
 - [`HIR snapshots`](../../tests/hir/b-shapes.txt)

@@ -72,7 +72,7 @@ Acceptance requires all ten assigned threats, the 36-case corpus, two real deter
 
 ## Links
 
-- [STEP-0065](../steps/STEP-0065-secure-update-rollback.md)
+- [STEP-0065](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0065-secure-update-rollback.md)
 - [ADR-0006](../adr/ADR-0006-ecosystem-release-trust-boundary-v0.md)
 - [RFC-0022](./RFC-0022-ecosystem-compatibility-contract-v0.md)
 - [RFC-0023](./RFC-0023-production-publisher-policy-v0.md)

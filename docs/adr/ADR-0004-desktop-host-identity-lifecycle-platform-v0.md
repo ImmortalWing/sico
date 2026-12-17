@@ -53,7 +53,7 @@ Updates retain app identity only for the same signer but have distinct revision 
 
 ## Links
 
-- [`STEP-0046`](../steps/STEP-0046-desktop-host-threat-lifecycle-contract.md)
+- [`STEP-0046`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0046-desktop-host-threat-lifecycle-contract.md)
 - [`M5 plan`](../plans/M5-desktop-host.md)
 - [`threat matrix`](../../tests/desktop-host/threat-matrix.json)
 

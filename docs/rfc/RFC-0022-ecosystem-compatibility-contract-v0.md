@@ -104,7 +104,7 @@ STEP-0063–0066 subsequently accepted the repository-local implementation. STEP
 
 ## Links
 
-- [`STEP-0062`](../steps/STEP-0062-ecosystem-release-contract.md)
+- [`STEP-0062`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0062-ecosystem-release-contract.md)
 - [`ADR-0006`](../adr/ADR-0006-ecosystem-release-trust-boundary-v0.md)
 - [TUF specification v1.0.35](https://theupdateframework.github.io/specification/v1.0.35/)
 - [Sigstore overview](https://docs.sigstore.dev/)

@@ -38,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-ai-eval.ps1
 - case oracle：[`semantic-case-map.json`](../../diagnostics/semantic-case-map.json)；
 - schema 与 fixtures：[`diagnostics/schema/`](../../diagnostics/schema/diagnostics-v0.schema.json)、[`diagnostics/fixtures/`](../../diagnostics/fixtures/README.md)；
 - 校验器：[`validate-diagnostics.ps1`](../../tools/validate-diagnostics.ps1)；
-- 执行记录：[`STEP-0006`](../steps/STEP-0006-diagnostics-protocol-v0.md)。
+- 执行记录：[`STEP-0006`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0006-diagnostics-protocol-v0.md)。
 
 ## 5. Results
 
