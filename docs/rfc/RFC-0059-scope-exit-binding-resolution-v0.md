@@ -79,7 +79,7 @@ rejected. A targeted scope-exit diagnostic is therefore required (§4).
 - **D1 — check-channel scope tracking**: push a `(close_index, names)` entry
   onto `open_scopes` when entering each `While`/`If`/`Match`/`For` region at
   `check_function`; on `end`, remove bound names from `locals` as the existing
-  code intends (`:1216-1224`). Add `LineKind::For` to `region_close_map`.
+  code intends (`checker.rs:333-337`). Add `LineKind::For` to `region_close_map`.
 - **D2 — targeted diagnostic for out-of-scope reads**: add diagnostic
   `E2029` / key `UNRESOLVED_NAME` (category `scope`, severity `error`,
   message template `name {name} is not in scope after {region} end; bind into an
