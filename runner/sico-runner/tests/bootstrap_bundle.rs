@@ -204,6 +204,9 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
             .iter()
             .map(|path| path.to_string()),
     );
+    // M62 env clock pair e2e source (STEP-0742, S6), exercised by
+    // `env_source.rs`.
+    expected_discovered.push("tests/end-to-end/script-env.sico".to_string());
     expected_discovered.sort();
     assert_eq!(
         expected_discovered, discovered,
