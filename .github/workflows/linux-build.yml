@@ -10,14 +10,25 @@
 # never touches. A Windows-only compile error can therefore not merge on dev.
 #
 # Scope: the product surface of each workspace (`cargo check --workspace` =
-# libs + bins). `--all-targets` is deliberately absent: it is red on the fixed
-# tree only because of an out-of-scope test-code finding (`ui_click_routing`
-# needs `WindowedUiBackend: Debug`), and a gate that is red on a fixed tree
-# cannot be delivered. Revisit when that finding lands.
+# libs + bins). `--all-targets` is deliberately absent: compiling every runner
+# test target is still red on a fixed tree for an out-of-scope test-code reason
+# — four runner tests call `expect_err` on a backend type that does not
+# implement `Debug` on the non-Windows host (`ui_click_routing`,
+# `ui_authority`, `ui_guest_visible`, `ui_frame_determinism`). The
+# `ui_click_routing` site was fixed here (M67); the other three are outside
+# this mission's scope, so the full gate cannot be delivered (a gate that is
+# red on a fixed tree cannot be delivered). The extra step below compiles
+# exactly the runner test targets that carry `wrap_script_component` call
+# sites, so a stale call-site arity break (the E0061 class M66 repaired) can
+# never merge on dev/main again. Revisit the full gate when those three
+# `Debug` findings land.
 #
 # The two `cargo check` commands below are the same ones
 # `tools/verify-linux-build.sh` runs, so the local check and this gate cannot
-# drift.
+# drift. The third step (the E0061-class guard) is intentionally NOT mirrored
+# in that script or in m22-w1-ci.yml's duplicate linux-build job: both are
+# outside this mission's scope, and the M22 track already compiles the runner
+# test targets on Windows via the windows-gnu job's `tools/run-ci.ps1`.
 name: Sico Linux build gate
 
 on:
@@ -47,3 +58,6 @@ jobs:
       - name: Compile the runner workspace for Linux (cfg(unix) arms)
         shell: bash
         run: cargo check --locked --workspace --manifest-path runner/sico-runner/Cargo.toml
+      - name: Compile the runner test targets that carry wrap_script_component call sites (E0061-class guard)
+        shell: bash
+        run: cargo check --locked --workspace --manifest-path runner/sico-runner/Cargo.toml --test runner --test provider_crash_isolation --test provenance_runtime
