@@ -63,7 +63,7 @@
 - **Win32 错误不可静默吞掉**：`BeginPaint` 失败时不得调用 `EndPaint`；`DestroyWindow` 失败时不得释放仍被 `GWLP_USERDATA` 引用的状态。
 
 ### 4. `selfhost/` 编译器与测试坑
-- **函数体内禁止写 `//` 注释**：guest 词法器不跳过函数体内的 `//`，会导致语句扫描器把注释当代码。已由 `tools/validate-selfhost-comment-discipline.py` 机械拦住（注意：当前仓库 `selfhost/parser.sico` 与 `selfhost/codegen.sico` 仍有预存违规注释；因修改 `selfhost/` 会触发 546 站账本重冻且 M22 已止损，如非 M22 专项修复请勿顺手改动）。
+- **函数体内禁止写 `//` 注释**：guest 词法器不跳过函数体内的 `//`，会导致语句扫描器把注释当代码。已由 `tools/validate-selfhost-comment-discipline.py` 机械拦住（注意：当前仓库 `selfhost/parser.sico` 与 `selfhost/codegen.sico` 仍有预存违规注释；因修改 `selfhost/` 会触发 546 站账本重冻且 M22 仍 NO-GO，如非 M22 专项修复请勿顺手改动）。
 - **256 局部变量上限**：general-CFG 降级下每个非 `#` `let` 都占一个可变 cell，抽成 helper 但调用点仍留 `let x = helper(...)` **不会减少** cell 数，必须直接内联到消费点。
 - **单实例与计时敏感测试**：`runner` 二进制含进程级 RSS 与 20ms 热重跑预算断言，并发跑或重负载下会误报；CI 必须先串行（`--test-threads=1`）单独跑 `runner` 核心测试。
 - **Windows GNU 进程退出期 Direct2D COM 析构崩溃（`exit 2170`）**：`thread_local!` 持有的 Direct2D COM 上下文若留到 CRT TLS teardown 阶段释放会触发 `exit 2170`。现已通过 `D2dUiBackend` 活跃实例计数归零时显式释放线程局部 D2D 上下文（`render::clear_thread_context`）彻底根治，`frame_digest` 与 `export-baseline.ps1` 均稳定返回 `exit 0`。
