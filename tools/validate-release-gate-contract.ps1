@@ -18,6 +18,10 @@
 #   7. Every status is in the closed status vocabulary.
 #   8. Every requirement kind is in the closed kind vocabulary.
 #   9. Determinism: requirement, gate and decision ids are strictly ascending.
+#  10. source.line (and source_clause.line, when present) is within the cited
+#      file's line count.
+#  11. Every release requirement names a release_gate; only register rulings
+#      may be decoupled (release_gate = null).
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/validate-release-gate-contract.ps1
@@ -61,7 +65,7 @@ function Test-Locator {
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
         return @{ ok = $false; reason = 'path does not exist' }
     }
-    $lineCount = (Get-Content -LiteralPath $FilePath | Measure-Object -Line).Lines
+    $lineCount = ([IO.File]::ReadAllLines($FilePath)).Length
     if ($Locator -match '^L(\d+)$') {
         $n = [int]$Matches[1]
         if ($n -ge 1 -and $n -le $lineCount) { return @{ ok = $true } }
@@ -151,25 +155,40 @@ function Test-PathAndLocator {
     }
 }
 
-foreach ($g in $contract.gates) {
-    $src = $g.source
-    $abs = Resolve-RepoPath -RelativePath $src.path
+function Test-Source {
+    param([string]$Owner, $Src, [string]$FieldName = 'source')
+    $abs = Resolve-RepoPath -RelativePath $Src.path
     if (-not (Test-Path -LiteralPath $abs -PathType Leaf)) {
-        Add-Failure "GATE_SOURCE_PATH_MISSING id=$($g.id) path=$($src.path)"
+        Add-Failure "SOURCE_PATH_MISSING id=$Owner field=$FieldName path=$($Src.path)"
+        return
     }
+    $lineCount = ([IO.File]::ReadAllLines($abs)).Length
+    $line = [int]$Src.line
+    if ($line -lt 1 -or $line -gt $lineCount) {
+        Add-Failure "SOURCE_LINE_OUT_OF_RANGE id=$Owner field=$FieldName path=$($Src.path) line=$line file_lines=$lineCount"
+    }
+}
+
+foreach ($g in $contract.gates) {
+    Test-Source -Owner $g.id -Src $g.source -FieldName 'source'
 }
 foreach ($r in $contract.requirements) {
     Test-PathAndLocator -Owner $r.id -FilePath $r.evidence.path -Locator $r.evidence.locator
-    $abs = Resolve-RepoPath -RelativePath $r.source.path
-    if (-not (Test-Path -LiteralPath $abs -PathType Leaf)) {
-        Add-Failure "SOURCE_PATH_MISSING id=$($r.id) path=$($r.source.path)"
+    Test-Source -Owner $r.id -Src $r.source -FieldName 'source'
+    if ($null -ne $r.source_clause) {
+        Test-Source -Owner $r.id -Src $r.source_clause -FieldName 'source_clause'
+    }
+    # A release requirement must name the release gate it feeds; only register
+    # rulings may be decoupled (release_gate = null).
+    if ($null -eq $r.release_gate -or ([string]$r.release_gate).Length -eq 0) {
+        Add-Failure "RELEASE_GATE_MISSING id=$($r.id)"
     }
 }
 foreach ($d in $register.decisions) {
     Test-PathAndLocator -Owner $d.id -FilePath $d.evidence.path -Locator $d.evidence.locator
-    $abs = Resolve-RepoPath -RelativePath $d.source.path
-    if (-not (Test-Path -LiteralPath $abs -PathType Leaf)) {
-        Add-Failure "SOURCE_PATH_MISSING id=$($d.id) path=$($d.source.path)"
+    Test-Source -Owner $d.id -Src $d.source -FieldName 'source'
+    if ($null -ne $d.source_clause) {
+        Test-Source -Owner $d.id -Src $d.source_clause -FieldName 'source_clause'
     }
 }
 

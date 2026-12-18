@@ -19,7 +19,7 @@
       "revisit_when": "Next token change, or when the re-freeze authorisation in ADR-0020 section 3 is exercised.",
       "source": {
         "path": "docs/adr/README.md",
-        "line": 34
+        "line": 26
       }
     },
     {
@@ -105,6 +105,23 @@
       "source": {
         "path": "docs/plans/strategy-review-replan-v1.md",
         "line": 60
+      }
+    },
+    {
+      "id": "DEC-M25-SIGNING-DEFERRAL",
+      "status": "current",
+      "superseded_by": null,
+      "title": "Authenticode signing deferred; the unsigned release-candidate pack is the evidence channel",
+      "decision": "While Authenticode remains a formal signed-release condition, an explicitly unsigned release-candidate evidence pack is generated first and the formal v1.0 GO waits on the signing drill. The RC is an evidence channel and candidate label only: the artifact version stays equal to the workspace version, no v1.0 tag is created and 1.0.0 is not bumped.",
+      "release_gate": "m25-exit-3",
+      "evidence": {
+        "path": "docs/development/RELEASING.md",
+        "locator": "#Windows Authenticode"
+      },
+      "revisit_when": "The signing drill completes, or the M25 verdict issues without it.",
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 62
       }
     },
     {
