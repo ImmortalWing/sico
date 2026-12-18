@@ -33,6 +33,7 @@
     "runtime": [
       "sico-app-cli",
       "sico-http-provider",
+      "sico-process-provider",
       "sico-runtime"
     ],
     "host": [
