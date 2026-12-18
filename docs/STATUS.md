@@ -19,7 +19,7 @@
 ## 统一验证入口
 
 ```powershell
-.\tools\verify.ps1 -Scope docs     # 规划合同 + 版本单一真源 + git diff --check
+.\tools\verify.ps1 -Scope docs     # 规划合同 + 版本单一真源 + git diff --check + 发布门契约校验（validate-release-gate-contract）
 .\tools\verify.ps1 -Scope ui       # M24 基座 runner UI e2e（5 套核心测试，不依赖外部仓库）
 .\tools\verify.ps1 -Scope runner   # 独立 runner/sico-runner 全量测试
 .\tools\verify.ps1 -Scope core     # 根 workspace fmt + clippy + test + 模块边界

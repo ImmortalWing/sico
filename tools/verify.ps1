@@ -16,7 +16,7 @@ The phase continues past failures, so one bad binary cannot hide the rest.
 
 .PARAMETER Scope
 Verification scope:
-  - docs   : validate-step-0124.ps1 + validate-v1-version-single-source.ps1 + user-guide switcher + status-truth guard + git diff --check
+  - docs   : validate-step-0124.ps1 + validate-v1-version-single-source.ps1 + user-guide switcher + status-truth guard + git diff --check + validate-release-gate-contract.ps1
   - match  : census-m22-match-sites.py --check (offline closure-digest freshness)
   - ui     : M24 runner UI e2e tests (ui_guest_visible, ui_frame_determinism,
              ui_click_routing, ui_authority, ui_source)
@@ -212,7 +212,7 @@ function Invoke-LoggedStep {
         exit $exitCode
     }
 
-    $summaryLines = @($lines | Where-Object { $_ -match '^test result:|STEP_0124_OK|MODULE_BOUNDARIES|LEDGER_CURRENT|OK' })
+    $summaryLines = @($lines | Where-Object { $_ -match '^test result:|STEP_0124_OK|MODULE_BOUNDARIES|LEDGER_CURRENT|VALIDATE_RELEASE_GATE_CONTRACT_OK|OK' })
     Write-Output ("[PASS] $Label (${elapsed}s)")
     if (-not $VerboseOutput -and $summaryLines.Count -gt 0) {
         $summaryLines | Select-Object -Last 10 | ForEach-Object { Write-Output ("  " + $_) }
@@ -237,6 +237,28 @@ try {
             }
             Invoke-LoggedStep -Label 'git diff --check' -Action {
                 & git diff --check
+            }
+            # The v1.0 release-gate contract (release-gate-contract-v1.json) and
+            # the current-decision register (docs/ledger/decision-register-v1.json)
+            # are machine-checked here so a contract that silently rots cannot stay
+            # green just because nothing else reads it. It runs as its own
+            # powershell process (the same idiom the user-guide switcher step
+            # uses) rather than with the call operator: this script's
+            # Set-StrictMode -Version Latest is inherited by called scripts and
+            # would turn the validator's `$r.source_clause` access on requirements
+            # without that field into a hard error. In a child process the
+            # validator resolves both files against its own repoRoot, so it checks
+            # the tree verify.ps1 ran from (this worktree), not the invoking one.
+            # A child that exits 0 without printing its summary line is also a
+            # failure: an empty stub could otherwise pass silently, so the step
+            # asserts the summary token is present before reporting green.
+            Invoke-LoggedStep -Label 'validate-release-gate-contract' -Action {
+                $validatorOut = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\validate-release-gate-contract.ps1') 2>&1
+                if ($LASTEXITCODE -eq 0 -and -not ($validatorOut -match 'VALIDATE_RELEASE_GATE_CONTRACT_OK')) {
+                    $validatorOut += 'VALIDATE_RELEASE_GATE_CONTRACT_OK_MISSING: validator exited 0 without its summary line'
+                    $global:LASTEXITCODE = 1
+                }
+                $validatorOut
             }
         }
         'match' {
