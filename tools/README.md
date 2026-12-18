@@ -64,6 +64,7 @@ release-windows.ps1
 - `validate-module-boundaries.ps1`：架构模块边界门禁；
 - `validate-v1-version-single-source.ps1`：v1.0 版本号单一真源守卫；
 - `validate-step-0124.ps1` / `validate-step-0131.ps1` / `validate-step-0156.ps1`：规划合同、应用矩阵与跨宿主 UI 语料校验；
+- `validate-release-gate-contract.ps1`：v1.0 发布要求契约与当前有效决策登记的机械校验（ID 唯一、引用存在、supersession 闭合、发布门引用有效、状态词汇合法、`source.line` 范围与 id 升序）；
 - `validate-selfhost-comment-discipline.py` / `census-m22-match-sites.py` / `census-m22-emitter-vocabulary.py` / `probe-m22-frontend-frontier.ps1`：M22 现役自举校验与账本工具；
 - `prepare-ai-eval.ps1`、`test-ai-eval.ps1`、`score-ai-eval.ps1`、`validate-ai-eval.ps1`：AI 评估流水线；
 - 历史一次性 `validate-step-*` / `validate-m*-exit` / 测量探针脚本已归档于 Git 分支 `archive-v0.0.2-history`。
