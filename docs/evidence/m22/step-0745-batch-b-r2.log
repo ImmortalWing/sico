@@ -1,0 +1,38 @@
+    Finished `test` profile [unoptimized] target(s) in 1.35s
+     Running tests\selfhost_compiler.rs (target\debug\build\sico-runner/46b4b320b154d0d4\out\selfhost_compiler-46b4b320b154d0d4.exe)
+
+running 1 test
+SICO_M22_MATCH_DIRTY_ONLY: 26 of 26 groups dirty
+SICO_M22_MATCH_DIRTY_ONLY: 26 groups remain after resume
+test sico_compiler_reproduces_the_frozen_match_site_ledger has been running for over 60 seconds
+MATCH_PROFILE parser.sico:while_call_rhs_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=26737ms rust_lower=492ms oracle_component=98ms guest_component=116422ms
+MATCH_PROFILE parser.sico:gw_fixed_compare_operand_packed source=559992B verdict=ir-equal+component-other:FuelExhausted guest_ir=26878ms rust_lower=413ms oracle_component=97ms guest_component=127136ms
+MATCH_PROFILE parser.sico:gw_fixed_call_operand_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=26647ms rust_lower=520ms oracle_component=88ms guest_component=127553ms
+MATCH_PROFILE parser.sico:gw_compare_packed source=598249B verdict=ir-equal+component-other:FuelExhausted guest_ir=29144ms rust_lower=387ms oracle_component=100ms guest_component=126733ms
+MATCH_PROFILE parser.sico:gw_fixed_nested_operand_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=17331ms rust_lower=474ms oracle_component=97ms guest_component=126514ms
+MATCH_PROFILE parser.sico:gw_rhs_split_lines_emit source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=18011ms rust_lower=449ms oracle_component=80ms guest_component=120496ms
+MATCH_PROFILE parser.sico:gw_ok_wrap_rhs_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16371ms rust_lower=447ms oracle_component=92ms guest_component=124856ms
+MATCH_PROFILE parser.sico:gwf_r_operand source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=18285ms rust_lower=451ms oracle_component=101ms guest_component=127570ms
+MATCH_PROFILE parser.sico:gw_rhs_utf8_decode_arm source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=17079ms rust_lower=416ms oracle_component=92ms guest_component=116938ms
+MATCH_PROFILE parser.sico:gw_text_trim_user_call_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16989ms rust_lower=356ms oracle_component=83ms guest_component=118944ms
+MATCH_PROFILE parser.sico:gw_text_concat_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=17732ms rust_lower=400ms oracle_component=91ms guest_component=117667ms
+MATCH_PROFILE parser.sico:gw_map_put_rhs_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=17555ms rust_lower=419ms oracle_component=80ms guest_component=116567ms
+MATCH_PROFILE parser.sico:gw_u64_compare_value_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16859ms rust_lower=373ms oracle_component=68ms guest_component=118367ms
+MATCH_PROFILE parser.sico:gw_list_append_u64_rhs_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=17008ms rust_lower=421ms oracle_component=75ms guest_component=116948ms
+MATCH_PROFILE parser.sico:gw_text_list_binary_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16702ms rust_lower=378ms oracle_component=87ms guest_component=115980ms
+MATCH_PROFILE parser.sico:gw_rhs_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16345ms rust_lower=415ms oracle_component=87ms guest_component=116922ms
+MATCH_PROFILE parser.sico:gw_rhs_multi_pack source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16861ms rust_lower=416ms oracle_component=65ms guest_component=117885ms
+MATCH_PROFILE parser.sico:nested_text_call_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16633ms rust_lower=449ms oracle_component=95ms guest_component=116000ms
+MATCH_PROFILE parser.sico:direct_text_concat_return_ir source=580026B verdict=ir-equal+component-other:FuelExhausted guest_ir=18626ms rust_lower=479ms oracle_component=92ms guest_component=116758ms
+MATCH_PROFILE parser.sico:fixed_guard_chain_ir source=661645B verdict=ir-equal+component-other:FuelExhausted guest_ir=23369ms rust_lower=488ms oracle_component=95ms guest_component=118878ms
+MATCH_PROFILE parser.sico:direct_text_length_return_ir source=586597B verdict=ir-equal+component-other:FuelExhausted guest_ir=18663ms rust_lower=399ms oracle_component=91ms guest_component=117741ms
+MATCH_PROFILE parser.sico:straight_text_concat_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=16589ms rust_lower=327ms oracle_component=90ms guest_component=116805ms
+MATCH_PROFILE parser.sico:straight_list_binary_packed source=599476B verdict=ir-equal+component-other:FuelExhausted guest_ir=19072ms rust_lower=471ms oracle_component=99ms guest_component=117019ms
+MATCH_PROFILE parser.sico:straight_list_length_packed source=595731B verdict=ir-equal+component-other:FuelExhausted guest_ir=18367ms rust_lower=472ms oracle_component=86ms guest_component=118204ms
+MATCH_PROFILE parser.sico:straight_text_length_packed source=564858B verdict=ir-equal+component-other:FuelExhausted guest_ir=17399ms rust_lower=399ms oracle_component=87ms guest_component=125846ms
+MATCH_PROFILE parser.sico:straight_intrinsic_call_packed source=558246B verdict=ir-equal+component-other:FuelExhausted guest_ir=17463ms rust_lower=450ms oracle_component=84ms guest_component=123782ms
+test sico_compiler_reproduces_the_frozen_match_site_ledger ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 334 filtered out; finished in 982.91s
+
+BATCH_B2_WALL=985s EXIT=0
