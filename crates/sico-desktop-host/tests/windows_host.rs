@@ -3,6 +3,7 @@ use std::{
     fmt::Write as _,
     fs,
     path::PathBuf,
+    process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -134,10 +135,16 @@ fn bare_open_without_flags_does_not_usage_exit() {
     // --trusted-key or --runtime. The host must not fail with a clap usage
     // error; it has to resolve defaults and reach the trust path. With no
     // runtime configured the open then stops at a typed "no runtime" error,
-    // which is past the usage gate this regression pins. `--permission`
-    // bypasses the interactive dialog so the test stays headless and fast.
-    let (status, _output, error) = invoke(vec![
-        "host".into(),
+    // which is past the usage gate this regression pins.
+    //
+    // The host binary is spawned so `SICO_TEST_PERMISSION_CHOICE` can be
+    // injected into the child (the workspace forbids mutating this process's
+    // environment): on this path the host reaches its native permission dialog
+    // (a blocking WinForms prompt), which otherwise waits on an interactive
+    // desktop forever — measured as the `-Scope core` hang. The child seam
+    // short-circuits the dialog, keeping the regression headless and bounded
+    // (ui_runner_open.rs uses the same pattern).
+    let (status, _output, error) = invoke_child(vec![
         "open".into(),
         package_path.as_os_str().into(),
         "--permission".into(),
@@ -182,6 +189,27 @@ fn invoke(args: Vec<OsString>) -> (i32, String, String) {
         status,
         String::from_utf8(stdout).unwrap(),
         String::from_utf8(stderr).unwrap(),
+    )
+}
+
+/// Spawns the `sico-desktop-host` binary as a child process so the headless
+/// permission seam (`SICO_TEST_PERMISSION_CHOICE`) can be injected into the
+/// child: the workspace forbids mutating this process's environment, and an
+/// in-process `run` on the bare-open path would block on the native permission
+/// dialog instead.
+fn invoke_child(args: Vec<OsString>) -> (i32, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))
+        .args(args)
+        .env("SICO_TEST_PERMISSION_CHOICE", "allow-persistent")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("sico-desktop-host launches");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
     )
 }
 
