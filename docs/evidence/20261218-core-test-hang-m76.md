@@ -60,7 +60,7 @@ cargo test --locked --offline --workspace --all-targets --all-features
     TIMEOUT target=<name> binary=<path> wall=<s>s limit=<s>s log=<path>
   ```
   单个二进制跑不通（`could not launch`）也计为 FAIL 并继续。
-- **日志名消歧（r1 更正，`verify.ps1:410-430`）**：日志名必须同时带 **package 与 target**。有两个 crate 的 test target 同名（`sico-app-cli` 与 `sico-cli` 各有一个叫 `cli`）；r1 之前日志名只由 `$binary.Target` 得出，于是两个 `cli` 都写 `test-binaries/cli.log`，**后者覆盖前者**（实测 `cli.log` 只剩 `sico-cli` 的 12 条 test，`sico-app-cli` 的输出已丢失）——任何一个超时/失败时，报告里指向的日志可能装的是**另一个二进制**的输出。现按 `$safePkg-$safeName` 命名（如 `sico-cli-cli.log` / `sico-app-cli-cli.log` / `sico-cli-test_command.log`），并**清掉已不存在的 target 的陈旧日志**，避免后续报告引用上一次运行的文件。
+- **日志名消歧（r1 更正，`verify.ps1:414-428`）**：日志名必须同时带 **package 与 target**。有两个 crate 的 test target 同名（`sico-app-cli` 与 `sico-cli` 各有一个叫 `cli`）；r1 之前日志名只由 `$binary.Target` 得出，于是两个 `cli` 都写 `test-binaries/cli.log`，**后者覆盖前者**（实测 `cli.log` 只剩 `sico-cli` 的 12 条 test，`sico-app-cli` 的输出已丢失）——任何一个超时/失败时，报告里指向的日志可能装的是**另一个二进制**的输出。现按 `$safePkg-$safeName` 命名（如 `sico-cli-cli.log` / `sico-app-cli-cli.log` / `sico-cli-test_command.log`），并**清掉已不存在的 target 的陈旧日志**，避免后续报告引用上一次运行的文件。
 - **汇总行（r1 更正）**：仅在真的执行过二进制（`$binaries.Count -gt 0`）时打印汇总，且计数词改为 cargo 之外的措辞——`test result: N passed; N failed; N timed out; of N binaries`。r1 之前构建失败也会打印 `test result: 0 passed; ... of 0`。
 - 新增参数 `-CoreTestTimeoutSec`（默认 **300**）与 `-CoreTestBuildTimeoutSec`（默认 **1800**）及对应 `.PARAMETER` 文档。
 - 新增 `Invoke-BoundedProcess`（`tools/verify.ps1:106`）：**Windows PowerShell 5.1 跑的是 .NET Framework 4.8**，`Start-Process -RedirectStandardOutput` 会留下 `$proc.ExitCode = $null`（实测会让「构建失败」被误判成 `exit=` 空值 → `$coreTestExit` 变 `$null` → 枚举被跳过 → 报 `of 0` 的假绿），且 `ProcessStartInfo.ArgumentList` / `.StandardOutputFilename` 在 .NET Framework 上**不存在**（实测超时 660 s）。故该 helper 直接驱动 `System.Diagnostics.Process`：`UseShellExecute=$false`、`RedirectStandardOutput/Error=$true`、`ReadToEndAsync()` 排空管道（避免写满死锁）、250 ms `Refresh()` 轮询、`WaitForExit()` 后读 `$proc.ExitCode`；超界时 ExitCode 记 `-1`。
@@ -148,9 +148,9 @@ ERROR: TEST_TIMEOUT scope=core binaries=21
 
 原表述「`--permission allow-persistent` 在该路径上不起作用（实测：对话框仍然弹出）」与代码矛盾——`native_permission_dialog` 全库只有两个调用点（`lib.rs:433` `resolve_trust`、`lib.rs:511` `apply_permissions`），都写成 `matches.get_one("permission").map(parse_choice).transpose()?.unwrap_or(native_permission_dialog(...)?)`，**只有 `--permission` 缺省时才触达对话框**；`prepare_open`（`lib.rs:219-228`）透传同一份 `matches`，而本 test 传了 `--permission allow-persistent`。已更正为：**挂死根因未识别**、对话框是**未确认假说**、且**代码排除**该 test 路径的对话框。`windows_host.rs:140-149` 注释同步改为「child-seam spawn 是加固、非已证根因修复」。§3.1 的「加固」说明与 §5.1 的「0.2 s 返回」也改为与代码一致。**工具侧有界化（§3.3）才是真正的保证**，已明确写出。
 
-### 8.2 日志名消歧（`verify.ps1:410-430`）
+### 8.2 日志名消歧（`verify.ps1:414-428`）
 
-两个 target 同名 `cli`（`sico-app-cli` 与 `sico-cli`）；原按 `$binary.Target` 命名 → 都写 `test-binaries/cli.log`，**后者覆盖前者**（复审实测：`cli.log` 只剩 `sico-cli` 的 12 条 test，`sico-app-cli` 输出已丢失）。已改为按 **`<package>-<target>`** 命名（`sico-cli-cli.log` / `sico-app-cli-cli.log` / `sico-cli-test_command.log` …），并**清掉已不存在的 target 的陈旧日志**（`verify.ps1:416-423`），避免后续报告引用上一次运行的文件。
+两个 target 同名 `cli`（`sico-app-cli` 与 `sico-cli`）；原按 `$binary.Target` 命名 → 都写 `test-binaries/cli.log`，**后者覆盖前者**（复审实测：`cli.log` 只剩 `sico-cli` 的 12 条 test，`sico-app-cli` 输出已丢失）。已改为按 **`<package>-<target>`** 命名（`sico-cli-cli.log` / `sico-app-cli-cli.log` / `sico-cli-test_command.log` …），并**清掉已不存在的 target 的陈旧日志**（`verify.ps1:420-428`），避免后续报告引用上一次运行的文件。
 
 ### 8.3 两处不实陈述
 
@@ -198,7 +198,7 @@ r1 只改了 `windows_host.rs:140-149`，但下方 50 行的 `invoke_child` doc 
 
 1. **证据 §3 行数**：`+359/-9` 是 94ca781 快照；r1 后 tip 为 `git diff --stat dev...4581e29` = **4 文件，+425/-9**。§3 头部已标注「94ca781 快照」并在其下加注说明 r1/r2 增量与最终 tip stat（§9.4）。
 2. **§4 与 §5.2 标记**：两条转写是 r1 之前的运行（旧输出格式 `of 110`、`test-binaries\lifecycle.log`），已加「（r1 之前运行）」标记，避免与 §3.3 对当前输出的描述不一致。
-3. **陈旧日志清理加守卫（`verify.ps1:424-433`）**：原清理在枚举为零（构建失败、`$expectedLogs` 为空）时也会执行，会**删掉上一次运行的 evidence**。已用 `if ($binaries.Count -gt 0)` 包住：构建失败时保留既有日志。
+3. **陈旧日志清理加守卫（`verify.ps1:420-428`）**：原清理在枚举为零（构建失败、`$expectedLogs` 为空）时也会执行，会**删掉上一次运行的 evidence**。已用 `if ($binaries.Count -gt 0)` 包住：构建失败时保留既有日志。
 4. **`Invoke-BoundedProcess` doc 的「streaming」措辞**：原写「streaming its stdout and stderr to files」，实际是 `ReadToEndAsync()` 缓冲、在进程退出/被杀后才写文件。已改为「buffering … (ReadToEndAsync) and writing both to files after the process exits or is killed」。
 
 ### 9.3 分支 grep：无残留的撤回机制断言
@@ -223,5 +223,5 @@ VERIFY_OK scope=core log=D:\SorftWare\sico\.tower\worktrees\wt-76\target\verify-
 ```
 
 - 命令：`.\tools\verify.ps1 -Scope core`（裸、无额外参数，`VERIFY_EXIT=0`）；总墙钟 **149 s**（15:22:04 → 15:24:33）。
-- r2 增量（工作树 vs 4581e29）：3 文件，+22/-14；r2 提交后的最终 tip stat：`git diff --stat dev...<r2 tip>` = **4 文件，+447/-23**（见提交）。
+- r2 增量（提交 `3591e18` vs `4581e29`）：3 文件，**+75/-14**（含 §9 证据追加；行为逻辑无改动）；r2 提交后的最终 tip stat：`git diff --stat dev...3591e18` = **4 文件，+486/-9**（即 `dev...HEAD`，含 r1+r2 全部）。
 - 挂死根因仍**未识别**（§2/§8.1 立场不变）；本步未改变任何行为逻辑。
