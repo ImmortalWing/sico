@@ -31,7 +31,9 @@ cargo test --locked --offline --workspace --all-targets --all-features
 3. **该假说在 `--permission` 已提供时被代码排除**：`native_permission_dialog` 全库只有两个调用点——`resolve_trust`（`lib.rs:433`）与 `apply_permissions`（`lib.rs:511`），二者都写成 `matches.get_one::<String>("permission").map(parse_choice).transpose()?.unwrap_or(native_permission_dialog(...)?)`，即**只有 `--permission` 缺省时才会走到对话框**。而本步挂住的那条 test 恰好**传了** `--permission allow-persistent`（`prepare_open` 的 `lib.rs:219-228` 把同一份 `matches` 透传下去），因此这条路径**不会**触发对话框。
 4. **测试无法在进程内自救（事实）**：仓库对测试强制 `-F unsafe-code`，`std::env::set_var` 不可用；`native_permission_dialog` 唯一的非交互出口是环境变量 `SICO_TEST_PERMISSION_CHOICE`（`lib.rs:772`）。工作区已确立的非交互做法是**把该 seam 注入子进程**（`tests/ui_runner_open.rs:6-10,131-141`），§3.1 据此加固。
 
-## 3. 改动（4 个文件，`+359 / -9`）
+## 3. 改动（94ca781 快照：4 个文件，`+359 / -9`）
+
+> 行数说明：`+359/-9` 是 **94ca781**（本步首次交付）的 `git diff --stat dev...94ca781`。r1 整改（§8）后 tip 为 **4 文件，+425/-9**（`git diff --stat dev...4581e29`）；r2 整改（§9）的增量与最终 tip stat 记于 §9.4。
 
 ### 3.1 `crates/sico-desktop-host/tests/windows_host.rs`
 
@@ -64,7 +66,7 @@ cargo test --locked --offline --workspace --all-targets --all-features
 - 新增 `Invoke-BoundedProcess`（`tools/verify.ps1:106`）：**Windows PowerShell 5.1 跑的是 .NET Framework 4.8**，`Start-Process -RedirectStandardOutput` 会留下 `$proc.ExitCode = $null`（实测会让「构建失败」被误判成 `exit=` 空值 → `$coreTestExit` 变 `$null` → 枚举被跳过 → 报 `of 0` 的假绿），且 `ProcessStartInfo.ArgumentList` / `.StandardOutputFilename` 在 .NET Framework 上**不存在**（实测超时 660 s）。故该 helper 直接驱动 `System.Diagnostics.Process`：`UseShellExecute=$false`、`RedirectStandardOutput/Error=$true`、`ReadToEndAsync()` 排空管道（避免写满死锁）、250 ms `Refresh()` 轮询、`WaitForExit()` 后读 `$proc.ExitCode`；超界时 ExitCode 记 `-1`。
 - **默认界的文档（`verify.ps1:41-46`，r1 更正）**：原文写「every healthy binary in this workspace completes in under 5 s」，与实测不符——绿色运行里 **`sico_http_provider` 为 30.09 s**（49 tests）、`cli` 为 4.64 s。现改为陈述真实值，并说明 300 s 默认相对观测到的 30 s 最大值约 **10x** 余量。
 
-## 4. 证明：`-Scope core` 在界内绿
+## 4. 证明：`-Scope core` 在界内绿（r1 之前运行）
 
 命令（worktree `wt-76`）：
 
@@ -102,7 +104,7 @@ VERIFY_OK scope=core log=...\verify-core-20261218-133922.log
 
 **110 全过、0 超时**——对话框挂死在本轮会话里**不再复现**：base 直接跑 `windows_host`（`cwd=crates/sico-desktop-host`、置 `SICO_TEST_WASMTIME`）也在 **0.2 s** 内返回。这与代码一致：该 test 传了 `--permission allow-persistent`，而对话框只在 `--permission` 缺省时才会被触达（`lib.rs:433/:511`），所以这条链路本就**不会**走到 `ShowDialog()`。**挂死根因因此仍未识别**，本会话也无法按需复现（240.9 s / 90 min 是改动前实测）。
 
-**5.2 改按任务的另一许可形态（「remove the bound」）演示界本身。** 任务原文允许 `restore the unbounded form ... (or remove the bound)`。把 per-binary 界收到 **1 s**（`-CoreTestTimeoutSec 1`）跑真实语料，界立刻在真实二进制上触发：
+**5.2 改按任务的另一许可形态（「remove the bound」）演示界本身（r1 之前运行）。** 任务原文允许 `restore the unbounded form ... (or remove the bound)`。把 per-binary 界收到 **1 s**（`-CoreTestTimeoutSec 1`）跑真实语料，界立刻在真实二进制上触发：
 
 ```
 [FAIL] cargo test (workspace, per-binary bounded) (exit=1, 78.8s)
@@ -155,7 +157,7 @@ ERROR: TEST_TIMEOUT scope=core binaries=21
 - `verify.ps1:41-46` 原写「every healthy binary in this workspace completes in under 5 s」，与实测不符：绿色运行里 `sico_http_provider` 为 **30.09 s**（49 tests）、`cli` 为 4.64 s。改为陈述真实值，并说明 300 s 默认对 30 s 观测最大值约 **10x** 余量。
 - 证据 §3 头部原写「3 个文件，+225/-9」，实际是 **4 个文件，+359/-9**（`git diff --stat dev...94ca781`），已改正；与本报告 §7 表格一致。
 
-### 8.4 整改后复验（裸命令，worktree `wt-76`，tip 上）
+### 8.4 整改后复验（裸命令，worktree `wt-76`，r1 tip `4581e29` 上）
 
 ```
 [PASS] cargo fmt --check (3.9s)
@@ -170,3 +172,56 @@ VERIFY_OK scope=core log=D:\SorftWare\sico\.tower\worktrees\wt-76\target\verify-
 - 命令：`.\tools\verify.ps1 -Scope core`（裸、无额外参数，`VERIFY_EXIT=0`）；总墙钟 **132 s**（14:42:35 → 14:44:47）。
 - 两个 `cli` target 的消歧日志：`test-binaries/sico-app-cli-cli.log` 与 `test-binaries/sico-cli-cli.log`（各自含各自 crate 的 test；互相独立，无覆盖）。
 - 陈旧日志清理生效：`test-binaries/` 只余当前枚举的 target 对应文件。
+
+## 9. r2 复审整改（review-m76-r2，verdict p2-1items / fix-then-merge）
+
+r2 复审在 tip `4581e29` 上**再次独立复验**整个交付且成立：注入失败 test → `FAIL cli exit 101` → `109 passed; 1 failed; 0 timed out; of 110 binaries` → `VERIFY_EXIT=1`，FAIL 行指向消歧日志 `sico-app-cli-cli.log` 且该日志含 `assertion \`left == right\` failed: reviewer forced failure`；两次连续干净运行计数一致（`VERIFY_OK` 110/110，118 s / 112 s）且无仓库抖动；1 s 界报 `ERROR: TEST_TIMEOUT binaries=21`（87 s，21 条日志路径全部消歧）；两个 `cli` 日志互异且各含自身 crate 的 test；清理逻辑不删本次运行所需的日志；计时措辞与实测一致（`sico_http_provider` 30.54 s 最大）。本步只做 **1 处阻塞措辞 + 4 处便宜清理**，无行为改动。
+
+### 9.1 阻塞（P2-1）：`invoke_child` 的 doc comment 复述了已撤回的对话框机制
+
+r1 只改了 `windows_host.rs:140-149`，但下方 50 行的 `invoke_child` doc comment（`windows_host.rs:199-203`）新写了一句把撤回机制当**事实**的断言：
+
+> `/// ... an in-process \`run\` on the bare-open path would block on the native permission`
+> `/// dialog instead.`
+
+该句对这条路径为假，理由与 `:140-149` 现在所述相同：`native_permission_dialog` 只有两个调用点（`lib.rs:433` `resolve_trust`、`:511` `apply_permissions`），都只在 `--permission` 缺省时触达，而本 test 传了 `--permission allow-persistent`（`windows_host.rs:151-156`）。文件因此自相矛盾，并复述了分支已在证据 `:127` 撤回的断言。
+
+**已改为**（只保留真实理由，一句）：
+
+> `/// Spawns the \`sico-desktop-host\` binary as a child process so the headless`
+> `/// permission seam (\`SICO_TEST_PERMISSION_CHOICE\`) can be injected into the`
+> `/// child: the workspace forbids mutating this process's environment, so the`
+> `/// seam has to go into a separate process. The child spawn also keeps the`
+> `/// regression non-interactive.`
+
+### 9.2 四处便宜清理
+
+1. **证据 §3 行数**：`+359/-9` 是 94ca781 快照；r1 后 tip 为 `git diff --stat dev...4581e29` = **4 文件，+425/-9**。§3 头部已标注「94ca781 快照」并在其下加注说明 r1/r2 增量与最终 tip stat（§9.4）。
+2. **§4 与 §5.2 标记**：两条转写是 r1 之前的运行（旧输出格式 `of 110`、`test-binaries\lifecycle.log`），已加「（r1 之前运行）」标记，避免与 §3.3 对当前输出的描述不一致。
+3. **陈旧日志清理加守卫（`verify.ps1:424-433`）**：原清理在枚举为零（构建失败、`$expectedLogs` 为空）时也会执行，会**删掉上一次运行的 evidence**。已用 `if ($binaries.Count -gt 0)` 包住：构建失败时保留既有日志。
+4. **`Invoke-BoundedProcess` doc 的「streaming」措辞**：原写「streaming its stdout and stderr to files」，实际是 `ReadToEndAsync()` 缓冲、在进程退出/被杀后才写文件。已改为「buffering … (ReadToEndAsync) and writing both to files after the process exits or is killed」。
+
+### 9.3 分支 grep：无残留的撤回机制断言
+
+```
+grep -rn 'block on the native permission dialog|would block on the native|native permission dialog instead|blocking WinForms|dialog (a blocking WinForms|ShowDialog() blocks|dialog, which otherwise waits' (rs|ps1|md|json，排除 target/) → 0 命中
+grep -rn 'native_permission_dialog|ShowDialog' → 仅 lib.rs:433/:511/:769/:805（定义与两个调用点，产品代码未改）与证据文件里明确标注「未确认假说/代码排除该路径」的条目
+```
+
+结论：`windows_host.rs` 已无任何 `block` 相关断言；分支上不再有任何把对话框当作**事实**的表述。
+
+### 9.4 整改后复验（裸命令，worktree `wt-76`，tip 上）
+
+```
+[PASS] cargo fmt --check (4.1s)
+[PASS] cargo clippy (5.1s)
+[PASS] cargo test (workspace, per-binary bounded) (136.5s)
+  test result: 110 passed; 0 failed; 0 timed out; of 110 binaries
+[PASS] validate-module-boundaries (1.7s)
+  MODULE_BOUNDARIES_OK model=openjdk-style packages=31 exceptions=4 language_cli=sico app_cli=sico-app host_cli=sico-desktop-host
+VERIFY_OK scope=core log=D:\SorftWare\sico\.tower\worktrees\wt-76\target\verify-logs\verify-core-20261218-152205.log
+```
+
+- 命令：`.\tools\verify.ps1 -Scope core`（裸、无额外参数，`VERIFY_EXIT=0`）；总墙钟 **149 s**（15:22:04 → 15:24:33）。
+- r2 增量（工作树 vs 4581e29）：3 文件，+22/-14；r2 提交后的最终 tip stat：`git diff --stat dev...<r2 tip>` = **4 文件，+447/-23**（见提交）。
+- 挂死根因仍**未识别**（§2/§8.1 立场不变）；本步未改变任何行为逻辑。
