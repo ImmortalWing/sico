@@ -177,6 +177,8 @@ fn minimal_guest(mode: GuestMode) -> Vec<u8> {
         false,
         false,
         false,
+        // env (STEP-0741 clock intrinsics): this guest calls none.
+        false,
         &[],
         0,
     )
