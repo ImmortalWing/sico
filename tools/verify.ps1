@@ -162,11 +162,46 @@ try {
         'runner' {
             $cargo = Resolve-Cargo
             $manifest = Join-Path $repoRoot 'runner\sico-runner\Cargo.toml'
-            Invoke-LoggedStep -Label 'runner workspace tests' -Action {
-                $argsList = @('test', '--locked', '--offline', '--manifest-path', $manifest)
+            # The runner suite's process-* tests (process_corpus.rs,
+            # process_abi_proof.rs and the `process_host` unit-test module)
+            # require the sico-process-provider fixture bins (`argv_probe`,
+            # `process_helper`) to already exist under the ROOT workspace's
+            # target/debug: each one fails on its own named precondition ("run
+            # `cargo build -p sico-process-provider --bins` first") instead of
+            # building them. 14 tests cannot pass on a cold tree, so the bins
+            # are built here first. They are a root-workspace product —
+            # sico-process-provider is a member of the root workspace, not of
+            # the runner workspace — so this step runs without `--manifest-path`.
+            Invoke-LoggedStep -Label 'sico-process-provider fixture bins' -Action {
+                & $cargo build --locked --offline -p sico-process-provider --bins
+            }
+            # The same serial/parallelism setting tools/run-ci.ps1 uses for this
+            # suite, and for the same documented reasons: the RSS/handle budget
+            # asserts measure the *process-wide* metrics of the test binary, so
+            # under the default threaded harness sibling test allocations land
+            # inside those measurements (deterministic 83 MB false growth on
+            # this host); a test binary can also intermittently die at *process
+            # teardown* with STATUS_ACCESS_VIOLATION after all of its
+            # assertions passed, which `--no-fail-fast` keeps attempted and
+            # reported. STEP-0536's timing-sensitive assert
+            # (prepared_program_reruns_are_isolated_and_survive_a_trap) is
+            # measured exactly once, in the first step below, on a machine that
+            # is not still busy with the rest of the suite, and is skipped in
+            # the second step — the ordering run-ci.ps1 uses for that assert.
+            Invoke-LoggedStep -Label 'runner workspace tests (timing-sensitive, serial)' -Action {
+                $argsList = @('test', '--locked', '--offline', '--no-fail-fast', '--manifest-path', $manifest, '--test', 'runner')
                 if (-not [string]::IsNullOrWhiteSpace($Filter)) {
                     $argsList += $Filter
                 }
+                $argsList += @('--', '--test-threads=1')
+                & $cargo @argsList
+            }
+            Invoke-LoggedStep -Label 'runner workspace tests (serial)' -Action {
+                $argsList = @('test', '--locked', '--offline', '--no-fail-fast', '--manifest-path', $manifest)
+                if (-not [string]::IsNullOrWhiteSpace($Filter)) {
+                    $argsList += $Filter
+                }
+                $argsList += @('--', '--test-threads=1', '--skip', 'prepared_program_reruns_are_isolated_and_survive_a_trap')
                 & $cargo @argsList
             }
         }
