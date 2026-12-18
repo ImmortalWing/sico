@@ -249,8 +249,16 @@ try {
             # without that field into a hard error. In a child process the
             # validator resolves both files against its own repoRoot, so it checks
             # the tree verify.ps1 ran from (this worktree), not the invoking one.
+            # A child that exits 0 without printing its summary line is also a
+            # failure: an empty stub could otherwise pass silently, so the step
+            # asserts the summary token is present before reporting green.
             Invoke-LoggedStep -Label 'validate-release-gate-contract' -Action {
-                & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\validate-release-gate-contract.ps1')
+                $validatorOut = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\validate-release-gate-contract.ps1') 2>&1
+                if ($LASTEXITCODE -eq 0 -and -not ($validatorOut -match 'VALIDATE_RELEASE_GATE_CONTRACT_OK')) {
+                    $validatorOut += 'VALIDATE_RELEASE_GATE_CONTRACT_OK_MISSING: validator exited 0 without its summary line'
+                    $global:LASTEXITCODE = 1
+                }
+                $validatorOut
             }
         }
         'match' {
