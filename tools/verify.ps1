@@ -8,11 +8,15 @@ output is written to a log file under target/verify-logs/ so verbose build/test
 logs do not flood agent context; only a concise summary (and failure tail) is
 printed to stdout unless -VerboseOutput is set.
 
-The core scope's test phase is bounded and honest: the test targets are built
-once (`cargo test --no-run`), every test binary is then executed serially
-under a per-binary wall clock, and a binary that does not return by its bound
-is killed (process tree) and reported as a typed TEST_TIMEOUT naming that binary.
-The phase continues past failures, so one bad binary cannot hide the rest.
+The core and runner scopes' test phases are bounded and honest: the test
+targets are built once (`cargo test --no-run`), every test binary is then
+executed serially under a per-binary wall clock, and a binary that does not
+return by its bound is killed (process tree) and reported as a typed
+TEST_TIMEOUT naming that binary. The phase continues past failures, so one bad
+binary cannot hide the rest. -Scope runner needs the same bound as -Scope
+core: it is a separate Cargo workspace that the core sweep cannot reach, and on
+dev its `selfhost_compiler` binary was still running with 3000+ s CPU an hour
+into the serial step (the scope was killed at 7200 s with no typed output).
 
 .PARAMETER Scope
 Verification scope:
@@ -50,6 +54,24 @@ default leaves roughly 10x margin over the observed maximum.
 Wall clock, in seconds, for the core scope's test-target build
 (`cargo test --no-run`). Exceeding it is reported as a typed
 `TEST_BUILD_TIMEOUT` instead of hanging the scope. Defaults to 1800.
+
+.PARAMETER RunnerTestTimeoutSec
+Wall clock, in seconds, for each workspace test binary in the runner scope's
+test run. A binary still running when its bound expires is killed (its whole
+process tree) and reported as a typed `TEST_TIMEOUT` naming the binary and its
+log, instead of hanging the scope. Defaults to 10800; the runner suite is the
+M22 differential corpus and its slowest binary (`selfhost_compiler`, 335 tests)
+is the long pole — on dev b283300 it was still running at 6120 s wall (3000+ s
+CPU) and the full `-Scope runner` had not finished when killed at 7200 s, so
+the default is a generous guardrail that turns a true hang into a typed error
+rather than a tight bound. The exact slowest-binary wall time is a documented
+gap: the full suite is not run as part of the bounded proof (see the M80
+evidence note).
+
+.PARAMETER RunnerTestBuildTimeoutSec
+Wall clock, in seconds, for the runner scope's test-target build
+(`cargo test --no-run`). Exceeding it is reported as a typed
+`TEST_BUILD_TIMEOUT` instead of hanging the scope. Defaults to 1800.
 #>
 [CmdletBinding()]
 param(
@@ -68,6 +90,12 @@ param(
 
     [ValidateRange(1, 86400)]
     [int]$CoreTestBuildTimeoutSec = 1800,
+
+    [ValidateRange(1, 86400)]
+    [int]$RunnerTestTimeoutSec = 10800,
+
+    [ValidateRange(1, 86400)]
+    [int]$RunnerTestBuildTimeoutSec = 1800,
 
     [switch]$VerboseOutput
 )
@@ -167,6 +195,174 @@ function Invoke-BoundedProcess {
         ExitCode = if ($timedOut) { -1 } else { [int]$proc.ExitCode }
         Elapsed  = [Math]::Round($sw.Elapsed.TotalSeconds, 1)
     }
+}
+
+function Invoke-BoundedTestPhase {
+    <#
+    Builds a scope's test targets once (Phase 1) and runs every enumerated
+    test binary serially under its own wall clock (Phase 2), both via
+    Invoke-BoundedProcess. Shared by -Scope core and -Scope runner so the
+    runner workspace gets the same per-binary bound the core scope got in M76
+    instead of an unbounded `cargo test`. A binary that does not return by its
+    bound is killed (whole process tree) and reported as a typed
+    `ERROR: TEST_TIMEOUT scope=<scope>` naming the binary, its wall time, the
+    limit and its log; the build is bounded by BuildTimeoutSec and reported as
+    `TEST_BUILD_TIMEOUT`. Phase 2 keeps going after a failure or a timeout, so
+    one bad binary cannot hide the rest (cargo --no-fail-fast semantics; the
+    harness itself rejects --no-fail-fast, so the bound lives here, not in the
+    harness arguments). Each binary gets its own log under $BinLogDir so the
+    last test it printed survives a stall instead of being buffered away.
+    Sets $global:LASTEXITCODE to the phase exit code (0 on clean, non-zero on
+    any timeout/failure) and returns nothing but the diagnostic strings, so a
+    caller must read $global:LASTEXITCODE rather than capture the output.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Scope,
+        [Parameter(Mandatory = $true)][string]$Cargo,
+        [Parameter(Mandatory = $true)][string]$WorkingDir,
+        [Parameter(Mandatory = $true)][string]$PhaseLog,
+        [Parameter(Mandatory = $true)][string]$BuildStderr,
+        [Parameter(Mandatory = $true)][string]$BinLogDir,
+        [Parameter(Mandatory = $true)][string[]]$BuildArgs,
+        [string[]]$HarnessArgs = @(),
+        [Parameter(Mandatory = $true)][int]$BuildTimeoutSec,
+        [Parameter(Mandatory = $true)][int]$RunTimeoutSec,
+        [string]$Filter = ''
+    )
+    $phaseExit = 0
+    New-Item -ItemType Directory -Force -Path $BinLogDir | Out-Null
+
+    # Phase 1: build every test target once, in JSON so the run phase can
+    # enumerate exactly the binaries cargo would execute.
+    $buildResult = Invoke-BoundedProcess -FilePath $Cargo -ArgumentList $BuildArgs `
+        -WorkingDirectory $WorkingDir `
+        -StdoutFile $PhaseLog `
+        -StderrFile $BuildStderr `
+        -TimeoutSec $BuildTimeoutSec
+    if ($buildResult.TimedOut) {
+        Write-Output ("ERROR: TEST_BUILD_TIMEOUT scope={0} limit={1}s" -f $Scope, $BuildTimeoutSec)
+        $phaseExit = 1
+    }
+    elseif ($buildResult.ExitCode -ne 0) {
+        Write-Output ("ERROR: TEST_BUILD_FAILED scope={0} exit={1}" -f $Scope, $buildResult.ExitCode)
+        Get-Content -LiteralPath $BuildStderr -ErrorAction SilentlyContinue |
+            Select-Object -Last 30 | ForEach-Object { Write-Output $_ }
+        $phaseExit = $buildResult.ExitCode
+    }
+
+    $binaries = @()
+    if ($phaseExit -eq 0) {
+        foreach ($line in (Get-Content -LiteralPath $PhaseLog -Encoding UTF8)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            try { $artifact = $line | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+            if ($artifact.reason -ne 'compiler-artifact') { continue }
+            if (-not $artifact.executable) { continue }
+            if (-not $artifact.profile.test) { continue }
+            $binaries += [pscustomobject]@{
+                Exe      = [string]$artifact.executable
+                Target   = [string]$artifact.target.name
+                Manifest = [string]$artifact.manifest_path
+            }
+        }
+        if ($binaries.Count -eq 0) {
+            Write-Output ("ERROR: TEST_ENUM_FAILED scope={0}: no test binary enumerated" -f $Scope)
+            $phaseExit = 1
+        }
+        else {
+            Write-Output ("test binaries: {0}" -f $binaries.Count)
+        }
+    }
+
+    # The log name must carry BOTH the package and the target: two crates can
+    # ship a test target with the same name (sico-app-cli and sico-cli both
+    # have one named `cli`), and naming a log from the target alone would have
+    # the second binary overwrite the first's output. Drop stale logs for
+    # targets that no longer exist so a later report never cites a previous
+    # run's file. The sweep only runs when binaries were actually enumerated:
+    # a build failure (empty $binaries) must leave the previous run's evidence
+    # intact.
+    $expectedLogs = @{}
+    foreach ($binary in $binaries) {
+        $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
+        $safeTarget = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
+        $expectedLogs[$safePkg + '-' + $safeTarget + '.log'] = $true
+    }
+    if ($binaries.Count -gt 0) {
+        Get-ChildItem -LiteralPath $BinLogDir -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+            if (-not $expectedLogs.ContainsKey($_.Name)) {
+                $staleErr = $_.FullName + '.err'
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                if (Test-Path -LiteralPath $staleErr) { Remove-Item -LiteralPath $staleErr -Force -ErrorAction SilentlyContinue }
+            }
+        }
+    }
+
+    $passed = 0
+    $failed = @()
+    $timedOut = @()
+    foreach ($binary in $binaries) {
+        $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
+        $safeName = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
+        $binaryLog = Join-Path $BinLogDir ($safePkg + '-' + $safeName + '.log')
+        # Distinct name from the $HarnessArgs parameter: PowerShell variable
+        # names are case-insensitive, so a loop-local $harnessArgs would be the
+        # same variable as [string[]]$HarnessArgs — it would be overwritten with
+        # @() above and then added to itself, dropping every harness flag
+        # (--test-threads=1, --skip ...) before it reaches the binary.
+        $runArgs = @()
+        if (-not [string]::IsNullOrWhiteSpace($Filter)) { $runArgs += @($Filter) }
+        $runArgs += $HarnessArgs
+        # Diagnostics: with SICO_VERIFY_ECHO_ARGV set, print the exact argv this
+        # binary is launched with, so a run can prove the harness flags reach the
+        # binary instead of being read off the source. Silent by default.
+        if ($env:SICO_VERIFY_ECHO_ARGV) {
+            Write-Output ("  argv scope={0} target={1} args=[{2}]" -f $Scope, $binary.Target, ($runArgs -join ' '))
+        }
+        try {
+            $result = Invoke-BoundedProcess -FilePath $binary.Exe `
+                -ArgumentList $runArgs `
+                -WorkingDirectory (Split-Path -Parent $binary.Manifest) `
+                -StdoutFile $binaryLog `
+                -StderrFile ($binaryLog + '.err') `
+                -TimeoutSec $RunTimeoutSec
+        }
+        catch {
+            $failed += [pscustomobject]@{ Target = $binary.Target; Exe = $binary.Exe; Exit = -1; Secs = 0; Log = $binaryLog }
+            Write-Output ("  FAIL {0} (could not launch: {1})" -f $binary.Target, $_.Exception.Message)
+            continue
+        }
+        if ($result.TimedOut) {
+            $timedOut += [pscustomobject]@{ Target = $binary.Target; Exe = $binary.Exe; Secs = $result.Elapsed; Log = $binaryLog }
+            Write-Output ("  TIMEOUT {0} ({1}s, limit {2}s)" -f $binary.Target, $result.Elapsed, $RunTimeoutSec)
+        }
+        elseif ($result.ExitCode -ne 0) {
+            $failed += [pscustomobject]@{ Target = $binary.Target; Exe = $binary.Exe; Exit = $result.ExitCode; Secs = $result.Elapsed; Log = $binaryLog }
+            Write-Output ("  FAIL {0} (exit {1}, {2}s)" -f $binary.Target, $result.ExitCode, $result.Elapsed)
+        }
+        else { $passed++ }
+    }
+
+    if ($binaries.Count -gt 0) {
+        Write-Output ("test result: {0} passed; {1} failed; {2} timed out; of {3} binaries" -f $passed, $failed.Count, $timedOut.Count, $binaries.Count)
+    }
+    if ($timedOut.Count -gt 0) {
+        Write-Output ("ERROR: TEST_TIMEOUT scope={0} binaries={1}" -f $Scope, $timedOut.Count)
+        foreach ($timed in $timedOut) {
+            Write-Output ("  TIMEOUT target={0} binary={1} wall={2}s limit={3}s log={4}" -f $timed.Target, $timed.Exe, $timed.Secs, $RunTimeoutSec, $timed.Log)
+        }
+    }
+    if ($failed.Count -gt 0) {
+        foreach ($bad in $failed) {
+            Write-Output ("  FAIL target={0} binary={1} exit={2} wall={3}s log={4}" -f $bad.Target, $bad.Exe, $bad.Exit, $bad.Secs, $bad.Log)
+        }
+    }
+    if ($timedOut.Count -gt 0 -or $failed.Count -gt 0) { $phaseExit = 1 }
+    # Invoke-LoggedStep reads $global:LASTEXITCODE after the action to decide
+    # PASS/FAIL; the diagnostic lines above travel on the output stream, so the
+    # exit code must not ride the same stream (a `return` here would be
+    # concatenated with the Write-Output lines into an array and the caller's
+    # `[int]` cast would fail). Set the global instead.
+    $global:LASTEXITCODE = $phaseExit
 }
 
 function Invoke-LoggedStep {
@@ -318,20 +514,36 @@ try {
             # is not still busy with the rest of the suite, and is skipped in
             # the second step — the ordering run-ci.ps1 uses for that assert.
             Invoke-LoggedStep -Label 'runner workspace tests (timing-sensitive, serial)' -Action {
-                $argsList = @('test', '--locked', '--offline', '--no-fail-fast', '--manifest-path', $manifest, '--test', 'runner')
-                if (-not [string]::IsNullOrWhiteSpace($Filter)) {
-                    $argsList += $Filter
-                }
-                $argsList += @('--', '--test-threads=1')
-                & $cargo @argsList
+                Invoke-BoundedTestPhase `
+                    -Scope 'runner' `
+                    -Cargo $cargo `
+                    -WorkingDir $repoRoot `
+                    -PhaseLog (Join-Path $LogDir 'runner-test-timing-targets.json') `
+                    -BuildStderr (Join-Path $LogDir 'runner-test-timing-build.stderr') `
+                    -BinLogDir (Join-Path $LogDir 'runner-test-binaries-timing') `
+                    -BuildArgs @('test', '--locked', '--offline', '--no-fail-fast',
+                        '--manifest-path', $manifest, '--test', 'runner',
+                        '--no-run', '--message-format=json') `
+                    -HarnessArgs @('--test-threads=1') `
+                    -BuildTimeoutSec $RunnerTestBuildTimeoutSec `
+                    -RunTimeoutSec $RunnerTestTimeoutSec `
+                    -Filter $Filter
             }
             Invoke-LoggedStep -Label 'runner workspace tests (serial)' -Action {
-                $argsList = @('test', '--locked', '--offline', '--no-fail-fast', '--manifest-path', $manifest)
-                if (-not [string]::IsNullOrWhiteSpace($Filter)) {
-                    $argsList += $Filter
-                }
-                $argsList += @('--', '--test-threads=1', '--skip', 'prepared_program_reruns_are_isolated_and_survive_a_trap')
-                & $cargo @argsList
+                Invoke-BoundedTestPhase `
+                    -Scope 'runner' `
+                    -Cargo $cargo `
+                    -WorkingDir $repoRoot `
+                    -PhaseLog (Join-Path $LogDir 'runner-test-targets.json') `
+                    -BuildStderr (Join-Path $LogDir 'runner-test-build.stderr') `
+                    -BinLogDir (Join-Path $LogDir 'runner-test-binaries') `
+                    -BuildArgs @('test', '--locked', '--offline', '--no-fail-fast',
+                        '--manifest-path', $manifest,
+                        '--no-run', '--message-format=json') `
+                    -HarnessArgs @('--test-threads=1', '--skip', 'prepared_program_reruns_are_isolated_and_survive_a_trap') `
+                    -BuildTimeoutSec $RunnerTestBuildTimeoutSec `
+                    -RunTimeoutSec $RunnerTestTimeoutSec `
+                    -Filter $Filter
             }
         }
         'core' {
@@ -367,137 +579,20 @@ try {
                 & $cargo clippy --locked --offline --workspace --all-targets --all-features -- -D warnings
             }
             Invoke-LoggedStep -Label 'cargo test (workspace, per-binary bounded)' -Action {
-                $coreTestExit = 0
-                $phaseLog = Join-Path $LogDir 'core-test-targets.json'
-                $binLogDir = Join-Path $LogDir 'test-binaries'
-                New-Item -ItemType Directory -Force -Path $binLogDir | Out-Null
-
-                # Phase 1: build every test target once, in JSON so the run
-                # phase can enumerate exactly the binaries cargo would execute.
-                $buildArgs = @('test', '--locked', '--offline', '--workspace',
-                    '--all-targets', '--all-features', '--no-fail-fast',
-                    '--no-run', '--message-format=json')
-                $buildResult = Invoke-BoundedProcess -FilePath $cargo -ArgumentList $buildArgs `
-                    -WorkingDirectory $repoRoot `
-                    -StdoutFile $phaseLog `
-                    -StderrFile (Join-Path $LogDir 'core-test-build.stderr') `
-                    -TimeoutSec $CoreTestBuildTimeoutSec
-                if ($buildResult.TimedOut) {
-                    Write-Output ("ERROR: TEST_BUILD_TIMEOUT scope=core limit={0}s" -f $CoreTestBuildTimeoutSec)
-                    $coreTestExit = 1
-                }
-                elseif ($buildResult.ExitCode -ne 0) {
-                    Write-Output ("ERROR: TEST_BUILD_FAILED scope=core exit={0}" -f $buildResult.ExitCode)
-                    Get-Content -LiteralPath (Join-Path $LogDir 'core-test-build.stderr') -ErrorAction SilentlyContinue |
-                        Select-Object -Last 30 | ForEach-Object { Write-Output $_ }
-                    $coreTestExit = $buildResult.ExitCode
-                }
-
-                $binaries = @()
-                if ($coreTestExit -eq 0) {
-                    foreach ($line in (Get-Content -LiteralPath $phaseLog -Encoding UTF8)) {
-                        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-                        try { $artifact = $line | ConvertFrom-Json -ErrorAction Stop } catch { continue }
-                        if ($artifact.reason -ne 'compiler-artifact') { continue }
-                        if (-not $artifact.executable) { continue }
-                        if (-not $artifact.profile.test) { continue }
-                        $binaries += [pscustomobject]@{
-                            Exe      = [string]$artifact.executable
-                            Target   = [string]$artifact.target.name
-                            Manifest = [string]$artifact.manifest_path
-                        }
-                    }
-                    if ($binaries.Count -eq 0) {
-                        Write-Output 'ERROR: TEST_ENUM_FAILED scope=core: no test binary enumerated'
-                        $coreTestExit = 1
-                    }
-                    else {
-                        Write-Output ("test binaries: {0}" -f $binaries.Count)
-                    }
-                }
-
-                # Phase 2: run each test binary serially under its own wall
-                # clock. The run phase keeps going after a failure or a
-                # timeout, so one bad binary cannot hide the rest (cargo
-                # --no-fail-fast semantics; the harness itself rejects
-                # --no-fail-fast, so the bound lives here, not in the harness
-                # arguments). Each binary gets its own log under
-                # $LogDir/test-binaries so the last test it printed survives a
-                # stall instead of being buffered away by this wrapper.
-                # The log name must carry BOTH the package and the target: two
-                # crates can ship a test target with the same name (sico-app-cli
-                # and sico-cli both have one named `cli`), and naming a log from
-                # the target alone would have the second binary overwrite the
-                # first's output. Drop stale logs for targets that no longer
-                # exist so a later report never cites a previous run's file.
-                # The sweep only runs when binaries were actually enumerated:
-                # a build failure (empty $binaries) must leave the previous
-                # run's evidence intact.
-                $expectedLogs = @{}
-                foreach ($binary in $binaries) {
-                    $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
-                    $safeTarget = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
-                    $expectedLogs[$safePkg + '-' + $safeTarget + '.log'] = $true
-                }
-                if ($binaries.Count -gt 0) {
-                    Get-ChildItem -LiteralPath $binLogDir -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
-                        if (-not $expectedLogs.ContainsKey($_.Name)) {
-                            $staleErr = $_.FullName + '.err'
-                            Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-                            if (Test-Path -LiteralPath $staleErr) { Remove-Item -LiteralPath $staleErr -Force -ErrorAction SilentlyContinue }
-                        }
-                    }
-                }
-
-                $passed = 0
-                $failed = @()
-                $timedOut = @()
-                foreach ($binary in $binaries) {
-                    $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
-                    $safeName = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
-                    $binaryLog = Join-Path $binLogDir ($safePkg + '-' + $safeName + '.log')
-                    $harnessArgs = @()
-                    if (-not [string]::IsNullOrWhiteSpace($Filter)) { $harnessArgs = @($Filter) }
-                    try {
-                        $result = Invoke-BoundedProcess -FilePath $binary.Exe `
-                            -ArgumentList $harnessArgs `
-                            -WorkingDirectory (Split-Path -Parent $binary.Manifest) `
-                            -StdoutFile $binaryLog `
-                            -StderrFile ($binaryLog + '.err') `
-                            -TimeoutSec $CoreTestTimeoutSec
-                    }
-                    catch {
-                        $failed += [pscustomobject]@{ Target = $binary.Target; Exe = $binary.Exe; Exit = -1; Secs = 0; Log = $binaryLog }
-                        Write-Output ("  FAIL {0} (could not launch: {1})" -f $binary.Target, $_.Exception.Message)
-                        continue
-                    }
-                    if ($result.TimedOut) {
-                        $timedOut += [pscustomobject]@{ Target = $binary.Target; Exe = $binary.Exe; Secs = $result.Elapsed; Log = $binaryLog }
-                        Write-Output ("  TIMEOUT {0} ({1}s, limit {2}s)" -f $binary.Target, $result.Elapsed, $CoreTestTimeoutSec)
-                    }
-                    elseif ($result.ExitCode -ne 0) {
-                        $failed += [pscustomobject]@{ Target = $binary.Target; Exe = $binary.Exe; Exit = $result.ExitCode; Secs = $result.Elapsed; Log = $binaryLog }
-                        Write-Output ("  FAIL {0} (exit {1}, {2}s)" -f $binary.Target, $result.ExitCode, $result.Elapsed)
-                    }
-                    else { $passed++ }
-                }
-
-                if ($binaries.Count -gt 0) {
-                    Write-Output ("test result: {0} passed; {1} failed; {2} timed out; of {3} binaries" -f $passed, $failed.Count, $timedOut.Count, $binaries.Count)
-                }
-                if ($timedOut.Count -gt 0) {
-                    Write-Output ("ERROR: TEST_TIMEOUT scope=core binaries={0}" -f $timedOut.Count)
-                    foreach ($timed in $timedOut) {
-                        Write-Output ("  TIMEOUT target={0} binary={1} wall={2}s limit={3}s log={4}" -f $timed.Target, $timed.Exe, $timed.Secs, $CoreTestTimeoutSec, $timed.Log)
-                    }
-                }
-                if ($failed.Count -gt 0) {
-                    foreach ($bad in $failed) {
-                        Write-Output ("  FAIL target={0} binary={1} exit={2} wall={3}s log={4}" -f $bad.Target, $bad.Exe, $bad.Exit, $bad.Secs, $bad.Log)
-                    }
-                }
-                if ($timedOut.Count -gt 0 -or $failed.Count -gt 0) { $coreTestExit = 1 }
-                $global:LASTEXITCODE = $coreTestExit
+                Invoke-BoundedTestPhase `
+                    -Scope 'core' `
+                    -Cargo $cargo `
+                    -WorkingDir $repoRoot `
+                    -PhaseLog (Join-Path $LogDir 'core-test-targets.json') `
+                    -BuildStderr (Join-Path $LogDir 'core-test-build.stderr') `
+                    -BinLogDir (Join-Path $LogDir 'test-binaries') `
+                    -BuildArgs @('test', '--locked', '--offline', '--workspace',
+                        '--all-targets', '--all-features', '--no-fail-fast',
+                        '--no-run', '--message-format=json') `
+                    -HarnessArgs @() `
+                    -BuildTimeoutSec $CoreTestBuildTimeoutSec `
+                    -RunTimeoutSec $CoreTestTimeoutSec `
+                    -Filter $Filter
             }
             Invoke-LoggedStep -Label 'validate-module-boundaries' -Action {
                 & (Join-Path $repoRoot 'tools\validate-module-boundaries.ps1')
