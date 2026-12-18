@@ -69,6 +69,6 @@ SHA-256：`8a72efb954832c74c555d6b31e99b500317fe7da2691e708b4937ed06c744f3c`。
 
 ## 9. Links
 
-- [STEP-0009](../steps/STEP-0009-resource-async-wit-prototypes.md)
+- [STEP-0009](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0009-resource-async-wit-prototypes.md)
 - [RFC-0004](../rfc/RFC-0004-resource-async-mapping-v0.md)
 - [prototype](../../prototypes/resource-async/README.md)

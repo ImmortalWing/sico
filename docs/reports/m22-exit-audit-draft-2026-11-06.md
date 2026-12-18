@@ -25,12 +25,12 @@
 | 门 | 名称 | 当前裁决 | 证据指针（已执行） | 剩余缺口 |
 |---|---|---|---|---|
 | **1** | L1 formatter 差分 + checker 声明子集 | **GO（限声明子集）** | [10-25 审计 §1 门1](./m22-exit-audit-2026-10-25.md)：formatter canary 30/30、`full_source_exit: 0`、`FORMATTER-CLOSED`（`tools/report-m22-canary.ps1`）；checker 语料电池 `tools/validate-step-0245.ps1` exit 0（bootstrap_bundle 6/6、selfhost_checker 11/11） | 拓宽声明子集需独立的 declared-contract 更新；10-25 后 W2 未触碰 L1 ⇒ 维持 |
-| **2** | L2 冻结语料 / 组件级字节全等 | **PARTIAL** | 组件轴 **36 / 396** 逐站全等（[STATUS 2026-11-05 STEP-0558 条](../STATUS.md)、[STEP-0551](../steps/STEP-0551-m22-w2-b2-value-slot-index.md)）；残差 **331 `FuelExhausted` + 24 8MiB trap + 5 refused-guest**；W4 拒绝语料 verdict parity **147 / 150**（3 燃料墙，[STATUS 2026-11-05 STEP-0558 条](../STATUS.md)、[STEP-0561](../steps/STEP-0561-m22-w2-w4-verdict-parity.md)） | 见 §3 门 2；fuel 墙根因未定位、精确 (id, span) parity 未达、37 accepted / 178 refused 的组件级/三元组差分未做、bundle 未做 |
+| **2** | L2 冻结语料 / 组件级字节全等 | **PARTIAL** | 组件轴 **36 / 396** 逐站全等（[STATUS 2026-11-05 STEP-0558 条](../STATUS.md)、[STEP-0551](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0551-m22-w2-b2-value-slot-index.md)）；残差 **331 `FuelExhausted` + 24 8MiB trap + 5 refused-guest**；W4 拒绝语料 verdict parity **147 / 150**（3 燃料墙，[STATUS 2026-11-05 STEP-0558 条](../STATUS.md)、[STEP-0561](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0561-m22-w2-w4-verdict-parity.md)） | 见 §3 门 2；fuel 墙根因未定位、精确 (id, span) parity 未达、37 accepted / 178 refused 的组件级/三元组差分未做、bundle 未做 |
 | **3** | ADR-0015 `A == B == C` + M7 `.sapp` 信任链 | **NO-GO** | [10-25 审计 §1 门3](./m22-exit-audit-2026-10-25.md)：guest 尚未产出自编译组件 B；三阶段字节证据、`.sapp` 打包、`sico-app` 执行自编译、hostile manifest / limit+1 均未演示 | 整条自举闭环未进入；fuel 墙是 B(S) 的前置硬阻塞（见 §2） |
-| **4** | 自编译预算（`B(S)` 完整记录） | **NO-GO（不得沿用 GO）** | [10-25 审计 §3](./m22-exit-audit-2026-10-25.md)：现有只有 **IR 层**观测（全源 parser.sico 降低 25.93 s；fuel 800e9 为配置上限非耗量读数）；`B(S)` 未实测 ⇒ cold/warm wall、fuel 读数、峰值内存、hostcall 计数、timeout/cancellation、M19 对照**全部缺** | `B(S)` 完整预算记录 + M19 吞吐对照；A 路装配已测（[STEP-0516](../steps/STEP-0516-m22-w2-s5-w1-scale-feasibility.md)、[STEP-0548](../steps/STEP-0548-m22-w2-p0-assembly-scale-precheck.md)）但**只覆盖 A 路不覆盖 B(S)** |
+| **4** | 自编译预算（`B(S)` 完整记录） | **NO-GO（不得沿用 GO）** | [10-25 审计 §3](./m22-exit-audit-2026-10-25.md)：现有只有 **IR 层**观测（全源 parser.sico 降低 25.93 s；fuel 800e9 为配置上限非耗量读数）；`B(S)` 未实测 ⇒ cold/warm wall、fuel 读数、峰值内存、hostcall 计数、timeout/cancellation、M19 对照**全部缺** | `B(S)` 完整预算记录 + M19 吞吐对照；A 路装配已测（[STEP-0516](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0516-m22-w2-s5-w1-scale-feasibility.md)、[STEP-0548](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0548-m22-w2-p0-assembly-scale-precheck.md)）但**只覆盖 A 路不覆盖 B(S)** |
 | **5** | 双实现登记 | **GO** | [10-25 审计 §1 门5](./m22-exit-audit-2026-10-25.md)：Rust 编译器保持**唯一 byte oracle**（`crates/sico-codegen-wasm` 未被 W2 改动）；Sico 自举为第二实现；证据车 = census 闭包对拍 + 全源差分 + canary + 固件钉 | 无（两实现均未被删除或降格） |
-| **6** | M0–M21 全量回归 + 独立 CI | **GO 不可沿用（已失效）** | 旧锚点 = 独立 CI **run #52**（`head_sha 9f0b7a3`，`completed/success`，57m34s；[10-25 审计 §2](./m22-exit-audit-2026-10-25.md)）；**触发面缺口** = 该 workflow 的 `push` 只挂 `codex/m22-w1-ci`，该分支已从远端删除（`git ls-remote` 实测，[STEP-0566 §2.1](../steps/STEP-0566-m22-ci-workflow-trigger.md)） | 见 §3 门 6 —— 当前活动线 `codex/m22-w2` 在 STEP-0544–0561 全部实现改动上**无任何独立 CI run**；STEP-0566 已修触发面但**未提交未推送 ⇒ 当前无新 run** |
-| **7** | 声明 ↔ 执行证据映射 | **不得给完成信用（NO-GO）** | [10-25 审计 §1 门7](./m22-exit-audit-2026-10-25.md) + AGENTS.md §10.11 未闭合项：语料覆盖 0 条、整文件自举未关闭、`M-g3′`/`M-g2`/`M-g3` 未闭合、W4 精确 parity 未达、**4 个既有红**（[STEP-0559](../steps/STEP-0559-m22-w2-callshape-u64-list-get-frontend-gap.md)） | 全部 §10.11 未闭合项关闭 + 支持面登记表（D15）覆盖全族后才可给信用 |
+| **6** | M0–M21 全量回归 + 独立 CI | **GO 不可沿用（已失效）** | 旧锚点 = 独立 CI **run #52**（`head_sha 9f0b7a3`，`completed/success`，57m34s；[10-25 审计 §2](./m22-exit-audit-2026-10-25.md)）；**触发面缺口** = 该 workflow 的 `push` 只挂 `codex/m22-w1-ci`，该分支已从远端删除（`git ls-remote` 实测，[STEP-0566 §2.1](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0566-m22-ci-workflow-trigger.md)） | 见 §3 门 6 —— 当前活动线 `codex/m22-w2` 在 STEP-0544–0561 全部实现改动上**无任何独立 CI run**；STEP-0566 已修触发面但**未提交未推送 ⇒ 当前无新 run** |
+| **7** | 声明 ↔ 执行证据映射 | **不得给完成信用（NO-GO）** | [10-25 审计 §1 门7](./m22-exit-audit-2026-10-25.md) + AGENTS.md §10.11 未闭合项：语料覆盖 0 条、整文件自举未关闭、`M-g3′`/`M-g2`/`M-g3` 未闭合、W4 精确 parity 未达、**4 个既有红**（[STEP-0559](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0559-m22-w2-callshape-u64-list-get-frontend-gap.md)） | 全部 §10.11 未闭合项关闭 + 支持面登记表（D15）覆盖全族后才可给信用 |
 
 **总裁决：NO-GO。** 门 1/5 GO；门 2 PARTIAL；门 3 NO-GO；门 4 NO-GO；门 6 GO 已失效；门 7 不得给完成信用。
 
@@ -40,8 +40,8 @@
 
 | 片 | 假设 | 实测结果 |
 |---|---|---|
-| [STEP-0555](../steps/STEP-0555-m22-w2-b3-cursor-and-module-index.md)（B3 游标化 + 模块索引） | 游标化省 fuel ⇒ 更多站点回绿 | **证伪**：`FuelExhausted` 331 → 344（+13）、component-equal 36 → 23（−13）；0 站点回绿、13 站点回退 ⇒ 已回退 |
-| [STEP-0556](../steps/STEP-0556-m22-w2-b4-c-linear-assembly-negative.md)（B4-C 线性装配） | 循环内文本累加拼接是主要 fuel 墙 | **证伪**：三处累加器改 `list.append` + 一次 `join`，字节等价 28/28 全过，但四臂 fuel 逐档不变 ⇒ 已回退 |
+| [STEP-0555](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0555-m22-w2-b3-cursor-and-module-index.md)（B3 游标化 + 模块索引） | 游标化省 fuel ⇒ 更多站点回绿 | **证伪**：`FuelExhausted` 331 → 344（+13）、component-equal 36 → 23（−13）；0 站点回绿、13 站点回退 ⇒ 已回退 |
+| [STEP-0556](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0556-m22-w2-b4-c-linear-assembly-negative.md)（B4-C 线性装配） | 循环内文本累加拼接是主要 fuel 墙 | **证伪**：三处累加器改 `list.append` + 一次 `join`，字节等价 28/28 全过，但四臂 fuel 逐档不变 ⇒ 已回退 |
 | [STATUS 2026-11-05 B4-C 复核条](../STATUS.md)（原语 O 度 + 穷举静态路径分析） | `cgj_member` 字段重扫 / core-helper O(n²) | **证伪**：`sico.text.join` 线性、`list.append` 摊还 O(1)、`bytes.length`/`at` O(1)；模块级重扫合计 ≈ 81K ops = 2.4e9 的 0.01% ⇒ 静态可读路径无法解释 2.4e9（≈1.2e6 ops/输出字节） |
 
 **判读**：fuel 墙**不在** guest 发射器的 IR 走查算法，也**不在**文本累加。下一刀需仪器化 profile（wasmtime epoch/opcode）或结构预索引。**在 fuel 墙定位并修复前**：331 个 `FuelExhausted` 站点无法回绿（门 2 卡在 36/396）、guest 无法在 800e9 主 fuel 预算内产出整文件组件 B（门 3 前置硬阻塞）、`B(S)` 无法实测（门 4）。**这三门的卡点是同一堵墙。**
@@ -59,7 +59,7 @@
 ### 门 6（GO 已失效 —— 本草案相对 10-25 的主要收紧）
 
 - **旧锚点 run #52 覆盖不到当前实现**：run #52 的 SHA `9f0b7a3` 早于 STEP-0544–0561 的全部 W2 改动（fuel 归因、B3/B4 三刀、发射词表补刀、W4 parity、声音洞修复）。一个证明的是「10-25 时点的干净提交回归绿」，**不构成**「当前候选回归绿」。
-- **触发面在 STEP-0566 之前是断的**：[STEP-0566 §2.1](../steps/STEP-0566-m22-ci-workflow-trigger.md) 以 `git ls-remote` 实测证明远端已无 `codex/m22-w1-ci`，而 workflow 的 `push` 只挂该分支 ⇒ 活动线 `codex/m22-w2` 与 `dev` 的 push **均不产生 CI run** ⇒ STEP-0544–0561 期间**没有任何 exact-SHA 独立 CI 可取**。
+- **触发面在 STEP-0566 之前是断的**：[STEP-0566 §2.1](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0566-m22-ci-workflow-trigger.md) 以 `git ls-remote` 实测证明远端已无 `codex/m22-w1-ci`，而 workflow 的 `push` 只挂该分支 ⇒ 活动线 `codex/m22-w2` 与 `dev` 的 push **均不产生 CI run** ⇒ STEP-0544–0561 期间**没有任何 exact-SHA 独立 CI 可取**。
 - **STEP-0566 的修复尚未生效**：触发面已改为含 `codex/m22-w2` + `workflow_dispatch`，但该改动**未提交未推送** ⇒ **当前树没有任何 SHA 上的独立 CI run**。
 - **剩余缺口**：在干净、唯一、已提交的候选 SHA 上重跑 `tools/run-ci.ps1` + runner 全工作区 + 版本化 M22 电池 + 全部站点/语料探针 + 模块边界检查；取得该 SHA 的独立 `completed/success`（run id + head_sha + 日志）后才可重建门 6 的 GO。**本草案无法代替这一步。**
 
@@ -70,7 +70,7 @@
 
 ### 门 7（不得给完成信用）
 
-- AGENTS.md §10.11 的未闭合项逐项关闭后才可给信用：**4 个既有红**（`step0507/0519/0520/0526`，[STEP-0559](../steps/STEP-0559-m22-w2-callshape-u64-list-get-frontend-gap.md) 定性为 guest 前端能力缺口 `List[U64]` Result-match 三层堵死，非 codegen 语法重塑可修，归 M14/M15）、语料覆盖 0 条、整文件自举未关闭、`M-g3′`(15)/`M-g1`(354)/`M-g2`(46)/`M-g3`(21) 站点未闭合、W4 精确 parity 未达。
+- AGENTS.md §10.11 的未闭合项逐项关闭后才可给信用：**4 个既有红**（`step0507/0519/0520/0526`，[STEP-0559](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0559-m22-w2-callshape-u64-list-get-frontend-gap.md) 定性为 guest 前端能力缺口 `List[U64]` Result-match 三层堵死，非 codegen 语法重塑可修，归 M14/M15）、语料覆盖 0 条、整文件自举未关闭、`M-g3′`(15)/`M-g1`(354)/`M-g2`(46)/`M-g3`(21) 站点未闭合、W4 精确 parity 未达。
 - **支持面登记表（D15）**需在 GO 前覆盖全部族 ×（名字 / 实参个数 / 实参类型 / 结果槽数 / 语料覆盖 / 未覆盖形状）。
 
 ## 4. 本草案不主张什么（诚实收窄）

@@ -29,4 +29,4 @@ Reference locations are bounded lexical matches after compiler identity validati
 ## Links
 
 - [RFC-0027](../rfc/RFC-0027-language-server-editor-protocol-v0.md)
-- [STEP-0067](../steps/STEP-0067-language-server-editor-workflow.md)
+- [STEP-0067](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0067-language-server-editor-workflow.md)

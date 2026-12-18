@@ -72,6 +72,6 @@ deterministic file/stdin package build、raw Component internal build、signed i
 
 ## Links
 
-- [`STEP-0044`](../steps/STEP-0044-package-cli-source-cache.md)
+- [`STEP-0044`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0044-package-cli-source-cache.md)
 - [`RFC-0014`](./RFC-0014-minimal-build-run-cli-v0.md)
 - [`RFC-0018`](./RFC-0018-runtime-limits-fault-taxonomy-v0.md)

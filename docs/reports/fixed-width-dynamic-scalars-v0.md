@@ -88,7 +88,7 @@ cargo test --offline --locked -p sico-semantics -p sico-ir -p sico-codegen-wasm
 
 ## Links
 
-- [`STEP-0077`](../steps/STEP-0077-fixed-width-dynamic-scalars.md)
+- [`STEP-0077`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0077-fixed-width-dynamic-scalars.md)
 - [`RFC-0029`](../rfc/RFC-0029-script-profile-v0.md)
 - [`M8 plan`](../plans/M8-script-profile.md)
-- [`STEP-0078`](../steps/STEP-0078-general-executable-control-codegen.md)
+- [`STEP-0078`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0078-general-executable-control-codegen.md)

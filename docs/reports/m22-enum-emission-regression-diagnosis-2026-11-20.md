@@ -79,7 +79,7 @@ end function
 - 排除账本固件的全量 `selfhost_compiler`：**189 passed / 1 failed / 8 ignored**（唯一 failed = 6 个 pending digest，非回归）。
 - 账本固件全量实测 100 组（4670.71 s）→ `census --update` ⇒ `LEDGER_WRITTEN sites=412 pending=0`；`--check` ⇒ `LEDGER_CURRENT sites=412`。
 - `every_match_site_is_measured_on_the_component_axis` 合并后单独复跑 **1/1 绿**。
-- **含账本的完整 `selfhost_compiler` 复跑：`191 passed; 0 failed; 8 ignored`，`exit=0`（4639.84 s）** ⇒ R.7 的 55 红与本批 11 个回归全部转绿。结论以 [`STEP-0641`](../steps/STEP-0641-m22-guest-enum-ir-emission.md) 为准。
+- **含账本的完整 `selfhost_compiler` 复跑：`191 passed; 0 failed; 8 ignored`，`exit=0`（4639.84 s）** ⇒ R.7 的 55 红与本批 11 个回归全部转绿。结论以 [`STEP-0641`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0641-m22-guest-enum-ir-emission.md) 为准。
 
 ## 6. 诚实收窄
 

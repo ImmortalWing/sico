@@ -21,7 +21,7 @@
 >   [`Amendment A1.3`](./RFC-0051-amendment-A1-carriage-and-budget-mapping.md) (the
 >   `budgets → RuntimeLimits` mapping/precedence). A1 is unchanged except where A2 is
 >   accepted; the two amendments are compatible with every option below.
-> - evidence: [`STEP-0578`](../steps/STEP-0578-m24-gate4-provenance-runtime-enforcement.md)
+> - evidence: [`STEP-0578`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0578-m24-gate4-provenance-runtime-enforcement.md)
 >   §6 (measured contract gaps C1/C2); `runner/sico-runner/src/lib.rs`;
 >   `crates/sico-package/src/lib.rs`; `crates/sico-package/src/provenance.rs`;
 >   `crates/sico-codegen-wasm/src/canonical.rs`. All line numbers below are against the

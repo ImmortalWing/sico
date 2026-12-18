@@ -89,6 +89,6 @@ STEP-0003 已建立可审计的错误输入基线：每个非法程序都能追�
 
 ## 9. Links
 
-- 执行记录：[`STEP-0003`](../steps/STEP-0003-syntax-error-injection-v0.md)；
+- 执行记录：[`STEP-0003`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0003-syntax-error-injection-v0.md)；
 - 语法评测原则：[`SYNTAX.md`](../../SYNTAX.md)；
 - 静态语法指标：[`syntax-candidates/METRICS.md`](../../syntax-candidates/METRICS.md)。

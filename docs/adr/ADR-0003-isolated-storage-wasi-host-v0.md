@@ -28,5 +28,5 @@ App-controlled strings never join host paths; cross-app roots differ determinist
 
 ## Links
 
-- [`STEP-0042`](../steps/STEP-0042-wasi-capability-host-isolated-storage.md)
+- [`STEP-0042`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0042-wasi-capability-host-isolated-storage.md)
 - [`RFC-0017`](../rfc/RFC-0017-capability-closure-permission-v0.md)

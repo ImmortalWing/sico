@@ -3,7 +3,7 @@
 - 日期：2026-11-06
 - 分支：`codex/m22-w2`，HEAD `a939862`（审计开始时工作树除 `selfhost/match-component-coverage-v1.json` 一处**既有**改动外干净；该改动非本片产生，全程保留）
 - 性质：**只读审计片**。未改 `selfhost_compiler.rs`、未改任何既有文件、未改 gate 文本、未翻任何门。M22 保持 **NO-GO**。
-- 本片只新建本报告与 [`docs/steps/STEP-0568-m22-w2-r0-leftover-audit.md`](../steps/STEP-0568-m22-w2-r0-leftover-audit.md)。
+- 本片只新建本报告与 [`docs/steps/STEP-0568-m22-w2-r0-leftover-audit.md`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0568-m22-w2-r0-leftover-audit.md)。
 
 对账对象：AGENTS.md §10.11 A（STEP-0535 立即整改五项）与 §10.11 A2，逐项给出文件/行号证据、状态（开/闭/部分）、如开则最小下一步。
 

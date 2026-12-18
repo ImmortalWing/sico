@@ -32,7 +32,7 @@
 - [ADR-0005 Android Host Runtime/lifecycle](../adr/ADR-0005-android-host-runtime-lifecycle-boundary-v0.md)；
 - [RFC-0021 Android Intent/JNI contract](../rfc/RFC-0021-android-intent-jni-contract-v0.md)；
 - [M6 Android Host 计划](../plans/M6-android-host.md)；
-- [STEP-0060 parity 恢复点](../steps/STEP-0060-desktop-android-parity-app.md)；
+- [STEP-0060 parity 恢复点](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0060-desktop-android-parity-app.md)；
 - [移动平台共用检查表](./MOBILE-SHARED-CHECKLIST.md)。
 
 v0 冻结值如下：

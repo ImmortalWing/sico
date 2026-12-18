@@ -35,7 +35,7 @@ Acceptance requires seven assigned threats, 32 machine cases, deterministic cata
 
 ## Links
 
-- [STEP-0066](../steps/STEP-0066-dependency-standard-library-stability.md)
+- [STEP-0066](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0066-dependency-standard-library-stability.md)
 - [RFC-0022](./RFC-0022-ecosystem-compatibility-contract-v0.md)
 - [RFC-0025](./RFC-0025-secure-update-recovery-v0.md)
 - [Semantic Versioning 2.0.0](https://semver.org/)

@@ -250,7 +250,7 @@ STEP-0092 追加 `E1013 / SYNTAX_UNEXPECTED_TOP_LEVEL`：top level 仅允许 dec
 
 ## Links
 
-- step: [`STEP-0006`](../steps/STEP-0006-diagnostics-protocol-v0.md)
+- step: [`STEP-0006`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0006-diagnostics-protocol-v0.md)
 - protocol: [`diagnostics/README.md`](../../diagnostics/README.md)
 - source cases: [`semantic-cases/`](../../semantic-cases/README.md)
 - direction: [`DIRECTION.md`](../../DIRECTION.md)

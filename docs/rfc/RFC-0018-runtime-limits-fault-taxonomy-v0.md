@@ -54,6 +54,6 @@ v0 不承诺跨 Wasmtime 大版本的 stderr 文本稳定性，不实现 in-proc
 
 ## Links
 
-- [`STEP-0043`](../steps/STEP-0043-runtime-limits-fault-taxonomy.md)
+- [`STEP-0043`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0043-runtime-limits-fault-taxonomy.md)
 - [`RFC-0017`](./RFC-0017-capability-closure-permission-v0.md)
 - [`ADR-0003`](../adr/ADR-0003-isolated-storage-wasi-host-v0.md)

@@ -32,6 +32,6 @@ v0 block 只能使用函数参数或同 block earlier value，尚无 block param
 
 ## 5. Links
 
-- [`STEP-0030`](../steps/STEP-0030-typed-sico-ir-contract-verifier.md)
+- [`STEP-0030`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0030-typed-sico-ir-contract-verifier.md)
 - [`RFC-0008`](../rfc/RFC-0008-typed-sico-ir-contract-v0.md)
 - [`sico-ir`](../../crates/sico-ir/src/lib.rs)

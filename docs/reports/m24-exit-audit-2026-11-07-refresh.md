@@ -156,7 +156,7 @@ G4/G5 转在途（STEP-0597/0595），G6 仍未达、文件对话框仍未做；
 
 ### §8.6.1 G1–G6 逐项达成状态（STEP-0590 验收条款，**独立于 gate 5**）
 
-> 判定条款来源：[`STEP-0590`](../steps/STEP-0590-m24-ui-contract-amendments-draft.md) ④
+> 判定条款来源：[`STEP-0590`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0590-m24-ui-contract-amendments-draft.md) ④
 > （G1∧G2∧G3∧G4∧G5∧G6）。**收窄口径标注**（STEP-0591 主线裁决）：G2 = **guest 触发 + 宿主读回核验**
 > （`ui@1` 无帧读回通道，合同缺口）；G3 = **guest 观测 + 宿主触发 close**（`ui@1` 无 guest 可见 `close`，合同缺口）。
 

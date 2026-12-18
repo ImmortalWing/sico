@@ -4,7 +4,7 @@
 
 > status: **candidate / release NO-GO until clean-host drill and full regression are recorded**（2026-12-03）
 > workspace version: `0.1.0`（owner 裁决 O6：仅 release GO 时 bump `1.0.0`）
-> authority: [STEP-0706](../steps/STEP-0706-m25-owner-decisions-o1-o6.md)、[M25 计划 §3](../plans/M25-release-v1-completion.md)、[STEP-0697 §3](../steps/STEP-0697-m25-release-gate-adjudication.md)
+> authority: [STEP-0706](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0706-m25-owner-decisions-o1-o6.md)、[M25 计划 §3](../plans/M25-release-v1-completion.md)、[STEP-0697 §3](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0697-m25-release-gate-adjudication.md)
 
 ## 冻结范围（O2）
 
@@ -44,10 +44,10 @@
 
 ## 可复现构建要求
 
-- 两次独立 clean 构建的 `sico.exe` / `sico-app.exe` 已实测逐字节相同，前提是固定 `SOURCE_DATE_EPOCH`。该值已固化在 `.cargo/config.toml`（`1700000000`），无需手工导出；SHA256：`3afed5a7…` / `0a76af39…`，证据见 [STEP-0707](../steps/STEP-0707-m25-gate3-gate6-verification.md)。
+- 两次独立 clean 构建的 `sico.exe` / `sico-app.exe` 已实测逐字节相同，前提是固定 `SOURCE_DATE_EPOCH`。该值已固化在 `.cargo/config.toml`（`1700000000`），无需手工导出；SHA256：`3afed5a7…` / `0a76af39…`，证据见 [STEP-0707](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0707-m25-gate3-gate6-verification.md)。
 
 ## 当前未闭合门
 
 1. 干净 Windows 主机（Windows Sandbox）内 D1–D3 演练未执行（功能已启用，`RestartNeeded=True`，重启时点待 owner 安排）。
-2. M0–M24 回归尚未从一条命令全绿：根 workspace `-Scope core` 的 `cargo clippy` 因环境缺 `gcc.exe`（`ring v0.17.14`）失败，属外部阻塞（需 owner 授权安装）；runner 面唯一红项 `selfhost_local_bounds`（`parser.scalar_ir`/`general_while_function_ir` 各 252 locals，守卫 ≤248）已由 [STEP-0711](../steps/STEP-0711-m22-local-bounds-extract-helpers.md) 闭合（252→245，`selfhost_local_bounds` 直跑 1 passed，整份 `parser.sico` 模块 IR 与 Rust oracle 字节一致），门 6 剩余唯一阻塞即上述 `gcc.exe`。
+2. M0–M24 回归尚未从一条命令全绿：根 workspace `-Scope core` 的 `cargo clippy` 因环境缺 `gcc.exe`（`ring v0.17.14`）失败，属外部阻塞（需 owner 授权安装）；runner 面唯一红项 `selfhost_local_bounds`（`parser.scalar_ir`/`general_while_function_ir` 各 252 locals，守卫 ≤248）已由 [STEP-0711](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0711-m22-local-bounds-extract-helpers.md) 闭合（252→245，`selfhost_local_bounds` 直跑 1 passed，整份 `parser.sico` 模块 IR 与 Rust oracle 字节一致），门 6 剩余唯一阻塞即上述 `gcc.exe`。
 3. `v1.0 release GO/NO-GO` 与 `project §13 completion GO/NO-GO` 两个裁决尚未发布。

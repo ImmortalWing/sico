@@ -79,6 +79,6 @@ Sico 需要一个安装在桌面和 Android 上的原生产品，用于打开、
 
 ## Links
 
-- Step: [`STEP-0002`](../steps/STEP-0002-sico-host-terminology.md)
+- Step: [`STEP-0002`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0002-sico-host-terminology.md)
 - Direction: [`DIRECTION.md`](../../DIRECTION.md)
 - Development: [`DEVELOPMENT.md`](../../DEVELOPMENT.md)

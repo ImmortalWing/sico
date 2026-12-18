@@ -155,7 +155,7 @@ python tools/reconcile-m22-w4-refusals.py --corpus check --validate-report targe
 W4_RECONCILE_VALID corpus=check checked=162 exact=95 structural=63 zero=4 not-guest-reachable=0
 ```
 
-返回 exit 0。该次校验绑定上述 parser/Component 快照；后续记录投影修复会改变 parser SHA，此时对旧报告重跑 `--validate-report` 必须拒绝 source snapshot mismatch，不能把旧快照冒充当前源码证据。旧混合快照的 `93 exact / 62 structural / 7 zero` 不作为当前证据；其中 3 条 `scope-nesting-limit.sico` 的 zero-fuel 已由 STEP-0600 证伪，本次 800B 固定驱动下均为 exact。完整记录见 [`STEP-0662`](../steps/STEP-0662-m22-w3b-parser-convergence-and-w4-stable-reconciliation.md)。
+返回 exit 0。该次校验绑定上述 parser/Component 快照；后续记录投影修复会改变 parser SHA，此时对旧报告重跑 `--validate-report` 必须拒绝 source snapshot mismatch，不能把旧快照冒充当前源码证据。旧混合快照的 `93 exact / 62 structural / 7 zero` 不作为当前证据；其中 3 条 `scope-nesting-limit.sico` 的 zero-fuel 已由 STEP-0600 证伪，本次 800B 固定驱动下均为 exact。完整记录见 [`STEP-0662`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0662-m22-w3b-parser-convergence-and-w4-stable-reconciliation.md)。
 
 ## 8.1 2026-11-28 STEP-0663 声音洞清零与映射重分类
 
@@ -167,19 +167,19 @@ W4_RECONCILE_VALID corpus=check checked=162 exact=95 structural=63 zero=4 not-gu
 W4_RECONCILE_VALID corpus=check checked=162 exact=99 structural=63 zero=0 not-guest-reachable=0
 ```
 
-63 条 structural 中 56 条仍为 `ERR:E-SH-IR-ENUM-END`，其余 7 条为未注册诊断对。历史 4 条 zero-lowered 已全部转为 typed 拒绝；本节不把 structural 或 span 缺口计作 exact。完整实现与复现见 [`STEP-0663`](../steps/STEP-0663-m22-record-projection-equality-and-w4-soundness.md)。
+63 条 structural 中 56 条仍为 `ERR:E-SH-IR-ENUM-END`，其余 7 条为未注册诊断对。历史 4 条 zero-lowered 已全部转为 typed 拒绝；本节不把 structural 或 span 缺口计作 exact。完整实现与复现见 [`STEP-0663`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0663-m22-record-projection-equality-and-w4-soundness.md)。
 
 ## 8.2 2026-11-28 STEP-0664 enum 主族归因
 
 56 条 `LEXICAL -> ERR:E-SH-IR-ENUM-END` 已逐条核验：28 条旧式 `enum Name … end`、28 条 syntax-C 花括号 enum，Rust 冻结期望均为 `LEXICAL`，guest 均拒绝。它们不是漏降级，本片不实现旧语法，只注册 `frontend-lexical-check-rejected:unsupported-enum-syntax` 粗粒度等价类。
 
-复用同一固定快照 outcome 重分类后，W4 check-refused 为 **155 exact / 7 structural / 0 zero**；最终报告见 [`w4-check-refusal-reconcile-step0664-final.json`](../evidence/m22/w4-check-refusal-reconcile-step0664-final.json)，独立校验通过。剩余 7 条 structural 已在 [`STEP-0664`](../steps/STEP-0664-m22-w4-legacy-enum-refusal-reconciliation.md) 逐条列名；本节不把 span 或 SCRIPT_ABI 缺口计作通过。
+复用同一固定快照 outcome 重分类后，W4 check-refused 为 **155 exact / 7 structural / 0 zero**；最终报告见 [`w4-check-refusal-reconcile-step0664-final.json`](../evidence/m22/w4-check-refusal-reconcile-step0664-final.json)，独立校验通过。剩余 7 条 structural 已在 [`STEP-0664`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0664-m22-w4-legacy-enum-refusal-reconciliation.md) 逐条列名；本节不把 span 或 SCRIPT_ABI 缺口计作通过。
 
 ## 8.3 2026-11-28 STEP-0665 新快照复测与 7 条映射注册
 
 STEP-0663/0664 的固定快照绑定旧 parser；本片按当前五源码（parser `d7c4fa8a…`、Component `651eb4e6…`）重建快照全量重测，保存时点结果为 **160 exact / 2 structural / 0 zero**（[`w4-check-refusal-reconcile-step0665-final.json`](../evidence/m22/w4-check-refusal-reconcile-step0665-final.json)；当时 driver 注册 timeout 为 10 s 口径，其后对齐 runner 默认 150 s，对旧报告重跑校验会按 fail-closed 拒绝预算口径不匹配，属预期）。
 
-STEP-0664 列名的 7 条 structural 全部归因为**双侧拒绝**，在 [`selfhost/corpus-parity-map-v1.json`](../../selfhost/corpus-parity-map-v1.json) 注册 7 条 `grain=refined` 映射（E2011→CONSTRUCT-FIELD、E2011→TYPE-MISMATCH、E2001→CALL-TYPE、E2024→CALL-TYPE、E2023→FIELD-IMMUTABLE、E5105→EXPRESSION、E7002→EXPRESSION；source 引用本片快照实测）。注意 `E2023` 在 0663 旧快照观察为 `TYPE-MISMATCH`，新快照实测为 `FIELD-IMMUTABLE`，映射按新快照实测注册。保存的 `final.json` 中 E5105/E7002 仍记 structural（映射注册发生在报告保存之后，不回写）；按当前映射对同一批 outcome 复算为 **162 exact / 0 structural / 0 zero**，其当前快照的独立证实由 STEP-0667 承担。同片完成 W3-b 组件面复测（42 条 = 17 component-equal-frozen-drift + 25 guest-domain typed 拒，冻结报告 13/29 未改写）。完整记录见 [`STEP-0665`](../steps/STEP-0665-m22-w3b-component-remeasure-and-w4-mapping-registration.md)。
+STEP-0664 列名的 7 条 structural 全部归因为**双侧拒绝**，在 [`selfhost/corpus-parity-map-v1.json`](../../selfhost/corpus-parity-map-v1.json) 注册 7 条 `grain=refined` 映射（E2011→CONSTRUCT-FIELD、E2011→TYPE-MISMATCH、E2001→CALL-TYPE、E2024→CALL-TYPE、E2023→FIELD-IMMUTABLE、E5105→EXPRESSION、E7002→EXPRESSION；source 引用本片快照实测）。注意 `E2023` 在 0663 旧快照观察为 `TYPE-MISMATCH`，新快照实测为 `FIELD-IMMUTABLE`，映射按新快照实测注册。保存的 `final.json` 中 E5105/E7002 仍记 structural（映射注册发生在报告保存之后，不回写）；按当前映射对同一批 outcome 复算为 **162 exact / 0 structural / 0 zero**，其当前快照的独立证实由 STEP-0667 承担。同片完成 W3-b 组件面复测（42 条 = 17 component-equal-frozen-drift + 25 guest-domain typed 拒，冻结报告 13/29 未改写）。完整记录见 [`STEP-0665`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0665-m22-w3b-component-remeasure-and-w4-mapping-registration.md)。
 
 ## 8.4 2026-11-28 STEP-0667 双语料收口与基线对齐 193
 
@@ -189,7 +189,7 @@ STEP-0666 for-loop 改动 parser 后重建当前源码固定快照（parser `05b
 - build：**193 = 162 exact / 31 not-guest-reachable / 0 structural / 0 zero** 且 `composition_matches_frozen=True`（[`w4-build-refusal-reconcile-step0667-final.json`](../evidence/m22/w4-build-refusal-reconcile-step0667-final.json)）；
 - parity map 33 → 46 条（+13 纯插入：0663 5 条、0664 1 条、0665 7 条），等价类 30 → 37。
 
-**W4 拒绝对账在 mapping-contract 口径下收口**。完整记录见 [`STEP-0667`](../steps/STEP-0667-m22-w4-reconciliation-closure-and-corpus-baseline-193.md)。
+**W4 拒绝对账在 mapping-contract 口径下收口**。完整记录见 [`STEP-0667`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0667-m22-w4-reconciliation-closure-and-corpus-baseline-193.md)。
 
 ## 9. 结论
 

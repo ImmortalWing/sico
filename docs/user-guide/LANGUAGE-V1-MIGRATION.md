@@ -135,7 +135,7 @@ RFC-0056 Compatibility 原文：全部改动 = 把现有 typed 拒绝放宽为�
 | `E2026` | `LET_BIND_ARM_NOT_EXPRESSION` | RFC-0049 |
 | `E2027` | `LET_BIND_MISSING_ELSE` | RFC-0049 |
 | `E2028` | `HOST_ENUM_SHAPE_MISMATCH` | RFC-0056 |
-| `E2029` | `UNRESOLVED_NAME` | 顺序同名 `for` 重绑定遮蔽栈修正（[`STEP-0660`](../steps/STEP-0660-m22-e2029-rebind-and-versioned-corpus-baseline.md)） |
+| `E2029` | `UNRESOLVED_NAME` | 顺序同名 `for` 重绑定遮蔽栈修正（[`STEP-0660`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0660-m22-e2029-rebind-and-versioned-corpus-baseline.md)） |
 
 `E2025` 的 `message_template` 实测：`non-atom operand in a swap-form {operator} condition; evaluate the operand into a binding first or rewrite as {rewrite}`，`required_arguments = [operator, rewrite]`。
 
@@ -193,5 +193,5 @@ RFC-0046 的同一特性存在**两行**，长名行带完整 schema、短名行
 
 - **RFC-0047（records）不在 batch 1–4 的五 RFC 之内**，但矩阵行 `records-v0-user-records` 存在；其迁移说明另立。
 - [`SEMANTICS.md`](../../SEMANTICS.md) 状态标记实测 **28【确认】/ 45【草案】**，**冻结状态升级尚未完成**；缺口已量化到可裁决粒度，见 [`semantics-draft-bucketing-v0`](../reports/semantics-draft-bucketing-v0.md)：**24 条草案其实已在权威 oracle 语料里有正例/反例且主题在可执行矩阵行内**（状态标记过期，转【确认】无需新设计裁决），**21 条零正反例**（其中 16 条主题仍在可执行面，需先建语料）。**该项属语言合同面，留 owner 裁决。**
-- [`RFC-0003`](../rfc/RFC-0003-numeric-representation-v0.md) 仍 `proposed`（数字表示面未定稿）；实测矩阵 `refused` 段**已有** `unbounded-int-at-abi` 行（消息 `unbounded Int parameter`）⇒ 无界 `Int` 缺口**已在可执行矩阵登记**，v1.0 冻结的是固定宽度 `I64/U64` 子集。收口选项 A/B/C 待 owner 裁决（见 [`STEP-0668 §10`](../steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)）。
+- [`RFC-0003`](../rfc/RFC-0003-numeric-representation-v0.md) 仍 `proposed`（数字表示面未定稿）；实测矩阵 `refused` 段**已有** `unbounded-int-at-abi` 行（消息 `unbounded Int parameter`）⇒ 无界 `Int` 缺口**已在可执行矩阵登记**，v1.0 冻结的是固定宽度 `I64/U64` 子集。收口选项 A/B/C 待 owner 裁决（见 [`STEP-0668 §10`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)）。
 - 矩阵短名重复行的处置待 owner 裁决（见 §4.2）。

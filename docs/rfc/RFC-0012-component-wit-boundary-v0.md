@@ -66,4 +66,4 @@
 - [`RFC-0003`](./RFC-0003-numeric-representation-v0.md)
 - [`RFC-0004`](./RFC-0004-resource-async-mapping-v0.md)
 - [`RFC-0011`](./RFC-0011-deterministic-core-wasm-backend-v0.md)
-- [`STEP-0034`](../steps/STEP-0034-component-wit-boundary.md)
+- [`STEP-0034`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0034-component-wit-boundary.md)

@@ -64,6 +64,6 @@ RFC-0023 can be accepted for local ecosystem metadata v0. STEP-0064 may build si
 
 ## 9. Links
 
-- [STEP-0063](../steps/STEP-0063-production-publisher-identity-key-lifecycle.md)
+- [STEP-0063](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0063-production-publisher-identity-key-lifecycle.md)
 - [RFC-0023](../rfc/RFC-0023-production-publisher-policy-v0.md)
 - [ADR-0006](../adr/ADR-0006-ecosystem-release-trust-boundary-v0.md)

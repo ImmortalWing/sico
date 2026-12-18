@@ -33,6 +33,6 @@ STEP_0024_OK valid=6 invalid=8 exact_primary=8 codes=E3001,E3002,E3003,E3101,E31
 
 ## 5. Links
 
-- [`STEP-0024`](../steps/STEP-0024-match-result-control-flow.md)
+- [`STEP-0024`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0024-match-result-control-flow.md)
 - [`sico-semantics`](../../crates/sico-semantics/src/lib.rs)
 - [`diagnostic case map`](../../diagnostics/semantic-case-map.json)

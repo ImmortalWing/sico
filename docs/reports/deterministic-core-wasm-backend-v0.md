@@ -31,6 +31,6 @@ STEP_0033_OK artifacts=2 deterministic=byte-identical validator=wasmparser-0.253
 
 ## 5. Links
 
-- [`STEP-0033`](../steps/STEP-0033-deterministic-core-wasm-backend.md)
+- [`STEP-0033`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0033-deterministic-core-wasm-backend.md)
 - [`RFC-0011`](../rfc/RFC-0011-deterministic-core-wasm-backend-v0.md)
 - [`Wasm artifact snapshots`](../../tests/wasm/artifacts.hex)

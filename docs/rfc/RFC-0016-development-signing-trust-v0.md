@@ -38,5 +38,5 @@ Tests cover deterministic signatures, valid trusted key, wrong trusted key, expl
 
 ## Links
 
-- [`STEP-0040`](../steps/STEP-0040-development-signing-trust-policy.md)
+- [`STEP-0040`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0040-development-signing-trust-policy.md)
 - [`RFC-0015`](./RFC-0015-sapp-package-format-v0.md)

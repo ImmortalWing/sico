@@ -72,7 +72,7 @@ RFC-0025 is accepted for local update/recovery v0. STEP-0066 can now resolve dep
 
 ## 9. Links
 
-- [STEP-0065](../steps/STEP-0065-secure-update-rollback.md)
+- [STEP-0065](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0065-secure-update-rollback.md)
 - [RFC-0025](../rfc/RFC-0025-secure-update-recovery-v0.md)
 - [RFC-0024](../rfc/RFC-0024-signed-registry-metadata-v0.md)
 - [ADR-0006](../adr/ADR-0006-ecosystem-release-trust-boundary-v0.md)

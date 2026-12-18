@@ -49,4 +49,4 @@ v0 returns compiler definitions/facts but no automatic patch generation. One-con
 - [AI evaluation v1](../../ai-eval/README.md)
 - [RFC-0001 diagnostics](./RFC-0001-diagnostics-protocol-v0.md)
 - [RFC-0002 Semantic Index](./RFC-0002-semantic-index-query-v0.md)
-- [STEP-0068](../steps/STEP-0068-ai-tooling-measured-evaluation.md)
+- [STEP-0068](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0068-ai-tooling-measured-evaluation.md)

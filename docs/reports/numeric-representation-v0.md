@@ -102,7 +102,7 @@ LLVM 22.1.6
 
 ## 9. Links
 
-- [STEP-0008](../steps/STEP-0008-numeric-representation-prototypes.md)
+- [STEP-0008](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0008-numeric-representation-prototypes.md)
 - [RFC-0003](../rfc/RFC-0003-numeric-representation-v0.md)
 - [prototype](../../prototypes/numeric/README.md)
 - [WIT type reference](https://component-model.bytecodealliance.org/design/wit.html)

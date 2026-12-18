@@ -56,4 +56,4 @@
 
 - [`RFC-0008`](./RFC-0008-typed-sico-ir-contract-v0.md)
 - [`RFC-0009`](./RFC-0009-core-lowering-evaluation-order-v0.md)
-- [`STEP-0032`](../steps/STEP-0032-effect-resource-revision-flow.md)
+- [`STEP-0032`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0032-effect-resource-revision-flow.md)
