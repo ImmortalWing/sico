@@ -1,0 +1,637 @@
+{
+  "schema": "sico.release-gate-contract.v1",
+  "contract_version": "v1",
+  "target_release": "v1.0",
+  "frozen_at": "2026-12-18",
+  "purpose": "Freezes WHAT a v1.0 release must satisfy. It describes release requirements only. Candidate SHAs, actual toolchain versions, command results and artifact digests belong to each release's evidence record and to the artifact-level release-manifest.json produced by tools/release-windows.ps1; none of them may appear in this file (no self-reference).",
+  "authority": "docs/plans/strategy-review-replan-v1.md WP0-B (2026-12-18): release-gate contract freezes accepted RFCs, the semantic-rule snapshot, UI sub-gates, signature status, verification scopes, platforms and evidence levels. It does not replace the artifact-level release-manifest.json.",
+  "kinds": [
+    "accepted-rfc",
+    "evidence-level",
+    "platform",
+    "semantic-rule-snapshot",
+    "signature-status",
+    "ui-sub-gate",
+    "verification-scope"
+  ],
+  "gates": [
+    {
+      "id": "m19-release",
+      "title": "M19 CI/release engineering green and current on the release candidate",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 54
+      }
+    },
+    {
+      "id": "m23-exit",
+      "title": "M23 exit audit explicit; M23 GO required for v1.0 release GO (batch 3 is part of the freeze)",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 34
+      }
+    },
+    {
+      "id": "m24-gate-5",
+      "title": "M24 section 3 gate 5: native UI library mechanism (G1-G6 mechanism surface)",
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 64
+      }
+    },
+    {
+      "id": "m25-entry",
+      "title": "M25 section 2 entry gate",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 32
+      }
+    },
+    {
+      "id": "m25-exit-1",
+      "title": "M25 exit gate 1: section 13 per-item audit published, every item linked to evidence",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 62
+      }
+    },
+    {
+      "id": "m25-exit-2",
+      "title": "M25 exit gate 2: M23 batch 3 GO and a versioned language v1 freeze snapshot",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 67
+      }
+    },
+    {
+      "id": "m25-exit-3",
+      "title": "M25 exit gate 3: M24 native UI mechanism GO and v1.0 bundle reproducibility",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 72
+      }
+    },
+    {
+      "id": "m25-exit-4",
+      "title": "M25 exit gate 4: platform matrix honest, no label laundering",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 82
+      }
+    },
+    {
+      "id": "m25-exit-5",
+      "title": "M25 exit gate 5: dual-implementation register current, AI workflow protocol status recorded",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 85
+      }
+    },
+    {
+      "id": "m25-exit-6",
+      "title": "M25 exit gate 6: M0-M24 regression green from one command and documentation audit passed",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 88
+      }
+    },
+    {
+      "id": "m25-exit-7",
+      "title": "M25 exit gate 7: both verdicts issued against their gates, residual list and M22 state explicit",
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 91
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "id": "REQ-EVID-CLEAN-ROOM-CONSUMER",
+      "kind": "evidence-level",
+      "status": "frozen",
+      "title": "clean-room-consumer evidence for the real consumer path",
+      "requirement": "A v1.0 claim that depends on a real consumer must trace to clean-room-consumer evidence; the label is not interchangeable with internal-fixture evidence.",
+      "release_gate": "m25-exit-1",
+      "evidence": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "locator": "#clean-room-consumer"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 119
+      }
+    },
+    {
+      "id": "REQ-EVID-EXTERNAL-PILLOT-OWNER-GATED",
+      "kind": "evidence-level",
+      "status": "frozen",
+      "title": "external-pilot evidence stays owner-gated",
+      "requirement": "External pilot observations remain owner-gated and are never implied by an internal gate; they must be labelled external-pilot.",
+      "release_gate": "m25-exit-1",
+      "evidence": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "locator": "#external observation stays owner-gated"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 18
+      }
+    },
+    {
+      "id": "REQ-EVID-INTERNAL-FIXTURE",
+      "kind": "evidence-level",
+      "status": "frozen",
+      "title": "internal-fixture evidence for corpora and refusal fixtures",
+      "requirement": "Corpora and typed-refusal fixtures must be registered as internal-fixture evidence; a contract test alone is only contract-verified and is not runtime support.",
+      "release_gate": "m25-exit-6",
+      "evidence": {
+        "path": ".agents/skills/sico-step-governance/SKILL.md",
+        "locator": "#internal-fixture"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 119
+      }
+    },
+    {
+      "id": "REQ-EVID-PRODUCTION-OUT-OF-SCOPE",
+      "kind": "evidence-level",
+      "status": "deferred",
+      "title": "production claims are out of scope for the internal verdict",
+      "requirement": "production claims require owner-supplied production inputs and are outside the internal v1.0 verdict; they may not be promoted from internal evidence.",
+      "release_gate": "m25-exit-7",
+      "evidence": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "locator": "#6. Evidence classes"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 120
+      }
+    },
+    {
+      "id": "REQ-PLAT-ANDROID-DEFERRED",
+      "kind": "platform",
+      "status": "blocked",
+      "title": "Android: blocked/deferred with the external gate named",
+      "requirement": "Android follows the M20 two-path exit: device validation evidence, or an explicit deferral with the external gate named. No Android support claim without that evidence.",
+      "release_gate": "m25-exit-4",
+      "evidence": {
+        "path": "docs/development/README.md",
+        "locator": "#| Android | blocked/deferred |"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 26
+      }
+    },
+    {
+      "id": "REQ-PLAT-HARMONYOS-DEFERRED",
+      "kind": "platform",
+      "status": "proposed",
+      "title": "HarmonyOS/OpenHarmony: proposed, no v1.0 claim",
+      "requirement": "No mobile/Harmony claims in v1.0; M6 stays externally gated and HarmonyOS stays proposed/deferred.",
+      "release_gate": "m25-exit-4",
+      "evidence": {
+        "path": "docs/development/README.md",
+        "locator": "#| HarmonyOS/OpenHarmony | proposed/deferred |"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 101
+      }
+    },
+    {
+      "id": "REQ-PLAT-LINUX-CONTRACT-VERIFIED",
+      "kind": "platform",
+      "status": "contract-verified",
+      "title": "Linux: contract-verified, no native runner evidence",
+      "requirement": "Linux may only be claimed as contract-verified unless native build/UI/Runtime runner evidence exists; the label must not be upgraded silently.",
+      "release_gate": "m25-exit-4",
+      "evidence": {
+        "path": "docs/platforms/LINUX-DEVELOPMENT.md",
+        "locator": "#not-compile-verified"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 83
+      }
+    },
+    {
+      "id": "REQ-PLAT-MACOS-CONTRACT-VERIFIED",
+      "kind": "platform",
+      "status": "contract-verified",
+      "title": "macOS: contract-verified, parity corpus where runners are supplied",
+      "requirement": "macOS is contract-verified in v1.0 unless the owner supplies runners and parity corpora execute; otherwise it is deferred with the external gate named.",
+      "release_gate": "m25-exit-4",
+      "evidence": {
+        "path": "docs/development/README.md",
+        "locator": "#macOS"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 24
+      }
+    },
+    {
+      "id": "REQ-PLAT-NO-LABEL-LAUNDERING",
+      "kind": "platform",
+      "status": "frozen",
+      "title": "platform matrix honest: native or browser evidence, otherwise named deferral",
+      "requirement": "Declared platforms carry native or browser evidence; everything else is contract-verified or deferred with the gate named. No label laundering.",
+      "release_gate": "m25-exit-4",
+      "evidence": {
+        "path": "docs/platforms/README.md",
+        "locator": "#not-implemented"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 84
+      }
+    },
+    {
+      "id": "REQ-PLAT-WINDOWS-NATIVE",
+      "kind": "platform",
+      "status": "green",
+      "title": "Windows: native install/run/upgrade/uninstall evidence",
+      "requirement": "The v1.0 bundle installs and runs on a clean Windows host; the drill is executed and recorded through the release pipeline.",
+      "release_gate": "m25-exit-3",
+      "evidence": {
+        "path": "docs/development/README.md",
+        "locator": "#| Windows Desktop Host | runtime-verified |"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 74
+      }
+    },
+    {
+      "id": "REQ-RFC-0044-V1-BATCH1",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "language v1 batch 1 frozen (RFC-0044)",
+      "requirement": "Batch 1 is part of the versioned language v1 freeze: spec, corpus, diagnostics and formatter mutually consistent with an append-only frozen snapshot.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0044-language-v1-batch1.md",
+        "locator": "#RFC-0044"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 12
+      }
+    },
+    {
+      "id": "REQ-RFC-0046-V1-BATCH2",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "language v1 batch 2 frozen (RFC-0046)",
+      "requirement": "Batch 2 (for-loops, error propagation, list elements) is part of the versioned language v1 freeze.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0046-language-v1-batch2-for-loops-error-propagation-list-elements-v0.md",
+        "locator": "#RFC-0046"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 12
+      }
+    },
+    {
+      "id": "REQ-RFC-0048-V1-BATCH3-COMPARE",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "language v1 batch 3 item 1 frozen (RFC-0048)",
+      "requirement": "M23 batch 3 item 1 (infix comparison and logical-and) is GO and frozen as part of the v1.0 language release.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0048-language-v1-batch3-infix-comparison-logical-and.md",
+        "locator": "#RFC-0048"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 67
+      }
+    },
+    {
+      "id": "REQ-RFC-0049-V1-BATCH3-LET",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "language v1 batch 3 item 2 frozen (RFC-0049)",
+      "requirement": "M23 batch 3 item 2 (let-bound if/match) is GO and frozen as part of the v1.0 language release.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0049-language-v1-batch3-let-bound-if-match.md",
+        "locator": "#RFC-0049"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 67
+      }
+    },
+    {
+      "id": "REQ-RFC-0056-V1-BATCH4-MATCH-OPTION",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "wired batch 4 in release scope (RFC-0056)",
+      "requirement": "The already-wired batch 4 surface is inside the v1.0 release scope and must be covered by the freeze snapshot.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0056-language-v1-batch4-enum-payload-match-option.md",
+        "locator": "#RFC-0056"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 60
+      }
+    },
+    {
+      "id": "REQ-SEM-CONFIRMED-SNAPSHOT-FROZEN",
+      "kind": "semantic-rule-snapshot",
+      "status": "frozen",
+      "title": "SEMANTICS.md confirmed rules frozen as the v1.0 semantic snapshot",
+      "requirement": "The confirmed semantic rules of SEMANTICS.md are the v1.0 semantic snapshot; the freeze re-runs the full frozen corpus byte-exact and any post-freeze language change re-runs it.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "SEMANTICS.md",
+        "locator": "#SEM-001"
+      },
+      "source": {
+        "path": "docs/STATUS.md",
+        "line": 14
+      }
+    },
+    {
+      "id": "REQ-SEM-DRAFT-DEFERRED-V1-1",
+      "kind": "semantic-rule-snapshot",
+      "status": "deferred",
+      "title": "SEMANTICS.md draft rules deferred to v1.1",
+      "requirement": "The draft semantic rules are explicitly deferred to v1.1 and are not claimed as v1.0 semantics; the deferred set is named in the release verdict.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "SEMANTICS.md",
+        "locator": "#【草案】"
+      },
+      "source": {
+        "path": "docs/STATUS.md",
+        "line": 14
+      }
+    },
+    {
+      "id": "REQ-SIG-AUTHENTICODE-DEFERRED",
+      "kind": "signature-status",
+      "status": "deferred",
+      "title": "Windows Authenticode signing explicitly deferred",
+      "requirement": "Authenticode remains an explicit deferral for v1.0: an unsigned release-candidate evidence pack is produced first and the formal GO waits on the signing drill.",
+      "release_gate": "m25-exit-3",
+      "evidence": {
+        "path": "docs/development/RELEASING.md",
+        "locator": "#Windows Authenticode"
+      },
+      "source": {
+        "path": "docs/STATUS.md",
+        "line": 14
+      }
+    },
+    {
+      "id": "REQ-SIG-UNSIGNED-LABELLED",
+      "kind": "signature-status",
+      "status": "frozen",
+      "title": "unsigned development releases are labelled unsigned",
+      "requirement": "Release notes and the artifact manifest must state unsigned explicitly; no silent signing claim and no upgrade of a development release to a signed claim.",
+      "release_gate": "m25-exit-1",
+      "evidence": {
+        "path": "tools/release-windows.ps1",
+        "locator": "#codeSigning = 'unsigned'"
+      },
+      "source": {
+        "path": "docs/development/RELEASING.md",
+        "line": 16
+      }
+    },
+    {
+      "id": "REQ-UI-G1-REAL-OS-WINDOW",
+      "kind": "ui-sub-gate",
+      "status": "green",
+      "title": "G1: a guest creates a real OS window",
+      "requirement": "A guest `window()` call creates a real OS window and observes its handle; no silent fallback and no native escape.",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "runner/sico-runner/tests/ui_guest_visible.rs",
+        "locator": "L1-L5"
+      },
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 66
+      }
+    },
+    {
+      "id": "REQ-UI-G2-FRAME-BYTE-IDENTICAL",
+      "kind": "ui-sub-gate",
+      "status": "partial",
+      "title": "G2: presents a frame it observes byte-identically",
+      "requirement": "The guest presents a frame and observes it byte-identically. Current evidence is the narrowed sense (guest triggers, host read-back verifies).",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "runner/sico-runner/tests/ui_frame_determinism.rs",
+        "locator": "L1-L5"
+      },
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 66
+      }
+    },
+    {
+      "id": "REQ-UI-G3-CLOSED-EVENT",
+      "kind": "ui-sub-gate",
+      "status": "partial",
+      "title": "G3: receives the closed event",
+      "requirement": "The guest receives the `closed` event. Current evidence is the honest narrowing: `ui@1` has no guest-visible `close`, so `closed` is observable only after a host-initiated close.",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "runner/sico-runner/tests/ui_source.rs",
+        "locator": "L1-L5"
+      },
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 66
+      }
+    },
+    {
+      "id": "REQ-UI-G4-CLICK-ROUTED-TO-NODE",
+      "kind": "ui-sub-gate",
+      "status": "partial",
+      "title": "G4: receives a click routed to a node handle",
+      "requirement": "The guest receives a click routed to a node handle. Gated text is the click; `select` is a v1.1 contract extension and does not produce in v1.0, so the release notes must say so.",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "runner/sico-runner/tests/ui_click_routing.rs",
+        "locator": "L1-L5"
+      },
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 66
+      }
+    },
+    {
+      "id": "REQ-UI-G5-FRAME-DETERMINISM",
+      "kind": "ui-sub-gate",
+      "status": "green",
+      "title": "G5: same tree renders to byte-identical frames across processes",
+      "requirement": "The same UI tree renders to N byte-identical frames across separate processes; offline frames must not read the clock.",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "runner/sico-runner/tests/ui_frame_determinism.rs",
+        "locator": "L1-L5"
+      },
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 67
+      }
+    },
+    {
+      "id": "REQ-UI-G6-CLEAN-ROOM-CONSUMER",
+      "kind": "ui-sub-gate",
+      "status": "green",
+      "title": "G6: clean-room-consumer guest UI builds and runs against a real window",
+      "requirement": "A clean-room-consumer guest UI capability builds and runs against a real window from compiled source, with no core compiler/Runtime patches.",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "runner/sico-runner/tests/ui_source.rs",
+        "locator": "L1-L5"
+      },
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 67
+      }
+    },
+    {
+      "id": "REQ-UI-M24-GATE5-NOT-FLIPPED",
+      "kind": "ui-sub-gate",
+      "status": "red",
+      "title": "M24 gate 5 overall is not flipped",
+      "requirement": "The sub-gate evidence does not flip M24 gate 5: the gate value stays NO-GO until the mechanism gate is closed and the residual handoff to M28 U1/U2 is verified.",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "docs/STATUS.md",
+        "locator": "#M24（原生 UI 机制）** | **进行中（门 5 NO-GO）**"
+      },
+      "source": {
+        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
+        "line": 88
+      }
+    },
+    {
+      "id": "REQ-VERIFY-SCOPE-CORE",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "release candidate runs -Scope core",
+      "requirement": "The root workspace fmt + clippy + test + module boundaries scope is green on the release candidate.",
+      "release_gate": "m25-exit-6",
+      "evidence": {
+        "path": "tools/verify.ps1",
+        "locator": "#- core   : root workspace fmt --check"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 218
+      }
+    },
+    {
+      "id": "REQ-VERIFY-SCOPE-DOCS",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "release candidate runs -Scope docs",
+      "requirement": "The documentation and planning contract scope is green on the release candidate.",
+      "release_gate": "m25-exit-6",
+      "evidence": {
+        "path": "tools/verify.ps1",
+        "locator": "#- docs   : validate-step-0124.ps1"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 215
+      }
+    },
+    {
+      "id": "REQ-VERIFY-SCOPE-INDEPENDENT-RESULTS",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "independent runner, UI and match results enter the release evidence",
+      "requirement": "Independent runner, UI and match results must enter the release evidence; a green root workspace may not substitute for them.",
+      "release_gate": "m25-entry",
+      "evidence": {
+        "path": "tools/verify.ps1",
+        "locator": "#Runs scoped verification suites"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 61
+      }
+    },
+    {
+      "id": "REQ-VERIFY-SCOPE-MATCH",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "release candidate runs -Scope match",
+      "requirement": "The M22 match-site ledger offline freshness check is green on the release candidate.",
+      "release_gate": "m25-exit-5",
+      "evidence": {
+        "path": "tools/verify.ps1",
+        "locator": "#- match  : census-m22-match-sites.py"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 216
+      }
+    },
+    {
+      "id": "REQ-VERIFY-SCOPE-RELEASE-WINDOWS",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "release-windows.ps1 quality gates are retained",
+      "requirement": "The release pipeline's quality gates remain the single artifact orchestration; the scattered verify commands may not replace them, and no result may be mixed from different candidate SHAs.",
+      "release_gate": "m19-release",
+      "evidence": {
+        "path": "tools/release-windows.ps1",
+        "locator": "#RELEASE_WINDOWS_OK"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 223
+      }
+    },
+    {
+      "id": "REQ-VERIFY-SCOPE-RUNNER",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "release candidate runs -Scope runner",
+      "requirement": "The full independent runner workspace test suite is green on the release candidate.",
+      "release_gate": "m25-exit-6",
+      "evidence": {
+        "path": "tools/verify.ps1",
+        "locator": "#- runner : full runner/sico-runner workspace tests"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 217
+      }
+    },
+    {
+      "id": "REQ-VERIFY-SCOPE-UI",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "release candidate runs -Scope ui",
+      "requirement": "The M24 runner UI end-to-end suites are green on the release candidate.",
+      "release_gate": "m24-gate-5",
+      "evidence": {
+        "path": "tools/verify.ps1",
+        "locator": "#- ui     : M24 runner UI e2e tests"
+      },
+      "source": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 217
+      }
+    }
+  ]
+}
