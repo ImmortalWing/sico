@@ -11,7 +11,14 @@ This script owns the ledger `selfhost/match-component-coverage-v1.json`:
 
 * it re-derives the candidate sites from the **frozen** S (every `match`
   statement whose head is `U64.checked_add`, at any parameter count);
-* it keeps the recorded verdict and digests of the sites that did not move;
+* it keeps the recorded verdict and digests of the sites that did not move,
+  matching a recorded site to its successor by `head` so that a site whose
+  ordinal shifts -- or whose enclosing function changes -- keeps its own
+  measurement instead of inheriting a neighbour's;
+* a site with no recorded `head` anywhere is new, and enters the ledger as
+  `pending` with no digest and no epoch.  `--check` accepts a pending record
+  only while it carries no measurement, so a verdict can never appear without
+  the firmware test.
 * with `--update` it merges the actual outcomes measured by the firmware test
   `sico_compiler_reproduces_the_frozen_match_site_ledger` (which writes
   `sico-m22-match-coverage/actual.json` into the temporary directory).
@@ -253,7 +260,12 @@ def validate_actual(entry: dict[str, str], expected: tuple[str, str] | None) -> 
 # to `parser.sico`, whose four checked_add guards (the two operand end
 # offsets, the close-offset end and the `base + count` value slot) raise the
 # candidate set to 546.
-EXPECTED_SITES = 546
+# The STEP-0740 (M39, T2-g3) bare-int/bool single-token user-call operand
+# routes add three more checked_add guards: two in `stc_call_operand_packed`
+# (the bare-integer and bare-boolean call-operand end offsets, Arm A) and one
+# in `straight_environment_operand_pack` (the bare-integer operand end offset,
+# Arm B).  The candidate set is now 549.
+EXPECTED_SITES = 549
 
 # The files whose whole-file canonical IR differential is pinned by the
 # firmware; a site whose closure is too large leans on that pin.
@@ -357,10 +369,14 @@ def site_key(site: dict[str, object]) -> str:
     return f"{site['path']}:{site['function']}:{site['ordinal']}"
 
 
-def load_ledger() -> dict[str, dict[str, object]]:
-    if not LEDGER.exists():
-        return {}
-    data = json.loads(LEDGER.read_text(encoding="utf-8"))
+def _keyed_ledger(data: dict[str, object]) -> dict[str, dict[str, object]]:
+    """Key the ledger's records the way `site_key` names a site.
+
+    The ledger records do not carry an ordinal, so the key is derived from the
+    per-scope position in file order -- the same position `enumerate_sites`
+    assigns.  This is the identity `--check` and the rewrite use, so a record
+    keeps its own verdict only while it sits at the ordinal that matches.
+    """
     out: dict[str, dict[str, object]] = {}
     counters: dict[str, int] = {}
     for site in data.get("sites", []):
@@ -369,6 +385,106 @@ def load_ledger() -> dict[str, dict[str, object]]:
         counters[scope] = ordinal + 1
         out[f"{scope}:{ordinal}"] = site
     return out
+
+
+def load_ledger() -> dict[str, dict[str, object]]:
+    if not LEDGER.exists():
+        return {}
+    return _keyed_ledger(json.loads(LEDGER.read_text(encoding="utf-8")))
+
+
+def load_committed_ledger() -> tuple[dict[str, dict[str, object]], str | None]:
+    """The ledger as committed at HEAD, the reference for "was measured".
+
+    Returns ``(records, None)`` when the committed ledger is read.  On failure
+    returns ``({}, reason)`` with a short reason naming the failure mode (git
+    missing / not committed / timeout / unreadable), so the rewrite can refuse
+    loudly instead of silently degrading (see ``main()``).  A committed ledger
+    that parses but carries no sites is *legitimately empty*, not unavailable.
+    """
+    import subprocess
+
+    rel = LEDGER.relative_to(REPO)
+    try:
+        out = subprocess.run(
+            ["git", "show", f"HEAD:{rel.as_posix()}"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout
+    except subprocess.TimeoutExpired:
+        return {}, f"git show HEAD:{rel.as_posix()} timed out after 10s"
+    except FileNotFoundError:
+        return {}, "git is not on PATH"
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or "").strip().splitlines()
+        detail = detail[-1] if detail else "non-zero exit"
+        return {}, f"git show HEAD:{rel.as_posix()} failed: {detail}"
+    except OSError as exc:
+        return {}, f"cannot run git: {exc}"
+    try:
+        return _keyed_ledger(json.loads(out)), None
+    except ValueError:
+        return {}, f"committed ledger is not valid JSON"
+
+
+def record_measured(record: dict[str, object]) -> bool:
+    """True when a ledger record carries a measurement (a real verdict or any
+    compared digest/epoch).  A pending record with empty fields is the honest
+    "never measured" state and is not measured.
+    """
+    return (
+        str(record.get("verdict", "")) not in ("", "pending")
+        or any(
+            record.get(f)
+            for f in ("source_sha256", "ir_sha256", "component_sha256", "measurement_epoch")
+        )
+    )
+
+
+def displaced_by_head(
+    sites: list[dict[str, object]], ledger: dict[str, dict[str, object]]
+) -> tuple[set[str], dict[str, dict[str, object]]]:
+    """Split a ledger into claimed keys and displaced-by-head records.
+
+    A key is claimed only when the record sitting at it has the same `head` as
+    the site now there: an ordinal shift or a helper split moves the site, but
+    the head survives.  Every other record is displaced and is re-homed by
+    head, the first record carrying a given head winning.  A site whose head is
+    nowhere is genuinely new.
+    """
+    claimed = {
+        site_key(site)
+        for site in sites
+        if str(ledger.get(site_key(site), {}).get("head", "")) == str(site["head"])
+    }
+    moved_by_head: dict[str, dict[str, object]] = {}
+    for rkey, record in ledger.items():
+        if rkey in claimed:
+            continue
+        moved_by_head.setdefault(record["head"], record)
+    return claimed, moved_by_head
+
+
+def baseline_record(
+    site: dict[str, object],
+    baseline: dict[str, dict[str, object]],
+    baseline_moved: dict[str, dict[str, object]],
+) -> dict[str, object]:
+    """The committed record for a site, mirroring the rewrite's key/head logic.
+
+    The record at the site's own key is claimed only while its head matches;
+    a displaced record is re-homed from ``baseline_moved``, which holds only
+    *unclaimed* keys.  An honest new site whose head duplicates a still-claimed
+    measured record therefore matches nothing and is treated as new, exactly as
+    the derivation does.  A site whose head is nowhere returns ``{}``.
+    """
+    record = baseline.get(site_key(site), {})
+    if str(record.get("head", "")) != str(site["head"]):
+        record = baseline_moved.get(str(site["head"]), {})
+    return record
 
 
 def load_actuals() -> dict[tuple[str, str], dict[str, str]]:
@@ -394,6 +510,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--update", action="store_true", help="merge measured verdicts")
     parser.add_argument("--check", action="store_true", help="verify only, never write")
+    parser.add_argument(
+        "--baseline-optional",
+        action="store_true",
+        help=(
+            "proceed when the committed baseline is unavailable, with the "
+            "downgrade guard reduced to the on-disk evidence alone"
+        ),
+    )
     arguments = parser.parse_args()
 
     sites = enumerate_sites()
@@ -401,6 +525,36 @@ def main() -> int:
         print(f"CENSUS_MISMATCH expected={EXPECTED_SITES} actual={len(sites)}")
         return 1
     previous = load_ledger()
+    # `--check` keeps its pending acceptance as-is (it names `pending-carries-
+    # measurement`); only the rewrite needs the committed baseline, so it is
+    # loaded only then and `--check` stays a pure, git-free offline check.
+    if arguments.check:
+        committed: dict[str, dict[str, object]] = {}
+        baseline_reason: str | None = None
+    else:
+        committed, baseline_reason = load_committed_ledger()
+        # The committed baseline is the "was measured" reference for the
+        # downgrade guard.  When it is empty but the on-disk ledger holds
+        # records, the guard would be reduced to on-disk evidence -- the silent
+        # fail-open the guard exists to prevent.  Refuse loudly by default
+        # (AGENTS.md forbids hidden fallbacks) and require an explicit
+        # --baseline-optional to proceed.  A genuine first-ever re-freeze has
+        # no on-disk record either, so it neither cries wolf nor is refused.
+        if not committed and previous:
+            if baseline_reason is None:
+                baseline_reason = "the committed ledger carries no records"
+            print(
+                f"CENSUS_BASELINE_UNAVAILABLE {baseline_reason}; "
+                "downgrade guard reduced to on-disk evidence",
+                file=sys.stderr,
+            )
+            if not arguments.baseline_optional:
+                print(
+                    "refusing to proceed: pass --baseline-optional to run with "
+                    "the reduced guard",
+                    file=sys.stderr,
+                )
+                return 1
     actuals = load_actuals()
 
     # STEP-0690: a report is only admissible when its measured closure digest
@@ -418,27 +572,30 @@ def main() -> int:
                 print(f"ACTUAL_STALE {path}:{function} {problem}")
                 return 1
 
-    # A site can move between functions when a refactor splits a helper out of
-    # its enclosing function (e.g. the general-while terminator-block match
-    # moving into `gw_terminator_blocks`).  Its identity (path + head) survives;
-    # transfer the recorded verdict/digests when the head uniquely identifies a
-    # site that no longer sits at its old key.
-    removed = {
-        rkey: record
-        for rkey, record in previous.items()
-        if rkey not in {site_key(site) for site in sites}
-    }
-    moved_by_head: dict[str, dict[str, object]] = {}
-    for record in removed.values():
-        moved_by_head.setdefault(record["head"], record)
+    # A site's recorded verdict transfers only when the site can be identified.  The
+    # key is (path, function, ordinal), but an ordinal shifts whenever a new
+    # guard is inserted ahead of an existing one in the same function, so a key
+    # can name a *different* site after the source grows -- or a site can move
+    # between functions when a refactor splits a helper out of its enclosing
+    # function (e.g. the general-while terminator-block match moving into
+    # `gw_terminator_blocks`).  Either way the head survives the move.
+    #
+    # A key is therefore claimed only when the record sitting at that key has the
+    # same `head` as the site now there.  Every other recorded site is
+    # displaced and is re-homed by head.  A site whose head is recorded nowhere
+    # is genuinely new and enters the ledger as `pending`.
+    claimed, moved_by_head = displaced_by_head(sites, previous)
+    _, baseline_moved = displaced_by_head(sites, committed)
 
     records = []
     adopted_legacy = 0
     for number, site in enumerate(sites, start=1):
         key = site_key(site)
         old = previous.get(key, {})
+        if str(old.get("head", "")) != str(site["head"]):
+            # The key now names a different site; never inherit its measurement.
+            old = {}
         if not old:
-            # A new key may be a moved site: transfer by unique head.
             old = moved_by_head.get(site["head"], {})
         actual = actuals.get((str(site["path"]), str(site["function"]))) if arguments.update else None
         verdict = str(old.get("verdict", "pending"))
@@ -477,6 +634,56 @@ def main() -> int:
             if current:
                 measured_epoch = epoch
                 adopted_legacy += 1
+        if verdict == "pending":
+            # Pending means "never measured".  A pending record must carry no
+            # digest and no epoch, so the regeneration is idempotent even when
+            # an older record was corrupted into carrying one; --check then
+            # names that corruption via `pending-carries-measurement`.
+            #
+            # The *rewrite* goes further and closes the downgrade hole: a site
+            # that previously carried a measurement must never be reset to
+            # pending, because that would drop real evidence while the offline
+            # gate stayed green.  Two corruption classes are refused with a
+            # typed error naming the site and the old verdict:
+            #   * the on-disk record still carries evidence (a measured verdict
+            #     or any compared digest/epoch), or
+            #   * the committed baseline (matched only at unclaimed keys, so a
+            #     duplicate-head new site is not falsely matched) shows it was
+            #     measured and the on-disk record was fully zeroed (pending +
+            #     empty fields), which a pure re-derivation cannot otherwise
+            #     distinguish from a new site.
+            # `--check` keeps its pending acceptance as-is so it can still
+            # report the exact corruption; only the rewrite refuses it.  When
+            # the committed baseline itself is unavailable the rewrite already
+            # refused loudly above (unless --baseline-optional).
+            was_measured = record_measured(old)
+            baseline = baseline_record(site, committed, baseline_moved)
+            was_measured_baseline = record_measured(baseline)
+            if not arguments.check and (was_measured or was_measured_baseline):
+                carried = [
+                    field
+                    for field in (
+                        "source_sha256",
+                        "ir_sha256",
+                        "component_sha256",
+                        "measurement_epoch",
+                    )
+                    if old.get(field)
+                ]
+                if carried:
+                    detail = f"pending carrying {', '.join(carried)}"
+                elif was_measured_baseline:
+                    detail = str(baseline.get("verdict", "")) or "measured"
+                else:
+                    detail = str(old.get("verdict", "")) or "measured"
+                print(
+                    f"CENSUS_DOWNGRADE {site['path']}:{site['function']} was "
+                    f"{detail}, refusing pending reset"
+                )
+                return 1
+            source_digest = ir_digest = component_digest = ""
+            note = ""
+            measured_epoch = ""
         records.append(
             {
                 "id": f"MS-{number:03d}",
@@ -504,7 +711,7 @@ def main() -> int:
         "source_set": "selfhost/*.sico (frozen S)",
         "rule": (
             "a `match` statement whose head is U64.checked_add, at any parameter "
-            "count -- the 546 candidate sites of the frozen S (the 396 of "
+            "count -- the 549 candidate sites of the frozen S (the 396 of "
             "STEP-0536 plus the 7 added by the STEP-0619 construct routes, "
             "the 2 added by the STEP-0623 variant-construct leading-let scan, "
             "the 1 added by the STEP-0627 no-while general-route gate, "
@@ -538,7 +745,13 @@ def main() -> int:
             "`cg_b_const_bytes`)), and the STEP-0710 `sico.*` result-subject "
             "route adds four guards in `parser.sico` "
             "(`gw_char_at_subject_packed`: the two operand end offsets, the "
-            "close-offset end and the `base + count` value slot))"
+            "close-offset end and the `base + count` value slot), and the "
+            "STEP-0740 (M39, T2-g3) bare-int/bool single-token user-call "
+            "operand routes add three guards in `parser.sico` -- two in "
+            "`stc_call_operand_packed` (the bare-integer and bare-boolean "
+            "call-operand end offsets, Arm A) and one in "
+            "`straight_environment_operand_pack` (the bare-integer operand "
+            "end offset, Arm B))"
         ),
         "sites": records,
     }
@@ -571,12 +784,23 @@ def main() -> int:
                 if str(old.get(field, "")) != str(new.get(field, "")):
                     reasons.append(f"{key}:{field}")
             digest, reason = expected[(str(old["path"]), str(old["function"]))]
-            if reason and not str(old.get("verdict", "")).startswith(reason):
-                reasons.append(f"{key}:bound-reason {reason}")
-            if digest and str(old.get("source_sha256", "")) != digest:
-                reasons.append(f"{key}:closure-digest {digest[:12]}")
-            if str(old.get("measurement_epoch", "")) != epoch:
-                reasons.append(f"{key}:measurement-epoch {old.get('measurement_epoch', '')!r}")
+            if str(old.get("verdict", "")) == "pending":
+                # A pending site is a real candidate that has not been measured.
+                # It is honest only while it carries no measurement at all: any
+                # digest or epoch in it means a verdict was claimed without the
+                # firmware test, which is exactly the drift this guard stops.
+                if any(old.get(field) for field in (
+                    "source_sha256", "ir_sha256", "component_sha256",
+                    "measurement_epoch",
+                )):
+                    reasons.append(f"{key}:pending-carries-measurement")
+            else:
+                if reason and not str(old.get("verdict", "")).startswith(reason):
+                    reasons.append(f"{key}:bound-reason {reason}")
+                if digest and str(old.get("source_sha256", "")) != digest:
+                    reasons.append(f"{key}:closure-digest {digest[:12]}")
+                if str(old.get("measurement_epoch", "")) != epoch:
+                    reasons.append(f"{key}:measurement-epoch {old.get('measurement_epoch', '')!r}")
         if current_text != text or reasons:
             print(f"LEDGER_STALE sites={len(records)} reasons={len(reasons)}")
             for reason in reasons[:12]:
