@@ -10,12 +10,18 @@
 
 ```powershell
 Invoke-LoggedStep -Label 'validate-release-gate-contract' -Action {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\validate-release-gate-contract.ps1')
+    $validatorOut = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'tools\validate-release-gate-contract.ps1') 2>&1
+    if ($LASTEXITCODE -eq 0 -and -not ($validatorOut -match 'VALIDATE_RELEASE_GATE_CONTRACT_OK')) {
+        $validatorOut += 'VALIDATE_RELEASE_GATE_CONTRACT_OK_MISSING: validator exited 0 without its summary line'
+        $global:LASTEXITCODE = 1
+    }
+    $validatorOut
 }
 ```
 
 - 以**子进程**调用（与 user-guide switcher 步骤同 idiom），而非 `& script.ps1`。原因：`verify.ps1` 顶部 `Set-StrictMode -Version Latest` 会被调用脚本继承，而校验器对不含 `source_clause` 的要求对象访问 `$r.source_clause`——在 StrictMode Latest 下该访问对缺属性对象直接抛错，导致步骤以「在此对象上找不到属性 source_clause」红掉。子进程隔离 StrictMode，校验器自管 `$repoRoot = Split-Path -Parent $PSScriptRoot`，把两个文件解析到 `verify.ps1` 所运行的树（本 worktree）。
 - 步骤经 `Invoke-LoggedStep` 读取子进程退出码：非零 → `[FAIL] validate-release-gate-contract (exit=1, …)` → `exit $exitCode`，scope 变红。零 → `[PASS]`，并把校验器汇总行打印出来。
+- **r1 加固（review-m79-r1 观察项）**：子进程 exit 0 但未打印汇总行也判失败——捕获输出并断言含 `VALIDATE_RELEASE_GATE_CONTRACT_OK`，否则追加 `VALIDATE_RELEASE_GATE_CONTRACT_OK_MISSING` 并置 `$global:LASTEXITCODE = 1`。空 stub `exit 0` 实测：`[FAIL] validate-release-gate-contract (exit=1)` + `VALIDATE_RELEASE_GATE_CONTRACT_OK_MISSING: validator exited 0 without its summary line`；恢复真校验器后重跑绿。净增 ~4 行，满足「≤5 行」门槛。
 - 汇总行提取正则新增 `VALIDATE_RELEASE_GATE_CONTRACT_OK` 令牌（在通用 `OK` 之前），保证校验器汇总行总是被打印。
 - `.DESCRIPTION` / `.PARAMETER Scope` 的 docs 行同步更新。
 
@@ -57,3 +63,23 @@ WP0-B 退出条件「release-gate contract 能机械列出每项发布要求及�
 
 - 未运行 `-Scope core`（本机 >90 分钟悬挂，M76 记录，禁止）、`-Scope ui`/`runner`/`match`（发布候选才跑全量）；零 Rust 改动。
 - **`tools/README.md:67`** 已登记校验器，但未标注「已接入 `verify.ps1 -Scope docs`」（对照 `check-status-truth.ps1:62` 的「已接入」措辞）；`tools/README.md` 不在本任务 scope（仅 `tools/verify.ps1`、`docs/evidence/**`、`docs/plans/**`、`docs/STATUS.md`），留待后续同步。
+
+## 6. r1 返工（review-m79-r1，seq 170，p2-1items / fix-then-merge）
+
+**评审发现（P2 数据完整性回归）**：首版 WP0-B 状态行插入使 `docs/plans/strategy-review-replan-v1.md` 从 229 行增至 231 行（hunk `@@ -51,6 +51,8 @@`），把冻结契约 `release-gate-contract-v1.json` 与 `docs/ledger/decision-register-v1.json` 中指向该文件的 **11 处** `source` / `source_clause` 精确行号整体后移 +2（例如 `REQ-VERIFY-SCOPE-DOCS` 215 实际落在 217、`DEC-M25-RELEASE-SCOPE` 60 实际落在 62）。校验器只对 `source.line` 做**范围**检查（第 10 项），故 `-Scope docs` 仍绿、无法捕获——与 M78 r1 订正 11 处行号同类的漂移。
+
+**修复（不改契约 JSON、不重新推导行号）**：把 WP0-B 状态行改为**行数中性**——状态文本直接接在「退出条件」行之后，占用原有空行位置、不再新增行，文件回到 229 行，11 处行号语义与 M78 冻结一致。行号重新推导需授权的契约重新冻结（另立任务），本任务不做。
+
+**证明（命令与结果）**：
+
+| 检查 | 结果 |
+|---|---|
+| `[IO.File]::ReadAllLines('docs/plans/strategy-review-replan-v1.md').Length` | **229**（dev `ca6545a` 亦为 229；按评审意见用 `ReadAllLines` 而非 `Measure-Object -Line`，后者对数组输入计数偏低） |
+| 11 处行号 dev `ca6545a` vs 新 tip 同下标文本比对 | **11/11 `identical=True`**，`mismatches=0` |
+| `.\tools\verify.ps1 -Scope docs`（含加固） | exit 0，**6/6 PASS**，`VALIDATE_RELEASE_GATE_CONTRACT_OK requirements=38 gates=11 decisions=10` |
+
+**11 处行号比对明细**（`git show dev:docs/plans/strategy-review-replan-v1.md` 与 `[IO.File]::ReadAllLines` 取同一行号，逐字相等）：L60（`REQ-RFC-0056-V1-BATCH4-MATCH-OPTION` source / `DEC-M25-RELEASE-SCOPE` source）= 发布范围段；L61（`REQ-VERIFY-SCOPE-INDEPENDENT-RESULTS`）= release-windows 门禁段；L62（`REQ-SIG-AUTHENTICODE-DEFERRED` `source_clause` / `DEC-M25-SIGNING-DEFERRAL`）= Authenticode 段；**L215/216/217/218/219 = `-Scope docs` / `-Scope match` / `-Scope ui` / `-Scope runner` / `-Scope core` 五行**；L223 = release-windows 质量门段。五条 `-Scope` 行与 60/62 两处指针逐字相同。
+
+**加固实测**（见 §1.1）：把 `tools/validate-release-gate-contract.ps1` 临时替换为 `exit 0`（不打印汇总行）→ `-Scope docs` **exit 1**，`[FAIL] validate-release-gate-contract (exit=1)` + `VALIDATE_RELEASE_GATE_CONTRACT_OK_MISSING: validator exited 0 without its summary line`；从 `%TEMP%` 逐字节恢复（sha256 `e6f4cac8…`，`git status` 中该文件无残留）后重跑 **exit 0**。
+
+日志（`target/verify-logs/`，未提交）：r1 绿 `verify-docs-20261218-164532.log`、加固红 `verify-docs-20261218-164552.log`、恢复后绿 `verify-docs-20261218-164628.log`。首版日志 `…161554.log`（红）/ `…161614.log`、`…161827.log`（绿）仍与 §2/§3 一致。契约与登记 sha256 全程未变：`6e72a5cc…` / `d96eb8ab…`。

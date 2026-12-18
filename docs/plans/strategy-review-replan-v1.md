@@ -50,9 +50,7 @@
 - 校验器只检查可机械证明的性质：ID 唯一、引用存在、supersession 闭合、发布门引用有效、状态词汇合法。语义正确性仍由运行证据决定。
 
 退出条件：release-gate contract 能机械列出每项发布要求及其证据入口，现有产物 manifest 继续承载精确候选身份。
-
 **状态（M79 更新，2026-12-18）**：契约（38 要求 / 11 门）与登记（10 裁决）已冻结（M78）；校验器 `tools/validate-release-gate-contract.ps1` 已接线为 `.\tools\verify.ps1 -Scope docs` 的**最后一个显式步骤**（M79），汇总行 `VALIDATE_RELEASE_GATE_CONTRACT_OK requirements=38 gates=11 decisions=10` 打印于 PASS 行。scope 级 revert-red 已证明：腐蚀契约（`"path": "SEMANTICS.md"` → `"path": "SEMANTICS-MISSING.md"`）→ `-Scope docs` exit 1 命名校验器（`PATH_MISSING …` / `VALIDATE_RELEASE_GATE_CONTRACT_FAIL failures=2`）；从 `%TEMP%` 逐字节恢复（sha256 `6e72a5cc…`）→ exit 0。退出条件满足，本工作包完成；契约/登记内容未再改动（sha256 `6e72a5cc…` / `d96eb8ab…` 与 M78 冻结一致），证据与命令见 `docs/evidence/m25/2026-12-18-release-gate-contract-verify-wiring.md`。
-
 ### WP0-C：非阻塞治理清理
 
 同步 ADR-0009/0010/0011 状态、ADR-0021 的 proposed 残留文字、M27/M28 已接受入口门和 `check-status-truth.ps1` 的过时注释。该项不得拖延 WP1；只有影响现行合同理解的部分才提升到 WP0-A/B。
