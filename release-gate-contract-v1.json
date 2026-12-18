@@ -36,7 +36,7 @@
       "title": "M24 section 3 gate 5: native UI library mechanism (G1-G6 mechanism surface)",
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 64
+        "line": 69
       }
     },
     {
@@ -135,6 +135,10 @@
       "source": {
         "path": "docs/plans/M25-release-v1-completion.md",
         "line": 18
+      },
+      "source_clause": {
+        "path": ".agents/skills/sico-step-governance/SKILL.md",
+        "line": 18
       }
     },
     {
@@ -151,6 +155,10 @@
       "source": {
         "path": "docs/plans/M25-release-v1-completion.md",
         "line": 119
+      },
+      "source_clause": {
+        "path": ".agents/skills/sico-step-governance/SKILL.md",
+        "line": 18
       }
     },
     {
@@ -167,6 +175,38 @@
       "source": {
         "path": "docs/plans/M25-release-v1-completion.md",
         "line": 120
+      }
+    },
+    {
+      "id": "REQ-M25-DUAL-IMPL-REGISTER-CURRENT",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "dual-implementation register current and AI workflow protocol status recorded",
+      "requirement": "The dual-implementation register (Rust oracle + self-host) is current and the AI workflow protocol status is recorded, with live-model claims only from credentialed runs.",
+      "release_gate": "m25-exit-5",
+      "evidence": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "locator": "#5. Dual-implementation register current"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 85
+      }
+    },
+    {
+      "id": "REQ-M25-REPRODUCIBLE-BUNDLE",
+      "kind": "verification-scope",
+      "status": "frozen",
+      "title": "v1.0 bundle reproducibility: two independent clean builds byte-identical",
+      "requirement": "Two independent clean builds produce byte-identical release bundles and the bundle installs and runs on a clean Windows host.",
+      "release_gate": "m25-exit-3",
+      "evidence": {
+        "path": "docs/STATUS.md",
+        "locator": "#STEP-0707"
+      },
+      "source": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 73
       }
     },
     {
@@ -282,6 +322,22 @@
       }
     },
     {
+      "id": "REQ-RFC-0045-STDLIB-BATCH2",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "stdlib batch 2 accepted and in the shipped surface (RFC-0045)",
+      "requirement": "stdlib batch 2 (byte/text access, sorting/formatting, collection extensions) is an accepted contract and part of the shipped language surface covered by the freeze snapshot.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0045-stdlib-batch2-byte-text-collections-v0.md",
+        "locator": "#RFC-0045"
+      },
+      "source": {
+        "path": "docs/rfc/README.md",
+        "line": 54
+      }
+    },
+    {
       "id": "REQ-RFC-0046-V1-BATCH2",
       "kind": "accepted-rfc",
       "status": "accepted",
@@ -295,6 +351,22 @@
       "source": {
         "path": "docs/plans/M25-release-v1-completion.md",
         "line": 12
+      }
+    },
+    {
+      "id": "REQ-RFC-0047-RECORD-TYPES",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "record types accepted and in the shipped surface (RFC-0047)",
+      "requirement": "Record types (declaration, named literals, field access, List[record]) are an accepted contract and part of the shipped language surface covered by the freeze snapshot.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0047-record-types-v0.md",
+        "locator": "#RFC-0047"
+      },
+      "source": {
+        "path": "docs/rfc/README.md",
+        "line": 56
       }
     },
     {
@@ -346,6 +418,22 @@
       }
     },
     {
+      "id": "REQ-RFC-0059-SCOPE-EXIT-BINDING",
+      "kind": "accepted-rfc",
+      "status": "accepted",
+      "title": "scope-exit binding resolution accepted and in the shipped surface (RFC-0059)",
+      "requirement": "Scope-exit binding resolution (loop-scoped for-binding semantics) is an accepted contract and part of the shipped language surface covered by the freeze snapshot.",
+      "release_gate": "m25-exit-2",
+      "evidence": {
+        "path": "docs/rfc/RFC-0059-scope-exit-binding-resolution-v0.md",
+        "locator": "#RFC-0059"
+      },
+      "source": {
+        "path": "docs/rfc/README.md",
+        "line": 73
+      }
+    },
+    {
       "id": "REQ-SEM-CONFIRMED-SNAPSHOT-FROZEN",
       "kind": "semantic-rule-snapshot",
       "status": "frozen",
@@ -359,6 +447,10 @@
       "source": {
         "path": "docs/STATUS.md",
         "line": 14
+      },
+      "source_clause": {
+        "path": "docs/plans/M25-release-v1-completion.md",
+        "line": 113
       }
     },
     {
@@ -391,6 +483,10 @@
       "source": {
         "path": "docs/STATUS.md",
         "line": 14
+      },
+      "source_clause": {
+        "path": "docs/plans/strategy-review-replan-v1.md",
+        "line": 62
       }
     },
     {
@@ -422,7 +518,7 @@
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 66
+        "line": 73
       }
     },
     {
@@ -433,12 +529,12 @@
       "requirement": "The guest presents a frame and observes it byte-identically. Current evidence is the narrowed sense (guest triggers, host read-back verifies).",
       "release_gate": "m24-gate-5",
       "evidence": {
-        "path": "runner/sico-runner/tests/ui_frame_determinism.rs",
-        "locator": "L1-L5"
+        "path": "runner/sico-runner/tests/ui_guest_visible.rs",
+        "locator": "L1022"
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 66
+        "line": 73
       }
     },
     {
@@ -449,12 +545,12 @@
       "requirement": "The guest receives the `closed` event. Current evidence is the honest narrowing: `ui@1` has no guest-visible `close`, so `closed` is observable only after a host-initiated close.",
       "release_gate": "m24-gate-5",
       "evidence": {
-        "path": "runner/sico-runner/tests/ui_source.rs",
-        "locator": "L1-L5"
+        "path": "runner/sico-runner/tests/ui_guest_visible.rs",
+        "locator": "L1072"
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 66
+        "line": 74
       }
     },
     {
@@ -470,7 +566,7 @@
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 66
+        "line": 75
       }
     },
     {
@@ -486,7 +582,7 @@
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 67
+        "line": 76
       }
     },
     {
@@ -502,7 +598,7 @@
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 67
+        "line": 77
       }
     },
     {
@@ -518,7 +614,7 @@
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 88
+        "line": 111
       }
     },
     {
@@ -534,7 +630,7 @@
       },
       "source": {
         "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 218
+        "line": 219
       }
     },
     {
@@ -614,7 +710,7 @@
       },
       "source": {
         "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 217
+        "line": 218
       }
     },
     {
