@@ -139,11 +139,15 @@ fn bare_open_without_flags_does_not_usage_exit() {
     //
     // The host binary is spawned so `SICO_TEST_PERMISSION_CHOICE` can be
     // injected into the child (the workspace forbids mutating this process's
-    // environment): on this path the host reaches its native permission dialog
-    // (a blocking WinForms prompt), which otherwise waits on an interactive
-    // desktop forever — measured as the `-Scope core` hang. The child seam
-    // short-circuits the dialog, keeping the regression headless and bounded
-    // (ui_runner_open.rs uses the same pattern).
+    // environment), matching the non-interactive pattern ui_runner_open.rs
+    // uses. This keeps the regression headless and deterministic regardless of
+    // whether a permission dialog would appear. The `-Scope core` hang this
+    // test was implicated in is NOT proven to come from that dialog: the
+    // dialog is reached only when `--permission` is absent (lib.rs:433/:511
+    // gate it behind `matches.get_one("permission")`), and this test supplies
+    // `--permission allow-persistent`, so the code refutes the dialog path
+    // here. The hang's actual cause remains unidentified; the child-seam spawn
+    // is hardening, not a demonstrated root-cause fix.
     let (status, _output, error) = invoke_child(vec![
         "open".into(),
         package_path.as_os_str().into(),
