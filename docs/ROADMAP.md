@@ -414,7 +414,7 @@ item 3 的 **AI 腿已实跑**（2026-10-21，owner 提供 DeepSeek 凭据）：
 
 以 AGENT_GOAL §13 为准发布版本化 v1.0 产品结论：语言 v1 freeze（batch 1–3 纳入版本化发布：规范/语料/诊断/格式化互洽 + 迁移说明）；§13 逐项审计以 M21–M24 全证据链重发（每项 GO 或显式 deferred + 外部门名称）；M19 残余 gate 在输入允许处收口（全范围签名安装演练、registry 对 v1.0 bundle 的发布演练——公网 rollout 仍 owner 门控，不作声明）；平台广度按 owner 实际提供的 runner 声明（无 runner 处 contract-verified；Android 按 M20 两路出口记录）；v1.0 release bundle 经 M19 管线可复现（两次独立构建字节相同）。
 
-进入条件：M23/M24/M22 裁决均显式，可据此启动审计；v1.0 发布 GO 另要求 M23 第三批 GO、M24 原生 UI 库机制 GO、M19 release-candidate CI/签名演练绿（GUI 格式转换器已外移为外部项目，非发布门）。M22 止损仅作 NO-GO 登记，不能冒充自举 GO；外部输入缺失逐项命名。
+进入条件：M23/M24/M22 裁决均显式，可据此启动审计；v1.0 发布 GO 另要求 M23 第三批 GO、M24 原生 UI 库机制 GO、M19 release-candidate CI/签名演练绿（GUI 格式转换器已外移为外部项目，非发布门）。M22 止损仅作 NO-GO 登记，不能冒充自举 GO（**该止损形式已撤销，不再是 M25 入口条件**：owner 2026-12-15 取消永久 stop-loss（[STEP-0728](./evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)）；现行入口条件为「M22 当前 NO-GO 且已明确解耦 v1.0 发布门」，见 [strategy-review-replan-v1.md](./plans/strategy-review-replan-v1.md) WP0-A 与 [M25 计划 §2](./plans/M25-release-v1-completion.md)）；外部输入缺失逐项命名。
 
 退出条件：分别发布 v1.0 release GO/NO-GO 与 project §13 completion GO/NO-GO。M23 或 M24 原生 UI 库机制未通过则发布 NO-GO（GUI 格式转换器已外移为外部项目，非发布门）；语言 v1 freeze、可复现签名 bundle、干净 Windows install/run/upgrade/uninstall、平台矩阵、M0–M24 一命令回归和文档审计均须有证据。§13 任一项未达时项目完成 NO-GO，外部延期不转换为 complete。
 
