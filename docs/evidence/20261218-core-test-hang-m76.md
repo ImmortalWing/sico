@@ -22,24 +22,26 @@ cargo test --locked --offline --workspace --all-targets --all-features
 - 二进制（挂住态）：`target/debug/build/sico-desktop-host/8ca333d6c1c836c1/out/windows_host-8ca333d6c1c836c1.exe`。
 - `dev` 上更早的观察：该 test 静默 **90 分钟**；进程 CPU 仅 **0.14 s**——**阻塞等待，不是忙等**（与 STEP-0730 关心的 busy-wait 形态相反）。
 
-## 2. 根因
+## 2. 根因：工具侧明确，测试侧未识别（r1 复审后更正）
 
-1. **不返回点**：base 版 test 在**进程内**直接调 `run()`（in-process）。该路径会走到 `native_permission_dialog`（`crates/sico-desktop-host/src/lib.rs:769-802`），后者 spawn `powershell.exe -STA` 跑一段 `System.Windows.Forms` 脚本，`ShowDialog()` **阻塞等用户点按**。
-2. **`--permission allow-persistent` 在该路径上不起作用**（实测：对话框仍然弹出）。进程内路径的 `--permission` 短路只在 `resolve_trust`（`lib.rs:429-433`）与 `apply_permissions`（`lib.rs:508-511`）处生效，`open` 的完整链路并未全部短路。
-3. **测试无法在进程内自救**：仓库对测试强制 `-F unsafe-code`，`std::env::set_var` 不可用；而 `native_permission_dialog` 唯一的非交互出口是环境变量 `SICO_TEST_PERMISSION_CHOICE`（`lib.rs:772`）。工作区已确立的正确做法是**把该 seam 注入到子进程**（`tests/ui_runner_open.rs:6-10,131-141`）。
-4. **工具侧**：`-Scope core` 的 test 步骤没有 per-binary 墙钟，也没有 `--no-fail-fast`，所以任何一个不返回的二进制都会把整个 scope 拖死，且**不产生任何类型化错误**——这正是 §1 的 175 字节日志。
+**挂死的实际根因仍未识别。** 本节只记录被代码与实测共同支持的事实。
 
-## 3. 改动（3 个文件，`+225 / -9`）
+1. **工具侧根因（明确）**：`-Scope core` 的 test 步骤是**单次无界、无 `--no-fail-fast`** 的 `cargo test` 调用，没有 per-binary 墙钟、也没有类型化错误。任何一个不返回的二进制都会把整个 scope 拖死，且**不产生任何错误**——这正是 §1 的 175 字节日志。本步真正兑现的保证就在这里（§3.3）。
+2. **测试侧候选机制（未确认的假说）**：base 版 test 在**进程内**直接调 `run()`；`native_permission_dialog`（`crates/sico-desktop-host/src/lib.rs:769-802`）会 spawn `powershell.exe -STA` 跑一段 `System.Windows.Forms` 脚本，`ShowDialog()` **阻塞等用户点按**。
+3. **该假说在 `--permission` 已提供时被代码排除**：`native_permission_dialog` 全库只有两个调用点——`resolve_trust`（`lib.rs:433`）与 `apply_permissions`（`lib.rs:511`），二者都写成 `matches.get_one::<String>("permission").map(parse_choice).transpose()?.unwrap_or(native_permission_dialog(...)?)`，即**只有 `--permission` 缺省时才会走到对话框**。而本步挂住的那条 test 恰好**传了** `--permission allow-persistent`（`prepare_open` 的 `lib.rs:219-228` 把同一份 `matches` 透传下去），因此这条路径**不会**触发对话框。
+4. **测试无法在进程内自救（事实）**：仓库对测试强制 `-F unsafe-code`，`std::env::set_var` 不可用；`native_permission_dialog` 唯一的非交互出口是环境变量 `SICO_TEST_PERMISSION_CHOICE`（`lib.rs:772`）。工作区已确立的非交互做法是**把该 seam 注入子进程**（`tests/ui_runner_open.rs:6-10,131-141`），§3.1 据此加固。
+
+## 3. 改动（4 个文件，`+359 / -9`）
 
 ### 3.1 `crates/sico-desktop-host/tests/windows_host.rs`
 
 `bare_open_without_flags_does_not_usage_exit` 不再进程内调 `run()`，改为**spawn host 二进制为子进程**，把 `SICO_TEST_PERMISSION_CHOICE=allow-persistent` 注入子进程：
 
-- 新增 `invoke_child(args) -> (i32, String, String)`（`tests/windows_host.rs:200`），用 `Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))` + `.env("SICO_TEST_PERMISSION_CHOICE", "allow-persistent")`（`:203`）+ `Stdio::null/piped`；
-- test 本体（`:127`）改调 `invoke_child(...)`（`:147`），仍断言 `EXIT_ERROR` 与 `no Wasmtime runtime found`；
+- 新增 `invoke_child(args) -> (i32, String, String)`（`tests/windows_host.rs:204`），用 `Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))` + `.env("SICO_TEST_PERMISSION_CHOICE", "allow-persistent")`（`:207`）+ `Stdio::null/piped`；
+- test 本体（`:127`）改调 `invoke_child(...)`（`:151`），仍断言 `EXIT_ERROR` 与 `no Wasmtime runtime found`；
 - 新增 `use std::process::{Command, Stdio}`。
 
-结果：test 变为**确定且非交互**，与 `ui_runner_open.rs` 的既有模式一致；不再依赖「对话框碰巧短路」。
+结果：test 变为**确定且非交互**，与 `ui_runner_open.rs` 的既有模式一致。**注意**：这是**加固**（去掉对交互对话框/环境的依赖），**不是**对已观测挂死的已证根因修复——§2 已说明该路径在 `--permission` 提供时被代码排除，挂死根因仍未识别。
 
 ### 3.2 `tests/architecture/module-boundaries.json`
 
@@ -50,14 +52,17 @@ cargo test --locked --offline --workspace --all-targets --all-features
 `'cargo test (workspace)'` 换成 `'cargo test (workspace, per-binary bounded)'`：
 
 - **Phase 1（一次构建）**：`cargo test --locked --offline --workspace --all-targets --all-features --no-fail-fast --no-run --message-format=json`，从 JSON 里**只**枚举 `reason == compiler-artifact` 且 `executable` 非空且 `profile.test == true` 的条目（**不是** `target.test`，也**不是** `kind`），于是 Phase 2 执行的正是 cargo 会执行的那批二进制（实测 110 个）。
-- **Phase 2（逐个串行、逐个上界）**：每个二进制在 `-CoreTestTimeoutSec` 墙钟内跑，各自 `stdout`/`stderr` 落 `$LogDir/test-binaries/<target>.log[.err]`；超界则 `taskkill /T /F` 杀整棵进程树并继续下一个（`--no-fail-fast` 语义），最后以类型化错误汇总：
+- **Phase 2（逐个串行、逐个上界）**：每个二进制在 `-CoreTestTimeoutSec` 墙钟内跑，各自 `stdout`/`stderr` 落 `$LogDir/test-binaries/<package>-<target>.log[.err]`；超界则 `taskkill /T /F` 杀整棵进程树并继续下一个（`--no-fail-fast` 语义），最后以类型化错误汇总：
   ```
   ERROR: TEST_TIMEOUT scope=core binaries=<N>
     TIMEOUT target=<name> binary=<path> wall=<s>s limit=<s>s log=<path>
   ```
   单个二进制跑不通（`could not launch`）也计为 FAIL 并继续。
+- **日志名消歧（r1 更正，`verify.ps1:410-430`）**：日志名必须同时带 **package 与 target**。有两个 crate 的 test target 同名（`sico-app-cli` 与 `sico-cli` 各有一个叫 `cli`）；r1 之前日志名只由 `$binary.Target` 得出，于是两个 `cli` 都写 `test-binaries/cli.log`，**后者覆盖前者**（实测 `cli.log` 只剩 `sico-cli` 的 12 条 test，`sico-app-cli` 的输出已丢失）——任何一个超时/失败时，报告里指向的日志可能装的是**另一个二进制**的输出。现按 `$safePkg-$safeName` 命名（如 `sico-cli-cli.log` / `sico-app-cli-cli.log` / `sico-cli-test_command.log`），并**清掉已不存在的 target 的陈旧日志**，避免后续报告引用上一次运行的文件。
+- **汇总行（r1 更正）**：仅在真的执行过二进制（`$binaries.Count -gt 0`）时打印汇总，且计数词改为 cargo 之外的措辞——`test result: N passed; N failed; N timed out; of N binaries`。r1 之前构建失败也会打印 `test result: 0 passed; ... of 0`。
 - 新增参数 `-CoreTestTimeoutSec`（默认 **300**）与 `-CoreTestBuildTimeoutSec`（默认 **1800**）及对应 `.PARAMETER` 文档。
-- 新增 `Invoke-BoundedProcess`（`tools/verify.ps1:105`）：**Windows PowerShell 5.1 跑的是 .NET Framework 4.8**，`Start-Process -RedirectStandardOutput` 会留下 `$proc.ExitCode = $null`（实测会让「构建失败」被误判成 `exit=` 空值 → `$coreTestExit` 变 `$null` → 枚举被跳过 → 报 `of 0` 的假绿），且 `ProcessStartInfo.ArgumentList` / `.StandardOutputFilename` 在 .NET Framework 上**不存在**（实测超时 660 s）。故该 helper 直接驱动 `System.Diagnostics.Process`：`UseShellExecute=$false`、`RedirectStandardOutput/Error=$true`、`ReadToEndAsync()` 排空管道（避免写满死锁）、250 ms `Refresh()` 轮询、`WaitForExit()` 后读 `$proc.ExitCode`；超界时 ExitCode 记 `-1`。
+- 新增 `Invoke-BoundedProcess`（`tools/verify.ps1:106`）：**Windows PowerShell 5.1 跑的是 .NET Framework 4.8**，`Start-Process -RedirectStandardOutput` 会留下 `$proc.ExitCode = $null`（实测会让「构建失败」被误判成 `exit=` 空值 → `$coreTestExit` 变 `$null` → 枚举被跳过 → 报 `of 0` 的假绿），且 `ProcessStartInfo.ArgumentList` / `.StandardOutputFilename` 在 .NET Framework 上**不存在**（实测超时 660 s）。故该 helper 直接驱动 `System.Diagnostics.Process`：`UseShellExecute=$false`、`RedirectStandardOutput/Error=$true`、`ReadToEndAsync()` 排空管道（避免写满死锁）、250 ms `Refresh()` 轮询、`WaitForExit()` 后读 `$proc.ExitCode`；超界时 ExitCode 记 `-1`。
+- **默认界的文档（`verify.ps1:41-46`，r1 更正）**：原文写「every healthy binary in this workspace completes in under 5 s」，与实测不符——绿色运行里 **`sico_http_provider` 为 30.09 s**（49 tests）、`cli` 为 4.64 s。现改为陈述真实值，并说明 300 s 默认相对观测到的 30 s 最大值约 **10x** 余量。
 
 ## 4. 证明：`-Scope core` 在界内绿
 
@@ -95,7 +100,7 @@ VERIFY_OK scope=core log=D:\SorftWare\sico\.tower\worktrees\wt-76\target\verify-
 VERIFY_OK scope=core log=...\verify-core-20261218-133922.log
 ```
 
-**110 全过、0 超时**——对话框挂死在本轮会话里**不再复现**：base 直接跑 `windows_host`（`cwd=crates/sico-desktop-host`、置 `SICO_TEST_WASMTIME`）也在 **0.2 s** 内返回。原因：当前 host 代码里 `--permission allow-persistent` 在 `resolve_trust`（`lib.rs:429-433`）/`apply_permissions`（`lib.rs:508-511`）处确实会短路对话框，base test 的这条链路因此走不到 `ShowDialog()`。故「对话框阻塞」是**环境相关/间歇性**的，本会话无法按需复现。
+**110 全过、0 超时**——对话框挂死在本轮会话里**不再复现**：base 直接跑 `windows_host`（`cwd=crates/sico-desktop-host`、置 `SICO_TEST_WASMTIME`）也在 **0.2 s** 内返回。这与代码一致：该 test 传了 `--permission allow-persistent`，而对话框只在 `--permission` 缺省时才会被触达（`lib.rs:433/:511`），所以这条链路本就**不会**走到 `ShowDialog()`。**挂死根因因此仍未识别**，本会话也无法按需复现（240.9 s / 90 min 是改动前实测）。
 
 **5.2 改按任务的另一许可形态（「remove the bound」）演示界本身。** 任务原文允许 `restore the unbounded form ... (or remove the bound)`。把 per-binary 界收到 **1 s**（`-CoreTestTimeoutSec 1`）跑真实语料，界立刻在真实二进制上触发：
 
@@ -118,8 +123,8 @@ ERROR: TEST_TIMEOUT scope=core binaries=21
 
 ## 6. 未验证 / 如实声明
 
-- **挂死的精确机制未在本会话复现**：240.9 s / 90 分钟是改动前实测证据（§1.1），但 base 形态现在 0.2 s 返回。因此把根因归到「`powershell.exe` WinForms `ShowDialog()` 阻塞」是**对当前代码的假说**，不是本轮实测。§3.1 的修复把 test 变成**确定非交互**（子进程 + `SICO_TEST_PERMISSION_CHOICE` seam），无论对话框是否会被触发都不再依赖它；即使将来 `open` 链路真的走到对话框，`-Scope core` 也会在界内以 `ERROR: TEST_TIMEOUT` 报出 `windows_host`，而不是拖死整段 scope。
-- **产品侧 finding 已上报**（不越界修）：`--permission allow-persistent` 在进程内 `run()` 路径上是否短路对话框，已在 `tower` 记为 `bug` finding，指向 `crates/sico-desktop-host/src/lib.rs:769-802`。
+- **挂死的精确机制未识别（r1 复审后如实）**：240.9 s / 90 分钟是改动前实测证据（§1.1），但 base 形态现在 0.2 s 返回，且 `--permission allow-persistent` 使该 test 的路径在代码层面**排除**了对话框（`lib.rs:433/:511`）。因此「`powershell.exe` WinForms `ShowDialog()` 阻塞」只能作为**未确认的假说**保留，不是本轮实测、也不是已证根因。§3.1 把 test 变成**确定非交互**（子进程 + `SICO_TEST_PERMISSION_CHOICE` seam）是**加固**：无论将来 `open` 链路是否真的走到对话框，都不再依赖它。真正的保证是 §3.3 的工具侧有界化——`-Scope core` 会在界内以 `ERROR: TEST_TIMEOUT` 报出 `windows_host`，而不是拖死整段 scope。
+- **r1 之前误报的产品侧 finding 已撤回**：本步 r1 前曾把「`--permission allow-persistent` 在进程内 `run()` 路径上未短路对话框」报为 `bug` finding（指向 `crates/sico-desktop-host/src/lib.rs:769-802`）。r1 复审证明该陈述与代码矛盾（对话框只在 `--permission` 缺省时被触达），故**该 finding 不再成立、予以撤回**；其对应的问题描述已按 §2 更正。
 - **`test_command` 的环境依赖**：`crates/sico-cli/tests/test_command.rs:83` 硬编码 `crates/sico-cli/../../runner/sico-runner/target/debug/sico-runner.exe`；worktree 里没有 runner 的构建产物（runner 是独立 Cargo workspace，`cargo test --workspace` 不会构建它）→ exit 101。`SICO_RUNNER` 环境变量能救其中 4 个 sico-cli test，但救不了它。本步通过**在 worktree 内构建 runner workspace**（`cargo build --locked --offline --manifest-path runner/sico-runner/Cargo.toml`，**2m56s**，产物 `runner/sico-runner/target/debug/sico-runner.exe`，23,666,688 B，exit 0）来对齐 `dev` 主检出的既有环境。未改动任何 `crates/**` 产品代码。
 - **未跑**：`-Scope docs`、`-Scope match`、`-Scope ui`、`-Scope runner`；也未用 `1.100.0-x86_64-pc-windows-gnu` 工具链复验（本步用 rustup active 默认的 msvc，而 `.\tools\verify.ps1 -Scope core` 不带 `-Toolchain` 时走的正是该默认）。
 - **未纳入提交**：`target/`（含 `target/hang-hunt/`、`target/verify-logs/`、`target/tooling/`、runner 构建产物）全部为构建/临时输出，未 `git add`。
@@ -128,7 +133,40 @@ ERROR: TEST_TIMEOUT scope=core binaries=21
 
 | 文件 | 改动 |
 |---|---|
-| `tools/verify.ps1` | 新增 `-CoreTestTimeoutSec` / `-CoreTestBuildTimeoutSec`；test 步骤改为「一次构建 + 逐二进制串行上界」；新增 `Invoke-BoundedProcess`（.NET Framework 4.8 兼容） |
-| `crates/sico-desktop-host/tests/windows_host.rs` | `bare_open_without_flags_does_not_usage_exit` 改为 spawn 子进程并注入 `SICO_TEST_PERMISSION_CHOICE`（新增 `invoke_child`） |
+| `tools/verify.ps1` | 新增 `-CoreTestTimeoutSec` / `-CoreTestBuildTimeoutSec`；test 步骤改为「一次构建 + 逐二进制串行上界」；新增 `Invoke-BoundedProcess`（.NET Framework 4.8 兼容）；**r1**：日志名按 `<package>-<target>` 消歧 + 陈旧日志清理 + 汇总行仅在真跑过二进制时打印并改称 `binaries` + `-CoreTestTimeoutSec` 文档更正（~30 s 实测最大值） |
+| `crates/sico-desktop-host/tests/windows_host.rs` | `bare_open_without_flags_does_not_usage_exit` 改为 spawn 子进程并注入 `SICO_TEST_PERMISSION_CHOICE`（新增 `invoke_child`）；**r1**：注释更正为「根因未识别 / 对话框假说未确认 / 代码排除该路径」 |
 | `tests/architecture/module-boundaries.json` | `runtime` 增加 `sico-process-provider` |
 | `docs/evidence/20261218-core-test-hang-m76.md` | 本文件 |
+
+## 8. r1 复审整改（review-m76-r1，verdict p2-3items / fix-then-merge）
+
+复审（在 `%TEMP%` 副本与裸命令下独立验证）确认核心交付成立：注入失败 test → `FAIL zz_review_forced_failure (exit 101, 0.2s)` → `110 passed; 1 failed; 0 timed out; of 111` → step exit 1 → `VERIFY_EXIT=1` 且真实断言进了 per-binary 日志；裸 `.\tools\verify.ps1 -Scope core` 三次 `VERIFY_OK`（115 s / 114 s / 132 s，计数一致、无文件抖动）；300 s 界触发类型化（90 passed / 20 timed out / `ERROR: TEST_TIMEOUT binaries=20`）；构建界触发（`ERROR: TEST_BUILD_TIMEOUT limit=1s`）；`windows_host` 仍断言同样三个条件且 `SICO_TEST_PERMISSION_CHOICE` 在 `lib.rs:772` 生效；module-boundaries 在 base 75dee46 确实为红且本次指派正确。**无逻辑改动**，本步只做三项 P2 措辞/命名修正：
+
+### 8.1 根因措辞（§2.1/§2.2 + `windows_host.rs:140-149`）
+
+原表述「`--permission allow-persistent` 在该路径上不起作用（实测：对话框仍然弹出）」与代码矛盾——`native_permission_dialog` 全库只有两个调用点（`lib.rs:433` `resolve_trust`、`lib.rs:511` `apply_permissions`），都写成 `matches.get_one("permission").map(parse_choice).transpose()?.unwrap_or(native_permission_dialog(...)?)`，**只有 `--permission` 缺省时才触达对话框**；`prepare_open`（`lib.rs:219-228`）透传同一份 `matches`，而本 test 传了 `--permission allow-persistent`。已更正为：**挂死根因未识别**、对话框是**未确认假说**、且**代码排除**该 test 路径的对话框。`windows_host.rs:140-149` 注释同步改为「child-seam spawn 是加固、非已证根因修复」。§3.1 的「加固」说明与 §5.1 的「0.2 s 返回」也改为与代码一致。**工具侧有界化（§3.3）才是真正的保证**，已明确写出。
+
+### 8.2 日志名消歧（`verify.ps1:410-430`）
+
+两个 target 同名 `cli`（`sico-app-cli` 与 `sico-cli`）；原按 `$binary.Target` 命名 → 都写 `test-binaries/cli.log`，**后者覆盖前者**（复审实测：`cli.log` 只剩 `sico-cli` 的 12 条 test，`sico-app-cli` 输出已丢失）。已改为按 **`<package>-<target>`** 命名（`sico-cli-cli.log` / `sico-app-cli-cli.log` / `sico-cli-test_command.log` …），并**清掉已不存在的 target 的陈旧日志**（`verify.ps1:416-423`），避免后续报告引用上一次运行的文件。
+
+### 8.3 两处不实陈述
+
+- `verify.ps1:41-46` 原写「every healthy binary in this workspace completes in under 5 s」，与实测不符：绿色运行里 `sico_http_provider` 为 **30.09 s**（49 tests）、`cli` 为 4.64 s。改为陈述真实值，并说明 300 s 默认对 30 s 观测最大值约 **10x** 余量。
+- 证据 §3 头部原写「3 个文件，+225/-9」，实际是 **4 个文件，+359/-9**（`git diff --stat dev...94ca781`），已改正；与本报告 §7 表格一致。
+
+### 8.4 整改后复验（裸命令，worktree `wt-76`，tip 上）
+
+```
+[PASS] cargo fmt --check (3.9s)
+[PASS] cargo clippy (4.5s)
+[PASS] cargo test (workspace, per-binary bounded) (120.4s)
+  test result: 110 passed; 0 failed; 0 timed out; of 110 binaries
+[PASS] validate-module-boundaries (1.1s)
+  MODULE_BOUNDARIES_OK model=openjdk-style packages=31 exceptions=4 language_cli=sico app_cli=sico-app host_cli=sico-desktop-host
+VERIFY_OK scope=core log=D:\SorftWare\sico\.tower\worktrees\wt-76\target\verify-logs\verify-core-20261218-144236.log
+```
+
+- 命令：`.\tools\verify.ps1 -Scope core`（裸、无额外参数，`VERIFY_EXIT=0`）；总墙钟 **132 s**（14:42:35 → 14:44:47）。
+- 两个 `cli` target 的消歧日志：`test-binaries/sico-app-cli-cli.log` 与 `test-binaries/sico-cli-cli.log`（各自含各自 crate 的 test；互相独立，无覆盖）。
+- 陈旧日志清理生效：`test-binaries/` 只余当前枚举的 target 对应文件。

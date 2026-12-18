@@ -42,8 +42,9 @@ Stream raw command output directly to stdout in addition to the log file.
 Wall clock, in seconds, for each workspace test binary in the core scope's test
 run. A binary still running when its bound expires is killed (its whole process
 tree) and reported as a typed `TEST_TIMEOUT` naming the binary and its log,
-instead of hanging the scope. Defaults to 300; every healthy binary in this
-workspace completes in under 5 s.
+instead of hanging the scope. Defaults to 300; the slowest healthy binary
+observed in this workspace is `sico_http_provider` at ~30 s (49 tests), so the
+default leaves roughly 10x margin over the observed maximum.
 
 .PARAMETER CoreTestBuildTimeoutSec
 Wall clock, in seconds, for the core scope's test-target build
@@ -400,12 +401,33 @@ try {
                 # arguments). Each binary gets its own log under
                 # $LogDir/test-binaries so the last test it printed survives a
                 # stall instead of being buffered away by this wrapper.
+                # The log name must carry BOTH the package and the target: two
+                # crates can ship a test target with the same name (sico-app-cli
+                # and sico-cli both have one named `cli`), and naming a log from
+                # the target alone would have the second binary overwrite the
+                # first's output. Drop stale logs for targets that no longer
+                # exist so a later report never cites a previous run's file.
+                $expectedLogs = @{}
+                foreach ($binary in $binaries) {
+                    $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
+                    $safeTarget = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
+                    $expectedLogs[$safePkg + '-' + $safeTarget + '.log'] = $true
+                }
+                Get-ChildItem -LiteralPath $binLogDir -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+                    if (-not $expectedLogs.ContainsKey($_.Name)) {
+                        $staleErr = $_.FullName + '.err'
+                        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                        if (Test-Path -LiteralPath $staleErr) { Remove-Item -LiteralPath $staleErr -Force -ErrorAction SilentlyContinue }
+                    }
+                }
+
                 $passed = 0
                 $failed = @()
                 $timedOut = @()
                 foreach ($binary in $binaries) {
+                    $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
                     $safeName = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
-                    $binaryLog = Join-Path $binLogDir ($safeName + '.log')
+                    $binaryLog = Join-Path $binLogDir ($safePkg + '-' + $safeName + '.log')
                     $harnessArgs = @()
                     if (-not [string]::IsNullOrWhiteSpace($Filter)) { $harnessArgs = @($Filter) }
                     try {
@@ -432,7 +454,9 @@ try {
                     else { $passed++ }
                 }
 
-                Write-Output ("test result: {0} passed; {1} failed; {2} timed out; of {3}" -f $passed, $failed.Count, $timedOut.Count, $binaries.Count)
+                if ($binaries.Count -gt 0) {
+                    Write-Output ("test result: {0} passed; {1} failed; {2} timed out; of {3} binaries" -f $passed, $failed.Count, $timedOut.Count, $binaries.Count)
+                }
                 if ($timedOut.Count -gt 0) {
                     Write-Output ("ERROR: TEST_TIMEOUT scope=core binaries={0}" -f $timedOut.Count)
                     foreach ($timed in $timedOut) {
