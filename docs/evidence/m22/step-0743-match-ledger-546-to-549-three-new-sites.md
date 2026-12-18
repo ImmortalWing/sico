@@ -8,6 +8,7 @@
 - **三个站点已按 census 流程进入 `pending`**（`LEDGER_WRITTEN sites=549 pending=3`），**无任何伪造测量**：`source_sha256` / `ir_sha256` / `component_sha256` / `measurement_epoch` 全空。
 - **发现并修复 census 脚本一个真实的身份错配缺陷**（§4）：同函数内序号（ordinal）前移时，旧逻辑把 `previous.get(key)` 的测量**盲目继承给不同站点**——新站点会错误继承相邻旧站点的 verdict（= 伪造测量），而真正前移的已测站点反被置为 pending（= 丢失证据）。这是「只改期望数字掩盖差异」的隐蔽形态。已改为**按 head 配平**（key 仅在同 head 时认领；否则按 head 重新归巢）。
 - **`--check` 新增 pending 通道**（§5）：`verdict == "pending"` 且无任何 digest/epoch 的记录被接受；若 pending 记录被塞入测量（= 伪造），`--check` 以 `pending-carries-measurement` 点名拒绝（§5.2 revert-red 证明）。
+- **重写新增降级守卫**（§5.3/§5.4）：此前已测量的站点不得被重置回 `pending`（否则真实证据被静默抹除而离线 gate 照绿）。两类降级以 `CENSUS_DOWNGRADE` 类型化拒绝；**r2 加固**：提交基线不可用时不再静默 fail-open，改向 stderr 打印 `CENSUS_BASELINE_UNAVAILABLE <reason>` 并默认拒绝（显式 `--baseline-optional` 才可继续），head 回退限定**未认领键**（不再误拒重复 head 的诚实新站）。
 - **遗留阻塞（本步不修，报明）**：`--check` 仍 `LEDGER_STALE sites=549 reasons=354`。**构成 = 329 条 `closure-digest`（53 组，全部在 `parser.sico`）+ 25 条 `bound-reason closure-too-large:191fn/1071038B`（1 组，`parser.sico:scalar_ir`）**。前者是这些组的闭包摘要不再匹配当前 S；后者是 `scalar_ir` 的 25 个 `closure-too-large` 记录的 verdict 内嵌**旧**闭包尺寸界 `191fn/1066590B`，而 STEP-0740 使该闭包长到 `191fn/1071038B`，`--check` 的 bound-reason 比较因此触发——这 25 站的 `source_sha256` 按设计为空（`closure-too-large` 记录无对比 digest），故「354 站的 `source_sha256` 不再匹配」只对 329 站为真，对 25 站为「bound-reason 前移」。按 STEP-0729 §5.1.1 的教训（受影响集不能只凭 digest 界定，须以真实固件全量实测为准），恢复绿需要固件测试 `sico_compiler_reproduces_the_frozen_match_site_ledger` 对受影响集重测 + `census --update`。**本步未运行固件测试**（AGENTS.md / 任务红线：不为新站点跑自举编译器取 verdict）。
 - **`docs/STATUS.md` 已对账**：546 站 / 136 组 → **549 站 / 136 组**（`epoch=sico-m22-match-harness-v1`），并如实注明 3 站 pending + 354 站 / 54 组闭包摘要陈旧、其余 82 组保持新鲜。
 
@@ -99,6 +100,29 @@ census 规则（`tools/census-m22-match-sites.py`）：`selfhost/*.sico` 中每�
 | **红** | MS-244（pending）→ `pending` + 三 digest + epoch | `CENSUS_DOWNGRADE parser.sico:stc_call_operand_packed was pending carrying source_sha256, ir_sha256, component_sha256, measurement_epoch, refusing pending reset`，exit 1 |
 | **恢复** | `cp` 回诚实基线 | `LEDGER_WRITTEN sites=549 pending=3`，`--check` → `reasons=354`，sha256 `9bfb57c…` 逐字节一致 |
 
+### 5.4 基线守卫的失败模式与重复 head（r2 加固）
+
+r2 审查确认 §5.3 的守卫本身正确，但指出两处残留：基线不可用时守卫**静默失效**（fail-open），以及 head 回退**过宽**（误匹配仍被认领的记录）。两处均已修复。
+
+**F5——基线不可用不再静默降级**：`load_committed_ledger()` 此前 `except Exception: return {}`，重写随后只用盘上证据、无任何提示——一个被全清零的已测站点会被静默抹除且 exit 0（AGENTS.md §3 禁止隐藏回退）。现改为返回 `(记录, reason|None)`：失败时返回 `({}, <reason>)`，reason 区分「git 不在 PATH / 账本未提交 / git show 超时（10s）/ 账本非 JSON / 无法运行 git」。`main()` 在**重写模式**下、**提交基线为空且盘上账本有记录**时，向 **stderr** 打印 `CENSUS_BASELINE_UNAVAILABLE <reason>; downgrade guard reduced to on-disk evidence`，并**默认拒绝**（exit 1），除非显式传 `--baseline-optional`（明名覆盖，允许以缩小守卫继续）。
+
+「基线空」与「基线不可用」的区分：git 成功且提交账本解析为空（`"sites": []`）是**合法为空**，非不可用；但**若盘上账本仍有记录**（即确有测量可保护），同样以 `CENSUS_BASELINE_UNAVAILABLE the committed ledger carries no records` 拒绝——这是「空提交账本 + 盘上已测记录」的真实失配。**真正的首次冻结**（盘上账本也无记录）既不报警也不拒绝：守卫真空，无测量可保护，符合「首次冻结不哭狼」。
+
+**F6——head 回退限定未认领键**：`baseline_record()` 此前回退到「基线中任意带该 head 的记录」，而重写的 `moved_by_head` 只收**位移**记录（键未被认领）。当源编辑新增一个 head 与某**仍被认领**的已测记录重复的诚实新站时，派生正确进 pending，守卫却误匹配该认领记录而拒绝。现把 `claimed`/`moved_by_head` 提为共享 `displaced_by_head(sites, ledger)`，基线用同一逻辑构建 `baseline_moved`，`baseline_record` 只从**未认领键**回退——与派生完全镜像，不再误匹配。当前账本已有 7 组重复 head（`while_call_rhs_packed`、`gw_text_concat_packed`、`straight_cell_function_ir`×2、`gw_call_chain_packed`、`result_word_span_offset`、`scalar_ir` 5 个同 head），复制粘贴守卫是未来合理编辑（含 M74 重冻结），此修复使其诚实通过。
+
+**revert-red（r2，本机复现）**：
+
+| 场景 | 结果 |
+|---|---|
+| F5：git 移出 PATH + MS-001 全清零 | stderr `CENSUS_BASELINE_UNAVAILABLE git is not on PATH; downgrade guard reduced to on-disk evidence` + `refusing to proceed: pass --baseline-optional to run with the reduced guard`，exit 1，账本未写 |
+| F5：同上 + `--baseline-optional` | `LEDGER_WRITTEN sites=549 pending=4`，MS-001 被清为 `pending`（显式覆盖按约定缩小守卫） |
+| F5：git 恢复 + MS-001 全清零 | `CENSUS_DOWNGRADE codegen.sico:cg_next was ir-equal+component-equal, refusing pending reset`，exit 1 |
+| F5 理由分支（scratch git 仓库，单测 `load_committed_ledger()`） | 未提交 → `git show HEAD:… failed: fatal: path '…' exists on disk, but not in 'HEAD'`；已提交 → `(549 记录, None)`；提交空 `"sites": []` → `(0, None)`（合法为空） |
+| F6：复制 `while_call_rhs_packed` 守卫（head `U64.checked_add(scl_seg_offset, sico.bytes.length(sico.text.encode(scl_atom)))`，MS-034/035 持有）插到函数尾，`EXPECTED_SITES=550`（scratch，git 提交基线） | **修复后**：`LEDGER_WRITTEN sites=550 pending=4`，新站 `MS-047 while_call_rhs_packed 3193 pending`（空 digest），exit 0 |
+| F6 A/B：同 scratch，`baseline_record` 回退改回「匹配任意记录」（旧行为） | `CENSUS_DOWNGRADE parser.sico:while_call_rhs_packed was ir-equal+component-other:FuelExhausted, refusing pending reset`，exit 1——旧行为误拒绝，证明修复必要 |
+
+**修复后既有行为不回退**：两个真实 F4 降级类仍拒绝（§5.3 表，本机复现同值）；诚实重冻结仍 `LEDGER_WRITTEN sites=549 pending=3`、逐字节恒等（`9bfb57c…`）；`--check` 在 PATH 置空下仍 `LEDGER_STALE sites=549 reasons=354`（确认无 git 依赖）。
+
 ## 6. 第二重陈旧（计数检查遮蔽的）
 
 `--check` 的计数守卫（`len(sites) != EXPECTED_SITES`）在 digest 循环**之前**短路，故原失败只报 `CENSUS_MISMATCH`，**遮蔽了更深的陈旧**。恢复计数后暴露 **354 条陈旧理由 = 329 `closure-digest`（53 组）+ 25 `bound-reason`（1 组，`parser.sico:scalar_ir`）**：
@@ -135,7 +159,7 @@ census 规则（`tools/census-m22-match-sites.py`）：`selfhost/*.sico` 中每�
 - **未跑根 workspace 全量**（`-Scope core` / `ui` / `runner`）：本步只改 1 个 guest 源相关的 census 脚本 + 账本 + STATUS；census 是离线纯 Python 检查，不涉及 Rust 构建。
 - **未改写历史报告**：`docs/evidence/m22/step-07xx` 既有记录保持原文。
 - **`docs/plans/strategy-review-replan-v1.md` 未动**（owner 计划，任务外；只读引用）。
-- **离线 gate 的信息论边界（§5.3）**：`--check` 单独**无法**捕获「已测量站被全清零降级为 pending」——测量字段已被抹除，无从判别。该层由重写拒绝 + 固件测试后置兜底，见 §5.3 各层捕获矩阵。
+- **离线 gate 的信息论边界（§5.3/§5.4）**：`--check` 单独**无法**捕获「已测量站被全清零降级为 pending」——测量字段已被抹除，无从判别。该层由重写拒绝 + 固件测试后置兜底，见 §5.3 各层捕获矩阵。**基线不可用时守卫不放任静默**（§5.4）：重写向 stderr 打印 `CENSUS_BASELINE_UNAVAILABLE <reason>` 并默认拒绝；若显式传 `--baseline-optional`，守卫缩小到仅盘上证据，此时「全清零」降级只由固件测试后置捕获——该缩小是被显式请求的，非静默回退。
 
 ## 8. 验证清单（本机，Windows）
 
@@ -149,7 +173,11 @@ census 规则（`tools/census-m22-match-sites.py`）：`selfhost/*.sico` 中每�
 | `tools/verify.ps1 -Scope match`（恢复后） | `[FAIL]` `LEDGER_STALE sites=549 reasons=354`，exit 1 |
 | revert-red `--check` 三形态（§5.2） | 355 / 359 / 357，恢复 → 354（sha256 `9bfb57c…` 逐字节一致） |
 | revert-red 重写拒绝（§5.3，F4） | MS-001 全清零降级 → `CENSUS_DOWNGRADE codegen.sico:cg_next was ir-equal+component-equal, refusing pending reset`，exit 1，账本不写；MS-244 pending+测量 → `CENSUS_DOWNGRADE … was pending carrying source_sha256, ir_sha256, component_sha256, measurement_epoch, …`，exit 1；恢复 → 354 逐字节一致 |
-| 诚实重冻结幂等（重写后 `git hash-object`） | `c2d75ffad4dc7b69dce75e603f5134d11e8cb12e`，与提交账本逐字节一致（降级守卫对 3 个真新站不触发） |
+| revert-red 基线守卫（§5.4，r2 F5） | git 移出 PATH + MS-001 全清零 → stderr `CENSUS_BASELINE_UNAVAILABLE git is not on PATH; downgrade guard reduced to on-disk evidence` + `refusing to proceed: pass --baseline-optional …`，exit 1，账本未写；加 `--baseline-optional` → `LEDGER_WRITTEN sites=549 pending=4`（显式覆盖）；git 恢复 → `CENSUS_DOWNGRADE`，exit 1 |
+| revert-red 重复 head（§5.4，r2 F6） | 复制 `while_call_rhs_packed` 守卫 + `EXPECTED_SITES=550`（scratch）→ `LEDGER_WRITTEN sites=550 pending=4`，新站 `MS-047 … 3193 pending`，exit 0；同场景改回旧回退 → `CENSUS_DOWNGRADE parser.sico:while_call_rhs_packed was ir-equal+component-other:FuelExhausted`，exit 1 |
+| 基线理由分支单测（scratch git 仓库） | 未提交 → `git show HEAD:… failed: fatal: path '…' exists on disk, but not in 'HEAD'`；已提交 → 549 记录 / reason None；提交空 `"sites": []` → 0 记录 / reason None（合法为空，非不可用） |
+| `--check` 无 git 依赖（PATH 置空） | `LEDGER_STALE sites=549 reasons=354`，exit 1，与正常路径输出一致（基线只在重写模式加载） |
+| 诚实重冻结幂等（重写后 `git hash-object`） | `c2d75ffad4dc7b69dce75e603f5134d11e8cb12e`，与提交账本逐字节一致（基线守卫与 head 回退均不误触发） |
 | `py -m py_compile tools/census-m22-match-sites.py` | 通过（SYNTAX_OK） |
 | `git diff --check` | 干净（exit 0） |
 | `tools/verify.ps1 -Scope docs` | 见 §9 |

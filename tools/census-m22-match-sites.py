@@ -393,16 +393,14 @@ def load_ledger() -> dict[str, dict[str, object]]:
     return _keyed_ledger(json.loads(LEDGER.read_text(encoding="utf-8")))
 
 
-def load_committed_ledger() -> dict[str, dict[str, object]]:
+def load_committed_ledger() -> tuple[dict[str, dict[str, object]], str | None]:
     """The ledger as committed at HEAD, the reference for "was measured".
 
-    A hand-corruption that fully zeroes a measured record (verdict -> pending,
-    digests emptied) is indistinguishable from a genuinely new site to a pure
-    re-derivation, so the downgrade guard in the rewrite compares the on-disk
-    record against this committed baseline to detect the erasure.  When git or
-    the committed path is unavailable this degrades to ``{}`` and the guard
-    falls back to the on-disk evidence alone; the firmware test's
-    unmeasured/unnamed asserts remain the ultimate backstop either way.
+    Returns ``(records, None)`` when the committed ledger is read.  On failure
+    returns ``({}, reason)`` with a short reason naming the failure mode (git
+    missing / not committed / timeout / unreadable), so the rewrite can refuse
+    loudly instead of silently degrading (see ``main()``).  A committed ledger
+    that parses but carries no sites is *legitimately empty*, not unavailable.
     """
     import subprocess
 
@@ -416,9 +414,20 @@ def load_committed_ledger() -> dict[str, dict[str, object]]:
             timeout=10,
             check=True,
         ).stdout
-        return _keyed_ledger(json.loads(out))
-    except Exception:
-        return {}
+    except subprocess.TimeoutExpired:
+        return {}, f"git show HEAD:{rel.as_posix()} timed out after 10s"
+    except FileNotFoundError:
+        return {}, "git is not on PATH"
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or "").strip().splitlines()
+        detail = detail[-1] if detail else "non-zero exit"
+        return {}, f"git show HEAD:{rel.as_posix()} failed: {detail}"
+    except OSError as exc:
+        return {}, f"cannot run git: {exc}"
+    try:
+        return _keyed_ledger(json.loads(out)), None
+    except ValueError:
+        return {}, f"committed ledger is not valid JSON"
 
 
 def record_measured(record: dict[str, object]) -> bool:
@@ -435,26 +444,46 @@ def record_measured(record: dict[str, object]) -> bool:
     )
 
 
+def displaced_by_head(
+    sites: list[dict[str, object]], ledger: dict[str, dict[str, object]]
+) -> tuple[set[str], dict[str, dict[str, object]]]:
+    """Split a ledger into claimed keys and displaced-by-head records.
+
+    A key is claimed only when the record sitting at it has the same `head` as
+    the site now there: an ordinal shift or a helper split moves the site, but
+    the head survives.  Every other record is displaced and is re-homed by
+    head, the first record carrying a given head winning.  A site whose head is
+    nowhere is genuinely new.
+    """
+    claimed = {
+        site_key(site)
+        for site in sites
+        if str(ledger.get(site_key(site), {}).get("head", "")) == str(site["head"])
+    }
+    moved_by_head: dict[str, dict[str, object]] = {}
+    for rkey, record in ledger.items():
+        if rkey in claimed:
+            continue
+        moved_by_head.setdefault(record["head"], record)
+    return claimed, moved_by_head
+
+
 def baseline_record(
-    site: dict[str, object], baseline: dict[str, dict[str, object]]
+    site: dict[str, object],
+    baseline: dict[str, dict[str, object]],
+    baseline_moved: dict[str, dict[str, object]],
 ) -> dict[str, object]:
     """The committed record for a site, mirroring the rewrite's key/head logic.
 
-    A record is claimed only while it sits at the site's own key with the same
-    head; a displaced record is re-homed by head (the first record carrying
-    that head, matching `moved_by_head`).  A site whose head is nowhere is new
-    and returns ``{}``.
+    The record at the site's own key is claimed only while its head matches;
+    a displaced record is re-homed from ``baseline_moved``, which holds only
+    *unclaimed* keys.  An honest new site whose head duplicates a still-claimed
+    measured record therefore matches nothing and is treated as new, exactly as
+    the derivation does.  A site whose head is nowhere returns ``{}``.
     """
     record = baseline.get(site_key(site), {})
     if str(record.get("head", "")) != str(site["head"]):
-        record = next(
-            (
-                r
-                for r in baseline.values()
-                if str(r.get("head", "")) == str(site["head"])
-            ),
-            {},
-        )
+        record = baseline_moved.get(str(site["head"]), {})
     return record
 
 
@@ -481,6 +510,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--update", action="store_true", help="merge measured verdicts")
     parser.add_argument("--check", action="store_true", help="verify only, never write")
+    parser.add_argument(
+        "--baseline-optional",
+        action="store_true",
+        help=(
+            "proceed when the committed baseline is unavailable, with the "
+            "downgrade guard reduced to the on-disk evidence alone"
+        ),
+    )
     arguments = parser.parse_args()
 
     sites = enumerate_sites()
@@ -491,7 +528,33 @@ def main() -> int:
     # `--check` keeps its pending acceptance as-is (it names `pending-carries-
     # measurement`); only the rewrite needs the committed baseline, so it is
     # loaded only then and `--check` stays a pure, git-free offline check.
-    committed = {} if arguments.check else load_committed_ledger()
+    if arguments.check:
+        committed: dict[str, dict[str, object]] = {}
+        baseline_reason: str | None = None
+    else:
+        committed, baseline_reason = load_committed_ledger()
+        # The committed baseline is the "was measured" reference for the
+        # downgrade guard.  When it is empty but the on-disk ledger holds
+        # records, the guard would be reduced to on-disk evidence -- the silent
+        # fail-open the guard exists to prevent.  Refuse loudly by default
+        # (AGENTS.md forbids hidden fallbacks) and require an explicit
+        # --baseline-optional to proceed.  A genuine first-ever re-freeze has
+        # no on-disk record either, so it neither cries wolf nor is refused.
+        if not committed and previous:
+            if baseline_reason is None:
+                baseline_reason = "the committed ledger carries no records"
+            print(
+                f"CENSUS_BASELINE_UNAVAILABLE {baseline_reason}; "
+                "downgrade guard reduced to on-disk evidence",
+                file=sys.stderr,
+            )
+            if not arguments.baseline_optional:
+                print(
+                    "refusing to proceed: pass --baseline-optional to run with "
+                    "the reduced guard",
+                    file=sys.stderr,
+                )
+                return 1
     actuals = load_actuals()
 
     # STEP-0690: a report is only admissible when its measured closure digest
@@ -521,16 +584,8 @@ def main() -> int:
     # same `head` as the site now there.  Every other recorded site is
     # displaced and is re-homed by head.  A site whose head is recorded nowhere
     # is genuinely new and enters the ledger as `pending`.
-    claimed = {
-        site_key(site)
-        for site in sites
-        if str(previous.get(site_key(site), {}).get("head", "")) == str(site["head"])
-    }
-    moved_by_head: dict[str, dict[str, object]] = {}
-    for rkey, record in previous.items():
-        if rkey in claimed:
-            continue
-        moved_by_head.setdefault(record["head"], record)
+    claimed, moved_by_head = displaced_by_head(sites, previous)
+    _, baseline_moved = displaced_by_head(sites, committed)
 
     records = []
     adopted_legacy = 0
@@ -592,14 +647,17 @@ def main() -> int:
             # typed error naming the site and the old verdict:
             #   * the on-disk record still carries evidence (a measured verdict
             #     or any compared digest/epoch), or
-            #   * the committed baseline shows it was measured and the on-disk
-            #     record was fully zeroed (pending + empty fields), which a
-            #     pure re-derivation cannot otherwise distinguish from a new
-            #     site.
+            #   * the committed baseline (matched only at unclaimed keys, so a
+            #     duplicate-head new site is not falsely matched) shows it was
+            #     measured and the on-disk record was fully zeroed (pending +
+            #     empty fields), which a pure re-derivation cannot otherwise
+            #     distinguish from a new site.
             # `--check` keeps its pending acceptance as-is so it can still
-            # report the exact corruption; only the rewrite refuses it.
+            # report the exact corruption; only the rewrite refuses it.  When
+            # the committed baseline itself is unavailable the rewrite already
+            # refused loudly above (unless --baseline-optional).
             was_measured = record_measured(old)
-            baseline = baseline_record(site, committed)
+            baseline = baseline_record(site, committed, baseline_moved)
             was_measured_baseline = record_measured(baseline)
             if not arguments.check and (was_measured or was_measured_baseline):
                 carried = [
