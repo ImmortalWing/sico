@@ -54,4 +54,4 @@
 
 ## 6. Completion
 
-STEP-0038–0045 已全部完成，结论见 [`M4 exit audit`](../reports/m4-exit-audit.md)。下一执行项是 M5 [`STEP-0046`](../steps/README.md)：Desktop Host threat/lifecycle/platform contract。
+STEP-0038–0045 已全部完成，结论见 [`M4 exit audit`](../reports/m4-exit-audit.md)。下一执行项是 M5 [`STEP-0046`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/README.md)：Desktop Host threat/lifecycle/platform contract。

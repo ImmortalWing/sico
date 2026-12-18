@@ -1,7 +1,7 @@
 # M22 W3-b 真值测量：42 条 accepted 语料的组件级 guest↔Rust 差分（2026-11-20）
 
 > - 性质：**纯测量片，零产品源码改动**；未翻任何门、未重冻结任何冻结语料、未 commit/push
-> - STEP：[STEP-0642](./../steps/STEP-0642-m22-w3b-component-parity-measurement.md)
+> - STEP：[STEP-0642](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0642-m22-w3b-component-parity-measurement.md)
 > - 工件：`selfhost/w3b-component-parity-v1.json`（schema `sico.m22.w3b-component-parity.v1`，42 条逐条记录）
 > - 验证器：`tools/measure-m22-w3b-components.py` + 测试 `w3b_measure_accepted_corpus_component_parity`（`#[ignore]`）
 
@@ -37,4 +37,4 @@
 
 冻结 commit `550059a` 的编译器用 Rust 1.100 构建后，直接对当前 235 条源码重放，**235/235 verdict、235/235 diagnostic IDs、235/235 diagnostic SHA、42/42 accepted Component SHA** 全部复现冻结 manifest；冻结源码分别用 Rust 1.98/1.100 构建编译器时，42 条 Component 也全等。这同时排除工具链、构建目录和依赖源码上下文。
 
-当前编译器重放同一 235 条源码则为 **234/235 verdict 相同**：`for-loop-collections.sico` 因 `E2029` 从 accepted 变 refused；193 条冻结拒绝中 58 条 `LEXICAL`→`E1013`，77 条 diagnostic SHA 变化。41 条当前 accepted 双构建逐字节稳定且通过 validator，但 0/41 匹配冻结 Component SHA。完整取证与处置边界见 [STEP-0642 §7](../steps/STEP-0642-m22-w3b-component-parity-measurement.md#7-2026-11-27-冻结漂移取证补充)。
+当前编译器重放同一 235 条源码则为 **234/235 verdict 相同**：`for-loop-collections.sico` 因 `E2029` 从 accepted 变 refused；193 条冻结拒绝中 58 条 `LEXICAL`→`E1013`，77 条 diagnostic SHA 变化。41 条当前 accepted 双构建逐字节稳定且通过 validator，但 0/41 匹配冻结 Component SHA。完整取证与处置边界见 [STEP-0642 §7](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0642-m22-w3b-component-parity-measurement.md#7-2026-11-27-冻结漂移取证补充)。

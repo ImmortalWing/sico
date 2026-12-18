@@ -67,4 +67,4 @@
 - [`RFC-0003`](./RFC-0003-numeric-representation-v0.md)
 - [`RFC-0008`](./RFC-0008-typed-sico-ir-contract-v0.md)
 - [`RFC-0009`](./RFC-0009-core-lowering-evaluation-order-v0.md)
-- [`STEP-0033`](../steps/STEP-0033-deterministic-core-wasm-backend.md)
+- [`STEP-0033`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0033-deterministic-core-wasm-backend.md)

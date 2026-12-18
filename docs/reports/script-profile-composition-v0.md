@@ -146,6 +146,6 @@ cargo run --release --locked --manifest-path .\prototypes\script-profile\Cargo.t
 
 - [`prototype`](../../prototypes/script-profile/README.md)
 - [`direct-path evidence`](./script-profile-prototype-v0.md)
-- [`STEP-0076`](../steps/STEP-0076-script-profile-vertical-prototype.md)
+- [`STEP-0076`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0076-script-profile-vertical-prototype.md)
 - [`RFC-0029`](../rfc/RFC-0029-script-profile-v0.md)
 - [`ADR-0009`](../adr/ADR-0009-script-adapter-runner.md)

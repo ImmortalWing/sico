@@ -31,6 +31,6 @@ v0 不做 line wrapping、declaration sorting 或自动修复。token spelling �
 
 ## 5. Links
 
-- [`STEP-0019`](../steps/STEP-0019-canonical-formatter.md)
+- [`STEP-0019`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0019-canonical-formatter.md)
 - [`formatter`](../../crates/sico-format/src/lib.rs)
 - [`policy golden`](../../tests/formatter/policy.snap)

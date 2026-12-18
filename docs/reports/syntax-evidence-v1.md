@@ -103,7 +103,7 @@ AI_EVAL_TEST_OK pass_score=1 fail_score=0 invalid_model=rejected model_path=acce
 
 ## 9. Links
 
-- step: [`STEP-0012`](../steps/STEP-0012-syntax-evidence-completion.md)
+- step: [`STEP-0012`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0012-syntax-evidence-completion.md)
 - AI harness: [`ai-eval/`](../../ai-eval/README.md)
 - mutation corpus: [`syntax-mutations/`](../../syntax-mutations/README.md)
 - static metrics: [`syntax-candidates/METRICS.md`](../../syntax-candidates/METRICS.md)

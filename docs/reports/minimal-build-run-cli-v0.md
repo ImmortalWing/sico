@@ -35,6 +35,6 @@ STEP_0036_OK cli=build,run inputs=file,stdin artifact=component-wasm determinist
 
 ## 5. Links
 
-- [`STEP-0036`](../steps/STEP-0036-minimal-end-to-end-cli.md)
+- [`STEP-0036`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0036-minimal-end-to-end-cli.md)
 - [`RFC-0014`](../rfc/RFC-0014-minimal-build-run-cli-v0.md)
 - [`M3 end-to-end corpus`](../../tests/end-to-end/)

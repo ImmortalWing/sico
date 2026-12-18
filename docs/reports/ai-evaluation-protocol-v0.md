@@ -106,6 +106,6 @@ STEP-0004 已把“如何评测”从自然语言要求变成可执行、可拒�
 
 ## 9. Links
 
-- 执行记录：[`STEP-0004`](../steps/STEP-0004-ai-evaluation-protocol-v0.md)；
+- 执行记录：[`STEP-0004`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0004-ai-evaluation-protocol-v0.md)；
 - 语法评测原则：[`SYNTAX.md`](../../SYNTAX.md)；
 - 错误注入报告：[`syntax-error-injection-v0`](./syntax-error-injection-v0.md)。

@@ -33,6 +33,6 @@ STEP_0026_OK valid=6 invalid=6 exact_primary=6 codes=E5001,E5002,E5101,E5102,E52
 
 ## 5. Links
 
-- [`STEP-0026`](../steps/STEP-0026-resources-async-streams.md)
+- [`STEP-0026`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0026-resources-async-streams.md)
 - [`sico-semantics`](../../crates/sico-semantics/src/lib.rs)
 - [`diagnostic case map`](../../diagnostics/semantic-case-map.json)

@@ -47,7 +47,7 @@ UTF-8 bytes、span、line index 和 tokenization 已有真实 Rust 行为证据�
 
 ## 6. Links
 
-- [`STEP-0016`](../steps/STEP-0016-source-span-lossless-lexer.md)
+- [`STEP-0016`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0016-source-span-lossless-lexer.md)
 - [`RFC-0006`](../rfc/RFC-0006-lexical-source-contract-v0.md)
 - [`sico-source`](../../crates/sico-source/src/lib.rs)
 - [`sico-lexer`](../../crates/sico-lexer/src/lib.rs)

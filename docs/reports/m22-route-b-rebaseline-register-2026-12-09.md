@@ -38,7 +38,7 @@
 > - `git grep -n 'return "ERR:E-SH-IR-RANGE"' -- selfhost/parser.sico` → 该守卫的 `RANGE` 返回在 `:24899`（先前登记 :24893 已过时，文件增大 +6 行）
 > - `wc -c selfhost/parser.sico` → **1,588,349 B**；`wc -c selfhost/formatter.sico` → **22,885 B**
 > - `py tools/census-m22-match-sites.py --check` → `LEDGER_CURRENT sites=546 groups=136`（§2.4 的 546 站/136 组与现树一致）
-> - 注：本登记为 2026-12-09 收敛快照；[STEP-0712](./../steps/STEP-0712-m22-w5-gw-find-code-text-backslash-parity.md)（已合并）随后把整文件 `codegen.sico` pin 从 `ERR:E-SH-IR-RANGE` 前移到 `ERR:E-SH-IR-EXPRESSION`，故本表 `RANGE` 行为历史快照值，当前前沿以 STEP-0712 为准。
+> - 注：本登记为 2026-12-09 收敛快照；[STEP-0712](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0712-m22-w5-gw-find-code-text-backslash-parity.md)（已合并）随后把整文件 `codegen.sico` pin 从 `ERR:E-SH-IR-RANGE` 前移到 `ERR:E-SH-IR-EXPRESSION`，故本表 `RANGE` 行为历史快照值，当前前沿以 STEP-0712 为准。
 
 ### 2.3 前沿与缺口判读
 

@@ -51,4 +51,4 @@
 
 ## 6. Immediate next step
 
-M5 已由 [`M5 exit audit`](../reports/m5-exit-audit.md) 判定 GO。下一执行项是 M6 [`STEP-0054`](../steps/README.md)：Android threat/lifecycle/platform/packaging contract。
+M5 已由 [`M5 exit audit`](../reports/m5-exit-audit.md) 判定 GO。下一执行项是 M6 [`STEP-0054`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/README.md)：Android threat/lifecycle/platform/packaging contract。

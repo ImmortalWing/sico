@@ -21,7 +21,7 @@
 - **传输轴**：该闭包经 Rust oracle 降为 canonical IR = 9,102,533 B（8.68 MiB）> `MAX_CHANNEL_BYTES` 8 MiB ⇒ 单独编译 `scalar_ir` 的 IR 无法注入 guest stdin 通道。
 - **关键结构事实（§Reconnaissance 实测）**：全模块 **只有 `scalar_ir` 一个函数闭包 > 1 MiB**；次大 `general_while_function_ir` 仅 542,749 B（0.518 MiB，约 bound 一半），其余 187 个函数闭包全部 ≤ 542 KB。`closure-too-large` 判定的测量根是**站点所在包围函数**，故只要把站点物理迁移到任一小函数，其闭包立即 < 1 MiB。
 
-[`STEP-0639`](../steps/STEP-0639-m22-gate7-component-axis-option-b-narrowing.md) 的 option-B 已诚实收窄组件轴判据（25 站由整文件 IR pin 间接背书），但**不闭合**这 25 个站点。唯一既**不抬预算**（owner D-B 已裁不上调）又**不收窄语义**的真闭合路径 = **站点迁移**（见 §Reconnaissance 为何「抽函数缩小闭包」不可达）。
+[`STEP-0639`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0639-m22-gate7-component-axis-option-b-narrowing.md) 的 option-B 已诚实收窄组件轴判据（25 站由整文件 IR pin 间接背书），但**不闭合**这 25 个站点。唯一既**不抬预算**（owner D-B 已裁不上调）又**不收窄语义**的真闭合路径 = **站点迁移**（见 §Reconnaissance 为何「抽函数缩小闭包」不可达）。
 
 ## Goals and non-goals
 
@@ -177,7 +177,7 @@ Track A 验证需要绿色 `selfhost_compiler` 基线。顺序重跑（`--test-t
 ## Links
 
 - [`M22-option-c-split-scalar-ir-proposal`](../plans/M22-option-c-split-scalar-ir-proposal.md)（立项草案）
-- [`STEP-0639`](../steps/STEP-0639-m22-gate7-component-axis-option-b-narrowing.md)（option-B 落地，本 RFC 的前置）
+- [`STEP-0639`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0639-m22-gate7-component-axis-option-b-narrowing.md)（option-B 落地，本 RFC 的前置）
 - [`m22-fuel-wall-decision-brief-2026-11-19`](../reports/m22-fuel-wall-decision-brief-2026-11-19.md)（owner 裁决依据）
 - [`ADR-0016`](../adr/ADR-0016-selfhost-soa-compilation-unit-v0.md)（`scalar_ir` 单一 lowering 模块边界）
 - [`ADR-0015`](../adr/ADR-0015-compiler-bootstrap-closure-v0.md)（`A == B == C` 合同，本 RFC 不弱化）

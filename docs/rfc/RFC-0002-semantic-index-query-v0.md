@@ -365,7 +365,7 @@ M1/M2 实现接受条件另行记录：真实索引 snapshot、golden responses�
 
 ## Links
 
-- step: [`STEP-0007`](../steps/STEP-0007-semantic-query-json-v0.md)
+- step: [`STEP-0007`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0007-semantic-query-json-v0.md)
 - protocol: [`semantic-index/`](../../semantic-index/README.md)
 - semantics: [`SEMANTICS.md`](../../SEMANTICS.md)
 - diagnostics: [`RFC-0001`](./RFC-0001-diagnostics-protocol-v0.md)

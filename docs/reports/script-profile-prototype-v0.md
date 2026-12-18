@@ -110,7 +110,7 @@ RSS 采样：以 `Start-Process -PassThru` 启动 release 二进制，每 10 ms 
 
 - [`prototype`](../../prototypes/script-profile/README.md)
 - [`machine cases`](../../prototypes/script-profile/cases.json)
-- [`STEP-0076`](../steps/STEP-0076-script-profile-vertical-prototype.md)
+- [`STEP-0076`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0076-script-profile-vertical-prototype.md)
 - [`contract baseline`](./script-profile-contract-v0.md)
 - [`RFC-0029`](../rfc/RFC-0029-script-profile-v0.md)
 - [`ADR-0009`](../adr/ADR-0009-script-adapter-runner.md)

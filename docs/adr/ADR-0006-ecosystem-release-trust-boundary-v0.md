@@ -74,7 +74,7 @@ Cost: production publication needs multiple signed record types, retained client
 
 ## Links
 
-- [`STEP-0062`](../steps/STEP-0062-ecosystem-release-contract.md)
+- [`STEP-0062`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0062-ecosystem-release-contract.md)
 - [`RFC-0022`](../rfc/RFC-0022-ecosystem-compatibility-contract-v0.md)
 - [`RFC-0015`](../rfc/RFC-0015-sapp-package-format-v0.md)
 - [`RFC-0016`](../rfc/RFC-0016-development-signing-trust-v0.md)

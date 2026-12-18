@@ -62,6 +62,6 @@ M4 只按 [`M4 plan`](../plans/M4-sapp-runtime.md) 从 threat model 和 package 
 ## 8. Links
 
 - [`M3 plan`](../plans/M3-sico-ir-component.md)
-- [`STEP-0036`](../steps/STEP-0036-minimal-end-to-end-cli.md)
-- [`STEP-0037`](../steps/STEP-0037-m3-quality-exit-audit.md)
+- [`STEP-0036`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0036-minimal-end-to-end-cli.md)
+- [`STEP-0037`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0037-m3-quality-exit-audit.md)
 - [`M4 plan`](../plans/M4-sapp-runtime.md)

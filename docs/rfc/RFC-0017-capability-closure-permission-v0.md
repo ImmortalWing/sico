@@ -39,6 +39,6 @@ Unknown capability/import、source-manifest mismatch、import-manifest mismatch 
 
 ## Links
 
-- [`STEP-0041`](../steps/STEP-0041-capability-closure-permission-intersection.md)
+- [`STEP-0041`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0041-capability-closure-permission-intersection.md)
 - [`SEM-083`](../../SEMANTICS.md#sem-083权限取交集确认)
 - [`RFC-0016`](./RFC-0016-development-signing-trust-v0.md)
