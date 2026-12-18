@@ -3,6 +3,7 @@ use std::{
     fmt::Write as _,
     fs,
     path::PathBuf,
+    process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -134,10 +135,20 @@ fn bare_open_without_flags_does_not_usage_exit() {
     // --trusted-key or --runtime. The host must not fail with a clap usage
     // error; it has to resolve defaults and reach the trust path. With no
     // runtime configured the open then stops at a typed "no runtime" error,
-    // which is past the usage gate this regression pins. `--permission`
-    // bypasses the interactive dialog so the test stays headless and fast.
-    let (status, _output, error) = invoke(vec![
-        "host".into(),
+    // which is past the usage gate this regression pins.
+    //
+    // The host binary is spawned so `SICO_TEST_PERMISSION_CHOICE` can be
+    // injected into the child (the workspace forbids mutating this process's
+    // environment), matching the non-interactive pattern ui_runner_open.rs
+    // uses. This keeps the regression headless and deterministic regardless of
+    // whether a permission dialog would appear. The `-Scope core` hang this
+    // test was implicated in is NOT proven to come from that dialog: the
+    // dialog is reached only when `--permission` is absent (lib.rs:433/:511
+    // gate it behind `matches.get_one("permission")`), and this test supplies
+    // `--permission allow-persistent`, so the code refutes the dialog path
+    // here. The hang's actual cause remains unidentified; the child-seam spawn
+    // is hardening, not a demonstrated root-cause fix.
+    let (status, _output, error) = invoke_child(vec![
         "open".into(),
         package_path.as_os_str().into(),
         "--permission".into(),
@@ -182,6 +193,27 @@ fn invoke(args: Vec<OsString>) -> (i32, String, String) {
         status,
         String::from_utf8(stdout).unwrap(),
         String::from_utf8(stderr).unwrap(),
+    )
+}
+
+/// Spawns the `sico-desktop-host` binary as a child process so the headless
+/// permission seam (`SICO_TEST_PERMISSION_CHOICE`) can be injected into the
+/// child: the workspace forbids mutating this process's environment, so the
+/// seam has to go into a separate process. The child spawn also keeps the
+/// regression non-interactive.
+fn invoke_child(args: Vec<OsString>) -> (i32, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))
+        .args(args)
+        .env("SICO_TEST_PERMISSION_CHOICE", "allow-persistent")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("sico-desktop-host launches");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
     )
 }
 
