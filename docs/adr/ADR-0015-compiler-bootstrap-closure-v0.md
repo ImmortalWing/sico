@@ -118,6 +118,36 @@ The original v0 decision above (`A == B == C`) is preserved verbatim as the hist
 3. **Refusal axis (W4)**: Closes on soundness (`zero = 0`, no silent acceptance of invalid source), verdict-level parity, and reconciliation of the remaining `structural` entries, with the corpus baseline aligned from the stale 178 count to the current 193 count. Rust-grade span triple parity is not required for M22 bootstrap closure.
 4. **Unchanged invariants**: The Rust compiler and independent IR verifier remain the permanent oracle; RFC-0015/0016 and ADR-0006 `.sapp` packaging and default-deny authority remain mandatory; gate 4 real `B(S)` budget measurement remains mandatory.
 
+## Amendment (2026-12-17, owner ruling: executed corpus vs declared target corpus)
+
+This section is a dated amendment. The 2026-11-28 amendment above and the
+original v0 decision are both preserved verbatim and remain readable; they are
+not restated here. What follows records the gap between the corpus the tests
+actually execute and the corpus clause 1 of the 2026-11-28 amendment declares
+active. It is a clarification of evidence, not a change to the acceptance
+contract.
+
+1. **Executed corpus is v0.** The M22 self-host compiler tests load
+   `script-build-corpus-v0.json` exclusively. `runner/sico-runner/tests/selfhost_compiler.rs`
+   references it at lines 15348, 15611, 15906, 17057 and 17208; no Rust, Python,
+   or PowerShell source in the repository loads `script-build-corpus-v1.json`.
+   Every executed assertion therefore runs against the v0 digest.
+2. **Declared target is v1.** Clause 1 of the 2026-11-28 amendment above names
+   the active `v1` corpus (`script-build-corpus-v1.json`) as the object on which
+   cross-implementation equivalence is measured. That clause is unchanged and
+   remains the declared acceptance target.
+3. **Wiring the tests to v1 is gated.** The v0 frozen digests drifted 42/42
+   after the Rust backend changed guest linear memory
+   (`e963872`, STEP-0351, recorded in
+   [`m22-w3b-component-parity-measurement-2026-11-20`](../reports/m22-w3b-component-parity-measurement-2026-11-20.md)).
+   Re-freezing is therefore not a mechanical test edit: it requires owner
+   authorization and a versioned re-freeze. Until that authorization, the tests
+   keep executing v0 and no digest, corpus file, or test file is touched.
+4. **Consequence for gate value.** Neither corpus is deleted, neither digest is
+   rewritten, and no gate value changes. The v0→v1 gap is recorded in
+   [`STEP-0744`](../evidence/m22/step-0744-selfhost-corpus-authority.md); M22
+   remains NO-GO.
+
 ## Links
 
 - [`M22 plan`](../plans/M22-compiler-self-host.md)
