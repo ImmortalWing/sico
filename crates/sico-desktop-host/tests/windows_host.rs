@@ -198,9 +198,9 @@ fn invoke(args: Vec<OsString>) -> (i32, String, String) {
 
 /// Spawns the `sico-desktop-host` binary as a child process so the headless
 /// permission seam (`SICO_TEST_PERMISSION_CHOICE`) can be injected into the
-/// child: the workspace forbids mutating this process's environment, and an
-/// in-process `run` on the bare-open path would block on the native permission
-/// dialog instead.
+/// child: the workspace forbids mutating this process's environment, so the
+/// seam has to go into a separate process. The child spawn also keeps the
+/// regression non-interactive.
 fn invoke_child(args: Vec<OsString>) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))
         .args(args)

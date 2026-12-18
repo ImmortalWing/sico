@@ -105,8 +105,9 @@ function Resolve-Rustup {
 
 function Invoke-BoundedProcess {
     <#
-    Runs a process to completion under a wall clock, streaming its stdout and
-    stderr to files (so the last line a hung process printed survives a kill).
+    Runs a process to completion under a wall clock, buffering its stdout and
+    stderr (ReadToEndAsync) and writing both to files after the process exits
+    or is killed, so the last line a hung process printed survives a kill.
     Returns a summary object with TimedOut, ExitCode and Elapsed.
 
     Windows PowerShell 5.1 runs .NET Framework, so Start-Process with
@@ -407,17 +408,22 @@ try {
                 # the target alone would have the second binary overwrite the
                 # first's output. Drop stale logs for targets that no longer
                 # exist so a later report never cites a previous run's file.
+                # The sweep only runs when binaries were actually enumerated:
+                # a build failure (empty $binaries) must leave the previous
+                # run's evidence intact.
                 $expectedLogs = @{}
                 foreach ($binary in $binaries) {
                     $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
                     $safeTarget = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
                     $expectedLogs[$safePkg + '-' + $safeTarget + '.log'] = $true
                 }
-                Get-ChildItem -LiteralPath $binLogDir -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
-                    if (-not $expectedLogs.ContainsKey($_.Name)) {
-                        $staleErr = $_.FullName + '.err'
-                        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-                        if (Test-Path -LiteralPath $staleErr) { Remove-Item -LiteralPath $staleErr -Force -ErrorAction SilentlyContinue }
+                if ($binaries.Count -gt 0) {
+                    Get-ChildItem -LiteralPath $binLogDir -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+                        if (-not $expectedLogs.ContainsKey($_.Name)) {
+                            $staleErr = $_.FullName + '.err'
+                            Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                            if (Test-Path -LiteralPath $staleErr) { Remove-Item -LiteralPath $staleErr -Force -ErrorAction SilentlyContinue }
+                        }
                     }
                 }
 
