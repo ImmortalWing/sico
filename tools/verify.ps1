@@ -212,7 +212,9 @@ function Invoke-BoundedTestPhase {
     harness itself rejects --no-fail-fast, so the bound lives here, not in the
     harness arguments). Each binary gets its own log under $BinLogDir so the
     last test it printed survives a stall instead of being buffered away.
-    Returns the phase exit code (0 on clean, non-zero on any timeout/failure).
+    Sets $global:LASTEXITCODE to the phase exit code (0 on clean, non-zero on
+    any timeout/failure) and returns nothing but the diagnostic strings, so a
+    caller must read $global:LASTEXITCODE rather than capture the output.
     #>
     param(
         [Parameter(Mandatory = $true)][string]$Scope,
@@ -302,12 +304,23 @@ function Invoke-BoundedTestPhase {
         $safePkg = (Split-Path -Leaf (Split-Path -Parent $binary.Manifest)) -replace '[^A-Za-z0-9._-]', '_'
         $safeName = ($binary.Target -replace '[^A-Za-z0-9._-]', '_')
         $binaryLog = Join-Path $BinLogDir ($safePkg + '-' + $safeName + '.log')
-        $harnessArgs = @()
-        if (-not [string]::IsNullOrWhiteSpace($Filter)) { $harnessArgs = @($Filter) }
-        $harnessArgs += $HarnessArgs
+        # Distinct name from the $HarnessArgs parameter: PowerShell variable
+        # names are case-insensitive, so a loop-local $harnessArgs would be the
+        # same variable as [string[]]$HarnessArgs — it would be overwritten with
+        # @() above and then added to itself, dropping every harness flag
+        # (--test-threads=1, --skip ...) before it reaches the binary.
+        $runArgs = @()
+        if (-not [string]::IsNullOrWhiteSpace($Filter)) { $runArgs += @($Filter) }
+        $runArgs += $HarnessArgs
+        # Diagnostics: with SICO_VERIFY_ECHO_ARGV set, print the exact argv this
+        # binary is launched with, so a run can prove the harness flags reach the
+        # binary instead of being read off the source. Silent by default.
+        if ($env:SICO_VERIFY_ECHO_ARGV) {
+            Write-Output ("  argv scope={0} target={1} args=[{2}]" -f $Scope, $binary.Target, ($runArgs -join ' '))
+        }
         try {
             $result = Invoke-BoundedProcess -FilePath $binary.Exe `
-                -ArgumentList $harnessArgs `
+                -ArgumentList $runArgs `
                 -WorkingDirectory (Split-Path -Parent $binary.Manifest) `
                 -StdoutFile $binaryLog `
                 -StderrFile ($binaryLog + '.err') `
