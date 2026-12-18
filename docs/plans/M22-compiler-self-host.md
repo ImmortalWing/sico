@@ -64,7 +64,7 @@ fork it.
 4. **主线收缩**：停止按外部脚本全集逐条叠加窄路由（W3-b 剩余 26 条不再作为硬目标）；主线收缩为 **① 接入 `sico-ir::binary` 紧凑二进制 IR 传输（消除 8 MiB 通道墙与序列化燃料开销）→ ② 只补编译 `selfhost/` 自身源码实际用到的最小子集（W5）→ ③ 闭合 `B == C` 不动点、`.sapp` 信任链与门 4 预算实测**。
 5. **保留底线**：W4 `zero = 0`、`wasmparser` + 真实 runner 语义等价、`B == C` 不动点 + `.sapp` 信任链 + 门 4 实测；M22 overall 仍 NO-GO。
 
-**R3 stop-loss**：A stalled implementation STEP **does count** toward the four-STEP stop-loss window；documentation/measurement-only STEPs do not（历史口径原文见 [`docs/ledger/m22-plan-log.md`](../ledger/m22-plan-log.md)）。
+**R3 stop-loss**：A stalled implementation STEP **does count** toward the four-STEP stop-loss window；documentation/measurement-only STEPs do not（历史口径原文见 [`docs/ledger/m22-plan-log.md`](../ledger/m22-plan-log.md)）。**2026-12-15（[STEP-0728](../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)）起不再适用**：owner 取消永久 stop-loss 后，该四步窗口规则已撤回——停滞实施 STEP 不再计入窗口、实施 STEP 不再配给；「仅文档/测量 STEP 不计数」口径随窗口一并失效。
 
 | 项 | 状态 | 说明 |
 |---|---|---|
