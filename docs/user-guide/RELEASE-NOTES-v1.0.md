@@ -34,8 +34,8 @@
 ## 双实装状态（O1）
 
 - Rust oracle 是唯一权威实现，**不可退役**。
-- M22 编译器自举由 owner 2026-12-03 例外宣布 stop-loss + Route-B 重基线；预注册 R3 条件（连续 4 STEP 零前沿进展）实测从未满足，此为例外裁决而非条件达成。
-- M22 overall 保持 NO-GO；`selfhost/` 仅 2/8 文件整文件 byte-exact，`B == C` 不动点未达成。本版本不得把 self-host 写成 GO。
+- M22 编译器自举由 owner 2026-12-03 例外宣布 stop-loss + Route-B 重基线；预注册 R3 条件（连续 4 STEP 零前沿进展）实测从未满足，此为例外裁决而非条件达成。该永久 stop-loss 已由 owner 2026-12-15（[STEP-0728](../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)）**取消**：M22 回到普通里程碑（经七门 + R6 出口审计可达 GO），R3 四步窗口规则不再适用，路线 A/B/C/D 重新进入范围；门值未变（门 1/5 GO、门 2 PARTIAL、门 3/6/7 NO-GO、门 4 不沿用 GO），M22 overall 仍为 **NO-GO**。
+- M22 overall 保持 NO-GO；`selfhost/` 现为 **3/9 文件整文件 byte-exact**（`formatter`/`parser`/`compiler_lexer`，2026-12-16 复测，[STEP-0735](../evidence/m22/step-0735-w5-frontier-after-c1.md)），`B == C` 不动点未达成。2026-12-03 快照为 2/8（8 文件整文件 pin 分类，`parser.sico` 另由 511 站/129 组账本覆盖，STEP-0697）；两处口径不同（8 文件 vs 9 文件集），**不可混算**。本版本不得把 self-host 写成 GO。
 
 ## 发布与信任
 

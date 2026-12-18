@@ -34,8 +34,8 @@ The four external gates are deferred once, by name, **and are not success eviden
 ## Dual-implementation status (O1)
 
 - The Rust oracle is the single authoritative implementation, **and must not be retired**.
-- The M22 compiler bootstrap was declared by the owner on 2026-12-03 as an exceptional stop-loss + Route-B re-baseline; the pre-registered R3 condition (4 consecutive STEPs with zero frontier progress) was measured to have never been met, so this is an exceptional ruling rather than a condition being reached.
-- M22 overall stays NO-GO; only 2/8 files of `selfhost/` are whole-file byte-exact, and the `B == C` fixed point is not reached. This release must not write self-host as GO.
+- The M22 compiler bootstrap was declared by the owner on 2026-12-03 as an exceptional stop-loss + Route-B re-baseline; the pre-registered R3 condition (4 consecutive STEPs with zero frontier progress) was measured to have never been met, so this is an exceptional ruling rather than a condition being reached. That permanent stop-loss was **cancelled** by the owner on 2026-12-15 ([STEP-0728](../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)): M22 is an ordinary milestone again (reachable GO via the seven gates + R6 exit audit), the R3 four-STEP window rule no longer applies, and routes A/B/C/D are back in scope; the gate values are unchanged (gates 1/5 GO, gate 2 PARTIAL, gates 3/6/7 NO-GO, gate 4 not carried as GO), and M22 overall remains **NO-GO**.
+- M22 overall stays NO-GO; currently **3/9 files** of `selfhost/` are whole-file byte-exact (`formatter`/`parser`/`compiler_lexer`, re-measured 2026-12-16, [STEP-0735](../evidence/m22/step-0735-w5-frontier-after-c1.md)), and the `B == C` fixed point is not reached. The 2026-12-03 snapshot was 2/8 (8-file whole-file-pin classification, with `parser.sico` covered separately by its 511-site / 129-group ledger, STEP-0697); the two denominators differ (8 files vs 9 files) and **must not be conflated**. This release must not write self-host as GO.
 
 ## Release and trust
 
