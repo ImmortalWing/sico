@@ -47,13 +47,38 @@ pub enum NodeKind {
     ImagePreview,
     /// A progress bar.
     Progress,
+    /// A visual grouping surface (`color.surface`, `radius.panel`, 1px border).
+    /// Non-interactive container (RFC-0065 §S4).
+    Card,
+    /// A 1px horizontal separator in `control-border`. A leaf (RFC-0065 §S4).
+    Divider,
+    /// A boolean checkbox control; `checked` defaults to `false` (RFC-0065 §S4).
+    Checkbox,
+    /// A boolean switch control; `checked` defaults to `false` (RFC-0065 §S4).
+    Toggle,
+    /// A bounded numeric range slider (RFC-0065 §S4).
+    Slider,
+    /// A single-line UTF-8/CJK text entry control (RFC-0065 §S4).
+    TextInput,
+    /// A bounded viewport container that clips children (RFC-0065 §S4).
+    Scroll,
+    /// A structured multi-view container presenting only the active page (RFC-0065 §S4).
+    Tabs,
 }
 
 impl NodeKind {
     /// Whether a node of this kind may hold children.
     #[must_use]
     pub fn accepts_children(self) -> bool {
-        matches!(self, NodeKind::Root | NodeKind::Column | NodeKind::Row)
+        matches!(
+            self,
+            NodeKind::Root
+                | NodeKind::Column
+                | NodeKind::Row
+                | NodeKind::Card
+                | NodeKind::Scroll
+                | NodeKind::Tabs
+        )
     }
 
     /// Whether this kind accepts children at all.
@@ -64,7 +89,16 @@ impl NodeKind {
 
     #[must_use]
     pub fn is_focusable(self) -> bool {
-        matches!(self, NodeKind::Button | NodeKind::Dropdown)
+        matches!(
+            self,
+            NodeKind::Button
+                | NodeKind::Dropdown
+                | NodeKind::Checkbox
+                | NodeKind::Toggle
+                | NodeKind::Slider
+                | NodeKind::TextInput
+                | NodeKind::Tabs
+        )
     }
 }
 
@@ -126,6 +160,20 @@ pub struct UiNode {
     pub progress: Option<(u64, u64)>,
     pub role: ButtonRole,
     pub enabled: bool,
+    /// Boolean state of a `Checkbox` or `Toggle` node (default `false`).
+    pub checked: bool,
+    /// Declared `(min, max)` bounds of a `Slider` node.
+    pub slider_range: Option<(i64, i64)>,
+    /// Current value of a `Slider` node (always inside `slider_range`).
+    pub slider_value: i64,
+    /// Placeholder text of a `TextInput` node.
+    pub placeholder: String,
+    /// Declared `(width, height)` viewport of a `Scroll` node.
+    pub scroll_viewport: Option<(u64, u64)>,
+    /// Current `(x, y)` scroll offset of a `Scroll` node.
+    pub scroll_offset: (u64, u64),
+    /// Active page index of a `Tabs` node (default `0`).
+    pub active_tab: usize,
 }
 
 impl UiNode {
@@ -141,6 +189,13 @@ impl UiNode {
             progress: None,
             role: ButtonRole::Secondary,
             enabled: true,
+            checked: false,
+            slider_range: None,
+            slider_value: 0,
+            placeholder: String::new(),
+            scroll_viewport: None,
+            scroll_offset: (0, 0),
+            active_tab: 0,
         }
     }
 }
@@ -271,6 +326,162 @@ impl UiTree {
             return Err(UiBackendError::WrongParentKind);
         }
         node.enabled = enabled;
+        Ok(())
+    }
+
+    /// Sets the boolean state of a `Checkbox` or `Toggle` node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind` for non-boolean kinds.
+    pub fn set_checked(&mut self, handle: u64, checked: bool) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if !matches!(node.kind, NodeKind::Checkbox | NodeKind::Toggle) {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.checked = checked;
+        Ok(())
+    }
+
+    /// Sets the declared `[min, max]` range and initial value of a `Slider`.
+    /// Never clamps: refuses `min > max` or `value` outside `[min, max]`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn set_slider_range(
+        &mut self,
+        handle: u64,
+        min: i64,
+        max: i64,
+        value: i64,
+    ) -> Result<(), UiBackendError> {
+        if min > max || value < min || value > max {
+            return Err(UiBackendError::InvalidArgument {
+                which: "slider-range",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Slider {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.slider_range = Some((min, max));
+        node.slider_value = value;
+        Ok(())
+    }
+
+    /// Updates the current value of a `Slider` inside its declared range.
+    /// Never clamps: values outside `[min, max]` are refused.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn set_value(&mut self, handle: u64, value: i64) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Slider {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        let Some((min, max)) = node.slider_range else {
+            return Err(UiBackendError::InvalidArgument {
+                which: "slider-range",
+            });
+        };
+        if value < min || value > max {
+            return Err(UiBackendError::InvalidArgument {
+                which: "slider-value",
+            });
+        }
+        node.slider_value = value;
+        Ok(())
+    }
+
+    /// Sets the placeholder text of a `TextInput` node (bounded by `MAX_TEXT_BYTES`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_placeholder(&mut self, handle: u64, text: &str) -> Result<(), UiBackendError> {
+        if text.len() > MAX_TEXT_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "text-bytes",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::TextInput {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        text.clone_into(&mut node.placeholder);
+        Ok(())
+    }
+
+    /// Sets the declared `(width, height)` viewport of a `Scroll` node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn set_scroll_viewport(
+        &mut self,
+        handle: u64,
+        width: u64,
+        height: u64,
+    ) -> Result<(), UiBackendError> {
+        if width == 0 || height == 0 || width > i32::MAX as u64 || height > i32::MAX as u64 {
+            return Err(UiBackendError::InvalidArgument {
+                which: "scroll-viewport",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Scroll {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.scroll_viewport = Some((width, height));
+        Ok(())
+    }
+
+    /// Sets the `(x, y)` scroll offset of a `Scroll` node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn set_scroll_offset(&mut self, handle: u64, x: u64, y: u64) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Scroll {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.scroll_offset = (x, y);
+        Ok(())
+    }
+
+    /// Selects the active page of a `Tabs` node; refuses `index >= children`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn set_active_tab(&mut self, handle: u64, index: usize) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Tabs {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        if index >= node.children.len() {
+            return Err(UiBackendError::InvalidArgument {
+                which: "tab-index",
+            });
+        }
+        node.active_tab = index;
         Ok(())
     }
 
@@ -514,5 +725,139 @@ mod role_state_tests {
         assert!(!NodeKind::Text.is_focusable());
         assert!(NodeKind::Button.is_focusable());
         assert!(NodeKind::Dropdown.is_focusable());
+    }
+
+    #[test]
+    fn card_accepts_children_and_divider_is_non_interactive_leaf() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let card = tree.insert(NodeKind::Card, Some(column)).unwrap();
+        let divider = tree.insert(NodeKind::Divider, Some(card)).unwrap();
+        assert!(NodeKind::Card.accepts_children());
+        assert!(!NodeKind::Card.is_focusable());
+        assert!(!NodeKind::Divider.accepts_children());
+        assert!(!NodeKind::Divider.is_focusable());
+        assert!(matches!(
+            tree.insert(NodeKind::Text, Some(divider)),
+            Err(UiBackendError::WrongParentKind)
+        ));
+        assert!(matches!(
+            tree.set_enabled(card, false),
+            Err(UiBackendError::WrongParentKind)
+        ));
+        assert!(matches!(
+            tree.set_enabled(divider, false),
+            Err(UiBackendError::WrongParentKind)
+        ));
+    }
+
+    #[test]
+    fn u3b_boolean_and_slider_controls_enforce_kind_and_bounds() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let check = tree.insert(NodeKind::Checkbox, Some(col)).unwrap();
+        let toggle = tree.insert(NodeKind::Toggle, Some(col)).unwrap();
+        let slider = tree.insert(NodeKind::Slider, Some(col)).unwrap();
+        let btn = tree.insert(NodeKind::Button, Some(col)).unwrap();
+
+        assert!(!tree.node(check).unwrap().checked);
+        tree.set_checked(check, true).unwrap();
+        tree.set_checked(toggle, true).unwrap();
+        assert!(tree.node(check).unwrap().checked);
+        assert!(tree.node(toggle).unwrap().checked);
+        assert!(matches!(
+            tree.set_checked(btn, true),
+            Err(UiBackendError::WrongParentKind)
+        ));
+        assert!(matches!(
+            tree.set_checked(slider, true),
+            Err(UiBackendError::WrongParentKind)
+        ));
+
+        // Out-of-range slider values are refused, never clamped.
+        assert!(matches!(
+            tree.set_slider_range(slider, 10, 5, 7),
+            Err(UiBackendError::InvalidArgument {
+                which: "slider-range"
+            })
+        ));
+        assert!(matches!(
+            tree.set_slider_range(slider, 0, 10, 11),
+            Err(UiBackendError::InvalidArgument {
+                which: "slider-range"
+            })
+        ));
+        tree.set_slider_range(slider, 0, 10, 5).unwrap();
+        assert_eq!(tree.node(slider).unwrap().slider_value, 5);
+        assert!(matches!(
+            tree.set_value(slider, -1),
+            Err(UiBackendError::InvalidArgument {
+                which: "slider-value"
+            })
+        ));
+        assert_eq!(tree.node(slider).unwrap().slider_value, 5);
+        tree.set_value(slider, 10).unwrap();
+        assert_eq!(tree.node(slider).unwrap().slider_value, 10);
+        assert!(matches!(
+            tree.set_value(check, 1),
+            Err(UiBackendError::WrongParentKind)
+        ));
+    }
+
+    #[test]
+    fn u3c_text_input_scroll_and_tabs_enforce_limits_and_kinds() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let input = tree.insert(NodeKind::TextInput, Some(col)).unwrap();
+        let scroll = tree.insert(NodeKind::Scroll, Some(col)).unwrap();
+        let tabs = tree.insert(NodeKind::Tabs, Some(col)).unwrap();
+        let page0 = tree.insert(NodeKind::Column, Some(tabs)).unwrap();
+        let _page1 = tree.insert(NodeKind::Column, Some(tabs)).unwrap();
+
+        assert!(NodeKind::TextInput.is_focusable());
+        assert!(!NodeKind::TextInput.accepts_children());
+        assert!(NodeKind::Scroll.accepts_children());
+        assert!(!NodeKind::Scroll.is_focusable());
+        assert!(NodeKind::Tabs.accepts_children());
+        assert!(NodeKind::Tabs.is_focusable());
+
+        tree.set_placeholder(input, "Search...").unwrap();
+        assert!(matches!(
+            tree.set_placeholder(page0, "nope"),
+            Err(UiBackendError::WrongParentKind)
+        ));
+        let over = "x".repeat(MAX_TEXT_BYTES + 1);
+        assert!(matches!(
+            tree.set_placeholder(input, &over),
+            Err(UiBackendError::Limit {
+                which: "text-bytes"
+            })
+        ));
+
+        tree.set_scroll_viewport(scroll, 300, 200).unwrap();
+        assert!(matches!(
+            tree.set_scroll_viewport(scroll, 0, 200),
+            Err(UiBackendError::InvalidArgument {
+                which: "scroll-viewport"
+            })
+        ));
+        tree.set_scroll_offset(scroll, 0, 40).unwrap();
+        assert_eq!(tree.node(scroll).unwrap().scroll_offset, (0, 40));
+
+        assert!(matches!(
+            tree.set_active_tab(tabs, 2),
+            Err(UiBackendError::InvalidArgument {
+                which: "tab-index"
+            })
+        ));
+        tree.set_active_tab(tabs, 1).unwrap();
+        assert_eq!(tree.node(tabs).unwrap().active_tab, 1);
+        assert!(matches!(
+            tree.set_active_tab(scroll, 0),
+            Err(UiBackendError::WrongParentKind)
+        ));
     }
 }

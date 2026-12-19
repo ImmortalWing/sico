@@ -332,7 +332,22 @@ fn module_uses_ui_1_1(module: &sico_hir::Module) -> bool {
                     && w[3].text == "."
                     && matches!(
                         w[4].text.as_str(),
-                        "button_role" | "set_enabled" | "set_focus" | "wait_event"
+                        "button_role"
+                            | "set_enabled"
+                            | "set_focus"
+                            | "wait_event"
+                            | "card"
+                            | "divider"
+                            | "checkbox"
+                            | "toggle"
+                            | "slider"
+                            | "text_input"
+                            | "scroll"
+                            | "tabs"
+                            | "set_checked"
+                            | "set_value"
+                            | "set_scroll_offset"
+                            | "set_active_tab"
                     )
             })
         })

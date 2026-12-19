@@ -10,12 +10,17 @@
 
 ## 阶段一：M28 Phase U3 — 基础桌面控件（`ui@2`）
 
-按最小可验证切片推进，每个控件必须同步交付 `layout/hit` 语料、确定性离线帧、`limit+1` 负例与 `ScriptedUi` 一致性测试：
+**渲染底座已完成（2026-12-19，`sico-ui-renderer-d2d` 56/56 通过，未提交）**：
+- `U3a`：`NodeKind::Card`（`SPACE_4` 内边距、`PANEL_RADIUS`、`control_border`）、`NodeKind::Divider`（1px 横向拉伸）。
+- `U3b`：`NodeKind::Checkbox`、`NodeKind::Toggle`（`set_checked` 类型校验）、`NodeKind::Slider`（`set_slider_range`/`set_value` 越界拒绝不钳位）。
+- `U3c`：`NodeKind::TextInput`（`placeholder` 与 `MAX_TEXT_BYTES` 拒绝不截断）、`NodeKind::Scroll`（声明视口 + 偏移）、`NodeKind::Tabs`（`set_active_tab` 越界拒绝 + 仅布局激活页）。
+- **视觉打磨已完成**：`dropdown` popup 选项行已补左右 `CONTROL_PADDING_H` 内边距。
 
-1. **U3a 结构容器**：`card`、`divider`（纯布局/边框，无新事件）。
-2. **U3b 布尔与数值控件**：`checkbox`、`toggle`（`toggle` 事件）、`slider`（`out-of-range` 拒绝、方向键步进）。
-3. **U3c 文本与多视图**：`text_input`（UTF-8/CJK、`MAX_TEXT_BYTES=64*1024` 返回 `text-too-long`、v1 `text` 保持 `limit`）、`scroll`（裁剪 + 命中坐标平移）、`tabs`（`set-active-tab` + `tab-change`）。
-4. **视觉打磨（顺带项）**：为 `dropdown` popup 选项行补左侧内边距（目视审核发现 `PNG` 文本紧贴左边框）。
+**U3 剩余工作**：
+1. [已完成] 离线帧语料覆盖全部 8 个新控件（`frame_corpus` 9/9）、`Scroll` 偏移平移与 `Tabs` 仅布局激活页测试（`layout_corpus` 7/7）、`focus_order` 测试。
+2. [已完成] `sico-runner` `sico:script/ui@2.0.0` host linker（`UiErrorV2` 11 项/`UiEventV2` 9 项/`D2dUiRenderer` 12 方法/`WindowedUiBackend` 转发/`out-of-range` & `text-too-long` 负例）。
+3. [已完成] 编译器 `ui@2.0.0` 源级接线（`sico-semantics`/`sico-ir`/`sico-codegen-wasm`）与 `tests/end-to-end/script-ui-2-0.sico` 真实端到端运行（未授权 `exit=121`，授权 `ui2-ok` `exit=0` + `--dump-frame`）。
+4. [已完成] `Scroll` D2D `PushAxisAlignedClip` 裁剪、`Tabs` 仅绘制激活页、U3 交互事件路由（`Toggle`/`SliderChange`/`TextSubmit`/`TabChange`）及 `ui_v2_interactive_event_routing_emits_typed_events` 单测。
 
 ## 阶段二：M28 Phase U4 — 预算、回归与 Prism Gallery 迁移
 

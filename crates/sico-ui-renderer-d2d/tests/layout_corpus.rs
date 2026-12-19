@@ -200,3 +200,32 @@ fn a_zero_client_size_is_refused() {
         })
     );
 }
+
+#[test]
+fn u3_scroll_offset_translates_child_positions_and_tabs_layout_active_page_only() {
+    use sico_ui_renderer_d2d::tree::{NodeKind, UiTree};
+    let mut tree = UiTree::new();
+    let root = tree.insert(NodeKind::Root, None).unwrap();
+    let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+    let scroll = tree.insert(NodeKind::Scroll, Some(col)).unwrap();
+    tree.set_scroll_viewport(scroll, 300, 160).unwrap();
+    let item = tree.insert(NodeKind::Button, Some(scroll)).unwrap();
+    tree.set_text(item, "Inside").unwrap();
+
+    let tabs = tree.insert(NodeKind::Tabs, Some(col)).unwrap();
+    let page0 = tree.insert(NodeKind::Column, Some(tabs)).unwrap();
+    let page1 = tree.insert(NodeKind::Column, Some(tabs)).unwrap();
+
+    let base = compute(&tree, 400, 400).unwrap();
+    let base_item_y = base.rect(item).unwrap().y;
+    assert!(base.rect(page0).is_some());
+    assert!(base.rect(page1).is_none());
+
+    tree.set_scroll_offset(scroll, 0, 24).unwrap();
+    tree.set_active_tab(tabs, 1).unwrap();
+    let moved = compute(&tree, 400, 400).unwrap();
+    let moved_item_y = moved.rect(item).unwrap().y;
+    assert!((moved_item_y - (base_item_y - 24.0)).abs() < 0.001);
+    assert!(moved.rect(page0).is_none());
+    assert!(moved.rect(page1).is_some());
+}

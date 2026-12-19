@@ -3588,6 +3588,62 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("Bool"), named("Text")],
             },
         ),
+        "sico.ui.card" | "sico.ui.divider" | "sico.ui.tabs" => (
+            vec![named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.checkbox" | "sico.ui.toggle" | "sico.ui.text_input" => (
+            vec![named("U64"), named("Text")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.slider" => (
+            vec![named("U64"), named("I64"), named("I64"), named("I64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.scroll" => (
+            vec![named("U64"), named("I64"), named("I64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.set_checked" => (
+            vec![named("U64"), named("Bool")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Bool"), named("Text")],
+            },
+        ),
+        "sico.ui.set_value" => (
+            vec![named("U64"), named("I64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Bool"), named("Text")],
+            },
+        ),
+        "sico.ui.set_scroll_offset" => (
+            vec![named("U64"), named("U64"), named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Bool"), named("Text")],
+            },
+        ),
+        "sico.ui.set_active_tab" => (
+            vec![named("U64"), named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Bool"), named("Text")],
+            },
+        ),
         "sico.stream.stdin" => (vec![], named("InputStream")),
         "sico.stream.stdout" | "sico.stream.stderr" => (vec![], named("OutputStream")),
         "sico.stream.read" => (

@@ -437,6 +437,64 @@ impl WindowedUiBackend {
         self.tree.set_enabled(handle, enabled)
     }
 
+    pub fn card(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.tree.card(parent)
+    }
+
+    pub fn divider(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.tree.divider(parent)
+    }
+
+    pub fn checkbox(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
+        self.tree.checkbox(parent, label)
+    }
+
+    pub fn toggle(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
+        self.tree.toggle(parent, label)
+    }
+
+    pub fn slider(
+        &self,
+        parent: u64,
+        min: i64,
+        max: i64,
+        value: i64,
+    ) -> Result<u64, UiBackendError> {
+        self.tree.slider(parent, min, max, value)
+    }
+
+    pub fn text_input(&self, parent: u64, placeholder: &str) -> Result<u64, UiBackendError> {
+        self.tree.text_input(parent, placeholder)
+    }
+
+    pub fn scroll(&self, parent: u64, width: u64, height: u64) -> Result<u64, UiBackendError> {
+        self.tree.scroll(parent, width, height)
+    }
+
+    pub fn tabs(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.tree.tabs(parent)
+    }
+
+    pub fn set_checked(&self, handle: u64, checked: bool) -> Result<(), UiBackendError> {
+        self.tree.set_checked(handle, checked)
+    }
+
+    pub fn set_value(&self, handle: u64, value: i64) -> Result<(), UiBackendError> {
+        self.tree.set_value(handle, value)
+    }
+
+    pub fn set_scroll_offset(&self, handle: u64, x: u64, y: u64) -> Result<(), UiBackendError> {
+        self.tree.set_scroll_offset(handle, x, y)
+    }
+
+    pub fn set_active_tab(&self, handle: u64, index: usize) -> Result<(), UiBackendError> {
+        self.tree.set_active_tab(handle, index)
+    }
+
+    pub fn tree_snapshot(&self) -> Result<UiTree, UiBackendError> {
+        self.tree.tree_snapshot()
+    }
+
     /// Adds a dropdown with a fixed option list.
     ///
     /// # Errors

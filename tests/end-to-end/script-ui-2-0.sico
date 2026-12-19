@@ -1,0 +1,65 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function fail(message: Text) returns Result[ScriptOutput, ScriptError]:
+  return error(ScriptError(code: ScriptErrorCode.DomainError, message: message))
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.ui.window("ui 2.0", I64.literal(480), I64.literal(420)):
+    case ok(window):
+      match sico.ui.card(window):
+        case ok(card):
+          let _d = sico.ui.divider(card)
+          let _c = sico.ui.checkbox(card, "Agree")
+          let _t = sico.ui.toggle(card, "Dark")
+          match sico.ui.slider(card, I64.literal(0), I64.literal(10), I64.literal(3)):
+            case ok(slider):
+              let _sv = sico.ui.set_value(slider, I64.literal(7))
+              let _i = sico.ui.text_input(card, "Search")
+              match sico.ui.scroll(window, I64.literal(400), I64.literal(160)):
+                case ok(scroll):
+                  let _so = sico.ui.set_scroll_offset(scroll, U64.literal(0), U64.literal(12))
+                  match sico.ui.tabs(scroll):
+                    case ok(tabs):
+                      let _p0 = sico.ui.column(tabs)
+                      let _at = sico.ui.set_active_tab(tabs, U64.literal(0))
+                      match sico.ui.run():
+                        case ok(_):
+                          return ok(ScriptOutput(stdout: sico.text.encode("ui2-ok"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                        case error(name):
+                          return fail(name)
+                      end match
+                    case error(name):
+                      return fail(name)
+                  end match
+                case error(name):
+                  return fail(name)
+              end match
+            case error(name):
+              return fail(name)
+          end match
+        case error(name):
+          return fail(name)
+      end match
+    case error(name):
+      return fail(name)
+  end match
+end function

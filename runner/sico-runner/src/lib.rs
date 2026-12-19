@@ -1598,7 +1598,10 @@ impl Runner {
         let mut unsupported = None;
         let mut supported = false;
         for (name, _) in component_type.imports(&self.engine) {
-            if name == crate::ui::UI_INTERFACE || name == crate::ui::UI_INTERFACE_V1_1 {
+            if name == crate::ui::UI_INTERFACE
+                || name == crate::ui::UI_INTERFACE_V1_1
+                || name == crate::ui::UI_INTERFACE_V2
+            {
                 supported = true;
             } else if name.starts_with("sico:script/ui@") {
                 unsupported = Some(name);

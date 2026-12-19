@@ -1748,6 +1748,62 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
+        "sico.ui.card" | "sico.ui.divider" | "sico.ui.tabs" => (
+            vec![Type::U64],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.checkbox" | "sico.ui.toggle" | "sico.ui.text_input" => (
+            vec![Type::U64, Type::String],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.slider" => (
+            vec![Type::U64, Type::I64, Type::I64, Type::I64],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.scroll" => (
+            vec![Type::U64, Type::I64, Type::I64],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.set_checked" => (
+            vec![Type::U64, Type::Bool],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.set_value" => (
+            vec![Type::U64, Type::I64],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.set_scroll_offset" => (
+            vec![Type::U64, Type::U64, Type::U64],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.set_active_tab" => (
+            vec![Type::U64, Type::U64],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
         _ => match collection_intrinsic(name) {
             Some(CollectionIntrinsic {
                 operation,

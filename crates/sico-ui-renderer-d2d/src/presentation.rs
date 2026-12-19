@@ -112,4 +112,25 @@ mod tests {
         assert_eq!(option_at(&rects, x as i32, y as i32), Some(2));
         assert_eq!(option_at(&rects, -1, -1), None);
     }
+
+    #[test]
+    fn focus_order_includes_u3_focusable_controls_and_skips_non_interactive() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let card = tree.insert(NodeKind::Card, Some(col)).unwrap();
+        let _divider = tree.insert(NodeKind::Divider, Some(card)).unwrap();
+        let check = tree.insert(NodeKind::Checkbox, Some(card)).unwrap();
+        let toggle = tree.insert(NodeKind::Toggle, Some(card)).unwrap();
+        let slider = tree.insert(NodeKind::Slider, Some(card)).unwrap();
+        let input = tree.insert(NodeKind::TextInput, Some(card)).unwrap();
+        let scroll = tree.insert(NodeKind::Scroll, Some(col)).unwrap();
+        tree.set_scroll_viewport(scroll, 240, 120).unwrap();
+        let tabs = tree.insert(NodeKind::Tabs, Some(scroll)).unwrap();
+        let layout = compute(&tree, 400, 400).unwrap();
+        assert_eq!(
+            focus_order(&tree, &layout),
+            vec![check, toggle, slider, input, tabs]
+        );
+    }
 }

@@ -10,7 +10,7 @@
 | M24 原生 UI 机制 | NO-GO overall | `ui@1.0` 兼容，`ui@1.1` 已交付角色、禁用、焦点、popup select、wait、显式可见窗口与 `--dump-frame` 无头导出；禁用激活无事件，`not-enabled` 暂无 producer（RFC-0065 S5）；整体出口证据待 U3/U4 收口。 |
 | M25 v1.0 发布 | NO-GO | 五 scope 发布编排、工具链/manifest 证据和 upgrade 演练已接线。待干净 SHA 完整候选、双次 clean build、Sandbox D1–D3 与签名裁决。 |
 | M27 Harness | 进行中 | env/process/fs-dir 分阶段实现；STEP-0741 时钟对可从源触达，其余源级面与狗粮按 M27 计划验收。 |
-| M28 UI 扩展 | 进行中 | WP2 已完成；U3 控件、动效、U4 预算与出口未做。STEP-0738 等 process/Unix 工作归共享基础设施，不计作 UI 能力。 |
+| M28 UI 扩展 | 进行中 | WP2 与 U3（`ui@2.0.0` 全链路 8 控件、D2D `Scroll` 裁剪、`Tabs` 激活页绘制、交互事件路由 `toggle`/`slider-change`/`text-submit`/`tab-change` 及 e2e）已落地验证；待动效与 U4 预算/`gallery` 迁移收口。 |
 | Sico Prism | 外部应用，转换器 v1 完成 | 转换器重编码、`ui@1.1` 迁移、九用例通过；6 张纯离线双进程一致 PNG + 2 张真实窗口交互 PNG 全部完成目视审核；gallery 迁移归后续 U4。目录为 `../Sico_Prism`。 |
 
 ## 验证入口

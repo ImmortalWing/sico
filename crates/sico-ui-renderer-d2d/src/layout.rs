@@ -368,7 +368,15 @@ fn place(
     }
     let node = tree.node(handle).ok_or(UiBackendError::UnknownHandle)?;
     let (natural_width, natural_height) = natural_size(node);
-    let stretches = stretch_width && matches!(node.kind, NodeKind::Text | NodeKind::Progress);
+    let stretches = stretch_width
+        && matches!(
+            node.kind,
+            NodeKind::Text
+                | NodeKind::Progress
+                | NodeKind::Divider
+                | NodeKind::Slider
+                | NodeKind::TextInput
+        );
     let own_width = if stretches {
         available_width
     } else {
@@ -422,11 +430,91 @@ fn place(
             }
             (last_right - x, extent_height)
         }
+        NodeKind::Card => {
+            // Visual grouping surface: stacks children vertically inside
+            // `SPACE_4` padding on all four sides (DESIGN.md / RFC-0065 §S4).
+            let pad = tokens::geometry::SPACE_4;
+            let inner_width = (available_width - pad * 2.0).max(0.0);
+            let mut extent_width: f32 = 0.0;
+            let mut cursor: f32 = y + pad;
+            let mut last_bottom: f32 = y + pad;
+            for child in &node.children {
+                let (child_width, child_height) = place(
+                    tree,
+                    *child,
+                    x + pad,
+                    cursor,
+                    inner_width,
+                    true,
+                    depth + 1,
+                    entries,
+                )?;
+                cursor += child_height + tokens::geometry::SPACING;
+                extent_width = extent_width.max(child_width);
+                last_bottom = cursor - tokens::geometry::SPACING;
+            }
+            let card_width = if stretch_width {
+                available_width.max(extent_width + pad * 2.0)
+            } else {
+                extent_width + pad * 2.0
+            };
+            (card_width, (last_bottom - y) + pad)
+        }
+        NodeKind::Scroll => {
+            // Bounded viewport: places children inside the declared box shifted
+            // by `scroll_offset`.
+            let (vw, vh) = node
+                .scroll_viewport
+                .map_or((available_width, 0.0), |(w, h)| (w as f32, h as f32));
+            let offset_x = node.scroll_offset.0 as f32;
+            let offset_y = node.scroll_offset.1 as f32;
+            let mut cursor = y - offset_y;
+            for child in &node.children {
+                let (_, child_height) = place(
+                    tree,
+                    *child,
+                    x - offset_x,
+                    cursor,
+                    vw,
+                    true,
+                    depth + 1,
+                    entries,
+                )?;
+                cursor += child_height + tokens::geometry::SPACING;
+            }
+            (vw, vh)
+        }
+        NodeKind::Tabs => {
+            // Header strip followed by the active page child only.
+            let tab_bar_h = tokens::geometry::CONTROL_HEIGHT;
+            let mut page_h: f32 = 0.0;
+            let mut extent_w = available_width;
+            if let Some(&active) = node.children.get(node.active_tab) {
+                let (cw, ch) = place(
+                    tree,
+                    active,
+                    x,
+                    y + tab_bar_h + tokens::geometry::SPACE_2,
+                    available_width,
+                    true,
+                    depth + 1,
+                    entries,
+                )?;
+                extent_w = extent_w.max(cw);
+                page_h = ch + tokens::geometry::SPACE_2;
+            }
+            (extent_w, tab_bar_h + page_h)
+        }
         NodeKind::Text
         | NodeKind::Button
         | NodeKind::Dropdown
         | NodeKind::ImagePreview
-        | NodeKind::Progress => (own_width, own_height),
+        | NodeKind::Progress
+        | NodeKind::Divider
+        | NodeKind::Checkbox
+        | NodeKind::Toggle
+        | NodeKind::Slider
+        | NodeKind::TextInput => (own_width, own_height),
     };
 
     set_entry(
@@ -453,7 +541,19 @@ fn place(
 /// font metrics, time) is consulted, so the size is cross-machine identical.
 fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
     match node.kind {
-        NodeKind::Root | NodeKind::Column | NodeKind::Row => (0.0, 0.0),
+        NodeKind::Root | NodeKind::Column | NodeKind::Row | NodeKind::Card | NodeKind::Tabs => {
+            (0.0, 0.0)
+        }
+        NodeKind::Scroll => node
+            .scroll_viewport
+            .map_or((0.0, 0.0), |(w, h)| (w as f32, h as f32)),
+        NodeKind::Checkbox | NodeKind::Toggle => (
+            tokens::geometry::CONTROL_HEIGHT + text_advance(&node.text),
+            tokens::geometry::CONTROL_HEIGHT,
+        ),
+        NodeKind::Slider | NodeKind::TextInput => {
+            (tokens::geometry::MIN_BUTTON_WIDTH * 2.0, tokens::geometry::CONTROL_HEIGHT)
+        }
         NodeKind::Text => (
             text_advance(&node.text),
             tokens::typography::BODY_LINE_HEIGHT,
@@ -478,6 +578,7 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
                 .map_or((0.0, 0.0), |(width, height)| (width as f32, height as f32))
         }
         NodeKind::Progress => (0.0, tokens::geometry::PROGRESS_HEIGHT),
+        NodeKind::Divider => (0.0, tokens::geometry::BORDER_WIDTH),
     }
 }
 
@@ -519,6 +620,14 @@ fn kind_tag(kind: NodeKind) -> u8 {
         NodeKind::Dropdown => 5,
         NodeKind::ImagePreview => 6,
         NodeKind::Progress => 7,
+        NodeKind::Card => 8,
+        NodeKind::Divider => 9,
+        NodeKind::Checkbox => 10,
+        NodeKind::Toggle => 11,
+        NodeKind::Slider => 12,
+        NodeKind::TextInput => 13,
+        NodeKind::Scroll => 14,
+        NodeKind::Tabs => 15,
     }
 }
 
@@ -662,7 +771,15 @@ pub mod corpus {
             let Some(kind) = layout.kind(handle) else {
                 continue;
             };
-            if !matches!(kind, NodeKind::Root | NodeKind::Column | NodeKind::Row) {
+            if !matches!(
+            kind,
+            NodeKind::Root
+                | NodeKind::Column
+                | NodeKind::Row
+                | NodeKind::Card
+                | NodeKind::Scroll
+                | NodeKind::Tabs
+        ) {
                 continue;
             }
             let children: Vec<u64> = (1..=layout.len() as u64)

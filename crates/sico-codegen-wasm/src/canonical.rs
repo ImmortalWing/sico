@@ -136,6 +136,7 @@ pub(crate) const PICKER_ERROR_TEXTS: &[&str] =
 /// the typed `ui-error` variant as its case-name Text (zero grammar growth).
 pub(crate) const UI_INTERFACE: &str = "sico:script/ui@1.0.0";
 pub(crate) const UI_INTERFACE_V1_1: &str = "sico:script/ui@1.1.0";
+pub(crate) const UI_INTERFACE_V2: &str = "sico:script/ui@2.0.0";
 /// Canonical ABI result area for the handle family (`window`/`column`/`row`/
 /// `text`/`button`/`dropdown`/`image-preview`/`progress`): the
 /// `result` tag byte @0, the payload union @8 (the `ui-handle` record
@@ -166,6 +167,54 @@ pub(crate) const UI_ERROR_TEXTS: &[&str] = &[
     "not-enabled",
     "wrong-role",
 ];
+pub(crate) const UI_ERROR_TEXTS_V2: &[&str] = &[
+    "unknown-handle",
+    "wrong-parent-kind",
+    "limit",
+    "no-window",
+    "event-overflow",
+    "authority-denied",
+    "not-enabled",
+    "out-of-range",
+    "text-too-long",
+    "wrong-role",
+    "closed-overlay",
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UiVersion {
+    V1_0,
+    V1_1,
+    V2_0,
+}
+
+impl UiVersion {
+    pub(crate) fn from_flags(ui_1_1: bool, ui_2_0: bool) -> Self {
+        if ui_2_0 {
+            Self::V2_0
+        } else if ui_1_1 {
+            Self::V1_1
+        } else {
+            Self::V1_0
+        }
+    }
+
+    pub(crate) fn interface(self) -> &'static str {
+        match self {
+            Self::V1_0 => UI_INTERFACE,
+            Self::V1_1 => UI_INTERFACE_V1_1,
+            Self::V2_0 => UI_INTERFACE_V2,
+        }
+    }
+
+    pub(crate) fn error_texts(self) -> &'static [&'static str] {
+        match self {
+            Self::V1_0 => &UI_ERROR_TEXTS[..6],
+            Self::V1_1 => UI_ERROR_TEXTS,
+            Self::V2_0 => UI_ERROR_TEXTS_V2,
+        }
+    }
+}
 // Event-kind names the guest sees from `sico.ui.poll_event`: retired by
 // RFC-0056 D7 (STEP-0632) — the emitter binds the canonical ABI area into
 // the typed `Option[ui_event]` union directly, so there is no guest-visible
@@ -540,13 +589,86 @@ pub(crate) const UI_IMPORTS: &[StreamImport] = &[
         core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32, Flat::I32],
         core_results: &[],
     },
+    // --- ui@2.0.0 additions (17..29) ---
+    StreamImport {
+        intrinsic: "sico.ui.card",
+        function: "card",
+        core_params: &[Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.divider",
+        function: "divider",
+        core_params: &[Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.checkbox",
+        function: "checkbox",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.toggle",
+        function: "toggle",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.slider",
+        function: "slider",
+        core_params: &[Flat::I64, Flat::I64, Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.text_input",
+        function: "text-input",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.scroll",
+        function: "scroll",
+        core_params: &[Flat::I64, Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.tabs",
+        function: "tabs",
+        core_params: &[Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_checked",
+        function: "set-checked",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_value",
+        function: "set-value",
+        core_params: &[Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_scroll_offset",
+        function: "set-scroll-offset",
+        core_params: &[Flat::I64, Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_active_tab",
+        function: "set-active-tab",
+        core_params: &[Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
 ];
 
-pub(crate) fn ui_imports(extended: bool) -> &'static [StreamImport] {
-    if extended {
-        UI_IMPORTS
-    } else {
-        &UI_IMPORTS[..13]
+pub(crate) fn ui_imports(version: UiVersion) -> &'static [StreamImport] {
+    match version {
+        UiVersion::V1_0 => &UI_IMPORTS[..13],
+        UiVersion::V1_1 => &UI_IMPORTS[..17],
+        UiVersion::V2_0 => UI_IMPORTS,
     }
 }
 
@@ -1595,7 +1717,9 @@ fn picker_instance() -> InstanceType {
 ///   23 draw-image; 24 poll-event; 25 run.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-fn ui_instance(extended: bool) -> InstanceType {
+fn ui_instance(version: UiVersion) -> InstanceType {
+    let extended = version != UiVersion::V1_0;
+    let v2 = version == UiVersion::V2_0;
     let function_base = if extended { 15 } else { 13 };
     let mut types = InstanceType::new();
     types
@@ -1603,11 +1727,10 @@ fn ui_instance(extended: bool) -> InstanceType {
         .defined_type()
         .record([("id", ComponentValType::Primitive(PrimitiveValType::U64))]);
     types.export("ui-handle", ComponentTypeRef::Type(TypeBounds::Eq(0)));
-    types.ty().defined_type().enum_type(
-        UI_ERROR_TEXTS[..if extended { 8 } else { 6 }]
-            .iter()
-            .copied(),
-    );
+    types
+        .ty()
+        .defined_type()
+        .enum_type(version.error_texts().iter().copied());
     types.export("ui-error", ComponentTypeRef::Type(TypeBounds::Eq(2)));
     types.ty().defined_type().record([
         ("handle", ComponentValType::Type(1)),
@@ -1621,6 +1744,25 @@ fn ui_instance(extended: bool) -> InstanceType {
     ];
     if extended {
         events.push(("focus", Some(ComponentValType::Type(1))));
+    }
+    if v2 {
+        events.push((
+            "text-change",
+            Some(ComponentValType::Primitive(PrimitiveValType::String)),
+        ));
+        events.push((
+            "text-submit",
+            Some(ComponentValType::Primitive(PrimitiveValType::String)),
+        ));
+        events.push(("toggle", Some(ComponentValType::Type(1))));
+        events.push((
+            "slider-change",
+            Some(ComponentValType::Primitive(PrimitiveValType::S64)),
+        ));
+        events.push((
+            "tab-change",
+            Some(ComponentValType::Primitive(PrimitiveValType::U64)),
+        ));
     }
     types.ty().defined_type().variant(events);
     types.export("ui-event", ComponentTypeRef::Type(TypeBounds::Eq(6)));
@@ -1785,6 +1927,113 @@ fn ui_instance(extended: bool) -> InstanceType {
         ]);
         button_role.result(Some(ComponentValType::Type(9)));
         types.export("button-role", ComponentTypeRef::Func(function_base + 16));
+    }
+    if v2 {
+        let mut card = types.ty().function();
+        card.params(vec![("parent", ComponentValType::Type(1))]);
+        card.result(Some(ComponentValType::Type(9)));
+        types.export("card", ComponentTypeRef::Func(function_base + 17));
+
+        let mut divider = types.ty().function();
+        divider.params(vec![("parent", ComponentValType::Type(1))]);
+        divider.result(Some(ComponentValType::Type(9)));
+        types.export("divider", ComponentTypeRef::Func(function_base + 18));
+
+        let mut checkbox = types.ty().function();
+        checkbox.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "label",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+        ]);
+        checkbox.result(Some(ComponentValType::Type(9)));
+        types.export("checkbox", ComponentTypeRef::Func(function_base + 19));
+
+        let mut toggle = types.ty().function();
+        toggle.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "label",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+        ]);
+        toggle.result(Some(ComponentValType::Type(9)));
+        types.export("toggle", ComponentTypeRef::Func(function_base + 20));
+
+        let mut slider = types.ty().function();
+        slider.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            ("min", ComponentValType::Primitive(PrimitiveValType::S64)),
+            ("max", ComponentValType::Primitive(PrimitiveValType::S64)),
+            ("value", ComponentValType::Primitive(PrimitiveValType::S64)),
+        ]);
+        slider.result(Some(ComponentValType::Type(9)));
+        types.export("slider", ComponentTypeRef::Func(function_base + 21));
+
+        let mut text_input = types.ty().function();
+        text_input.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "placeholder",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+        ]);
+        text_input.result(Some(ComponentValType::Type(9)));
+        types.export("text-input", ComponentTypeRef::Func(function_base + 22));
+
+        let mut scroll = types.ty().function();
+        scroll.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            ("width", ComponentValType::Primitive(PrimitiveValType::S64)),
+            ("height", ComponentValType::Primitive(PrimitiveValType::S64)),
+        ]);
+        scroll.result(Some(ComponentValType::Type(9)));
+        types.export("scroll", ComponentTypeRef::Func(function_base + 23));
+
+        let mut tabs = types.ty().function();
+        tabs.params(vec![("parent", ComponentValType::Type(1))]);
+        tabs.result(Some(ComponentValType::Type(9)));
+        types.export("tabs", ComponentTypeRef::Func(function_base + 24));
+
+        let mut set_checked = types.ty().function();
+        set_checked.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            (
+                "checked",
+                ComponentValType::Primitive(PrimitiveValType::Bool),
+            ),
+        ]);
+        set_checked.result(Some(ComponentValType::Type(12)));
+        types.export("set-checked", ComponentTypeRef::Func(function_base + 25));
+
+        let mut set_value = types.ty().function();
+        set_value.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            ("value", ComponentValType::Primitive(PrimitiveValType::S64)),
+        ]);
+        set_value.result(Some(ComponentValType::Type(12)));
+        types.export("set-value", ComponentTypeRef::Func(function_base + 26));
+
+        let mut set_scroll_offset = types.ty().function();
+        set_scroll_offset.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            ("x", ComponentValType::Primitive(PrimitiveValType::U64)),
+            ("y", ComponentValType::Primitive(PrimitiveValType::U64)),
+        ]);
+        set_scroll_offset.result(Some(ComponentValType::Type(12)));
+        types.export(
+            "set-scroll-offset",
+            ComponentTypeRef::Func(function_base + 27),
+        );
+
+        let mut set_active_tab = types.ty().function();
+        set_active_tab.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            ("index", ComponentValType::Primitive(PrimitiveValType::U64)),
+        ]);
+        set_active_tab.result(Some(ComponentValType::Type(12)));
+        types.export("set-active-tab", ComponentTypeRef::Func(function_base + 28));
     }
     types
 }
@@ -1962,7 +2211,7 @@ pub fn wrap_script_component(
     http2: bool,
     picker: bool,
     ui: bool,
-    ui_1_1: bool,
+    ui_version: UiVersion,
     // STEP-0741 (RFC-0062 §Clock contract): the program calls a
     // `sico.env.*` clock intrinsic (env@1.2.0).
     env: bool,
@@ -2017,13 +2266,8 @@ pub fn wrap_script_component(
     // surface, imported only when the program calls a `sico.ui.*` intrinsic.
     let mut ui_imported = None;
     if ui {
-        let ui_ty = builder.type_instance(Some("ui"), &ui_instance(ui_1_1));
-        let interface = if ui_1_1 {
-            UI_INTERFACE_V1_1
-        } else {
-            UI_INTERFACE
-        };
-        ui_imported = Some(builder.import(interface, ComponentTypeRef::Instance(ui_ty)));
+        let ui_ty = builder.type_instance(Some("ui"), &ui_instance(ui_version));
+        ui_imported = Some(builder.import(ui_version.interface(), ComponentTypeRef::Instance(ui_ty)));
     }
     // STEP-0741 (RFC-0062 §Clock contract): the `sico:script/env@1.2.0`
     // host-provider surface, imported only when the program calls a
@@ -2153,12 +2397,8 @@ pub fn wrap_script_component(
         }
         if ui {
             let instance = ui_imported.expect("ui interface imported when used");
-            let interface = if ui_1_1 {
-                UI_INTERFACE_V1_1
-            } else {
-                UI_INTERFACE
-            };
-            for import in ui_imports(ui_1_1) {
+            let interface = ui_version.interface();
+            for import in ui_imports(ui_version) {
                 let function =
                     builder.alias_export(instance, import.function, ComponentExportKind::Func);
                 let lowered_function = builder.lower_func(

@@ -72,8 +72,16 @@ fn host_distinguishes_supported_unsupported_and_absent_ui_declarations() {
         UiImport::Supported
     );
     assert_eq!(
+        runner.component_ui_import(&component_with_ui_import("sico:script/ui@1.1.0")),
+        UiImport::Supported
+    );
+    assert_eq!(
         runner.component_ui_import(&component_with_ui_import("sico:script/ui@2.0.0")),
-        UiImport::Unsupported("sico:script/ui@2.0.0".to_owned())
+        UiImport::Supported
+    );
+    assert_eq!(
+        runner.component_ui_import(&component_with_ui_import("sico:script/ui@9.0.0")),
+        UiImport::Unsupported("sico:script/ui@9.0.0".to_owned())
     );
 }
 
@@ -106,7 +114,7 @@ fn cli_declines_a_declared_ui_capability_without_an_explicit_grant() {
 fn cli_refuses_an_unsupported_ui_version_with_a_typed_diagnostic() {
     let component = TempComponent::new(
         "unsupported",
-        &component_with_ui_import("sico:script/ui@2.0.0"),
+        &component_with_ui_import("sico:script/ui@9.0.0"),
     );
     let (exit, _, stderr) = run_cli(&component, &[]);
     assert_eq!(exit, 121, "stderr: {stderr}");

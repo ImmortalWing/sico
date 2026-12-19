@@ -62,7 +62,7 @@ pub(crate) struct ScriptEmit {
     /// STEP-0628: the program calls a `sico.ui.*` intrinsic (ui@1.0.0).
     ui: bool,
     /// The program uses an append-only ui@1.1 intrinsic.
-    ui_1_1: bool,
+    ui_version: canonical::UiVersion,
     /// Core function indices of the used `sico.ui.*` imports, by intrinsic.
     ui_indices: BTreeMap<&'static str, u32>,
     /// Absolute data-segment address of the ui-error case-name table
@@ -120,6 +120,7 @@ pub(crate) fn compile_script_program_parts(
     let mut picker = false;
     let mut ui = false;
     let mut ui_1_1 = false;
+    let mut ui_2_0 = false;
     let mut env = false;
     let mut user_call_names = std::collections::BTreeSet::new();
     for function in &module.functions {
@@ -161,6 +162,22 @@ pub(crate) fn compile_script_program_parts(
                         | "sico.ui.wait_event" => {
                             ui = true;
                             ui_1_1 = true;
+                        }
+                        "sico.ui.card"
+                        | "sico.ui.divider"
+                        | "sico.ui.checkbox"
+                        | "sico.ui.toggle"
+                        | "sico.ui.slider"
+                        | "sico.ui.text_input"
+                        | "sico.ui.scroll"
+                        | "sico.ui.tabs"
+                        | "sico.ui.set_checked"
+                        | "sico.ui.set_value"
+                        | "sico.ui.set_scroll_offset"
+                        | "sico.ui.set_active_tab" => {
+                            ui = true;
+                            ui_1_1 = true;
+                            ui_2_0 = true;
                         }
                         // STEP-0741 (RFC-0062 §Clock contract): only the
                         // S1 clock pair is reachable; get/list_keys/platform
@@ -287,12 +304,13 @@ pub(crate) fn compile_script_program_parts(
     // the picker table: absolute pointer+length pairs in wire order, then the
     // bytes, aligned to 4.
     let mut ui_error_table = None;
+    let ui_version = canonical::UiVersion::from_flags(ui_1_1, ui_2_0);
     if ui {
         let base = (u32::try_from(data_bytes.len()).unwrap_or(0) + 3) & !3;
         while u64::try_from(data_bytes.len()).unwrap_or(u64::MAX) < u64::from(base) {
             data_bytes.push(0);
         }
-        let error_texts = &canonical::UI_ERROR_TEXTS[..if ui_1_1 { 8 } else { 6 }];
+        let error_texts = ui_version.error_texts();
         let mut cursor = base
             + u32::try_from(error_texts.len() * 8)
                 .map_err(|_| unsupported("run", "ui error table exceeds arena"))?;
@@ -326,7 +344,7 @@ pub(crate) fn compile_script_program_parts(
         + u32::try_from(canonical::PICKER_IMPORTS.len())
             .map_err(|_| unsupported("run", "picker import table exceeds arena"))?
             * u32::from(picker)
-        + u32::try_from(canonical::ui_imports(ui_1_1).len())
+        + u32::try_from(canonical::ui_imports(ui_version).len())
             .map_err(|_| unsupported("run", "ui import table exceeds arena"))?
             * u32::from(ui)
         + u32::try_from(canonical::ENV_IMPORTS.len())
@@ -389,13 +407,13 @@ pub(crate) fn compile_script_program_parts(
             next += u32::try_from(canonical::PICKER_IMPORTS.len()).unwrap_or(u32::MAX);
         }
         if ui {
-            for (index, import) in canonical::ui_imports(ui_1_1).iter().enumerate() {
+            for (index, import) in canonical::ui_imports(ui_version).iter().enumerate() {
                 ui_indices.insert(
                     import.intrinsic,
                     next + u32::try_from(index).unwrap_or(u32::MAX),
                 );
             }
-            next += u32::try_from(canonical::ui_imports(ui_1_1).len()).unwrap_or(u32::MAX);
+            next += u32::try_from(canonical::ui_imports(ui_version).len()).unwrap_or(u32::MAX);
         }
         if env {
             for (index, import) in canonical::ENV_IMPORTS.iter().enumerate() {
@@ -458,7 +476,7 @@ pub(crate) fn compile_script_program_parts(
         picker_indices,
         picker_error_table,
         ui,
-        ui_1_1,
+        ui_version,
         ui_indices,
         ui_error_table,
         env,
@@ -482,7 +500,7 @@ pub(crate) fn compile_script_program_parts(
         http2,
         picker,
         ui,
-        ui_1_1,
+        ui_version,
         env,
         &emit.user_imports,
         arena_base,
@@ -550,7 +568,7 @@ fn build_script_core(
             .map_err(|_| unsupported("run", "picker import table exceeds arena"))
             .unwrap_or(u32::MAX)
             * u32::from(emit.picker)
-        + u32::try_from(canonical::ui_imports(emit.ui_1_1).len())
+        + u32::try_from(canonical::ui_imports(emit.ui_version).len())
             .map_err(|_| unsupported("run", "ui import table exceeds arena"))
             .unwrap_or(u32::MAX)
             * u32::from(emit.ui)
@@ -649,7 +667,7 @@ fn build_script_core(
             }
         }
         if emit.ui {
-            for import in canonical::ui_imports(emit.ui_1_1) {
+            for import in canonical::ui_imports(emit.ui_version) {
                 types.ty().function(
                     import
                         .core_params
@@ -1059,12 +1077,8 @@ fn script_transport_imports(emit: &ScriptEmit) -> ImportSection {
         }
     }
     if emit.ui {
-        let interface = if emit.ui_1_1 {
-            canonical::UI_INTERFACE_V1_1
-        } else {
-            canonical::UI_INTERFACE
-        };
-        for import in canonical::ui_imports(emit.ui_1_1) {
+        let interface = emit.ui_version.interface();
+        for import in canonical::ui_imports(emit.ui_version) {
             imports.import(interface, import.function, EntityType::Function(type_index));
             type_index += 1;
         }
@@ -3495,6 +3509,10 @@ fn emit_ui_call(
             | "sico.ui.draw_image"
             | "sico.ui.set_enabled"
             | "sico.ui.set_focus"
+            | "sico.ui.set_checked"
+            | "sico.ui.set_value"
+            | "sico.ui.set_scroll_offset"
+            | "sico.ui.set_active_tab"
             | "sico.ui.run"
     );
     let result_size = if is_bool_family {
@@ -3712,7 +3730,7 @@ fn emit_ui_poll_event(
     let closed = context
         .variant_tags
         .get(&function.name, "ui_event.closed")?;
-    let focus = if emit.ui_1_1 {
+    let focus = if emit.ui_version != canonical::UiVersion::V1_0 {
         Some(context.variant_tags.get(&function.name, "ui_event.focus")?)
     } else {
         None
@@ -4510,6 +4528,18 @@ fn emit_intrinsic(
         | "sico.ui.button_role"
         | "sico.ui.set_enabled"
         | "sico.ui.set_focus"
+        | "sico.ui.card"
+        | "sico.ui.divider"
+        | "sico.ui.checkbox"
+        | "sico.ui.toggle"
+        | "sico.ui.slider"
+        | "sico.ui.text_input"
+        | "sico.ui.scroll"
+        | "sico.ui.tabs"
+        | "sico.ui.set_checked"
+        | "sico.ui.set_value"
+        | "sico.ui.set_scroll_offset"
+        | "sico.ui.set_active_tab"
         | "sico.ui.run" => {
             emit_ui_call(context, body, instruction, name, arguments)?;
         }

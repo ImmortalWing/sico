@@ -175,6 +175,87 @@ impl D2dUiBackend {
         Ok(handle)
     }
 
+    /// Adds a non-interactive card container (`RFC-0065 §S4`).
+    pub fn card(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.lock()?.tree.insert(NodeKind::Card, Some(parent))
+    }
+
+    /// Adds a 1px horizontal divider leaf (`RFC-0065 §S4`).
+    pub fn divider(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.lock()?.tree.insert(NodeKind::Divider, Some(parent))
+    }
+
+    /// Adds a boolean checkbox control (`RFC-0065 §S4`).
+    pub fn checkbox(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Checkbox, Some(parent))?;
+        state.tree.set_text(handle, label)?;
+        Ok(handle)
+    }
+
+    /// Adds a boolean toggle switch control (`RFC-0065 §S4`).
+    pub fn toggle(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Toggle, Some(parent))?;
+        state.tree.set_text(handle, label)?;
+        Ok(handle)
+    }
+
+    /// Adds a bounded numeric slider (`RFC-0065 §S4`); refuses out-of-range values.
+    pub fn slider(
+        &self,
+        parent: u64,
+        min: i64,
+        max: i64,
+        value: i64,
+    ) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Slider, Some(parent))?;
+        state.tree.set_slider_range(handle, min, max, value)?;
+        Ok(handle)
+    }
+
+    /// Adds a single-line text input with placeholder (`RFC-0065 §S4`).
+    pub fn text_input(&self, parent: u64, placeholder: &str) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::TextInput, Some(parent))?;
+        state.tree.set_placeholder(handle, placeholder)?;
+        Ok(handle)
+    }
+
+    /// Adds a bounded scroll viewport container (`RFC-0065 §S4`).
+    pub fn scroll(&self, parent: u64, width: u64, height: u64) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Scroll, Some(parent))?;
+        state.tree.set_scroll_viewport(handle, width, height)?;
+        Ok(handle)
+    }
+
+    /// Adds a multi-view tabs container (`RFC-0065 §S4`).
+    pub fn tabs(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.lock()?.tree.insert(NodeKind::Tabs, Some(parent))
+    }
+
+    /// Sets the checked state of a checkbox or toggle.
+    pub fn set_checked(&self, handle: u64, checked: bool) -> Result<(), UiBackendError> {
+        self.lock()?.tree.set_checked(handle, checked)
+    }
+
+    /// Sets the current value of a slider within its declared range.
+    pub fn set_value(&self, handle: u64, value: i64) -> Result<(), UiBackendError> {
+        self.lock()?.tree.set_value(handle, value)
+    }
+
+    /// Sets the `(x, y)` scroll offset of a scroll viewport.
+    pub fn set_scroll_offset(&self, handle: u64, x: u64, y: u64) -> Result<(), UiBackendError> {
+        self.lock()?.tree.set_scroll_offset(handle, x, y)
+    }
+
+    /// Selects the active page of a tabs container.
+    pub fn set_active_tab(&self, handle: u64, index: usize) -> Result<(), UiBackendError> {
+        self.lock()?.tree.set_active_tab(handle, index)
+    }
+
     /// # Errors
     /// Returns `UnknownHandle`, `WrongParentKind` or a poisoned-tree render error.
     pub fn set_enabled(&self, handle: u64, enabled: bool) -> Result<bool, UiBackendError> {

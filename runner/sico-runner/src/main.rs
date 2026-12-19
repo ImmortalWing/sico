@@ -337,7 +337,7 @@ fn run() -> i32 {
                 json,
                 "ui-capability-unsupported",
                 &format!(
-                    "unsupported UI import {name}; supported versions are sico:script/ui@1.0.0 and sico:script/ui@1.1.0"
+                    "unsupported UI import {name}; supported versions are sico:script/ui@1.0.0, @1.1.0, and @2.0.0"
                 ),
             );
         }

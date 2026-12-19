@@ -12,7 +12,7 @@
 
 **已实现**：`button_role`、`set_enabled`、`set_focus`、`wait-event`；popup select、Tab/Enter/Escape、显式 show-window；v1 ABI 兼容。Prism 转换器完成 PNG→PNG、ui@1.1 迁移和九用例验收。
 
-**视觉进展**：八张 PNG 全部完成并目视审核——六张纯离线帧（`empty`/`ready`/`progress`/`success`/`error`/`narrow-long-path`）经 `sico-runner --dump-frame` 双独立无头进程验证字节一致且与真实窗口抓帧 SHA-256 完全一致；`focus`/`dropdown` 为固定 DPI 真实窗口交互抓帧。审查 I1–I3、M1、M7 已闭合。U3、动效、原子写与后续路线见 `docs/plans/WP3-WP4-next-execution-plan.md`。
+**视觉进展**：八张 PNG 全部完成并目视审核——六张纯离线帧（`empty`/`ready`/`progress`/`success`/`error`/`narrow-long-path`）经 `sico-runner --dump-frame` 双独立无头进程验证字节一致且与真实窗口抓帧 SHA-256 完全一致；`focus`/`dropdown` 为固定 DPI 真实窗口交互抓帧。审查 I1–I3、M1、M7 已闭合。基准提交已推送（`sico` `edf1e56`、`Sico_Prism` `a57119f`）；随后新增的 M28 U3a–U3c 渲染底座（`56/56` 单测通过）与 `dropdown` popup 左内边距打磨当前在 `sico` 工作区未提交。
 
 ## M22
 

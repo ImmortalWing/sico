@@ -393,3 +393,42 @@ fn empty_image_preview_draws_glyph_and_caption() {
         "the empty state must render the caption '选择图片后在此预览' in the bottom band, got {caption_pixels} caption-band pixels"
     );
 }
+
+#[test]
+fn u3_widgets_render_deterministically_and_react_to_state() {
+    if !cfg!(windows) {
+        eprintln!("skipped: the native renderer is a Windows implementation");
+        return;
+    }
+    let backend = D2dUiBackend::new().expect("backend");
+    let root = backend.window("U3", 480, 420).expect("window");
+    let col = backend.column(root).expect("column");
+    let card = backend.card(col).expect("card");
+    let _divider = backend.divider(card).expect("divider");
+    let check = backend.checkbox(card, "Agree").expect("checkbox");
+    let toggle = backend.toggle(card, "Dark").expect("toggle");
+    let slider = backend.slider(card, 0, 10, 3).expect("slider");
+    let input = backend.text_input(card, "Search").expect("text_input");
+    let scroll = backend.scroll(col, 400, 120).expect("scroll");
+    let tabs = backend.tabs(scroll).expect("tabs");
+    let page0 = backend.column(tabs).expect("page0");
+    let _t0 = backend.text(page0, "Page 0").expect("t0");
+    let page1 = backend.column(tabs).expect("page1");
+    let _t1 = backend.text(page1, "Page 1").expect("t1");
+
+    let first = backend.render_frame().expect("first frame");
+    let second = backend.render_frame().expect("second frame");
+    assert_eq!(first.pixels(), second.pixels(), "U3 frame must be byte-identical");
+
+    backend.set_checked(check, true).expect("check");
+    backend.set_checked(toggle, true).expect("toggle");
+    backend.set_value(slider, 9).expect("slider value");
+    backend.set_text(input, "Sico").expect("input text");
+    backend.set_active_tab(tabs, 1).expect("active tab");
+    let updated = backend.render_frame().expect("updated frame");
+    assert_ne!(
+        first.pixels(),
+        updated.pixels(),
+        "mutating U3 widget state must change the rendered frame"
+    );
+}

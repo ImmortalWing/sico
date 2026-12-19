@@ -36,6 +36,7 @@ use crate::RunState;
 /// The versioned host-provider import this module links (RFC-0052 A1 §2).
 pub const UI_INTERFACE: &str = "sico:script/ui@1.0.0";
 pub const UI_INTERFACE_V1_1: &str = "sico:script/ui@1.1.0";
+pub const UI_INTERFACE_V2: &str = "sico:script/ui@2.0.0";
 
 /// RFC-0052 §3 typed refusal set, in WIT declaration order (append-only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ComponentType, Lower)]
@@ -94,6 +95,63 @@ impl From<UiError> for UiErrorV11 {
             UiError::EventOverflow => Self::EventOverflow,
             UiError::AuthorityDenied => Self::AuthorityDenied,
         }
+    }
+}
+
+/// Append-only `ui-error` set for `sico:script/ui@2.0.0` (RFC-0065 §S5,
+/// wire order `0..=10`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ComponentType, Lower)]
+#[component(enum)]
+#[repr(u8)]
+pub enum UiErrorV2 {
+    #[component(name = "unknown-handle")]
+    UnknownHandle,
+    #[component(name = "wrong-parent-kind")]
+    WrongParentKind,
+    #[component(name = "limit")]
+    Limit,
+    #[component(name = "no-window")]
+    NoWindow,
+    #[component(name = "event-overflow")]
+    EventOverflow,
+    #[component(name = "authority-denied")]
+    AuthorityDenied,
+    #[component(name = "not-enabled")]
+    NotEnabled,
+    #[component(name = "out-of-range")]
+    OutOfRange,
+    #[component(name = "text-too-long")]
+    TextTooLong,
+    #[component(name = "wrong-role")]
+    WrongRole,
+    #[component(name = "closed-overlay")]
+    ClosedOverlay,
+}
+
+impl From<UiError> for UiErrorV2 {
+    fn from(error: UiError) -> Self {
+        match error {
+            UiError::UnknownHandle => Self::UnknownHandle,
+            UiError::WrongParentKind => Self::WrongParentKind,
+            UiError::Limit => Self::Limit,
+            UiError::NoWindow => Self::NoWindow,
+            UiError::EventOverflow => Self::EventOverflow,
+            UiError::AuthorityDenied => Self::AuthorityDenied,
+        }
+    }
+}
+
+fn fold_error_v2(error: UiBackendError) -> UiErrorV2 {
+    match error {
+        UiBackendError::UnknownHandle => UiErrorV2::UnknownHandle,
+        UiBackendError::WrongParentKind => UiErrorV2::WrongParentKind,
+        UiBackendError::InvalidArgument {
+            which: "slider-range" | "slider-value" | "tab-index" | "scroll-viewport",
+        } => UiErrorV2::OutOfRange,
+        UiBackendError::Limit { .. } | UiBackendError::InvalidArgument { .. } => UiErrorV2::Limit,
+        UiBackendError::NoWindow
+        | UiBackendError::UnsupportedPlatform
+        | UiBackendError::RenderFailed { .. } => UiErrorV2::NoWindow,
     }
 }
 
@@ -165,6 +223,42 @@ impl From<UiEvent> for UiEventV11 {
             UiEvent::Click(handle) => Self::Click(handle),
             UiEvent::Select(selection) => Self::Select(selection),
             UiEvent::Closed => Self::Closed,
+        }
+    }
+}
+
+/// Append-only `ui-event` variant for `sico:script/ui@2.0.0` (RFC-0065 §S4,
+/// wire order `0..=8`).
+#[derive(Debug, Clone, PartialEq, Eq, ComponentType, Lower)]
+#[component(variant)]
+pub enum UiEventV2 {
+    #[component(name = "click")]
+    Click(UiHandle),
+    #[component(name = "select")]
+    Select(UiSelection),
+    #[component(name = "closed")]
+    Closed,
+    #[component(name = "focus")]
+    Focus(UiHandle),
+    #[component(name = "text-change")]
+    TextChange(String),
+    #[component(name = "text-submit")]
+    TextSubmit(String),
+    #[component(name = "toggle")]
+    Toggle(UiHandle),
+    #[component(name = "slider-change")]
+    SliderChange(i64),
+    #[component(name = "tab-change")]
+    TabChange(u64),
+}
+
+impl From<UiEventV11> for UiEventV2 {
+    fn from(event: UiEventV11) -> Self {
+        match event {
+            UiEventV11::Click(handle) => Self::Click(handle),
+            UiEventV11::Select(selection) => Self::Select(selection),
+            UiEventV11::Closed => Self::Closed,
+            UiEventV11::Focus(handle) => Self::Focus(handle),
         }
     }
 }
@@ -261,11 +355,57 @@ pub trait UiRenderer: Send + Sync {
     fn wait_event_v11(&self, timeout_ms: u64) -> Option<UiEventV11> {
         self.wait_event(timeout_ms).map(UiEventV11::from)
     }
+    fn poll_event_v2(&self) -> Option<UiEventV2> {
+        self.poll_event_v11().map(UiEventV2::from)
+    }
+    fn wait_event_v2(&self, timeout_ms: u64) -> Option<UiEventV2> {
+        self.wait_event_v11(timeout_ms).map(UiEventV2::from)
+    }
     /// Presents one frame (a pure function of UI state, ADR-0018 §3).
     fn run(&self) -> Result<bool, UiError>;
     /// Reads back the last presented offscreen frame as `(width, height, bgra8)`.
     fn read_presented_frame(&self) -> Result<(u32, u32, Vec<u8>), UiError> {
         Err(UiError::NoWindow)
+    }
+    // --- ui@2.0.0 extended widget primitives (RFC-0065 §S4) ---
+    fn card(&self, _parent: u64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn divider(&self, _parent: u64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn checkbox(&self, _parent: u64, _label: &str) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn toggle(&self, _parent: u64, _label: &str) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn slider(&self, _parent: u64, _min: i64, _max: i64, _value: i64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn text_input(&self, _parent: u64, _placeholder: &str) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn scroll(&self, _parent: u64, _width: i64, _height: i64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn tabs(&self, _parent: u64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn set_text_v2(&self, handle: u64, content: &str) -> Result<bool, UiErrorV2> {
+        self.set_text(handle, content).map_err(UiErrorV2::from)
+    }
+    fn set_checked(&self, _handle: u64, _checked: bool) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn set_value(&self, _handle: u64, _value: i64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn set_scroll_offset(&self, _handle: u64, _x: u64, _y: u64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn set_active_tab(&self, _handle: u64, _index: u64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
     }
 }
 
@@ -601,6 +741,28 @@ impl UiRenderer for D2dUiRenderer {
             .and_then(|event| self.deliver_event_v11(event))
     }
 
+    fn poll_event_v2(&self) -> Option<UiEventV2> {
+        if let Some(event) = self.presentation.lock().ok()?.pending.pop_front() {
+            return Some(UiEventV2::from(event));
+        }
+        self.backend
+            .poll_event()
+            .ok()
+            .flatten()
+            .and_then(|event| self.deliver_event_v2(event))
+    }
+
+    fn wait_event_v2(&self, timeout_ms: u64) -> Option<UiEventV2> {
+        if let Some(event) = self.presentation.lock().ok()?.pending.pop_front() {
+            return Some(UiEventV2::from(event));
+        }
+        self.backend
+            .wait_event(timeout_ms)
+            .ok()
+            .flatten()
+            .and_then(|event| self.deliver_event_v2(event))
+    }
+
     fn run(&self) -> Result<bool, UiError> {
         let overlay = self
             .presentation
@@ -614,6 +776,96 @@ impl UiRenderer for D2dUiRenderer {
     fn read_presented_frame(&self) -> Result<(u32, u32, Vec<u8>), UiError> {
         let frame = self.backend.read_presented_frame().map_err(fold_error)?;
         Ok((frame.width(), frame.height(), frame.pixels().to_vec()))
+    }
+
+    fn card(&self, parent: u64) -> Result<u64, UiErrorV2> {
+        self.backend.card(parent).map_err(fold_error_v2)
+    }
+
+    fn divider(&self, parent: u64) -> Result<u64, UiErrorV2> {
+        self.backend.divider(parent).map_err(fold_error_v2)
+    }
+
+    fn checkbox(&self, parent: u64, label: &str) -> Result<u64, UiErrorV2> {
+        self.backend.checkbox(parent, label).map_err(fold_error_v2)
+    }
+
+    fn toggle(&self, parent: u64, label: &str) -> Result<u64, UiErrorV2> {
+        self.backend.toggle(parent, label).map_err(fold_error_v2)
+    }
+
+    fn slider(&self, parent: u64, min: i64, max: i64, value: i64) -> Result<u64, UiErrorV2> {
+        self.backend
+            .slider(parent, min, max, value)
+            .map_err(fold_error_v2)
+    }
+
+    fn text_input(&self, parent: u64, placeholder: &str) -> Result<u64, UiErrorV2> {
+        self.backend
+            .text_input(parent, placeholder)
+            .map_err(fold_error_v2)
+    }
+
+    fn scroll(&self, parent: u64, width: i64, height: i64) -> Result<u64, UiErrorV2> {
+        if width <= 0 || height <= 0 {
+            return Err(UiErrorV2::OutOfRange);
+        }
+        self.backend
+            .scroll(parent, width as u64, height as u64)
+            .map_err(fold_error_v2)
+    }
+
+    fn tabs(&self, parent: u64) -> Result<u64, UiErrorV2> {
+        self.backend.tabs(parent).map_err(fold_error_v2)
+    }
+
+    fn set_text_v2(&self, handle: u64, content: &str) -> Result<bool, UiErrorV2> {
+        let is_text_input = self
+            .backend
+            .tree_snapshot()
+            .ok()
+            .and_then(|tree| {
+                tree.node(handle)
+                    .map(|node| node.kind == sico_ui_renderer_d2d::tree::NodeKind::TextInput)
+            })
+            .unwrap_or(false);
+        self.backend
+            .set_text(handle, content)
+            .map_err(|error| match error {
+                UiBackendError::Limit {
+                    which: "text-bytes",
+                } if is_text_input => UiErrorV2::TextTooLong,
+                other => fold_error_v2(other),
+            })
+    }
+
+    fn set_checked(&self, handle: u64, checked: bool) -> Result<bool, UiErrorV2> {
+        self.backend
+            .set_checked(handle, checked)
+            .map(|()| true)
+            .map_err(fold_error_v2)
+    }
+
+    fn set_value(&self, handle: u64, value: i64) -> Result<bool, UiErrorV2> {
+        self.backend
+            .set_value(handle, value)
+            .map(|()| true)
+            .map_err(fold_error_v2)
+    }
+
+    fn set_scroll_offset(&self, handle: u64, x: u64, y: u64) -> Result<bool, UiErrorV2> {
+        self.backend
+            .set_scroll_offset(handle, x, y)
+            .map(|()| true)
+            .map_err(fold_error_v2)
+    }
+
+    fn set_active_tab(&self, handle: u64, index: u64) -> Result<bool, UiErrorV2> {
+        let index = usize::try_from(index).map_err(|_| UiErrorV2::OutOfRange)?;
+        self.backend
+            .set_active_tab(handle, index)
+            .map(|()| true)
+            .map_err(fold_error_v2)
     }
 }
 
@@ -771,6 +1023,99 @@ impl D2dUiRenderer {
                 Delivery::Event(event) => Some(UiEventV11::from(event)),
                 Delivery::Skip | Delivery::Stop => None,
             },
+        }
+    }
+
+    fn deliver_event_v2(&self, event: WindowEvent) -> Option<UiEventV2> {
+        use sico_ui_renderer_d2d::tree::NodeKind;
+        match event {
+            WindowEvent::Clicked { x, y } => {
+                let (width, height, tree) = self.backend.layout_input().ok()?;
+                let layout = layout_compute(&tree, width, height).ok()?;
+                if let Hit::Node(id) = layout.hit(x, y)
+                    && let Some(node) = tree.node(id)
+                    && node.enabled
+                {
+                    match node.kind {
+                        NodeKind::Checkbox | NodeKind::Toggle => {
+                            let _ = self.backend.set_checked(id, !node.checked);
+                            return Some(UiEventV2::Toggle(UiHandle { id }));
+                        }
+                        NodeKind::Slider => {
+                            if let (Some((min, max)), Some(rect)) =
+                                (node.slider_range, layout.rect(id))
+                                && max > min
+                                && rect.width > 0.0
+                            {
+                                let frac =
+                                    ((x as f32 - rect.x) / rect.width).clamp(0.0, 1.0);
+                                let value = min
+                                    + ((max - min) as f64 * f64::from(frac)).round() as i64;
+                                let clamped = value.clamp(min, max);
+                                let _ = self.backend.set_value(id, clamped);
+                                return Some(UiEventV2::SliderChange(clamped));
+                            }
+                            return None;
+                        }
+                        NodeKind::Tabs => {
+                            if let Some(rect) = layout.rect(id)
+                                && !node.children.is_empty()
+                                && (y as f32)
+                                    <= rect.y + sico_ui_renderer_d2d::tokens::geometry::CONTROL_HEIGHT
+                            {
+                                let tab_w = (rect.width / node.children.len() as f32).max(1.0);
+                                let index = (((x as f32 - rect.x) / tab_w).floor() as usize)
+                                    .min(node.children.len() - 1);
+                                let _ = self.backend.set_active_tab(id, index);
+                                return Some(UiEventV2::TabChange(index as u64));
+                            }
+                            return None;
+                        }
+                        _ => {}
+                    }
+                }
+                self.deliver_event_v11(event).map(UiEventV2::from)
+            }
+            WindowEvent::KeyDown { key, shift } => {
+                const ENTER: u32 = 0x0D;
+                const SPACE: u32 = 0x20;
+                const LEFT: u32 = 0x25;
+                const RIGHT: u32 = 0x27;
+                let focused = self.presentation.lock().ok()?.overlay.focused;
+                if let Some(id) = focused
+                    && let Ok((_, _, tree)) = self.backend.layout_input()
+                    && let Some(node) = tree.node(id)
+                    && node.enabled
+                {
+                    match node.kind {
+                        NodeKind::Checkbox | NodeKind::Toggle
+                            if key == ENTER || key == SPACE =>
+                        {
+                            let _ = self.backend.set_checked(id, !node.checked);
+                            return Some(UiEventV2::Toggle(UiHandle { id }));
+                        }
+                        NodeKind::Slider if key == LEFT || key == RIGHT => {
+                            if let Some((min, max)) = node.slider_range {
+                                let next = if key == RIGHT {
+                                    node.slider_value.saturating_add(1).min(max)
+                                } else {
+                                    node.slider_value.saturating_sub(1).max(min)
+                                };
+                                let _ = self.backend.set_value(id, next);
+                                return Some(UiEventV2::SliderChange(next));
+                            }
+                            return None;
+                        }
+                        NodeKind::TextInput if key == ENTER => {
+                            return Some(UiEventV2::TextSubmit(node.text.clone()));
+                        }
+                        _ => {}
+                    }
+                }
+                self.deliver_event_v11(WindowEvent::KeyDown { key, shift })
+                    .map(UiEventV2::from)
+            }
+            other => self.deliver_event_v11(other).map(UiEventV2::from),
         }
     }
 }
@@ -1000,6 +1345,7 @@ pub(crate) fn link_ui(
     )?;
     drop(ui);
     link_ui_v11(linker)?;
+    link_ui_v2(linker)?;
 
     Ok(())
 }
@@ -1092,6 +1438,143 @@ fn link_ui_v11(linker: &mut wasmtime::component::Linker<RunState>) -> Result<(),
 
 fn handle(id: u64) -> UiHandle {
     UiHandle { id }
+}
+
+type UiOutcomeV2<T> = Result<(Result<T, UiErrorV2>,), wasmtime::Error>;
+
+fn guarded_v2<T>(
+    store: &wasmtime::StoreContextMut<'_, RunState>,
+    call: impl FnOnce(&Arc<dyn UiRenderer>) -> Result<T, UiErrorV2>,
+) -> UiOutcomeV2<T> {
+    if !store.data().ui.allows() {
+        return Ok((Err(UiErrorV2::AuthorityDenied),));
+    }
+    let Some(renderer) = store.data().ui.backend() else {
+        return Ok((Err(UiErrorV2::NoWindow),));
+    };
+    Ok((call(&renderer),))
+}
+
+#[allow(clippy::too_many_lines)]
+fn link_ui_v2(linker: &mut wasmtime::component::Linker<RunState>) -> Result<(), wasmtime::Error> {
+    let mut ui = linker.instance(UI_INTERFACE_V2)?;
+    macro_rules! result_v2 {
+        ($name:literal, $out:ty, ($($arg:ident : $ty:ty),*), $call:expr) => {
+            ui.func_wrap(
+                $name,
+                move |store: wasmtime::StoreContextMut<'_, RunState>,
+                      ($($arg,)*): ($($ty,)*)| -> UiOutcomeV2<$out> {
+                    guarded_v2(&store, $call)
+                },
+            )?
+        };
+    }
+    result_v2!("window", UiHandle, (title: String, width: i64, height: i64), |r: &Arc<dyn UiRenderer>| {
+        r.window(&title, width, height).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("column", UiHandle, (parent: UiHandle), |r: &Arc<dyn UiRenderer>| {
+        r.column(parent.id).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("row", UiHandle, (parent: UiHandle), |r: &Arc<dyn UiRenderer>| {
+        r.row(parent.id).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("text", UiHandle, (parent: UiHandle, content: String), |r: &Arc<dyn UiRenderer>| {
+        r.text(parent.id, &content).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("button", UiHandle, (parent: UiHandle, label: String), |r: &Arc<dyn UiRenderer>| {
+        r.button(parent.id, &label).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("button-role", UiHandle, (parent: UiHandle, label: String, role: UiRole), |r: &Arc<dyn UiRenderer>| {
+        r.button_role(parent.id, &label, role).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("dropdown", UiHandle, (parent: UiHandle, options: Vec<String>), |r: &Arc<dyn UiRenderer>| {
+        r.dropdown(parent.id, &options).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("image-preview", UiHandle, (parent: UiHandle, width: u64, height: u64), |r: &Arc<dyn UiRenderer>| {
+        r.image_preview(parent.id, width, height).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("progress", UiHandle, (parent: UiHandle), |r: &Arc<dyn UiRenderer>| {
+        r.progress(parent.id).map(handle).map_err(UiErrorV2::from)
+    });
+    result_v2!("card", UiHandle, (parent: UiHandle), |r: &Arc<dyn UiRenderer>| r.card(parent.id).map(handle));
+    result_v2!("divider", UiHandle, (parent: UiHandle), |r: &Arc<dyn UiRenderer>| r.divider(parent.id).map(handle));
+    result_v2!("checkbox", UiHandle, (parent: UiHandle, label: String), |r: &Arc<dyn UiRenderer>| {
+        r.checkbox(parent.id, &label).map(handle)
+    });
+    result_v2!("toggle", UiHandle, (parent: UiHandle, label: String), |r: &Arc<dyn UiRenderer>| {
+        r.toggle(parent.id, &label).map(handle)
+    });
+    result_v2!("slider", UiHandle, (parent: UiHandle, min: i64, max: i64, value: i64), |r: &Arc<dyn UiRenderer>| {
+        r.slider(parent.id, min, max, value).map(handle)
+    });
+    result_v2!("text-input", UiHandle, (parent: UiHandle, placeholder: String), |r: &Arc<dyn UiRenderer>| {
+        r.text_input(parent.id, &placeholder).map(handle)
+    });
+    result_v2!("scroll", UiHandle, (parent: UiHandle, width: i64, height: i64), |r: &Arc<dyn UiRenderer>| {
+        r.scroll(parent.id, width, height).map(handle)
+    });
+    result_v2!("tabs", UiHandle, (parent: UiHandle), |r: &Arc<dyn UiRenderer>| r.tabs(parent.id).map(handle));
+    result_v2!("set-text", bool, (node: UiHandle, content: String), |r: &Arc<dyn UiRenderer>| {
+        r.set_text_v2(node.id, &content)
+    });
+    result_v2!("set-progress", bool, (node: UiHandle, done: u64, of: u64), |r: &Arc<dyn UiRenderer>| {
+        r.set_progress(node.id, done, of).map_err(UiErrorV2::from)
+    });
+    result_v2!("draw-image", bool, (node: UiHandle, width: u64, height: u64, pixels: Vec<u8>), |r: &Arc<dyn UiRenderer>| {
+        r.draw_image(node.id, width, height, &pixels).map_err(UiErrorV2::from)
+    });
+    result_v2!("set-enabled", bool, (node: UiHandle, enabled: bool), |r: &Arc<dyn UiRenderer>| {
+        r.set_enabled(node.id, enabled).map_err(UiErrorV2::from)
+    });
+    result_v2!("set-focus", bool, (node: UiHandle), |r: &Arc<dyn UiRenderer>| {
+        r.set_focus(node.id).map_err(UiErrorV2::from)
+    });
+    result_v2!("set-checked", bool, (node: UiHandle, checked: bool), |r: &Arc<dyn UiRenderer>| {
+        r.set_checked(node.id, checked)
+    });
+    result_v2!("set-value", bool, (node: UiHandle, value: i64), |r: &Arc<dyn UiRenderer>| {
+        r.set_value(node.id, value)
+    });
+    result_v2!("set-scroll-offset", bool, (node: UiHandle, x: u64, y: u64), |r: &Arc<dyn UiRenderer>| {
+        r.set_scroll_offset(node.id, x, y)
+    });
+    result_v2!("set-active-tab", bool, (node: UiHandle, index: u64), |r: &Arc<dyn UiRenderer>| {
+        r.set_active_tab(node.id, index)
+    });
+    result_v2!("run", bool, (), |r: &Arc<dyn UiRenderer>| r.run().map_err(UiErrorV2::from));
+    ui.func_wrap(
+        "poll-event",
+        |store: wasmtime::StoreContextMut<'_, RunState>,
+         (): ()|
+         -> Result<(Option<UiEventV2>,), wasmtime::Error> {
+            if !store.data().ui.allows() {
+                return Ok((None,));
+            }
+            let event = store
+                .data()
+                .ui
+                .backend()
+                .and_then(|renderer| renderer.poll_event_v2());
+            Ok((event,))
+        },
+    )?;
+    ui.func_wrap(
+        "wait-event",
+        |store: wasmtime::StoreContextMut<'_, RunState>,
+         (timeout_ms,): (u64,)|
+         -> Result<(Option<UiEventV2>,), wasmtime::Error> {
+            if !store.data().ui.allows() {
+                return Ok((None,));
+            }
+            let event = store
+                .data()
+                .ui
+                .backend()
+                .and_then(|renderer| renderer.wait_event_v2(timeout_ms));
+            Ok((event,))
+        },
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1440,6 +1923,139 @@ mod tests {
         assert_eq!(
             renderer.presentation.lock().unwrap().overlay.open_dropdown,
             None
+        );
+
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn ui_v2_discriminants_and_refusals_match_rfc_0065() {
+        assert_eq!(UiErrorV2::UnknownHandle as u8, 0);
+        assert_eq!(UiErrorV2::WrongParentKind as u8, 1);
+        assert_eq!(UiErrorV2::Limit as u8, 2);
+        assert_eq!(UiErrorV2::NoWindow as u8, 3);
+        assert_eq!(UiErrorV2::EventOverflow as u8, 4);
+        assert_eq!(UiErrorV2::AuthorityDenied as u8, 5);
+        assert_eq!(UiErrorV2::NotEnabled as u8, 6);
+        assert_eq!(UiErrorV2::OutOfRange as u8, 7);
+        assert_eq!(UiErrorV2::TextTooLong as u8, 8);
+        assert_eq!(UiErrorV2::WrongRole as u8, 9);
+        assert_eq!(UiErrorV2::ClosedOverlay as u8, 10);
+
+        let renderer = D2dUiRenderer::new().unwrap();
+        let root = renderer.window("U3Runner", 480, 420).unwrap();
+        let col = renderer.column(root).unwrap();
+        let text = renderer.text(col, "v1").unwrap();
+        let btn = renderer.button(col, "ok").unwrap();
+        let card = renderer.card(col).unwrap();
+        let _divider = renderer.divider(card).unwrap();
+        let check = renderer.checkbox(card, "c").unwrap();
+        let toggle = renderer.toggle(card, "t").unwrap();
+        let slider = renderer.slider(card, 0, 10, 4).unwrap();
+        let input = renderer.text_input(card, "hint").unwrap();
+        let scroll = renderer.scroll(col, 320, 120).unwrap();
+        let tabs = renderer.tabs(scroll).unwrap();
+        let _p0 = renderer.column(tabs).unwrap();
+
+        assert_eq!(renderer.set_checked(check, true), Ok(true));
+        assert_eq!(renderer.set_checked(toggle, true), Ok(true));
+        assert_eq!(
+            renderer.set_checked(btn, true),
+            Err(UiErrorV2::WrongParentKind)
+        );
+        assert_eq!(
+            renderer.slider(card, 10, 5, 7),
+            Err(UiErrorV2::OutOfRange)
+        );
+        assert_eq!(renderer.set_value(slider, 99), Err(UiErrorV2::OutOfRange));
+        assert_eq!(renderer.set_value(slider, 7), Ok(true));
+        assert_eq!(
+            renderer.scroll(col, 0, 100),
+            Err(UiErrorV2::OutOfRange)
+        );
+        assert_eq!(renderer.set_scroll_offset(scroll, 0, 12), Ok(true));
+        assert_eq!(
+            renderer.set_active_tab(tabs, 1),
+            Err(UiErrorV2::OutOfRange)
+        );
+        assert_eq!(renderer.set_active_tab(tabs, 0), Ok(true));
+
+        let over = "x".repeat(sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES + 1);
+        assert_eq!(
+            renderer.set_text_v2(input, &over),
+            Err(UiErrorV2::TextTooLong)
+        );
+        assert_eq!(renderer.set_text_v2(text, &over), Err(UiErrorV2::Limit));
+
+        renderer.run().unwrap();
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn ui_v2_interactive_event_routing_emits_typed_events() {
+        let renderer = D2dUiRenderer::new().unwrap();
+        let root = renderer.window("U3Events", 480, 420).unwrap();
+        let col = renderer.column(root).unwrap();
+        let check = renderer.checkbox(col, "Agree").unwrap();
+        let slider = renderer.slider(col, 0, 10, 4).unwrap();
+        let input = renderer.text_input(col, "hint").unwrap();
+        renderer.set_text(input, "hello").unwrap();
+        let tabs = renderer.tabs(col).unwrap();
+        let _p0 = renderer.column(tabs).unwrap();
+        let _p1 = renderer.column(tabs).unwrap();
+
+        let (width, height, tree) = renderer.backend.layout_input().unwrap();
+        let layout = layout_compute(&tree, width, height).unwrap();
+
+        // Checkbox click toggles and emits Toggle.
+        let (cx, cy) = layout.rect(check).unwrap().center();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: cx as i32,
+                y: cy as i32
+            }),
+            Some(UiEventV2::Toggle(UiHandle { id: check }))
+        );
+        // Focused checkbox Space toggles again.
+        renderer.set_focus(check).unwrap();
+        let _ = renderer.poll_event_v11();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::KeyDown {
+                key: 0x20,
+                shift: false
+            }),
+            Some(UiEventV2::Toggle(UiHandle { id: check }))
+        );
+        // Slider Right arrow increments value and emits SliderChange.
+        renderer.set_focus(slider).unwrap();
+        let _ = renderer.poll_event_v11();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::KeyDown {
+                key: 0x27,
+                shift: false
+            }),
+            Some(UiEventV2::SliderChange(5))
+        );
+        // TextInput Enter emits TextSubmit.
+        renderer.set_focus(input).unwrap();
+        let _ = renderer.poll_event_v11();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::KeyDown {
+                key: 0x0D,
+                shift: false
+            }),
+            Some(UiEventV2::TextSubmit("hello".to_owned()))
+        );
+        // Clicking the right half of the tabs header switches to tab 1.
+        let tr = layout.rect(tabs).unwrap();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: (tr.x + tr.width * 0.75) as i32,
+                y: (tr.y + 8.0) as i32
+            }),
+            Some(UiEventV2::TabChange(1))
         );
 
         renderer.close().unwrap();
