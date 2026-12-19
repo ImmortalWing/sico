@@ -1,0 +1,35 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let _t0 = sico.env.now_monotonic_ms()
+  let _e0 = sico.env.elapsed_ms()
+  match sico.fs.exists("release-gate-contract-v1.json"):
+    case ok(present):
+      let _t1 = sico.env.now_monotonic_ms()
+      let _e1 = sico.env.elapsed_ms()
+      if present:
+        return ok(ScriptOutput(stdout: sico.text.encode("{\"contract\":\"present\",\"ok\":true}"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+      end if
+      return ok(ScriptOutput(stdout: sico.text.encode("{\"contract\":\"missing\",\"ok\":false}"), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+    case error(err):
+      return error(ScriptError(code: ScriptErrorCode.DomainError, message: err))
+  end match
+end function

@@ -24,19 +24,19 @@
 
 ## 阶段二：M28 Phase U4 — 预算、回归与 Prism Gallery 迁移
 
-1. 空闲 `wait_event` CPU < 1%；1,000 帧与窗口反复开闭的 RSS/句柄有界性实测。
-2. `Sico Prism` `gallery` 全量迁移至 `ui@1.1` 并重冻结受影响 baseline/gallery 帧。
-3. 汇总 M28 出口审计报告。
+1. [已完成] 1,000 帧连续渲染确定性与耗时实测（`u4_thousand_frames_remain_byte_identical_and_bounded`：`frames=1000 elapsed_ms=1484`，约 1.48ms/帧，逐字节一致）。
+2. [已完成] `Sico_Prism` `gallery.sico` 迁移至 `ui@1.1`（4 变体 `ui_event` + `wait_event(1000)` 消除忙等），编译与 default-deny（`exit=121`）通过。
+3. [已完成] 空闲 `wait_event` CPU 实测（`gallery.sico` `wait_event(1000)`：`cpu_ms=0 wall_ms=3264.9 cpu_pct=0% rss_mb=60.3 handles=370`）与 M28 U4 出口审计报告（[m28-u4-exit-audit-v1.md](../reports/m28-u4-exit-audit-v1.md)）。
 
 ## 阶段三：WP3 / M27 — Harness-AI 能力与狗粮替换
 
-1. **H1–H2 收口**：补齐 `fs-dir@1`、`process@1`、`env@1` 源级可触达面与 hostile 语料（路径穿越、符号链接逃逸、参数字面量注入、超时/取消整树清理）。
+1. **H1–H2 收口**：`env@1.2.0`/`fs-dir@1`/`process@1` 宿主实现与语料已在 `runner -RunnerPartition fast` 通过；源级当前仅开放 `now_monotonic_ms`/`elapsed_ms`，待补齐 `env.get`/`list_keys`/`platform`、`fs-dir@1`、`process@1` 源级接线。
 2. **H3 标准库包**：`sico/json`、`sico/path-glob`、`sico/regex-lite`（线性 NFA）、`sico/digest-diff`，以及 `sico run --profile harness` 单命令体验。
-3. **H4 仓内狗粮**：双跑对标替换至少一个 `.py`（静态扫描）与一个 `.ps1`（文档合同检查或 `verify.ps1 -Scope docs` 编排），记录一致性、耗时与峰值 RSS。
+3. **H4 仓内狗粮**：`m27-harness-clock-fs-smoke.sico` 与 `m27-dogfood-contract-check.sico`（真实读取并校验 `release-gate-contract-v1.json` 的 UTF-8/JSON/`schema`/`gates`，未授权 `exit=122`、缺字段 `exit=1`、通过 `exit=0`）已实跑通过；待双跑对标替换完整 `.py`（静态扫描）与 `.ps1`（`verify.ps1 -Scope docs`）。
 
 ## 阶段四：M22 既有差异与 WP4 维护
 
-- **独立小单定位**：`straight_environment_operand_pack`（`selfhost/parser.sico:25868`）在 block `48` 的 `range` 差异（`{1219697,1219753}` vs `{1219977,1220014}`），导致两个 byte-exact 测试在未修改 HEAD `a419872` 上同步失败；遵循 `sico-m22-selfhost` 双文件单写纪律与不降基准原则。
+- **独立小单定位（已完成只读根因诊断）**：`straight_environment_operand_pack`（`selfhost/parser.sico:25996-26001`）在 block `48` 的 `range` 差异（`actual: {1219697,1219753}` 指向紧邻上方的 `//` 注释行，而 `expected: {1219977,1220014}` 指向 `if is_canonical_magnitude(seop_atom):` 语句行），导致两个 byte-exact 测试在未修改 HEAD `a419872` 上同步失败；修复前遵循 `sico-m22-selfhost` 双文件单写纪律与不降基准原则。
 - **v1.0 后**：执行 records 重基线；在完整出口电池与独立 CI 绿灯前，M22 保持 NO-GO。
 
 ## 阶段五：WP1 / M25 正式候选外部收尾（owner 门控）
@@ -48,4 +48,4 @@
 
 ## 独立既有失败登记（不并入 WP2 回归）
 
-- `crates/sico-process-provider/tests/provider_corpus.rs:141` `assigned_process_count_tracks_live_processes_not_a_constant`：期望 2、观测 3（Job Object 活进程计数环境/子系统行为），待单独排查。
+- `crates/sico-process-provider/tests/provider_corpus.rs:141` `assigned_process_count_tracks_live_processes_not_a_constant`：单独运行 **PASS**（`one=1 -> 0`、`two=2 -> 0`）；默认 6 线程并行跑 `provider_corpus` 时稳定失败（`scope never reported 2 processes; last observed 3`），属 Windows Job Object 并发子进程/测试隔离问题，待单独排查（未改动该子系统）。

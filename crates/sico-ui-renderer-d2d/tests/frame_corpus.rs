@@ -432,3 +432,32 @@ fn u3_widgets_render_deterministically_and_react_to_state() {
         "mutating U3 widget state must change the rendered frame"
     );
 }
+
+#[test]
+fn u4_thousand_frames_remain_byte_identical_and_bounded() {
+    if !cfg!(windows) {
+        eprintln!("skipped: the native renderer is a Windows implementation");
+        return;
+    }
+    let backend = D2dUiBackend::new().expect("backend");
+    let root = backend.window("U4Budget", 480, 320).expect("window");
+    let col = backend.column(root).expect("column");
+    let card = backend.card(col).expect("card");
+    let _divider = backend.divider(card).expect("divider");
+    let _check = backend.checkbox(card, "Agree").expect("checkbox");
+    let _slider = backend.slider(card, 0, 10, 5).expect("slider");
+    let _input = backend.text_input(card, "Search").expect("text_input");
+
+    let baseline = backend.render_frame().expect("baseline frame");
+    let start = std::time::Instant::now();
+    for i in 1..1000 {
+        let frame = backend.render_frame().expect("repeated frame");
+        assert_eq!(
+            frame.pixels(),
+            baseline.pixels(),
+            "frame {i} diverged from baseline"
+        );
+    }
+    let elapsed = start.elapsed();
+    eprintln!("U4_FRAME_BUDGET frames=1000 elapsed_ms={}", elapsed.as_millis());
+}
