@@ -258,6 +258,7 @@ fn grow_past_one_mib() -> Vec<u8> {
         false,
         false,
         false,
+        false,
         // env (STEP-0741 clock intrinsics): this guest calls none.
         false,
         &[],

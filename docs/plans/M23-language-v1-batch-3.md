@@ -47,7 +47,7 @@ Items, exactly as recorded in the M22 plan §8:
   - **Route B — M22 R3 stop-loss declared** (M22 plan R-phase: 4
     consecutive W2 S3/S4 implementation STEPs with zero current-phase
     canary growth and an unmoved refusal frontier; see
-    [`M22–M26 route replan v1`](./M22-M26-route-replan-v1.md) §3–§4).
+    [`M22–M26 route replan v1`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/plans/M22-M26-route-replan-v1.md) §3–§4).
     Batch 3 implements immediately — its measured consumers already
     exist (§8) and the richer surface is the registered re-baseline
     target for a restarted M22 after this milestone's exit audit. The

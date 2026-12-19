@@ -60,6 +60,13 @@ pub const MAX_TITLE_BYTES: usize = 256;
 /// !Sync`, and the test module asserts the pin. It is platform-dispatched — on
 /// a non-Windows host every method refuses with
 /// [`UiBackendError::UnsupportedPlatform`].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PresentationMode {
+    #[default]
+    Headless,
+    Interactive,
+}
+
 pub struct WindowShell {
     #[cfg(windows)]
     inner: win::WinShell,
@@ -88,6 +95,23 @@ impl WindowShell {
         #[cfg(not(windows))]
         {
             let _ = unsupported::NoShell;
+            Err(UiBackendError::UnsupportedPlatform)
+        }
+    }
+
+    /// # Errors
+    /// Returns `UnsupportedPlatform` off Windows or `RenderFailed` when shell initialization fails.
+    pub fn new_with_mode(mode: PresentationMode) -> Result<Self, UiBackendError> {
+        #[cfg(windows)]
+        {
+            Ok(Self {
+                inner: win::WinShell::new_with_mode(mode)?,
+                _not_send_sync: PhantomData,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = mode;
             Err(UiBackendError::UnsupportedPlatform)
         }
     }

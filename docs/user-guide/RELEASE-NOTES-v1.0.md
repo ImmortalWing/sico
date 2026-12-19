@@ -16,7 +16,7 @@
 ## 原生 UI 机制（O3）
 
 - v1.0 交付 Sico 原生 UI 库机制面 G1–G6：真 OS 窗口、guest 可观测的逐字节帧、`closed` 事件（诚实降级口径）、click 路由到节点句柄、跨进程确定性帧、clean-room-consumer 真源码 × 真窗口。
-- **`ui@1` 的 `select` 事件在 v1.0 不产生**。G4 按门文本原文 click 口径判达成；`select` 延至 v1.1 合同扩展，RFC-0052 Amendment A3 仅为草案。
+- **UI 版本**：旧 `ui@1.0` ABI 保持兼容；`ui@1.1` 已提供 `select`、显式角色、禁用、焦点和 `wait-event`。正式发布裁决仍以完整候选证据为准。
 - M24 整体的 M17 roster 与门 6/7 仍为 NO-GO，不得由本机制面声明上溢。
 
 ## 平台与外部门控（O5）

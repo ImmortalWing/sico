@@ -2,7 +2,8 @@
 
 > - status: **current**（v1.0 审计时点快照；M25 §3 出口门 5 的承载制品）
 > - date: 2026-12-03
-> - refresh: 2026-12-14（§2 self-host 行三处计数按当前 dev 树重实测：9 个 `.sico` 文件 / `parser.sico` 546 站·136 组 / 整文件 byte-exact 3/9；命令见 §2 复核注与 §4 行）
+> - refresh: 2026-12-14（§2 self-host 行三处计数按当前 dev 树重实测：9 个 `.sico` 文件 / `parser.sico` 549 站·136 组 / 整文件 byte-exact 3/9；命令见 §2 复核注与 §4 行）
+> - refresh: 2026-12-18（STEP-0745：549 站 / 136 组，0 pending / 0 陈旧；WP4 冻结新 SOA 扩张，v1.0 后 records 重基线）
 > - amendment: 2026-12-15（[STEP-0728](./../evidence/m22/step-0728-m22-stop-loss-cancelled-and-milestone-reopened.md)，合同状态修正，非翻门）——owner 取消 M22 的永久 stop-loss / Route-B 指定，M22 回到普通里程碑；八个门值未变，M22 overall 仍 **NO-GO**。本 register 的 M22 行与 M25 §2 依赖随之改为「M22 当前 NO-GO + 明确解耦 v1.0 发布门」（见 §2.1）。
 > - phase: M25 release v1.0
 > - owner: STEP-0697
@@ -33,7 +34,7 @@
 | `compiler_parser.sico` | 20,540 B | typed refusal | `EXPRESSION`（`lossless_tokens:5-8`） |
 | `codegen.sico` | 483,675 B | typed refusal | `EXPRESSION`（`cg_stream_alias_entry_hex:259-271`：用户调用条件守卫 + `let` + 最终 return 三重叠加） |
 | `parser_driver.sico` | 1,387 B | typed refusal | `GWPACK-OTHER`（`main:33-49`） |
-| `parser.sico` | 1,588,349 B | **byte-exact（整文件 pin）** + 按函数覆盖账本 | 整文件 pin 测试 `sico_compiler_emits_the_module_ir_split_across_both_channels_byte_exactly`（双通道模块 IR 逐字节等同；STEP-0495 建立、STEP-0711/0712 复跑 ok）；函数级缺口另由匹配账本 **546 站 / 136 组**（`LEDGER_CURRENT`，`py tools/census-m22-match-sites.py --check` → `sites=546 groups=136`）覆盖 |
+| `parser.sico` | 1,588,349 B | **byte-exact（整文件 pin）** + 按函数覆盖账本 | 整文件 pin 测试 `sico_compiler_emits_the_module_ir_split_across_both_channels_byte_exactly`（双通道模块 IR 逐字节等同；STEP-0495 建立、STEP-0711/0712 复跑 ok）；函数级缺口另由匹配账本 **549 站 / 136 组**（`LEDGER_CURRENT`，`py tools/census-m22-match-sites.py --check` → `sites=549 groups=136`）覆盖 |
 
 > 大小列复核命令：`wc -c selfhost/<file>.sico`（2026-12-14，`parser.sico` 1,588,349 B、`formatter.sico` 22,885 B、`codegen.sico` 483,675 B、`compiler_semantics.sico` 50,971 B、`compiler.sico` 40,582 B、`compiler_parser.sico` 20,540 B、`compiler_lexer.sico` 11,395 B、`checker.sico` 1,317 B、`parser_driver.sico` 1,387 B）；行号复核命令：`git grep -n '^function construct_user_call_parts' -- selfhost/parser.sico` → `:14721`。上一版登记的「8 个文件 / `construct_user_call_parts:14158` / 22,639 B / 1,512,641 B」均已过时，按当前 dev 树重实测更正。
 

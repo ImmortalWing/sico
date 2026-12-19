@@ -2699,9 +2699,15 @@ pub(crate) fn infer_call(
 
     if let Some(value) = infer_stdlib_call(&callee, &values, range, diagnostics) {
         if callee == "sico.ui.poll_event" {
-            // RFC-0056 D5: the host-surface enum must be declared with the
-            // pinned shape before the typed binding is usable.
-            check_ui_event_shape(model, diagnostics, range);
+            if model.uses_ui_1_1 {
+                check_ui_1_1_event_shape(model, diagnostics, range);
+            } else {
+                check_ui_event_shape(model, diagnostics, range);
+            }
+        } else if callee == "sico.ui.wait_event" {
+            check_ui_1_1_event_shape(model, diagnostics, range);
+        } else if callee == "sico.ui.button_role" {
+            check_ui_role_shape(model, diagnostics, range);
         }
         return value;
     }
@@ -2806,22 +2812,68 @@ pub(crate) fn infer_call(
 /// pinned shape `click(U64) | select(U64, U64) | closed` (name, order and
 /// payload types exactly). A missing declaration or any mismatch is the
 /// typed refusal `E2028 HOST_ENUM_SHAPE_MISMATCH`; nothing is guessed.
+fn check_ui_role_shape(model: &Model, diagnostics: &mut Vec<SemanticDiagnostic>, range: TextRange) {
+    let valid = matches!(
+        model.types.get("ui_role"),
+        Some(TypeDefinition::Enum { variants })
+            if variants.len() == 2
+                && variants[0].name == "primary"
+                && variants[0].payload.is_empty()
+                && variants[1].name == "secondary"
+                && variants[1].payload.is_empty()
+    );
+    if !valid {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "enum ui_role must be declared as case primary, case secondary".to_owned(),
+            [("enum", "ui_role")],
+            range,
+        );
+    }
+}
+
 pub(crate) fn check_ui_event_shape(
     model: &Model,
     diagnostics: &mut Vec<SemanticDiagnostic>,
     range: TextRange,
 ) {
-    const PINNED: [(&str, &[&str]); 3] = [
+    check_ui_event_shape_impl(model, diagnostics, range, false);
+}
+
+fn check_ui_1_1_event_shape(
+    model: &Model,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+    range: TextRange,
+) {
+    check_ui_event_shape_impl(model, diagnostics, range, true);
+}
+
+fn check_ui_event_shape_impl(
+    model: &Model,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+    range: TextRange,
+    extended: bool,
+) {
+    const V1: [(&str, &[&str]); 3] = [
         ("click", &["U64"]),
         ("select", &["U64", "U64"]),
         ("closed", &[]),
     ];
+    const V1_1: [(&str, &[&str]); 4] = [
+        ("click", &["U64"]),
+        ("select", &["U64", "U64"]),
+        ("closed", &[]),
+        ("focus", &["U64"]),
+    ];
+    let pinned: &[(&str, &[&str])] = if extended { &V1_1 } else { &V1 };
     let valid = match model.types.get("ui_event") {
         Some(TypeDefinition::Enum { variants }) => {
-            variants.len() == PINNED.len()
+            variants.len() == pinned.len()
                 && variants
                     .iter()
-                    .zip(PINNED)
+                    .zip(pinned)
                     .all(|(declared, (name, payload))| {
                         declared.name == *name
                             && declared.payload.len() == payload.len()
@@ -2837,9 +2889,15 @@ pub(crate) fn check_ui_event_shape(
             diagnostics,
             "E2028",
             "HOST_ENUM_SHAPE_MISMATCH",
-            "enum ui_event must be declared with the pinned host shape: \
-             case click(id: U64), case select(handle: U64, index: U64), case closed"
-                .to_owned(),
+            if extended {
+                "enum ui_event must be declared with the pinned ui@1.1 host shape: \
+                 case click(id: U64), case select(handle: U64, index: U64), case closed, case focus(id: U64)"
+                    .to_owned()
+            } else {
+                "enum ui_event must be declared with the pinned host shape: \
+                 case click(id: U64), case select(handle: U64, index: U64), case closed"
+                    .to_owned()
+            },
             [("enum", "ui_event")],
             range,
         );
@@ -3456,6 +3514,13 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("U64"), named("Text")],
             },
         ),
+        "sico.ui.button_role" => (
+            vec![named("U64"), named("Text"), named("ui_role")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
         "sico.ui.dropdown" => (
             vec![named("U64"), list_text()],
             Type::Generic {
@@ -3498,11 +3563,29 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("Bool"), named("Text")],
             },
         ),
-        "sico.ui.poll_event" => (
-            vec![],
+        "sico.ui.poll_event" | "sico.ui.wait_event" => (
+            if callee == "sico.ui.wait_event" {
+                vec![named("U64")]
+            } else {
+                vec![]
+            },
             Type::Generic {
                 name: "Option".to_owned(),
                 arguments: vec![named("ui_event")],
+            },
+        ),
+        "sico.ui.set_enabled" => (
+            vec![named("U64"), named("Bool")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Bool"), named("Text")],
+            },
+        ),
+        "sico.ui.set_focus" => (
+            vec![named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Bool"), named("Text")],
             },
         ),
         "sico.stream.stdin" => (vec![], named("InputStream")),
@@ -3921,5 +4004,34 @@ mod tests {
         ] {
             assert_eq!(infer(name), None, "{name} must stay a typed refusal");
         }
+    }
+
+    #[test]
+    fn poll_event_uses_v11_shape_when_module_uses_v11_intrinsic() {
+        let v11_source = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(0),
+            "ui_1_1_poll.sico",
+            "enum ui_role:\n  case primary\n  case secondary\nend enum\nenum ui_event:\n  case click(id: U64)\n  case select(handle: U64, index: U64)\n  case closed\n  case focus(id: U64)\nend enum\nfunction main() returns U64:\n  match sico.ui.window(\"t\", I64.literal(100), I64.literal(100)):\n    case ok(w):\n      let b = sico.ui.button_role(w, \"ok\", ui_role.primary)\n      let ev = sico.ui.poll_event()\n      return U64.literal(0)\n    case err(_):\n      return U64.literal(1)\n  end match\nend function\n",
+        )
+        .expect("v1.1 source");
+        let analysis = crate::analyze(&v11_source).expect("analyze v1.1");
+        assert!(
+            !analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "unexpected E2028 for ui@1.1 poll_event: {:?}",
+            analysis.diagnostics
+        );
+
+        let v10_with_4_variants = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(0),
+            "ui_1_0_poll_bad.sico",
+            "enum ui_event:\n  case click(id: U64)\n  case select(handle: U64, index: U64)\n  case closed\n  case focus(id: U64)\nend enum\nfunction main() returns U64:\n  let ev = sico.ui.poll_event()\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("v1.0 source");
+        let analysis_v10 = crate::analyze(&v10_with_4_variants).expect("analyze v1.0");
+        assert!(
+            analysis_v10.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 for v1.0 poll_event with 4-variant ui_event: {:?}",
+            analysis_v10.diagnostics
+        );
     }
 }

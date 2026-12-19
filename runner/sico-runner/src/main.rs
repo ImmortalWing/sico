@@ -1,7 +1,7 @@
 //! `sico-runner`: in-process runner for `sico:script/program@0.1.0` Program
 //! Components with the RFC-0029 exit mapping.
 //!
-//! Usage: `sico-runner [--json] [--grant-ui] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
+//! Usage: `sico-runner [--json] [--grant-ui] [--show-window] [--picker] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
 //!
 //! Guest stdin is the process stdin (bounded, 8 MiB). Guest stdout goes to
 //! process stdout; everything else is a machine-readable JSON diagnostic on
@@ -37,6 +37,9 @@ fn main() {
 fn run() -> i32 {
     let mut json = false;
     let mut grant_ui = false;
+    let mut show_window = false;
+    let mut dump_frame: Option<std::path::PathBuf> = None;
+    let mut grant_picker = false;
     let mut component = None;
     let mut arguments = Vec::new();
     let mut passthrough = false;
@@ -68,6 +71,15 @@ fn run() -> i32 {
             json = true;
         } else if argument == "--grant-ui" {
             grant_ui = true;
+        } else if argument == "--show-window" {
+            show_window = true;
+        } else if argument == "--dump-frame" {
+            let Some(path) = args.next() else {
+                return diagnostic(json, "cli", "--dump-frame requires a path");
+            };
+            dump_frame = Some(std::path::PathBuf::from(path));
+        } else if argument == "--picker" {
+            grant_picker = true;
         } else if argument == "--watch" {
             watch = true;
         } else if argument == "--watch-runs" {
@@ -155,11 +167,7 @@ fn run() -> i32 {
                 return diagnostic(json, "cli", "missing alias after --exec-sha256");
             };
             let Some(digest) = args.next() else {
-                return diagnostic(
-                    json,
-                    "cli",
-                    "missing digest after --exec-sha256",
-                );
+                return diagnostic(json, "cli", "missing digest after --exec-sha256");
             };
             if let Err(error) = exec.pin(&alias, &digest) {
                 return diagnostic(
@@ -174,11 +182,9 @@ fn run() -> i32 {
             };
             match value.parse::<usize>() {
                 Ok(count) if count > 0 => max_child_procs = Some(count),
-                _ => return diagnostic(
-                    json,
-                    "cli",
-                    "--max-child-procs expects a positive integer",
-                ),
+                _ => {
+                    return diagnostic(json, "cli", "--max-child-procs expects a positive integer");
+                }
             }
         } else if argument == "--child-timeout-ms" {
             let Some(value) = args.next() else {
@@ -186,11 +192,13 @@ fn run() -> i32 {
             };
             match value.parse::<u64>() {
                 Ok(ms) if ms > 0 => child_timeout_ms = Some(ms),
-                _ => return diagnostic(
-                    json,
-                    "cli",
-                    "--child-timeout-ms expects a positive integer",
-                ),
+                _ => {
+                    return diagnostic(
+                        json,
+                        "cli",
+                        "--child-timeout-ms expects a positive integer",
+                    );
+                }
             }
         } else if argument == "--http-trust-roots" {
             let Some(path) = args.next() else {
@@ -235,11 +243,21 @@ fn run() -> i32 {
         return diagnostic(
             json,
             "cli",
-            "usage: sico-runner [--watch] [--json] [--grant-ui] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] PROGRAM.component.wasm [-- ARGS...]",
+            "usage: sico-runner [--watch] [--json] [--grant-ui] [--show-window] [--picker] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] PROGRAM.component.wasm [-- ARGS...]",
         );
     };
     if !watch && watch_runs.is_some() {
         return diagnostic(json, "cli", "--watch-runs requires --watch");
+    }
+    if dump_frame.is_some() && show_window {
+        return diagnostic(
+            json,
+            "cli",
+            "--dump-frame is headless/offline only; omit --show-window",
+        );
+    }
+    if dump_frame.is_some() && !grant_ui {
+        return diagnostic(json, "cli", "--dump-frame requires --grant-ui");
     }
     if debug_map_path.is_some() != debug_identity_path.is_some() {
         return diagnostic(
@@ -272,6 +290,12 @@ fn run() -> i32 {
     let mut packages = Vec::with_capacity(package_paths.len());
     for path in &package_paths {
         let bytes = match read_component(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return diagnostic(json, "cli", &format!("cannot read package: {error}"));
+            }
+        };
+        let bytes = match decode_package_component(bytes) {
             Ok(bytes) => bytes,
             Err(error) => {
                 return diagnostic(json, "cli", &format!("cannot read package: {error}"));
@@ -312,18 +336,25 @@ fn run() -> i32 {
             return diagnostic(
                 json,
                 "ui-capability-unsupported",
-                &format!("unsupported UI import {name}; only sico:script/ui@1.0.0 is available"),
+                &format!(
+                    "unsupported UI import {name}; supported versions are sico:script/ui@1.0.0 and sico:script/ui@1.1.0"
+                ),
             );
         }
         sico_runner::UiImport::Supported if !grant_ui => {
             return diagnostic(
                 json,
                 "ui-capability-declined",
-                "guest declares sico:script/ui@1.0.0; pass --grant-ui to grant the window capability",
+                "guest declares a supported UI import; pass --grant-ui to grant the window capability",
             );
         }
         sico_runner::UiImport::Supported => {
-            runner = match runner.with_native_ui_backend(UiGrants { window: true }) {
+            let mode = if show_window {
+                sico_ui_renderer_d2d::shell::PresentationMode::Interactive
+            } else {
+                sico_ui_renderer_d2d::shell::PresentationMode::Headless
+            };
+            runner = match runner.with_native_ui_backend_mode(UiGrants { window: true }, mode) {
                 Ok(runner) => runner,
                 Err(error) => {
                     return diagnostic(
@@ -334,6 +365,21 @@ fn run() -> i32 {
                 }
             };
         }
+    }
+    if grant_picker {
+        runner = match runner.with_native_picker_backend(sico_runner::picker::PickerGrants {
+            open: true,
+            save: true,
+        }) {
+            Ok(runner) => runner,
+            Err(error) => {
+                return diagnostic(
+                    json,
+                    "picker-backend-unavailable",
+                    &format!("native picker backend unavailable: {error:?}"),
+                );
+            }
+        };
     }
     let cancel_bridge = cancel_request_path.map(ClientCancelBridge::start);
     let debug_prepared = if let (Some(map_path), Some(identity_path)) =
@@ -454,6 +500,35 @@ fn run() -> i32 {
             );
         }
     };
+    if let Some(frame_path) = dump_frame {
+        if outcome.exit_code() != 0 {
+            return report(json, &outcome);
+        }
+        let (width, height, pixels) = match runner.read_presented_ui_frame() {
+            Ok(frame) => frame,
+            Err(error) => {
+                return diagnostic(
+                    json,
+                    "ui-frame-unavailable",
+                    &format!("failed to read presented UI frame: {error:?}"),
+                );
+            }
+        };
+        let mut bytes = Vec::with_capacity(8 + pixels.len());
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.extend_from_slice(&height.to_le_bytes());
+        bytes.extend_from_slice(&pixels);
+        if let Err(error) = std::fs::write(&frame_path, &bytes) {
+            return diagnostic(
+                json,
+                "ui-frame-write-failed",
+                &format!(
+                    "failed to write frame dump '{}': {error}",
+                    frame_path.display()
+                ),
+            );
+        }
+    }
     report(json, &outcome)
 }
 
@@ -680,6 +755,15 @@ impl Drop for ClientCancelBridge {
             let _ = worker.join();
         }
     }
+}
+
+fn decode_package_component(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if bytes.starts_with(b"SAPP") {
+        return sico_package::verify(&bytes)
+            .map(|package| package.component)
+            .map_err(|error| format!("invalid SAPP package: {error}"));
+    }
+    Ok(bytes)
 }
 
 fn read_component(path: &Path) -> std::io::Result<Vec<u8>> {
@@ -914,13 +998,36 @@ fn parse_exec_grant(exec: &mut sico_runner::ExecGrants, spec: &str) -> Result<()
     let (alias, path) = spec
         .split_once('=')
         .ok_or_else(|| format!("invalid --allow-exec '{spec}': expected <alias>=<path>"))?;
-    exec.grant(alias, path)
-        .map_err(|error| format!("invalid --allow-exec '{alias}' -> '{path}': {}", error.message()))
+    exec.grant(alias, path).map_err(|error| {
+        format!(
+            "invalid --allow-exec '{alias}' -> '{path}': {}",
+            error.message()
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_reader_extracts_verified_sapp_component() {
+        let component = b"\0asm\x01\0\0\0".to_vec();
+        let package = sico_package::build_unsigned(sico_package::BuildInput {
+            app_id: "dev.sico.runner-package-test".to_owned(),
+            app_version: "0.1.0".to_owned(),
+            component: component.clone(),
+            resources: Vec::new(),
+            source_effects: Vec::new(),
+            capabilities: Vec::new(),
+            limits: sico_package::RuntimeLimits::default(),
+        })
+        .expect("build unsigned package fixture");
+        assert_eq!(
+            decode_package_component(package).expect("verified SAPP package"),
+            component
+        );
+    }
 
     #[test]
     fn bare_key_grants_and_is_case_exact() {

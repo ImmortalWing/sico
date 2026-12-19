@@ -42,6 +42,26 @@ function Invoke-Checked {
     }
 }
 
+function Invoke-VerificationScope {
+    param([string]$Scope, [string]$RepositoryRoot)
+    $verify = Join-Path $RepositoryRoot 'tools\verify.ps1'
+    $output = @(& $verify -Scope $Scope)
+    $exitCode = $LASTEXITCODE
+    $output | ForEach-Object { Write-Host $_ }
+    if ($exitCode -ne 0) { throw "verification scope '$Scope' failed with exit code $exitCode" }
+    $summary = $output | Where-Object { $_ -match 'VERIFY_OK .*log=(\S+)' } | Select-Object -Last 1
+    if (-not $summary -or $summary -notmatch 'VERIFY_OK .*log=(\S+)') {
+        throw "verification scope '$Scope' did not report a log path"
+    }
+    $logPath = $Matches[1]
+    return [ordered]@{
+        scope = $Scope
+        exitCode = $exitCode
+        logPath = $logPath
+        logSha256 = (Get-FileHash -LiteralPath $logPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+}
+
 function Assert-SafeChildPath {
     param(
         [Parameter(Mandatory = $true)]
@@ -114,9 +134,9 @@ function Copy-PayloadDocs {
     foreach ($file in $userGuideFiles) {
         Copy-Item -LiteralPath $file.FullName -Destination $DocsDestDir
     }
-    Invoke-Checked -Executable (Join-Path $PSScriptRoot 'validate-payload-docs.ps1') `
-        -Arguments @('-DocsDir', $DocsDestDir, '-PayloadRoot', $TargetRoot, '-Rewrite') `
-        -Description "validate payload docs links ($(Split-Path -Leaf $TargetRoot))"
+    Write-Host "==> validate payload docs links ($(Split-Path -Leaf $TargetRoot))"
+    & (Join-Path $PSScriptRoot 'validate-payload-docs.ps1') -DocsDir $DocsDestDir -PayloadRoot $TargetRoot -Rewrite
+    if ($LASTEXITCODE -ne 0) { throw "payload docs validation failed with exit code $LASTEXITCODE" }
 }
 
 $repositoryRoot = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
@@ -179,6 +199,8 @@ try {
     if (-not ($rustcVersion -match "^host: $([regex]::Escape($targetTriple))$")) {
         throw "Windows release must run with Rust host $targetTriple"
     }
+    $cargoVersion = (@(& $cargo --version) -join "`n").Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'cargo --version failed' }
 
     $commit = ((& $git rev-parse HEAD) -join '').Trim()
     if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') {
@@ -189,18 +211,12 @@ try {
     $tag = "v$Version"
     $channel = if ($Version.Contains('-')) { 'preview' } else { 'stable' }
 
+    $verification = @()
     if (-not $SkipQualityGates) {
-        Invoke-Checked -Executable $cargo -Arguments @('fmt', '--all', '--', '--check') -Description 'cargo fmt'
-        Invoke-Checked -Executable $cargo -Arguments @('clippy', '--locked', '--offline', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings') -Description 'cargo clippy'
-        $previousCompatLayer = $env:__COMPAT_LAYER
-        try {
-            $env:__COMPAT_LAYER = 'RunAsInvoker'
-            Invoke-Checked -Executable $cargo -Arguments @('test', '--locked', '--offline', '--workspace', '--all-targets', '--all-features') -Description 'cargo test'
-        } finally {
-            $env:__COMPAT_LAYER = $previousCompatLayer
+        foreach ($scope in 'core', 'runner', 'ui', 'docs', 'match') {
+            Write-Host "==> unified verification scope: $scope"
+            $verification += Invoke-VerificationScope -Scope $scope -RepositoryRoot $repositoryRoot
         }
-        Write-Host '==> module boundary validation'
-        & (Join-Path $PSScriptRoot 'validate-module-boundaries.ps1')
     }
 
     Invoke-Checked -Executable $cargo -Arguments @(
@@ -527,6 +543,11 @@ end function
         created = $created
         publishable = $publishable
         codeSigning = 'unsigned'
+        toolchain = [ordered]@{
+            rustc = ($rustcVersion -join "`n")
+            cargo = $cargoVersion
+        }
+        verification = $verification
         runtime = [ordered]@{
             name = 'wasmtime'
             version = '46.0.1'
@@ -549,6 +570,9 @@ end function
     }
     $manifestPath = Join-Path $releaseOutput 'release-manifest.json'
     [IO.File]::WriteAllText($manifestPath, (($manifest | ConvertTo-Json -Depth 20) + "`n"), $utf8NoBom)
+    if (-not $SkipQualityGates) {
+        & (Join-Path $PSScriptRoot 'validate-release-manifest.ps1') -ManifestPath $manifestPath
+    }
 
     $releaseNotes = @(
         "# Sico $tag",

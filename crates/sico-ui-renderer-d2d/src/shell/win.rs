@@ -41,16 +41,19 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
     DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IsWindow, LoadCursorW, MSG,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW,
-    SetWindowLongPtrW, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_LBUTTONDOWN, WM_NCCREATE,
-    WM_NCDESTROY, WM_PAINT, WM_QUIT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SW_SHOW, SetWindowLongPtrW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE,
+    WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_QUIT,
+    WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
+use super::PresentationMode;
 use crate::error::UiBackendError;
 use crate::events::{MAX_QUEUE_EVENTS, RawMessage, WindowEvent, translate};
 use crate::frame::Frame;
@@ -139,7 +142,9 @@ impl ShellState {
             }
             // A click is a point event; it cannot coalesce, so a full queue
             // is reported (never silent).
-            WindowEvent::Clicked { .. } => self.overflow = true,
+            WindowEvent::Clicked { .. } | WindowEvent::KeyDown { .. } | WindowEvent::FocusLost => {
+                self.overflow = true;
+            }
             WindowEvent::Closed => {}
         }
     }
@@ -437,6 +442,20 @@ unsafe extern "system" fn wnd_proc(
                 });
                 LRESULT(0)
             }
+            WM_KEYDOWN => {
+                let shift = GetKeyState(0x10) < 0;
+                with_state(hwnd, |state| {
+                    state.push(WindowEvent::KeyDown {
+                        key: wparam.0 as u32,
+                        shift,
+                    });
+                });
+                LRESULT(0)
+            }
+            WM_KILLFOCUS => {
+                with_state(hwnd, |state| state.push(WindowEvent::FocusLost));
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
             WM_NCDESTROY => {
                 let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ShellState;
                 if !state_ptr.is_null() {
@@ -521,12 +540,17 @@ pub(crate) struct WinShell {
     hwnd: Option<HWND>,
     state: Option<Box<ShellState>>,
     quit: bool,
+    mode: PresentationMode,
     /// Deliberate `!Send + !Sync` pin; never read, never leaves the thread.
     _not_send_sync: PhantomData<*mut ()>,
 }
 
 impl WinShell {
     pub(crate) fn new() -> Result<Self, UiBackendError> {
+        Self::new_with_mode(PresentationMode::Headless)
+    }
+
+    pub(crate) fn new_with_mode(mode: PresentationMode) -> Result<Self, UiBackendError> {
         let _ = register_class()?;
         // Best-effort DPI-unawareness so the client area stays in the 96-DPI
         // logical pixels the frozen token table uses. If the process already
@@ -539,6 +563,7 @@ impl WinShell {
             hwnd: None,
             state: None,
             quit: false,
+            mode,
             _not_send_sync: PhantomData,
         })
     }
@@ -612,6 +637,9 @@ impl WinShell {
         let _ = atom;
         self.state = Some(state);
         self.hwnd = Some(hwnd);
+        if self.mode == PresentationMode::Interactive {
+            unsafe { ShowWindow(hwnd, SW_SHOW) };
+        }
         Ok(())
     }
 

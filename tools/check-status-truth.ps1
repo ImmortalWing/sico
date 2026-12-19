@@ -78,12 +78,11 @@ foreach ($f in $files) {
     Test-Absent $f '实现已合，编译自源不可达' 'blanket env-unreachable claim'
     Test-Absent $f '当前总览（[0-9]{4}' 'dated status overview header'
     Test-Absent $f 'M24–M26 planned' 'stale current-phase snapshot'
-    Test-Absent $f 'Sico_Prism' 'dead Sico_Prism repo name'
+    Test-Absent $f '\.\./Sico Prism' 'dead Sico Prism repo path'
     Test-Absent $f 'M23-language-v1-batch-3\.md\) \| planned' 'stale M23 planned row'
-    Test-Present $f 'STEP-0741' 'env clock pair STEP-0741'
-    Test-Present $f '0738' 'M28 STEP-0738'
-    Test-Present $f '0740' 'M28 STEP-0740'
 }
+Test-Present 'docs\STATUS.md' 'ui@1\.1' 'current ui@1.1 capability'
+Test-Present 'docs\STATUS.md' '549 站 / 136 组' 'current M22 ledger baseline'
 
 # The env-reachability sentence must agree with the intrinsic table: the
 # checker must actually carry the sico.env clock pair arms that STEP-0741

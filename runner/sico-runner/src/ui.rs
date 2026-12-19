@@ -35,6 +35,7 @@ use crate::RunState;
 
 /// The versioned host-provider import this module links (RFC-0052 A1 §2).
 pub const UI_INTERFACE: &str = "sico:script/ui@1.0.0";
+pub const UI_INTERFACE_V1_1: &str = "sico:script/ui@1.1.0";
 
 /// RFC-0052 §3 typed refusal set, in WIT declaration order (append-only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ComponentType, Lower)]
@@ -59,6 +60,51 @@ pub enum UiError {
     /// The default-deny UI capability was not granted (ADR-0018 §4).
     #[component(name = "authority-denied")]
     AuthorityDenied,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ComponentType, Lower)]
+#[component(enum)]
+#[repr(u8)]
+pub enum UiErrorV11 {
+    #[component(name = "unknown-handle")]
+    UnknownHandle,
+    #[component(name = "wrong-parent-kind")]
+    WrongParentKind,
+    #[component(name = "limit")]
+    Limit,
+    #[component(name = "no-window")]
+    NoWindow,
+    #[component(name = "event-overflow")]
+    EventOverflow,
+    #[component(name = "authority-denied")]
+    AuthorityDenied,
+    #[component(name = "not-enabled")]
+    NotEnabled,
+    #[component(name = "wrong-role")]
+    WrongRole,
+}
+
+impl From<UiError> for UiErrorV11 {
+    fn from(error: UiError) -> Self {
+        match error {
+            UiError::UnknownHandle => Self::UnknownHandle,
+            UiError::WrongParentKind => Self::WrongParentKind,
+            UiError::Limit => Self::Limit,
+            UiError::NoWindow => Self::NoWindow,
+            UiError::EventOverflow => Self::EventOverflow,
+            UiError::AuthorityDenied => Self::AuthorityDenied,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ComponentType, Lift)]
+#[component(enum)]
+#[repr(u8)]
+pub enum UiRole {
+    #[component(name = "primary")]
+    Primary,
+    #[component(name = "secondary")]
+    Secondary,
 }
 
 /// One opaque UI node handle (RFC-0052 §2 `record UiHandle { id: U64 }`).
@@ -100,6 +146,29 @@ pub enum UiEvent {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ComponentType, Lower)]
+#[component(variant)]
+pub enum UiEventV11 {
+    #[component(name = "click")]
+    Click(UiHandle),
+    #[component(name = "select")]
+    Select(UiSelection),
+    #[component(name = "closed")]
+    Closed,
+    #[component(name = "focus")]
+    Focus(UiHandle),
+}
+
+impl From<UiEvent> for UiEventV11 {
+    fn from(event: UiEvent) -> Self {
+        match event {
+            UiEvent::Click(handle) => Self::Click(handle),
+            UiEvent::Select(selection) => Self::Select(selection),
+            UiEvent::Closed => Self::Closed,
+        }
+    }
+}
+
 /// The default-deny UI capability grant (ADR-0018 §4, RFC-0052 A1 §2).
 ///
 /// The default (`window: false`) means the capability is not granted and every
@@ -136,6 +205,9 @@ pub trait UiRenderer: Send + Sync {
     fn text(&self, parent: u64, content: &str) -> Result<u64, UiError>;
     /// Adds a button under `parent`.
     fn button(&self, parent: u64, label: &str) -> Result<u64, UiError>;
+    fn button_role(&self, parent: u64, label: &str, _role: UiRole) -> Result<u64, UiError> {
+        self.button(parent, label)
+    }
     /// Adds a dropdown with `options` under `parent`.
     fn dropdown(&self, parent: u64, options: &[String]) -> Result<u64, UiError>;
     /// Adds an image-preview node whose **box** is `width`×`height` under
@@ -159,6 +231,12 @@ pub trait UiRenderer: Send + Sync {
         height: u64,
         pixels: &[u8],
     ) -> Result<bool, UiError>;
+    fn set_enabled(&self, _handle: u64, _enabled: bool) -> Result<bool, UiError> {
+        Err(UiError::WrongParentKind)
+    }
+    fn set_focus(&self, _handle: u64) -> Result<bool, UiError> {
+        Err(UiError::WrongParentKind)
+    }
     /// Pumps the OS event queue once; `None` when no event is pending.
     fn poll_event(&self) -> Option<UiEvent>;
     /// Blocks for at most `timeout_ms` milliseconds for the next event, then
@@ -177,8 +255,18 @@ pub trait UiRenderer: Send + Sync {
     fn wait_event(&self, _timeout_ms: u64) -> Option<UiEvent> {
         self.poll_event()
     }
+    fn poll_event_v11(&self) -> Option<UiEventV11> {
+        self.poll_event().map(UiEventV11::from)
+    }
+    fn wait_event_v11(&self, timeout_ms: u64) -> Option<UiEventV11> {
+        self.wait_event(timeout_ms).map(UiEventV11::from)
+    }
     /// Presents one frame (a pure function of UI state, ADR-0018 §3).
     fn run(&self) -> Result<bool, UiError>;
+    /// Reads back the last presented offscreen frame as `(width, height, bgra8)`.
+    fn read_presented_frame(&self) -> Result<(u32, u32, Vec<u8>), UiError> {
+        Err(UiError::NoWindow)
+    }
 }
 
 /// The production [`UiRenderer`] backend: the isolated Direct2D renderer core
@@ -194,8 +282,15 @@ pub trait UiRenderer: Send + Sync {
 /// collapses to `limit` — never a panic, never a silently swallowed failure.
 /// This collapse is the only honest option in the closed set; a dedicated
 /// `render-failed` discriminant would need a WIT append (out of scope here).
+#[derive(Default)]
+struct PresentationState {
+    overlay: sico_ui_renderer_d2d::presentation::PresentationOverlay,
+    pending: std::collections::VecDeque<UiEventV11>,
+}
+
 pub struct D2dUiRenderer {
     backend: WindowedUiBackend,
+    presentation: std::sync::Mutex<PresentationState>,
     /// Number of coordinate clicks skipped because no node handle could be
     /// resolved (STEP-0585). This is the host-side observable for the honest
     /// "click happened but cannot map to a handle" gap: a skipped click is
@@ -215,9 +310,16 @@ impl D2dUiRenderer {
     ///
     /// Returns [`UiError`] when the platform cannot provide a UI backend.
     pub fn new() -> Result<Self, UiError> {
-        WindowedUiBackend::new()
+        Self::with_presentation_mode(sico_ui_renderer_d2d::shell::PresentationMode::Headless)
+    }
+
+    pub fn with_presentation_mode(
+        mode: sico_ui_renderer_d2d::shell::PresentationMode,
+    ) -> Result<Self, UiError> {
+        WindowedUiBackend::with_presentation_mode(mode)
             .map(|backend| Self {
                 backend,
+                presentation: std::sync::Mutex::new(PresentationState::default()),
                 skipped_click_count: std::sync::atomic::AtomicU64::new(0),
             })
             .map_err(fold_error)
@@ -298,7 +400,11 @@ fn fold_error(error: UiBackendError) -> UiError {
 fn classify_window_event(event: WindowEvent) -> Option<UiEvent> {
     match event {
         WindowEvent::Closed => Some(UiEvent::Closed),
-        WindowEvent::Clicked { .. } | WindowEvent::Resized { .. } | WindowEvent::Paint => None,
+        WindowEvent::Clicked { .. }
+        | WindowEvent::Resized { .. }
+        | WindowEvent::Paint
+        | WindowEvent::KeyDown { .. }
+        | WindowEvent::FocusLost => None,
     }
 }
 
@@ -331,8 +437,10 @@ pub fn route_click_event(
 ) -> Result<Option<UiEvent>, UiBackendError> {
     let layout = layout_compute(tree, width, height)?;
     Ok(match layout.hit(x, y) {
-        Hit::Node(handle) => Some(UiEvent::Click(UiHandle { id: handle })),
-        Hit::Miss => None,
+        Hit::Node(handle) if tree.node(handle).is_some_and(|node| node.enabled) => {
+            Some(UiEvent::Click(UiHandle { id: handle }))
+        }
+        Hit::Node(_) | Hit::Miss => None,
     })
 }
 
@@ -357,6 +465,41 @@ impl UiRenderer for D2dUiRenderer {
 
     fn button(&self, parent: u64, label: &str) -> Result<u64, UiError> {
         self.backend.button(parent, label).map_err(fold_error)
+    }
+
+    fn button_role(&self, parent: u64, label: &str, role: UiRole) -> Result<u64, UiError> {
+        let role = match role {
+            UiRole::Primary => sico_ui_renderer_d2d::tree::ButtonRole::Primary,
+            UiRole::Secondary => sico_ui_renderer_d2d::tree::ButtonRole::Secondary,
+        };
+        self.backend
+            .button_role(parent, label, role)
+            .map_err(fold_error)
+    }
+
+    fn set_enabled(&self, handle: u64, enabled: bool) -> Result<bool, UiError> {
+        self.backend
+            .set_enabled(handle, enabled)
+            .map_err(fold_error)
+    }
+
+    fn set_focus(&self, handle: u64) -> Result<bool, UiError> {
+        let (_, _, tree) = self.backend.layout_input().map_err(fold_error)?;
+        let Some(node) = tree.node(handle) else {
+            return Err(UiError::UnknownHandle);
+        };
+        if !node.kind.is_focusable() {
+            return Err(UiError::WrongParentKind);
+        }
+        if !node.enabled {
+            return Err(UiError::WrongParentKind);
+        }
+        let mut state = self.presentation.lock().map_err(|_| UiError::NoWindow)?;
+        state.overlay.focused = Some(handle);
+        state
+            .pending
+            .push_back(UiEventV11::Focus(UiHandle { id: handle }));
+        Ok(true)
     }
 
     fn dropdown(&self, parent: u64, options: &[String]) -> Result<u64, UiError> {
@@ -436,8 +579,41 @@ impl UiRenderer for D2dUiRenderer {
         }
     }
 
+    fn poll_event_v11(&self) -> Option<UiEventV11> {
+        if let Some(event) = self.presentation.lock().ok()?.pending.pop_front() {
+            return Some(event);
+        }
+        self.backend
+            .poll_event()
+            .ok()
+            .flatten()
+            .and_then(|event| self.deliver_event_v11(event))
+    }
+
+    fn wait_event_v11(&self, timeout_ms: u64) -> Option<UiEventV11> {
+        if let Some(event) = self.presentation.lock().ok()?.pending.pop_front() {
+            return Some(event);
+        }
+        self.backend
+            .wait_event(timeout_ms)
+            .ok()
+            .flatten()
+            .and_then(|event| self.deliver_event_v11(event))
+    }
+
     fn run(&self) -> Result<bool, UiError> {
-        self.backend.run().map_err(fold_error)
+        let overlay = self
+            .presentation
+            .lock()
+            .map_err(|_| UiError::NoWindow)?
+            .overlay
+            .clone();
+        self.backend.run_with_overlay(&overlay).map_err(fold_error)
+    }
+
+    fn read_presented_frame(&self) -> Result<(u32, u32, Vec<u8>), UiError> {
+        let frame = self.backend.read_presented_frame().map_err(fold_error)?;
+        Ok((frame.width(), frame.height(), frame.pixels().to_vec()))
     }
 }
 
@@ -460,9 +636,49 @@ impl D2dUiRenderer {
     /// honest skip / stop signals) through the STEP-0597 click seam.
     fn deliver_event(&self, event: WindowEvent) -> Delivery {
         if let WindowEvent::Clicked { x, y } = event {
+            let open = self
+                .presentation
+                .lock()
+                .ok()
+                .and_then(|state| state.overlay.open_dropdown);
+            if let Some(dropdown) = open {
+                let selected =
+                    self.backend
+                        .layout_input()
+                        .ok()
+                        .and_then(|(width, height, tree)| {
+                            let layout = layout_compute(&tree, width, height).ok()?;
+                            let scroll = self.presentation.lock().ok()?.overlay.dropdown_scroll;
+                            let rects = sico_ui_renderer_d2d::presentation::popup_rects(
+                                &tree, &layout, dropdown, scroll,
+                            );
+                            sico_ui_renderer_d2d::presentation::option_at(&rects, x, y)
+                        });
+                if let Ok(mut state) = self.presentation.lock() {
+                    state.overlay.open_dropdown = None;
+                    state.overlay.dropdown_scroll = 0;
+                }
+                return selected.map_or(Delivery::Skip, |index| {
+                    Delivery::Event(UiEvent::Select(UiSelection {
+                        handle: UiHandle { id: dropdown },
+                        index,
+                    }))
+                });
+            }
             match self.backend.layout_input() {
                 Ok((width, height, tree)) => {
                     match route_click_event(x, y, &tree, width, height) {
+                        Ok(Some(delivered @ UiEvent::Click(UiHandle { id }))) => {
+                            if tree.node(id).is_some_and(|node| {
+                                node.kind == sico_ui_renderer_d2d::tree::NodeKind::Dropdown
+                                    && node.enabled
+                            }) && let Ok(mut state) = self.presentation.lock()
+                            {
+                                state.overlay.open_dropdown = Some(id);
+                                state.overlay.dropdown_scroll = 0;
+                            }
+                            Delivery::Event(delivered)
+                        }
                         Ok(Some(delivered)) => Delivery::Event(delivered),
                         Ok(None) => {
                             // `Hit::Miss`: the point is outside the window (or
@@ -493,6 +709,68 @@ impl D2dUiRenderer {
                 // the boundary.
                 None => Delivery::Skip,
             }
+        }
+    }
+
+    fn deliver_event_v11(&self, event: WindowEvent) -> Option<UiEventV11> {
+        match event {
+            WindowEvent::FocusLost => {
+                if let Ok(mut state) = self.presentation.lock() {
+                    state.overlay.open_dropdown = None;
+                    state.overlay.focused = None;
+                }
+                None
+            }
+            WindowEvent::KeyDown { key, shift } => {
+                const TAB: u32 = 0x09;
+                const ENTER: u32 = 0x0D;
+                const ESCAPE: u32 = 0x1B;
+                const SPACE: u32 = 0x20;
+                if key == ESCAPE {
+                    self.presentation.lock().ok()?.overlay.open_dropdown = None;
+                    return None;
+                }
+                if key == TAB {
+                    let (width, height, tree) = self.backend.layout_input().ok()?;
+                    let layout = layout_compute(&tree, width, height).ok()?;
+                    let order = sico_ui_renderer_d2d::presentation::focus_order(&tree, &layout);
+                    if order.is_empty() {
+                        return None;
+                    }
+                    let mut state = self.presentation.lock().ok()?;
+                    let next = state
+                        .overlay
+                        .focused
+                        .and_then(|focused| order.iter().position(|handle| *handle == focused))
+                        .map_or(if shift { order.len() - 1 } else { 0 }, |index| {
+                            if shift {
+                                (index + order.len() - 1) % order.len()
+                            } else {
+                                (index + 1) % order.len()
+                            }
+                        });
+                    let focused = order[next];
+                    state.overlay.focused = Some(focused);
+                    return Some(UiEventV11::Focus(UiHandle { id: focused }));
+                }
+                if key == ENTER || key == SPACE {
+                    let focused = self.presentation.lock().ok()?.overlay.focused?;
+                    let (_, _, tree) = self.backend.layout_input().ok()?;
+                    let node = tree.node(focused)?;
+                    if !node.enabled {
+                        return None;
+                    }
+                    if node.kind == sico_ui_renderer_d2d::tree::NodeKind::Dropdown {
+                        self.presentation.lock().ok()?.overlay.open_dropdown = Some(focused);
+                    }
+                    return Some(UiEventV11::Click(UiHandle { id: focused }));
+                }
+                None
+            }
+            other => match self.deliver_event(other) {
+                Delivery::Event(event) => Some(UiEventV11::from(event)),
+                Delivery::Skip | Delivery::Stop => None,
+            },
         }
     }
 }
@@ -529,6 +807,12 @@ impl UiHost {
             renderer: self.renderer.clone(),
         }
     }
+
+    /// Reads back the last presented offscreen frame, if a backend is wired.
+    pub(crate) fn read_presented_frame(&self) -> Result<(u32, u32, Vec<u8>), UiError> {
+        let renderer = self.renderer.as_ref().ok_or(UiError::NoWindow)?;
+        renderer.read_presented_frame()
+    }
 }
 
 /// Per-Store UI state: the frozen grants and the shared renderer backend. It
@@ -552,6 +836,7 @@ impl Ui1State {
 }
 
 type UiOutcome<T> = Result<(Result<T, UiError>,), wasmtime::Error>;
+type UiOutcomeV11<T> = Result<(Result<T, UiErrorV11>,), wasmtime::Error>;
 
 /// Runs `body` against the renderer only when the UI capability is granted and
 /// a backend is linked; otherwise returns the typed `authority-denied`. The
@@ -570,6 +855,13 @@ fn guarded<T>(
         return Ok((Err(UiError::AuthorityDenied),));
     };
     Ok((body(&renderer),))
+}
+
+fn guarded_v11<T>(
+    store: &wasmtime::StoreContextMut<'_, RunState>,
+    body: impl FnOnce(&Arc<dyn UiRenderer>) -> Result<T, UiError>,
+) -> UiOutcomeV11<T> {
+    guarded(store, body).map(|(result,)| (result.map_err(UiErrorV11::from),))
 }
 
 /// Wires the default-deny `sico:script/ui@1.0.0` instance. The instance is
@@ -706,7 +998,95 @@ pub(crate) fn link_ui(
             guarded(&store, |renderer| renderer.run())
         },
     )?;
+    drop(ui);
+    link_ui_v11(linker)?;
 
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)]
+fn link_ui_v11(linker: &mut wasmtime::component::Linker<RunState>) -> Result<(), wasmtime::Error> {
+    let mut ui = linker.instance(UI_INTERFACE_V1_1)?;
+    macro_rules! result_fn {
+        ($name:literal, $out:ty, ($($arg:ident : $ty:ty),*), $call:expr) => {
+            ui.func_wrap(
+                $name,
+                move |store: wasmtime::StoreContextMut<'_, RunState>,
+                      ($($arg,)*): ($($ty,)*)| -> UiOutcomeV11<$out> {
+                    guarded_v11(&store, $call)
+                },
+            )?
+        };
+    }
+    result_fn!("window", UiHandle, (title: String, width: i64, height: i64), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.window(&title, width, height).map(handle)
+    });
+    result_fn!("column", UiHandle, (parent: UiHandle), |renderer: &Arc<dyn UiRenderer>| renderer.column(parent.id).map(handle));
+    result_fn!("row", UiHandle, (parent: UiHandle), |renderer: &Arc<dyn UiRenderer>| renderer.row(parent.id).map(handle));
+    result_fn!("text", UiHandle, (parent: UiHandle, content: String), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.text(parent.id, &content).map(handle)
+    });
+    result_fn!("button", UiHandle, (parent: UiHandle, label: String), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.button(parent.id, &label).map(handle)
+    });
+    result_fn!("dropdown", UiHandle, (parent: UiHandle, options: Vec<String>), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.dropdown(parent.id, &options).map(handle)
+    });
+    result_fn!("image-preview", UiHandle, (parent: UiHandle, width: u64, height: u64), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.image_preview(parent.id, width, height).map(handle)
+    });
+    result_fn!("progress", UiHandle, (parent: UiHandle), |renderer: &Arc<dyn UiRenderer>| renderer.progress(parent.id).map(handle));
+    result_fn!("set-text", bool, (node: UiHandle, content: String), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.set_text(node.id, &content)
+    });
+    result_fn!("set-progress", bool, (node: UiHandle, done: u64, of: u64), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.set_progress(node.id, done, of)
+    });
+    result_fn!("draw-image", bool, (node: UiHandle, width: u64, height: u64, pixels: Vec<u8>), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.draw_image(node.id, width, height, &pixels)
+    });
+    result_fn!("run", bool, (), |renderer: &Arc<dyn UiRenderer>| renderer
+        .run());
+    result_fn!("set-enabled", bool, (node: UiHandle, enabled: bool), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.set_enabled(node.id, enabled)
+    });
+    result_fn!("set-focus", bool, (node: UiHandle), |renderer: &Arc<dyn UiRenderer>| renderer.set_focus(node.id));
+    result_fn!("button-role", UiHandle, (parent: UiHandle, label: String, role: UiRole), |renderer: &Arc<dyn UiRenderer>| {
+        renderer.button_role(parent.id, &label, role).map(handle)
+    });
+
+    ui.func_wrap(
+        "poll-event",
+        |store: wasmtime::StoreContextMut<'_, RunState>,
+         (): ()|
+         -> Result<(Option<UiEventV11>,), wasmtime::Error> {
+            if !store.data().ui.allows() {
+                return Ok((None,));
+            }
+            let event = store
+                .data()
+                .ui
+                .backend()
+                .and_then(|renderer| renderer.poll_event_v11());
+            Ok((event,))
+        },
+    )?;
+    ui.func_wrap(
+        "wait-event",
+        |store: wasmtime::StoreContextMut<'_, RunState>,
+         (timeout_ms,): (u64,)|
+         -> Result<(Option<UiEventV11>,), wasmtime::Error> {
+            if !store.data().ui.allows() {
+                return Ok((None,));
+            }
+            let event = store
+                .data()
+                .ui
+                .backend()
+                .and_then(|renderer| renderer.wait_event_v11(timeout_ms));
+            Ok((event,))
+        },
+    )?;
     Ok(())
 }
 
@@ -891,6 +1271,13 @@ mod tests {
         assert_eq!(route_click_event(-1, -1, &tree, 320, 160), Ok(None));
         assert_eq!(route_click_event(400, 400, &tree, 320, 160), Ok(None));
 
+        tree.set_enabled(button, false).unwrap();
+        assert_eq!(
+            route_click_event(cx as i32, cy as i32, &tree, 320, 160),
+            Ok(None)
+        );
+        tree.set_enabled(button, true).unwrap();
+
         // A tree without a window root is a typed layout failure, never a
         // fabricated event.
         let empty = UiTree::new();
@@ -905,5 +1292,156 @@ mod tests {
                 which: "client-size"
             })
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn real_backend_routes_dropdown_and_keyboard_focus() {
+        let renderer = D2dUiRenderer::new().unwrap();
+        let root = renderer.window("Interaction", 360, 300).unwrap();
+        let column = renderer.column(root).unwrap();
+        let button = renderer.button(column, "OK").unwrap();
+        let dropdown = renderer
+            .dropdown(column, &["zero".into(), "one".into()])
+            .unwrap();
+        let (width, height, tree) = renderer.backend.layout_input().unwrap();
+        let layout = layout_compute(&tree, width, height).unwrap();
+        let (x, y) = layout.rect(dropdown).unwrap().center();
+        assert!(matches!(
+            renderer.deliver_event(WindowEvent::Clicked { x: x as i32, y: y as i32 }),
+            Delivery::Event(UiEvent::Click(UiHandle { id })) if id == dropdown
+        ));
+        let rects = sico_ui_renderer_d2d::presentation::popup_rects(&tree, &layout, dropdown, 0);
+        let (x, y) = rects[1].1.center();
+        assert!(matches!(
+            renderer.deliver_event(WindowEvent::Clicked { x: x as i32, y: y as i32 }),
+            Delivery::Event(UiEvent::Select(UiSelection { handle: UiHandle { id }, index: 1 })) if id == dropdown
+        ));
+        assert!(matches!(
+            renderer.deliver_event_v11(WindowEvent::KeyDown {
+                key: 0x09,
+                shift: false
+            }),
+            Some(UiEventV11::Focus(_))
+        ));
+        renderer.set_focus(button).unwrap();
+        assert_eq!(
+            renderer.poll_event_v11(),
+            Some(UiEventV11::Focus(UiHandle { id: button }))
+        );
+        renderer.run().unwrap();
+        let presented = renderer.backend.read_presented_frame().unwrap();
+        assert_eq!((presented.width(), presented.height()), (360, 300));
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn real_backend_refuses_disabled_activation_and_dismisses_popup() {
+        let renderer = D2dUiRenderer::new().unwrap();
+        let root = renderer.window("Negative", 360, 300).unwrap();
+        let column = renderer.column(root).unwrap();
+        let button = renderer.button(column, "OK").unwrap();
+        let dropdown = renderer
+            .dropdown(column, &["zero".into(), "one".into()])
+            .unwrap();
+        let (width, height, tree) = renderer.backend.layout_input().unwrap();
+        let layout = layout_compute(&tree, width, height).unwrap();
+        let (dx, dy) = layout.rect(dropdown).unwrap().center();
+
+        // Focus a control, then disable it: Enter/Space must not emit click.
+        renderer.set_focus(button).unwrap();
+        assert_eq!(
+            renderer.poll_event_v11(),
+            Some(UiEventV11::Focus(UiHandle { id: button }))
+        );
+        renderer.set_enabled(button, false).unwrap();
+        assert_eq!(
+            renderer.deliver_event_v11(WindowEvent::KeyDown {
+                key: 0x0D,
+                shift: false
+            }),
+            None
+        );
+        assert_eq!(
+            renderer.deliver_event_v11(WindowEvent::KeyDown {
+                key: 0x20,
+                shift: false
+            }),
+            None
+        );
+
+        // Disabled dropdown refuses pointer click and stays closed.
+        renderer.set_enabled(dropdown, false).unwrap();
+        assert!(matches!(
+            renderer.deliver_event(WindowEvent::Clicked {
+                x: dx as i32,
+                y: dy as i32
+            }),
+            Delivery::Skip
+        ));
+        assert_eq!(
+            renderer.presentation.lock().unwrap().overlay.open_dropdown,
+            None
+        );
+
+        // Re-enable dropdown: Escape closes popup without emitting event.
+        renderer.set_enabled(dropdown, true).unwrap();
+        assert!(matches!(
+            renderer.deliver_event(WindowEvent::Clicked {
+                x: dx as i32,
+                y: dy as i32
+            }),
+            Delivery::Event(UiEvent::Click(UiHandle { id })) if id == dropdown
+        ));
+        assert_eq!(
+            renderer.presentation.lock().unwrap().overlay.open_dropdown,
+            Some(dropdown)
+        );
+        assert_eq!(
+            renderer.deliver_event_v11(WindowEvent::KeyDown {
+                key: 0x1B,
+                shift: false
+            }),
+            None
+        );
+        assert_eq!(
+            renderer.presentation.lock().unwrap().overlay.open_dropdown,
+            None
+        );
+
+        // Re-open dropdown: FocusLost closes popup and clears focus without emitting event.
+        assert!(matches!(
+            renderer.deliver_event(WindowEvent::Clicked {
+                x: dx as i32,
+                y: dy as i32
+            }),
+            Delivery::Event(UiEvent::Click(UiHandle { id })) if id == dropdown
+        ));
+        assert_eq!(renderer.deliver_event_v11(WindowEvent::FocusLost), None);
+        {
+            let state = renderer.presentation.lock().unwrap();
+            assert_eq!(state.overlay.open_dropdown, None);
+            assert_eq!(state.overlay.focused, None);
+        }
+
+        // Re-open dropdown: outside click dismisses popup with Delivery::Skip.
+        assert!(matches!(
+            renderer.deliver_event(WindowEvent::Clicked {
+                x: dx as i32,
+                y: dy as i32
+            }),
+            Delivery::Event(UiEvent::Click(UiHandle { id })) if id == dropdown
+        ));
+        assert!(matches!(
+            renderer.deliver_event(WindowEvent::Clicked { x: 350, y: 290 }),
+            Delivery::Skip
+        ));
+        assert_eq!(
+            renderer.presentation.lock().unwrap().overlay.open_dropdown,
+            None
+        );
+
+        renderer.close().unwrap();
     }
 }

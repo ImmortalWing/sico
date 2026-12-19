@@ -63,13 +63,13 @@ const CORPUS: [(&str, u32, u32, &str); 4] = [
         "controls",
         360,
         280,
-        "2550154a56a9ddbcfc330b396c2d58ff27894312a366838be35fdc26a946d33e",
+        "38db2d9e583d73e388eff6c5ff63d1f789e7b76413860ab744ca209b7b8ba187",
     ),
     (
         "row",
         320,
         120,
-        "7226d6cdc33b47a34713022dab0f55753e5bca1f490712940b5dc6a0a555b2f4",
+        "caedeabfab250659ac9cf10f53856902abaef0c1aa47e5d70ce3d7ab07982c44",
     ),
 ];
 
@@ -155,6 +155,31 @@ fn rendering_the_same_tree_twice_is_byte_identical() {
         .expect("frame");
     assert_eq!(first.sha256(), second.sha256());
     assert_eq!(first.pixels(), second.pixels());
+}
+
+#[test]
+fn role_and_disabled_states_are_deterministic() {
+    if !cfg!(windows) {
+        return;
+    }
+    let backend = D2dUiBackend::new().expect("renderer");
+    let root = backend.window("Roles", 360, 240).unwrap();
+    let column = backend.column(root).unwrap();
+    let primary = backend
+        .button_role(
+            column,
+            "Primary",
+            sico_ui_renderer_d2d::tree::ButtonRole::Primary,
+        )
+        .unwrap();
+    let secondary = backend.button(column, "Secondary").unwrap();
+    backend.set_enabled(secondary, false).unwrap();
+    assert!(backend.set_enabled(primary, false).unwrap());
+    backend.set_enabled(primary, true).unwrap();
+    let first = backend.render_frame().unwrap();
+    let second = backend.render_frame().unwrap();
+    assert_eq!(first.pixels(), second.pixels());
+    assert_eq!(first.sha256(), second.sha256());
 }
 
 #[test]

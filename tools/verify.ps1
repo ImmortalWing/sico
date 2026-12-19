@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Unified, bounded-output verification entrypoint for the Sico repository.
 
@@ -72,6 +72,15 @@ evidence note).
 Wall clock, in seconds, for the runner scope's test-target build
 (`cargo test --no-run`). Exceeding it is reported as a typed
 `TEST_BUILD_TIMEOUT` instead of hanging the scope. Defaults to 1800.
+
+.PARAMETER RunnerPartition
+Optional split for `-Scope runner` so the ~75-minute M22 `selfhost_compiler`
+differential binary does not block feedback on the rest of the runner suite:
+  - all      : (default) timing-sensitive + every runner binary including selfhost_compiler
+  - fast     : timing-sensitive + every runner binary EXCEPT selfhost_compiler
+  - selfhost : only the selfhost_compiler binary
+Partial partitions print `VERIFY_OK scope=runner partition=<name>` and never
+claim full `VERIFY_OK scope=runner`.
 #>
 [CmdletBinding()]
 param(
@@ -80,6 +89,9 @@ param(
     [string]$Scope,
 
     [string]$Filter = '',
+
+    [ValidateSet('all', 'fast', 'selfhost')]
+    [string]$RunnerPartition = 'all',
 
     [string]$LogDir = '',
 
@@ -227,7 +239,8 @@ function Invoke-BoundedTestPhase {
         [string[]]$HarnessArgs = @(),
         [Parameter(Mandatory = $true)][int]$BuildTimeoutSec,
         [Parameter(Mandatory = $true)][int]$RunTimeoutSec,
-        [string]$Filter = ''
+        [string]$Filter = '',
+        [string[]]$ExcludeTargets = @()
     )
     $phaseExit = 0
     New-Item -ItemType Directory -Force -Path $BinLogDir | Out-Null
@@ -258,6 +271,7 @@ function Invoke-BoundedTestPhase {
             if ($artifact.reason -ne 'compiler-artifact') { continue }
             if (-not $artifact.executable) { continue }
             if (-not $artifact.profile.test) { continue }
+            if ($ExcludeTargets -contains [string]$artifact.target.name) { continue }
             $binaries += [pscustomobject]@{
                 Exe      = [string]$artifact.executable
                 Target   = [string]$artifact.target.name
@@ -513,37 +527,67 @@ try {
             # measured exactly once, in the first step below, on a machine that
             # is not still busy with the rest of the suite, and is skipped in
             # the second step — the ordering run-ci.ps1 uses for that assert.
-            Invoke-LoggedStep -Label 'runner workspace tests (timing-sensitive, serial)' -Action {
-                Invoke-BoundedTestPhase `
-                    -Scope 'runner' `
-                    -Cargo $cargo `
-                    -WorkingDir $repoRoot `
-                    -PhaseLog (Join-Path $LogDir 'runner-test-timing-targets.json') `
-                    -BuildStderr (Join-Path $LogDir 'runner-test-timing-build.stderr') `
-                    -BinLogDir (Join-Path $LogDir 'runner-test-binaries-timing') `
-                    -BuildArgs @('test', '--locked', '--offline', '--no-fail-fast',
-                        '--manifest-path', $manifest, '--test', 'runner',
-                        '--no-run', '--message-format=json') `
-                    -HarnessArgs @('--test-threads=1') `
-                    -BuildTimeoutSec $RunnerTestBuildTimeoutSec `
-                    -RunTimeoutSec $RunnerTestTimeoutSec `
-                    -Filter $Filter
+            if ($RunnerPartition -ne 'selfhost') {
+                Invoke-LoggedStep -Label 'runner workspace tests (timing-sensitive, serial)' -Action {
+                    Invoke-BoundedTestPhase `
+                        -Scope 'runner' `
+                        -Cargo $cargo `
+                        -WorkingDir $repoRoot `
+                        -PhaseLog (Join-Path $LogDir 'runner-test-timing-targets.json') `
+                        -BuildStderr (Join-Path $LogDir 'runner-test-timing-build.stderr') `
+                        -BinLogDir (Join-Path $LogDir 'runner-test-binaries-timing') `
+                        -BuildArgs @('test', '--locked', '--offline', '--no-fail-fast',
+                            '--manifest-path', $manifest, '--test', 'runner',
+                            '--no-run', '--message-format=json') `
+                        -HarnessArgs @('--test-threads=1') `
+                        -BuildTimeoutSec $RunnerTestBuildTimeoutSec `
+                        -RunTimeoutSec $RunnerTestTimeoutSec `
+                        -Filter $Filter
+                }
             }
-            Invoke-LoggedStep -Label 'runner workspace tests (serial)' -Action {
-                Invoke-BoundedTestPhase `
-                    -Scope 'runner' `
-                    -Cargo $cargo `
-                    -WorkingDir $repoRoot `
-                    -PhaseLog (Join-Path $LogDir 'runner-test-targets.json') `
-                    -BuildStderr (Join-Path $LogDir 'runner-test-build.stderr') `
-                    -BinLogDir (Join-Path $LogDir 'runner-test-binaries') `
-                    -BuildArgs @('test', '--locked', '--offline', '--no-fail-fast',
-                        '--manifest-path', $manifest,
-                        '--no-run', '--message-format=json') `
-                    -HarnessArgs @('--test-threads=1', '--skip', 'prepared_program_reruns_are_isolated_and_survive_a_trap') `
-                    -BuildTimeoutSec $RunnerTestBuildTimeoutSec `
-                    -RunTimeoutSec $RunnerTestTimeoutSec `
-                    -Filter $Filter
+            if ($RunnerPartition -eq 'selfhost') {
+                Invoke-LoggedStep -Label 'runner workspace tests (selfhost_compiler, serial)' -Action {
+                    Invoke-BoundedTestPhase `
+                        -Scope 'runner' `
+                        -Cargo $cargo `
+                        -WorkingDir $repoRoot `
+                        -PhaseLog (Join-Path $LogDir 'runner-test-selfhost-targets.json') `
+                        -BuildStderr (Join-Path $LogDir 'runner-test-selfhost-build.stderr') `
+                        -BinLogDir (Join-Path $LogDir 'runner-test-binaries-selfhost') `
+                        -BuildArgs @('test', '--locked', '--offline', '--no-fail-fast',
+                            '--manifest-path', $manifest, '--test', 'selfhost_compiler',
+                            '--no-run', '--message-format=json') `
+                        -HarnessArgs @('--test-threads=1') `
+                        -BuildTimeoutSec $RunnerTestBuildTimeoutSec `
+                        -RunTimeoutSec $RunnerTestTimeoutSec `
+                        -Filter $Filter
+                }
+            }
+            else {
+                $exclude = if ($RunnerPartition -eq 'fast') { @('selfhost_compiler') } else { @() }
+                $label = if ($RunnerPartition -eq 'fast') {
+                    'runner workspace tests (fast, excluding selfhost_compiler, serial)'
+                }
+                else {
+                    'runner workspace tests (serial)'
+                }
+                Invoke-LoggedStep -Label $label -Action {
+                    Invoke-BoundedTestPhase `
+                        -Scope 'runner' `
+                        -Cargo $cargo `
+                        -WorkingDir $repoRoot `
+                        -PhaseLog (Join-Path $LogDir 'runner-test-targets.json') `
+                        -BuildStderr (Join-Path $LogDir 'runner-test-build.stderr') `
+                        -BinLogDir (Join-Path $LogDir 'runner-test-binaries') `
+                        -BuildArgs @('test', '--locked', '--offline', '--no-fail-fast',
+                            '--manifest-path', $manifest,
+                            '--no-run', '--message-format=json') `
+                        -HarnessArgs @('--test-threads=1', '--skip', 'prepared_program_reruns_are_isolated_and_survive_a_trap') `
+                        -BuildTimeoutSec $RunnerTestBuildTimeoutSec `
+                        -RunTimeoutSec $RunnerTestTimeoutSec `
+                        -Filter $Filter `
+                        -ExcludeTargets $exclude
+                }
             }
         }
         'core' {
@@ -600,7 +644,15 @@ try {
         }
     }
 
-    Write-Output ("VERIFY_OK scope=$Scope log=$logPath")
+    if ($Scope -eq 'runner' -and $RunnerPartition -eq 'fast') {
+        Write-Output ("VERIFY_OK scope=runner partition=fast excluded=selfhost_compiler log=$logPath")
+    }
+    elseif ($Scope -eq 'runner' -and $RunnerPartition -eq 'selfhost') {
+        Write-Output ("VERIFY_OK scope=runner partition=selfhost log=$logPath")
+    }
+    else {
+        Write-Output ("VERIFY_OK scope=$Scope log=$logPath")
+    }
 }
 finally {
     Pop-Location

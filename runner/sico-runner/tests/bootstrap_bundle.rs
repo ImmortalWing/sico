@@ -187,11 +187,14 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
     // Language v1 batch 4 (STEP-0630): enum payload match e2e source, paired
     // with `tests/end-to-end/enum-payload-match.test.json`.
     expected_discovered.push("tests/end-to-end/enum-payload-match.sico".to_string());
-    // M24 native UI library e2e sources (STEP-0577/0581), exercised by
-    // `ui_source.rs`.
+    // Native UI e2e sources (STEP-0577/0581 and WP2), exercised by `ui_source.rs`.
     expected_discovered.extend(
-        ["script-picker-open.sico", "script-ui-window.sico"]
-            .map(|file| format!("tests/end-to-end/{file}")),
+        [
+            "script-picker-open.sico",
+            "script-ui-1-1.sico",
+            "script-ui-window.sico",
+        ]
+        .map(|file| format!("tests/end-to-end/{file}")),
     );
     // M25 bucket-C semantic oracle corpus (STEP-0679): 16 groups / 28 cases,
     // carried under the `draft_bucket_c_groups` key of

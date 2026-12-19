@@ -2,6 +2,7 @@
 
 > - status: **Accepted by tower sign-off (delegated from owner 2026-12-14 direction), pending owner ratification**
 > - date: 2026-12-14
+> - amendment: 2026-12-18 WP2 — add `BORDER_STRONG`, explicit interaction-state token mappings, and bump the renderer token identity to `prism-v1.1`; affected references require intentional re-freeze
 > - owners: autonomous-agent
 > - supersedes: ADR-0018 §2 token table (`fluent-subset-v0` — the renderer architecture, the drawing stack, the determinism contract and the authority model of ADR-0018 §1/§3/§4 are **unaffected**)
 > - superseded-by: -
@@ -20,6 +21,7 @@ Sico Prism STEPS.md Task 1 Step 4 requires the `fluent-subset-v0` → `prism-v1`
 3. **Re-freeze authorisation:** the change to the token table invalidates both the frame corpus (`tests/frame_corpus.rs`) and the token-dependent layout/hit corpus (`tests/layout_corpus.rs`), plus the runner G5 guest evidence (`runner/sico-runner/tests/ui_frame_determinism.rs`). All three are re-frozen in STEP-0716 from live output of `examples/frame_digest.rs`, `examples/layout_digest.rs` and the runner test, verified identical across two separate processes. No digest was hand-edited and no assertion was relaxed, ignored or widened.
 4. **Evidence-host rule:** the frame corpus is evidence-host local (ADR-0018 §3). The 2026-11-20 freeze (STEP-0678, owner-approved option B) had pinned the `controls` digest to the CI `windows-2025` host and accepted a local mismatch. STEP-0716 moves the evidence host **back to the local machine** for all four scenes; the CI `windows-2025` host must re-freeze and register its own values on its next run, otherwise `tools/run-ci.ps1` goes red there. The evidence JSON records the host identity (Windows build + machine name) with each freeze.
 5. **Alternatives rejected:** keep `fluent-subset-v0` and add a Prism *overlay* token module (two competing frozen sets in one crate, breaking the "single source of tokens" rule of STEPS.md Task 2); a new crate for Prism tokens (splits the frozen contract across crates for no isolation benefit); renaming the `TextRole` variants to the DESIGN.md role names (a public API change that ADR-0018 does not authorise and that no task requires).
+6. **2026-12-18 WP2 interaction-boundary amendment:** add `BORDER_STRONG = #858B91` and bump `TOKEN_SET_VERSION` to `prism-v1.1`. The strong border is required for buttons, dropdowns and image-preview boundaries; `CONTROL_BORDER = #C9CDD0` remains decorative only. Disabled controls use `SURFACE_SUBTLE` + `TEXT_SECONDARY`; focus uses `ACCENT` at the frozen 2px width/offset; secondary hover/pressed and popup rows use the mappings in Prism DESIGN §6. No guest-stylable token or environment-derived value is added. Affected layout/frame/reference digests must be regenerated from live output and visually reviewed; assertions and contrast thresholds may not be relaxed.
 
 ## Consequences
 

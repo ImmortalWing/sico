@@ -224,6 +224,11 @@ WP0-C、生产身份研究和历史文档归档不占关键路径。RC 可以提
 
 所有结果绑定精确候选 SHA、平台和工具链。根 workspace 的 GNU 权威工具链和当前 release 脚本目标不在本次重排中更换；替代 MSVC 证据单独命名。证据标签继续使用 `internal-fixture`、`clean-room-consumer`、`external-pilot`、`production`，不得互换。
 
-## 10. 当前唯一下一项
+## 10. 当前下一项（2026-12-18 实施刷新）
 
-先执行 WP0-A：定位三个新增 match 站点，以真实测量恢复 `-Scope match` 绿色，并把 M22 最新裁决传播到 M25 入口和双实现登记册。完成前不开新的 M22/M27/M28 能力片；随后才冻结 WP0-B 的 release-gate contract。
+WP0-A（STEP-0743/0745）与 WP0-B（M78/M79）已完成：match 账本为 549 站 / 136 组、0 pending / 0 陈旧，发布契约与校验器已接线。当前双线为：
+
+1. **WP1**：在干净已提交 SHA 上运行完整候选编排，补齐双次 clean build、Windows Sandbox D1–D3 与签名/发布裁决；dirty 调试产物不得冒充正式候选。
+2. **WP2**：核心 `ui@1.1` 与 Prism 转换器迁移已实现并通过 UI/九用例回归；八张真实窗口帧已目视审核，剩余前六张的纯离线确定性导出。
+
+当前接手细节见 `docs/handoff-current.md`；M22 WP4 维持冻结新 SOA 扩张。

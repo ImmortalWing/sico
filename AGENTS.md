@@ -4,7 +4,7 @@
 
 ## 1. 改代码前
 
-1. 运行 `git status --short`，保留所有既有修改与未跟踪文件；改动保持在被要求的子系统范围内。
+1. 首次修改某仓库前运行 `git status --short`，保留所有既有修改与未跟踪文件；改动保持在被要求的子系统范围内。
 2. **按需阅读**当前子系统对应的计划小节、已接受的 RFC/ADR 与最新 STEP（不必全量通读大文档）。当更晚的已接受 RFC/ADR 另有裁决时，计划不是实现合同。
 3. 以真实的编译器/Runtime/Host 行为与测试为准，不得仅凭设计文档或 `sico check` 通过来推断实现支持。文档与可执行证据不一致时，取更低声称并同步修正权威文档。
 
@@ -31,16 +31,16 @@
 ```powershell
 .\tools\verify.ps1 -Scope docs      # 文档/规划合同（validate-step-0124 + validate-v1-version-single-source + user-guide switcher + status-truth guard + git diff --check）
 .\tools\verify.ps1 -Scope match     # M22 匹配站点账本离线新鲜度校验（census-m22-match-sites.py --check）
-.\tools\verify.ps1 -Scope ui        # M24 runner UI e2e 与 gui-converter 试点
+.\tools\verify.ps1 -Scope ui        # M24 runner UI 基础测试（不含 Prism verify-converter.ps1）
 .\tools\verify.ps1 -Scope runner    # runner/sico-runner 独立 workspace 全部测试
 .\tools\verify.ps1 -Scope core      # 根 workspace fmt + clippy + test + module boundaries
 ```
 
-手动运行底层命令时注意：Windows 主机上 `cargo` 可能需要显式路径 `$env:USERPROFILE\.cargo\bin\cargo.exe`，根 workspace 工具链为 `$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'`，`runner/sico-runner/` 为独立 Cargo workspace。窄范围文档/夹具改动不机械跑全 workspace，但须说明跑了什么、没跑什么。
+手动运行底层命令时注意：Windows 主机上 `cargo` 可能需要显式路径 `$env:USERPROFILE\.cargo\bin\cargo.exe`，根 workspace 工具链为 `$env:RUSTUP_TOOLCHAIN = '1.100.0-x86_64-pc-windows-gnu'`，`runner/sico-runner/` 为独立 Cargo workspace。窄范围文档/夹具改动不机械跑全 workspace，但须说明跑了什么、没跑什么。本地验证脚本使用隔离/临时夹具，无外部发布或凭据副作用；可在任务范围内直接运行、修复本次改动引入的失败并重跑受影响测试，无需逐步请求确认。
 
 ## 5. 完成前检查
 
-- 确认被要求的结果，并从干净命令重跑相关验证器；
+- 确认被要求的结果，并已运行受影响范围的验证器（若验证后未再修改代码，无需重复运行）；
 - 检查 `git status --short`，区分本次改动与既有未提交文件；
 - 报告确切的测试命令、平台、证据等级与残留阻塞，不粉饰；
-- 未经用户明确要求，不得 `commit`、`push`、发布、安装、授予权限或使用外部凭据。
+- 未经用户明确要求，不得 `commit`、`push`、发布、安装、授予宿主/外部权限或使用外部凭据。

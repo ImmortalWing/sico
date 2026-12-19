@@ -50,8 +50,8 @@
 use std::path::{Path, PathBuf};
 
 use sico_runner::{
-    CancelToken, EnvGrants, ExecGrants, FsGrants, HttpPolicy, NetGrants, ProcessError,
-    ProcessHostConfig, RunOutcome, Runner, RunnerLimits, ScriptInput, MAX_PROCESS_ARGV_SLOTS,
+    CancelToken, EnvGrants, ExecGrants, FsGrants, HttpPolicy, MAX_PROCESS_ARGV_SLOTS, NetGrants,
+    ProcessError, ProcessHostConfig, RunOutcome, Runner, RunnerLimits, ScriptInput,
 };
 use wasm_encoder::{
     BlockType, CodeSection, ComponentBuilder, ComponentExportKind, ComponentTypeRef,
@@ -230,8 +230,14 @@ fn process_instance_type() -> InstanceType {
     let mut instance = InstanceType::new();
     // 0: the frozen eight-case `process-error` taxonomy.
     instance.ty().defined_type().enum_type([
-        "denied", "not-found", "pin-mismatch", "invalid-input", "escape", "resource-limit",
-        "cancelled", "io",
+        "denied",
+        "not-found",
+        "pin-mismatch",
+        "invalid-input",
+        "escape",
+        "resource-limit",
+        "cancelled",
+        "io",
     ]);
     instance.export("process-error", ComponentTypeRef::Type(TypeBounds::Eq(0)));
     // 2: `list<string>` (argv / env).
@@ -247,7 +253,10 @@ fn process_instance_type() -> InstanceType {
     // field order drives the canonical flat layout the guest core module
     // builds, so it must match the host derive exactly (incl. `timeout-ms`).
     instance.ty().defined_type().record([
-        ("alias", ComponentValType::Primitive(PrimitiveValType::String)),
+        (
+            "alias",
+            ComponentValType::Primitive(PrimitiveValType::String),
+        ),
         ("argv", ComponentValType::Type(3)),
         ("cwd", ComponentValType::Primitive(PrimitiveValType::String)),
         ("env", ComponentValType::Type(3)),
@@ -406,8 +415,18 @@ fn guest_module() -> Vec<u8> {
     // retptr: 12 parameters.
     types.ty().function(
         [
-            ValType::I32, ValType::I32, ValType::I32, ValType::I32, ValType::I32, ValType::I32,
-            ValType::I32, ValType::I32, ValType::I64, ValType::I32, ValType::I32, ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
+            ValType::I64,
+            ValType::I32,
+            ValType::I32,
+            ValType::I32,
         ],
         [],
     );
@@ -820,7 +839,8 @@ fn process_fixture_component() -> Vec<u8> {
     run.result(Some(ComponentValType::Type(result_ty)));
 
     let process_ty = builder.type_instance(Some("process"), &process_instance_type());
-    let process_instance = builder.import(PROCESS_INTERFACE, ComponentTypeRef::Instance(process_ty));
+    let process_instance =
+        builder.import(PROCESS_INTERFACE, ComponentTypeRef::Instance(process_ty));
 
     let transport_module_index =
         builder.core_module_raw(Some(TRANSPORT_INSTANCE), &transport_module());
@@ -928,7 +948,14 @@ fn fixture_bin(name: &str) -> PathBuf {
     }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     candidates.push(manifest.join("..").join("target").join("debug").join(name));
-    candidates.push(manifest.join("..").join("..").join("target").join("debug").join(name));
+    candidates.push(
+        manifest
+            .join("..")
+            .join("..")
+            .join("target")
+            .join("debug")
+            .join(name),
+    );
     for candidate in &candidates {
         if candidate.exists() {
             return candidate.clone();
@@ -946,16 +973,18 @@ fn fixture_bin(name: &str) -> PathBuf {
 }
 
 fn argv_probe_bin() -> PathBuf {
-    fixture_bin(if cfg!(windows) { "argv_probe.exe" } else { "argv_probe" })
+    fixture_bin(if cfg!(windows) {
+        "argv_probe.exe"
+    } else {
+        "argv_probe"
+    })
 }
 
 /// A real executable that can be granted (a copied `ping.exe`), so the
 /// `not-found` case can delete it after the grant.
 fn temp_exe(tag: &str) -> PathBuf {
-    let dest = std::env::temp_dir().join(format!(
-        "sico-abi-process-{tag}-{}.exe",
-        std::process::id()
-    ));
+    let dest =
+        std::env::temp_dir().join(format!("sico-abi-process-{tag}-{}.exe", std::process::id()));
     let _ = std::fs::remove_file(&dest);
     std::fs::copy(ping_exe(), &dest).expect("copy ping.exe to a temp grant path");
     dest
@@ -1086,7 +1115,12 @@ fn abi_refusal_ungranted_alias_is_denied() {
         "x".to_owned(),
     ];
     let (stdout, stderr, exit) = run_guest(arguments, &config, &fs, &env);
-    assert_eq!(exit, 0, "the guest consumes the typed refusal: {}", String::from_utf8_lossy(&stderr));
+    assert_eq!(
+        exit,
+        0,
+        "the guest consumes the typed refusal: {}",
+        String::from_utf8_lossy(&stderr)
+    );
     let envelope = decode_envelope(&stdout);
     assert_eq!(envelope.tag, 1, "a refusal surfaced as the error variant");
     assert_eq!(
@@ -1094,7 +1128,10 @@ fn abi_refusal_ungranted_alias_is_denied() {
         error_digit(&ProcessError::Denied),
         "the exact `denied` discriminant, never 'the call failed'"
     );
-    assert!(envelope.stdout.is_empty(), "no child ran, no captured output");
+    assert!(
+        envelope.stdout.is_empty(),
+        "no child ran, no captured output"
+    );
 }
 
 /// `not-found` at the ABI: a granted alias whose allowlisted path was deleted.
@@ -1116,7 +1153,12 @@ fn abi_refusal_deleted_grant_is_not_found() {
         "x".to_owned(),
     ];
     let (stdout, stderr, exit) = run_guest(arguments, &config, &fs, &env);
-    assert_eq!(exit, 0, "the guest consumes the typed refusal: {}", String::from_utf8_lossy(&stderr));
+    assert_eq!(
+        exit,
+        0,
+        "the guest consumes the typed refusal: {}",
+        String::from_utf8_lossy(&stderr)
+    );
     let envelope = decode_envelope(&stdout);
     assert_eq!(envelope.tag, 1);
     assert_eq!(
@@ -1146,7 +1188,12 @@ fn abi_refusal_argv_slot_overflow_is_resource_limit() {
         "big".to_owned(),
     ];
     let (stdout, stderr, exit) = run_guest(arguments, &config, &fs, &env);
-    assert_eq!(exit, 0, "the guest consumes the typed refusal: {}", String::from_utf8_lossy(&stderr));
+    assert_eq!(
+        exit,
+        0,
+        "the guest consumes the typed refusal: {}",
+        String::from_utf8_lossy(&stderr)
+    );
     let envelope = decode_envelope(&stdout);
     assert_eq!(envelope.tag, 1);
     assert_eq!(
@@ -1175,7 +1222,12 @@ fn abi_refusal_cwd_escape_is_escape() {
         "x".to_owned(),
     ];
     let (stdout, stderr, exit) = run_guest(arguments, &config, &fs, &env);
-    assert_eq!(exit, 0, "the guest consumes the typed refusal: {}", String::from_utf8_lossy(&stderr));
+    assert_eq!(
+        exit,
+        0,
+        "the guest consumes the typed refusal: {}",
+        String::from_utf8_lossy(&stderr)
+    );
     let envelope = decode_envelope(&stdout);
     assert_eq!(envelope.tag, 1);
     assert_eq!(
@@ -1247,7 +1299,9 @@ fn abi_path_never_leaks_argv_cwd_or_env_into_emitted_bytes() {
     // The cwd is never echoed by the child and never appears anywhere.
     for emitted in [&stdout, &stderr] {
         assert!(
-            !emitted.windows(cwd_token.len()).any(|w| w == cwd_token.as_bytes()),
+            !emitted
+                .windows(cwd_token.len())
+                .any(|w| w == cwd_token.as_bytes()),
             "positive path leaked the cwd: {emitted:?}"
         );
     }

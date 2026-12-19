@@ -40,8 +40,9 @@ use crate::backend::D2dUiBackend;
 use crate::error::UiBackendError;
 use crate::events::WindowEvent;
 use crate::frame::Frame;
-use crate::shell::{MAX_TITLE_BYTES, WindowShell};
-use crate::tree::UiTree;
+use crate::presentation::PresentationOverlay;
+use crate::shell::{MAX_TITLE_BYTES, PresentationMode, WindowShell};
+use crate::tree::{ButtonRole, UiTree};
 
 /// The accepted client-size range in 96-DPI logical pixels. Mirrors the tree's
 /// window-size budget so a size the tree would reject is refused before the OS
@@ -116,10 +117,14 @@ enum ShellReply {
 ///
 /// The channels are borrowed: the thread closure that owns them moves them into
 /// the spawned thread and this body borrows them for its lifetime.
-fn shell_thread(cmd_rx: &Receiver<ShellCommand>, reply_tx: &Sender<ShellReply>) {
+fn shell_thread(
+    cmd_rx: &Receiver<ShellCommand>,
+    reply_tx: &Sender<ShellReply>,
+    mode: PresentationMode,
+) {
     // The window class registration and the DPI-awareness request are process
     // wide and must happen on the thread that owns the window.
-    let mut shell = match WindowShell::new() {
+    let mut shell = match WindowShell::new_with_mode(mode) {
         Ok(shell) => shell,
         Err(error) => {
             let _ = reply_tx.send(ShellReply::Ready(Err(error)));
@@ -171,7 +176,7 @@ impl ShellClient {
     /// Returns [`UiBackendError::UnsupportedPlatform`] on a non-Windows host,
     /// [`UiBackendError::RenderFailed`] when the thread cannot start or the
     /// shell refuses to initialize.
-    fn start() -> Result<Self, UiBackendError> {
+    fn start(mode: PresentationMode) -> Result<Self, UiBackendError> {
         if !cfg!(windows) {
             return Err(UiBackendError::UnsupportedPlatform);
         }
@@ -179,7 +184,7 @@ impl ShellClient {
         let (reply_tx, reply_rx) = channel();
         let join = std::thread::Builder::new()
             .name("sico-ui-shell".to_owned())
-            .spawn(move || shell_thread(&cmd_rx, &reply_tx))
+            .spawn(move || shell_thread(&cmd_rx, &reply_tx, mode))
             .map_err(|error| UiBackendError::RenderFailed {
                 detail: format!("shell thread spawn: {error}"),
             })?;
@@ -325,8 +330,14 @@ impl WindowedUiBackend {
     /// and [`UiBackendError::RenderFailed`] when the shell thread cannot start
     /// or the window class cannot be registered.
     pub fn new() -> Result<Self, UiBackendError> {
+        Self::with_presentation_mode(PresentationMode::Headless)
+    }
+
+    /// # Errors
+    /// Returns `UnsupportedPlatform` or a typed shell-thread initialization failure.
+    pub fn with_presentation_mode(mode: PresentationMode) -> Result<Self, UiBackendError> {
         let tree = D2dUiBackend::new()?;
-        let shell = ShellClient::start()?;
+        let shell = ShellClient::start(mode)?;
         Ok(Self { tree, shell })
     }
 
@@ -407,6 +418,23 @@ impl WindowedUiBackend {
     /// or a limit overrun.
     pub fn button(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
         self.tree.button(parent, label)
+    }
+
+    /// # Errors
+    /// Returns the button constructor's typed parent, limit or text errors.
+    pub fn button_role(
+        &self,
+        parent: u64,
+        label: &str,
+        role: ButtonRole,
+    ) -> Result<u64, UiBackendError> {
+        self.tree.button_role(parent, label, role)
+    }
+
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind` or a poisoned-tree render error.
+    pub fn set_enabled(&self, handle: u64, enabled: bool) -> Result<bool, UiBackendError> {
+        self.tree.set_enabled(handle, enabled)
     }
 
     /// Adds a dropdown with a fixed option list.
@@ -536,7 +564,13 @@ impl WindowedUiBackend {
     /// [`UiBackendError::RenderFailed`] when the renderer or the present blit
     /// fails.
     pub fn run(&self) -> Result<bool, UiBackendError> {
-        let frame = self.tree.render_frame()?;
+        self.run_with_overlay(&PresentationOverlay::default())
+    }
+
+    /// # Errors
+    /// Returns `NoWindow` or a typed offscreen-render/present failure.
+    pub fn run_with_overlay(&self, overlay: &PresentationOverlay) -> Result<bool, UiBackendError> {
+        let frame = self.tree.render_frame_overlay(overlay)?;
         self.shell.present(frame)?;
         Ok(true)
     }

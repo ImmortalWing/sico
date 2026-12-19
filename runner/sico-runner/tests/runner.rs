@@ -2054,6 +2054,7 @@ fn malformed_component() -> Vec<u8> {
         false,
         false,
         false,
+        false, // ui@1.1 is not used by this v1 fixture.
         // env (STEP-0741 clock intrinsics): this guest calls none.
         false,
         &[],

@@ -61,6 +61,8 @@ pub(crate) struct ScriptEmit {
     picker_error_table: Option<u32>,
     /// STEP-0628: the program calls a `sico.ui.*` intrinsic (ui@1.0.0).
     ui: bool,
+    /// The program uses an append-only ui@1.1 intrinsic.
+    ui_1_1: bool,
     /// Core function indices of the used `sico.ui.*` imports, by intrinsic.
     ui_indices: BTreeMap<&'static str, u32>,
     /// Absolute data-segment address of the ui-error case-name table
@@ -117,6 +119,7 @@ pub(crate) fn compile_script_program_parts(
     let mut http2 = false;
     let mut picker = false;
     let mut ui = false;
+    let mut ui_1_1 = false;
     let mut env = false;
     let mut user_call_names = std::collections::BTreeSet::new();
     for function in &module.functions {
@@ -152,6 +155,13 @@ pub(crate) fn compile_script_program_parts(
                         | "sico.ui.draw_image"
                         | "sico.ui.poll_event"
                         | "sico.ui.run" => ui = true,
+                        "sico.ui.button_role"
+                        | "sico.ui.set_enabled"
+                        | "sico.ui.set_focus"
+                        | "sico.ui.wait_event" => {
+                            ui = true;
+                            ui_1_1 = true;
+                        }
                         // STEP-0741 (RFC-0062 §Clock contract): only the
                         // S1 clock pair is reachable; get/list_keys/platform
                         // stay typed refusals (never silent non-imports).
@@ -282,15 +292,16 @@ pub(crate) fn compile_script_program_parts(
         while u64::try_from(data_bytes.len()).unwrap_or(u64::MAX) < u64::from(base) {
             data_bytes.push(0);
         }
+        let error_texts = &canonical::UI_ERROR_TEXTS[..if ui_1_1 { 8 } else { 6 }];
         let mut cursor = base
-            + u32::try_from(canonical::UI_ERROR_TEXTS.len() * 8)
+            + u32::try_from(error_texts.len() * 8)
                 .map_err(|_| unsupported("run", "ui error table exceeds arena"))?;
-        for text in canonical::UI_ERROR_TEXTS {
+        for text in error_texts {
             data_bytes.extend_from_slice(&cursor.to_le_bytes());
             data_bytes.extend_from_slice(&u32::try_from(text.len()).unwrap_or(0).to_le_bytes());
             cursor += u32::try_from(text.len()).unwrap_or(0);
         }
-        for text in canonical::UI_ERROR_TEXTS {
+        for text in error_texts {
             data_bytes.extend_from_slice(text.as_bytes());
         }
         ui_error_table = Some(base);
@@ -315,7 +326,7 @@ pub(crate) fn compile_script_program_parts(
         + u32::try_from(canonical::PICKER_IMPORTS.len())
             .map_err(|_| unsupported("run", "picker import table exceeds arena"))?
             * u32::from(picker)
-        + u32::try_from(canonical::UI_IMPORTS.len())
+        + u32::try_from(canonical::ui_imports(ui_1_1).len())
             .map_err(|_| unsupported("run", "ui import table exceeds arena"))?
             * u32::from(ui)
         + u32::try_from(canonical::ENV_IMPORTS.len())
@@ -378,13 +389,13 @@ pub(crate) fn compile_script_program_parts(
             next += u32::try_from(canonical::PICKER_IMPORTS.len()).unwrap_or(u32::MAX);
         }
         if ui {
-            for (index, import) in canonical::UI_IMPORTS.iter().enumerate() {
+            for (index, import) in canonical::ui_imports(ui_1_1).iter().enumerate() {
                 ui_indices.insert(
                     import.intrinsic,
                     next + u32::try_from(index).unwrap_or(u32::MAX),
                 );
             }
-            next += u32::try_from(canonical::UI_IMPORTS.len()).unwrap_or(u32::MAX);
+            next += u32::try_from(canonical::ui_imports(ui_1_1).len()).unwrap_or(u32::MAX);
         }
         if env {
             for (index, import) in canonical::ENV_IMPORTS.iter().enumerate() {
@@ -447,6 +458,7 @@ pub(crate) fn compile_script_program_parts(
         picker_indices,
         picker_error_table,
         ui,
+        ui_1_1,
         ui_indices,
         ui_error_table,
         env,
@@ -470,6 +482,7 @@ pub(crate) fn compile_script_program_parts(
         http2,
         picker,
         ui,
+        ui_1_1,
         env,
         &emit.user_imports,
         arena_base,
@@ -537,7 +550,7 @@ fn build_script_core(
             .map_err(|_| unsupported("run", "picker import table exceeds arena"))
             .unwrap_or(u32::MAX)
             * u32::from(emit.picker)
-        + u32::try_from(canonical::UI_IMPORTS.len())
+        + u32::try_from(canonical::ui_imports(emit.ui_1_1).len())
             .map_err(|_| unsupported("run", "ui import table exceeds arena"))
             .unwrap_or(u32::MAX)
             * u32::from(emit.ui)
@@ -636,7 +649,7 @@ fn build_script_core(
             }
         }
         if emit.ui {
-            for import in canonical::UI_IMPORTS {
+            for import in canonical::ui_imports(emit.ui_1_1) {
                 types.ty().function(
                     import
                         .core_params
@@ -1046,12 +1059,13 @@ fn script_transport_imports(emit: &ScriptEmit) -> ImportSection {
         }
     }
     if emit.ui {
-        for import in canonical::UI_IMPORTS {
-            imports.import(
-                canonical::UI_INTERFACE,
-                import.function,
-                EntityType::Function(type_index),
-            );
+        let interface = if emit.ui_1_1 {
+            canonical::UI_INTERFACE_V1_1
+        } else {
+            canonical::UI_INTERFACE
+        };
+        for import in canonical::ui_imports(emit.ui_1_1) {
+            imports.import(interface, import.function, EntityType::Function(type_index));
             type_index += 1;
         }
     }
@@ -1861,6 +1875,34 @@ impl VariantTags {
                         }
                     }
                 }
+            }
+        }
+        let uses_ui_events = module.functions.iter().any(|function| {
+            function.blocks.iter().any(|block| {
+                block.instructions.iter().any(|instruction| {
+                    matches!(
+                        &instruction.operation,
+                        Operation::Intrinsic { name, .. }
+                            if name == "sico.ui.poll_event" || name == "sico.ui.wait_event"
+                    )
+                })
+            })
+        });
+        if uses_ui_events && let Some(variants) = module.enums.get("ui_event") {
+            for variant in variants {
+                names.insert(format!("ui_event.{}", variant.name));
+            }
+        }
+        let uses_ui_roles = module.functions.iter().any(|function| {
+            function.blocks.iter().any(|block| {
+                block.instructions.iter().any(|instruction| {
+                    matches!(&instruction.operation, Operation::Intrinsic { name, .. } if name == "sico.ui.button_role")
+                })
+            })
+        });
+        if uses_ui_roles && let Some(variants) = module.enums.get("ui_role") {
+            for variant in variants {
+                names.insert(format!("ui_role.{}", variant.name));
             }
         }
         let mut tags = BTreeMap::new();
@@ -3448,7 +3490,12 @@ fn emit_ui_call(
 
     let is_bool_family = matches!(
         name,
-        "sico.ui.set_text" | "sico.ui.set_progress" | "sico.ui.draw_image" | "sico.ui.run"
+        "sico.ui.set_text"
+            | "sico.ui.set_progress"
+            | "sico.ui.draw_image"
+            | "sico.ui.set_enabled"
+            | "sico.ui.set_focus"
+            | "sico.ui.run"
     );
     let result_size = if is_bool_family {
         canonical::UI_BOOL_RESULT_SIZE
@@ -3467,12 +3514,31 @@ fn emit_ui_call(
         body.instruction(&Instruction::I32Const(0));
         body.instruction(&Instruction::I32Store(mem(u64::from(offset), 2)));
     }
-    // Wire order per WIT: the flattened params in declaration order, then the
-    // result-area pointer. String params cross as (ptr, len) pairs; the
-    // ui-handle crosses as one i64.
-    for argument in arguments {
-        for slot in layout.get(&function.name, *argument)? {
-            body.instruction(&Instruction::LocalGet(*slot));
+    // Wire order per WIT: flattened params, then the result-area pointer.
+    let role_secondary = if name == "sico.ui.button_role" {
+        Some(
+            context
+                .variant_tags
+                .get(&function.name, "ui_role.secondary")?,
+        )
+    } else {
+        None
+    };
+    for (index, argument) in arguments.iter().enumerate() {
+        let slots = layout.get(&function.name, *argument)?;
+        if index == 2
+            && let Some(secondary) = role_secondary
+        {
+            let [tag] = slots else {
+                return Err(unsupported(&function.name, "ui role argument layout"));
+            };
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Const(secondary));
+            body.instruction(&Instruction::I32Eq);
+        } else {
+            for slot in slots {
+                body.instruction(&Instruction::LocalGet(*slot));
+            }
         }
     }
     body.instruction(&Instruction::LocalGet(return_area));
@@ -3574,7 +3640,8 @@ fn emit_ui_poll_event(
     context: &CompileContext<'_>,
     body: &mut Function,
     instruction: &sico_ir::Instruction,
-    _arguments: &[ValueId],
+    name: &str,
+    arguments: &[ValueId],
 ) -> Result<(), CodegenError> {
     let function = context.function;
     let layout = context.layout;
@@ -3589,7 +3656,7 @@ fn emit_ui_poll_event(
     };
     let import = emit
         .ui_indices
-        .get("sico.ui.poll_event")
+        .get(name)
         .copied()
         .ok_or_else(|| unsupported(&function.name, "ui import layout"))?;
     let mem = |offset: u64, align: u32| MemArg {
@@ -3609,7 +3676,11 @@ fn emit_ui_poll_event(
         body.instruction(&Instruction::I32Const(0));
         body.instruction(&Instruction::I32Store(mem(u64::from(offset), 2)));
     }
-    // No params; just the result-area pointer.
+    for argument in arguments {
+        for slot in layout.get(&function.name, *argument)? {
+            body.instruction(&Instruction::LocalGet(*slot));
+        }
+    }
     body.instruction(&Instruction::LocalGet(return_area));
     body.instruction(&Instruction::Call(import));
 
@@ -3641,6 +3712,11 @@ fn emit_ui_poll_event(
     let closed = context
         .variant_tags
         .get(&function.name, "ui_event.closed")?;
+    let focus = if emit.ui_1_1 {
+        Some(context.variant_tags.get(&function.name, "ui_event.focus")?)
+    } else {
+        None
+    };
     let none_tag = context.variant_tags.get(&function.name, "none")?;
 
     // option tag @0: 0 = none, 1 = some (canonical ABI).
@@ -3687,7 +3763,23 @@ fn emit_ui_poll_event(
         body.instruction(&Instruction::I32Const(closed));
         body.instruction(&Instruction::LocalSet(inner_tag_slot));
         body.instruction(&Instruction::Else);
-        body.instruction(&Instruction::Unreachable);
+        if let Some(focus) = focus {
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+            body.instruction(&Instruction::I32Const(3));
+            body.instruction(&Instruction::I32Eq);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::I32Const(focus));
+            body.instruction(&Instruction::LocalSet(inner_tag_slot));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I64Load(mem(16, 3)));
+            body.instruction(&Instruction::LocalSet(payload_slots[0]));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::Unreachable);
+            body.instruction(&Instruction::End);
+        } else {
+            body.instruction(&Instruction::Unreachable);
+        }
         body.instruction(&Instruction::End);
         body.instruction(&Instruction::End);
         body.instruction(&Instruction::End);
@@ -4415,11 +4507,14 @@ fn emit_intrinsic(
         | "sico.ui.set_text"
         | "sico.ui.set_progress"
         | "sico.ui.draw_image"
+        | "sico.ui.button_role"
+        | "sico.ui.set_enabled"
+        | "sico.ui.set_focus"
         | "sico.ui.run" => {
             emit_ui_call(context, body, instruction, name, arguments)?;
         }
-        "sico.ui.poll_event" => {
-            emit_ui_poll_event(context, body, instruction, arguments)?;
+        "sico.ui.poll_event" | "sico.ui.wait_event" => {
+            emit_ui_poll_event(context, body, instruction, name, arguments)?;
         }
         // STEP-0741 (RFC-0062 §Clock contract): the S1 clock pair — a
         // plain `u64` returned directly by the canonical ABI.

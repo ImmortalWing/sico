@@ -16,8 +16,9 @@
 >
 > **M20 路线成本裁决**（零 diff 调查，勿重推导）：**A（前端拓宽）/ B（源改写）/ D（紧凑 IR 传输）均不能在当前 stop-loss 内闭合 M22**——A 需逐门拓宽并撞 `control_while_function_ir` 248/256 零 headroom 墙，B 牺牲整文件 pin 的证据含义，D 只拆 8 MiB 通道墙而不解任何语义门；**C（经 ADR 重定义/收缩 5 文件闭包）是唯一有界闭合器，但属 owner 决策且改变里程碑合同**。C1（限定兄弟模块调用）为主导残余拒绝形状，实测 **107 个调用站点**；整文件 pin 现状 **3 byte-exact / 6 拒绝**（闭包 5 文件内：`compiler_lexer` 与 `parser` byte-exact，`compiler` + `compiler_parser` + `codegen` 仍拒绝）。
 >
-> **本轮未改变任何门值**：门 1 GO、门 2 PARTIAL、门 3 NO-GO、门 4 不沿用 GO、门 5 GO、门 6 NO-GO、门 7 NO-GO；M22 overall 仍为 **NO-GO**；账本基线仍为 546 站 / 136 组；**前沿 STEP 编号不推进**（本文件为记录步）。
+> **本轮未改变任何门值**：门 1 GO、门 2 PARTIAL、门 3 NO-GO、门 4 不沿用 GO、门 5 GO、门 6 NO-GO、门 7 NO-GO；M22 overall 仍为 **NO-GO**；账本基线已由 STEP-0745 更新为 549 站 / 136 组（0 pending / 0 陈旧）；**前沿 STEP 编号不推进**（本文件为记录步）。
 
+> **2026-12-18 现行 WP4 路线**：冻结新的 SOA 功能扩张，仅保留 Rust oracle 正确性修复与证据维护；v1.0 后按 ADR-0017 Option A 做 records 重基线，再推进真实自编译、`B == C` 与 R6。上述 12 月 15 日 W5 前沿记录是历史基线，不是当前待执行队列；当前接手见 `docs/handoff-m22.md`。
 
 ## 1. Objective
 

@@ -1,6 +1,6 @@
 ---
 name: sico-step-governance
-description: Sico 里程碑、STEP 取号、RFC/ADR 合同、证据分级与短交接（handoff）治理规范。凡分配 STEP、更新 STATUS/ROADMAP/plans 或编写阶段 handoff 时先读本技能。
+description: Sico 里程碑、STEP 取号与 handoff 治理规范。分配 STEP、更新路线图/STATUS 或写交接单时使用。
 ---
 
 # Sico 里程碑、STEP 与交接治理
@@ -12,7 +12,7 @@ description: Sico 里程碑、STEP 取号、RFC/ADR 合同、证据分级与短�
 
 ## STEP 取号与合同纪律
 
-1. **取号前防冲突**：并行 worktree 共享 STEP 序列（M24 worktree `E:\github\sico-m24` 占 STEP-0330–0337）；取号前先查 `docs/steps/README.md` 与 `docs/handoff-m22.md`。`origin/dev` 另有一套 STEP-0279–0283 历史，禁止覆盖或隐式合并。
+1. **取号前防冲突**：并行 worktree 共享 STEP 序列（M24 worktree `E:\github\sico-m24` 占 STEP-0330–0337）；取号前先查 `docs/handoff-current.md`、`docs/handoff-m22.md` 与现有证据/提交编号（历史 `docs/steps/` 在归档分支）。`origin/dev` 另有一套 STEP-0279–0283 历史，禁止覆盖或隐式合并。
 2. **不预分配未来 STEP**：只在入口门满足且工作有有界出口测试时分配；语言/WIT 合同须先 RFC 冻结，跨组件架构须先 ADR 冻结。
 3. **Owner 待裁项不得自动执行**：STEP-0576 文档治理（README 20 组同号 / 0175 重编号 / 0440–0485 悬空引用）需等 owner 裁决。
 4. **证据标签不可互换**：`internal-fixture`、`clean-room-consumer`、`external-pilot`、`production` 分别登记；合同测试只是 `contract-verified`，不等于运行时支持；live-model 评测须记录模型、版本、提示词、语料、预算与原始证据。

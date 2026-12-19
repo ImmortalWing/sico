@@ -1,6 +1,6 @@
 ---
 name: sico-m22-selfhost
-description: Sico M22 编译器自举轨（selfhost/、燃料墙、W2/W3/W4 差分与 S5 验证）的硬性操作纪律与真源入口。凡改动 selfhost/、运行 M22 验证或更新 M22 进度时先读本技能。
+description: Sico M22 编译器自举轨纪律与真源入口。改动 selfhost/、运行 M22 验证或更新 M22 进度时使用。
 ---
 
 # Sico M22 编译器自举轨

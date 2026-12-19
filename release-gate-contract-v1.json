@@ -201,8 +201,8 @@
       "requirement": "Two independent clean builds produce byte-identical release bundles and the bundle installs and runs on a clean Windows host.",
       "release_gate": "m25-exit-3",
       "evidence": {
-        "path": "docs/STATUS.md",
-        "locator": "#STEP-0707"
+        "path": "docs/reports/m25-v1-release-verdict-2026-12-04.md",
+        "locator": "#byte-identical"
       },
       "source": {
         "path": "docs/plans/M25-release-v1-completion.md",
@@ -610,7 +610,7 @@
       "release_gate": "m24-gate-5",
       "evidence": {
         "path": "docs/STATUS.md",
-        "locator": "#M24（原生 UI 机制）** | **进行中（门 5 NO-GO）**"
+        "locator": "#M24 原生 UI 机制 | NO-GO overall"
       },
       "source": {
         "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",

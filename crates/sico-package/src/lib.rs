@@ -89,6 +89,7 @@ pub const SCRIPT_ARGS_CAPABILITY: &str = "script.args";
 pub const SCRIPT_STDIO_CAPABILITY: &str = "script.stdio";
 /// Exact versioned host-provider UI interface (RFC-0052 A1, STEP-0628).
 pub const SCRIPT_UI_INTERFACE_V1: &str = "sico:script/ui@1.0.0";
+pub const SCRIPT_UI_INTERFACE_V1_1: &str = "sico:script/ui@1.1.0";
 /// Stable M4 capability for the `sico:script/ui@1.0.0` import (STEP-0713).
 pub const SCRIPT_UI_CAPABILITY: &str = "script.ui";
 /// Frozen capability name for the `sico:script/fs-dir@1.2.0` import
@@ -855,7 +856,7 @@ pub fn capabilities_for_imports(imports: &[String]) -> Result<BTreeSet<String>, 
                 SCRIPT_PROCESS_SPAWN_CAPABILITY
             } else if import == "sico:script/env@1.2.0" {
                 SCRIPT_ENV_READ_CAPABILITY
-            } else if import == SCRIPT_UI_INTERFACE_V1 {
+            } else if import == SCRIPT_UI_INTERFACE_V1 || import == SCRIPT_UI_INTERFACE_V1_1 {
                 SCRIPT_UI_CAPABILITY
             } else {
                 return Err(PackageError::UnknownCapability(import.clone()));

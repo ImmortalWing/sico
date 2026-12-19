@@ -154,6 +154,11 @@ SourceFiles0=$sourceDirectory
     if ($setupProcess.ExitCode -ne 0) {
         throw "Windows installer failed with exit code $($setupProcess.ExitCode)"
     }
+    Write-Host '==> validate Windows installer upgrade over existing installation'
+    $upgradeProcess = Start-Process -FilePath $outputFile -Wait -PassThru -WindowStyle Hidden
+    if ($upgradeProcess.ExitCode -ne 0) {
+        throw "Windows installer upgrade failed with exit code $($upgradeProcess.ExitCode)"
+    }
     $installedVersion = ((& (Join-Path $validationInstall 'bin/sico.exe') --version) -join "`n").Trim()
     if ($LASTEXITCODE -ne 0 -or $installedVersion -cne "sico $Version") {
         throw "Windows installer version check failed: $installedVersion"

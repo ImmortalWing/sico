@@ -1,6 +1,6 @@
 ---
 name: sico-m24-win32-ui
-description: Sico M24 原生 UI 库（sico-ui-renderer-d2d、Win32 窗口壳、runner ui@1 接线与 GUI 试点）的平台安全约束、渲染规范与验证流程。凡改动 Direct2D/Win32 UI 代码或测试时先读本技能。
+description: Sico M24 Direct2D/Win32 UI 安全与渲染约束。改动 Win32 窗口壳、D2D 渲染或 UI 端到端测试时使用。
 ---
 
 # Sico M24 原生 UI 与 Win32 渲染约束

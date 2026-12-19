@@ -35,10 +35,8 @@ struct Fixture {
 
 impl Fixture {
     fn new(tag: &str) -> Self {
-        let base = std::env::temp_dir().join(format!(
-            "sico-m27-fsdir-{tag}-{}",
-            std::process::id()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("sico-m27-fsdir-{tag}-{}", std::process::id()));
         let root = base.join("root");
         let outside = base.join("outside");
         let _ = std::fs::remove_dir_all(&base);
@@ -116,7 +114,10 @@ fn make_file_symlink(target: &Path, link: &Path) -> Result<bool, std::io::Error>
 
 fn assert_code(result: Result<(), DirError>, expected: DirError, what: &str) {
     match result {
-        Ok(()) => panic!("expected {what} to refuse with {:?}, but it succeeded", expected),
+        Ok(()) => panic!(
+            "expected {what} to refuse with {:?}, but it succeeded",
+            expected
+        ),
         Err(code) => assert_eq!(code, expected, "{what} refused with the wrong code"),
     }
 }
@@ -161,18 +162,26 @@ fn positive_corpus_covers_every_operation() {
     assert_eq!(dir_info.size, 0); // a directory reports size 0
 
     // mkdir-all creates parents and is idempotent.
-    PROVIDER.mkdir_all(&grants, "a/b/c").expect("mkdir-all creates parents");
+    PROVIDER
+        .mkdir_all(&grants, "a/b/c")
+        .expect("mkdir-all creates parents");
     assert!(fixture.root.join("a/b/c").is_dir());
-    PROVIDER.mkdir_all(&grants, "a/b/c").expect("mkdir-all idempotent");
+    PROVIDER
+        .mkdir_all(&grants, "a/b/c")
+        .expect("mkdir-all idempotent");
 
     // remove-file.
     fixture.write("stale.tmp", b"stale");
-    PROVIDER.remove_file(&grants, "stale.tmp").expect("remove-file succeeds");
+    PROVIDER
+        .remove_file(&grants, "stale.tmp")
+        .expect("remove-file succeeds");
     assert!(!fixture.root.join("stale.tmp").exists());
 
     // rename.
     fixture.write("a.tmp", b"a");
-    PROVIDER.rename(&grants, "a.tmp", "b.tmp").expect("rename succeeds");
+    PROVIDER
+        .rename(&grants, "a.tmp", "b.tmp")
+        .expect("rename succeeds");
     assert!(!fixture.root.join("a.tmp").exists());
     assert_eq!(std::fs::read(fixture.root.join("b.tmp")).unwrap(), b"a");
 
@@ -208,23 +217,35 @@ fn positive_corpus_covers_every_operation() {
             "log.txt",
         ]
     );
-    let deep = walk.iter().find(|entry| entry.relative_path == "build/sub/deep.log").unwrap();
+    let deep = walk
+        .iter()
+        .find(|entry| entry.relative_path == "build/sub/deep.log")
+        .unwrap();
     assert_eq!(deep.kind, EntryKind::File);
     assert_eq!(deep.size, 4);
 
     // open-read returns a readable handle.
-    let mut reader = PROVIDER.open_read(&grants, "log.txt").expect("open-read succeeds");
+    let mut reader = PROVIDER
+        .open_read(&grants, "log.txt")
+        .expect("open-read succeeds");
     let mut buf = Vec::new();
     std::io::Read::read_to_end(&mut reader, &mut buf).unwrap();
     assert_eq!(buf, b"hello world");
 
     // open-write creates the file (create-if-missing + truncate-existing).
-    let mut writer = PROVIDER.open_write(&grants, "new.txt").expect("open-write succeeds");
+    let mut writer = PROVIDER
+        .open_write(&grants, "new.txt")
+        .expect("open-write succeeds");
     writer.write_all(b"written").unwrap();
     drop(writer);
-    assert_eq!(std::fs::read(fixture.root.join("new.txt")).unwrap(), b"written");
+    assert_eq!(
+        std::fs::read(fixture.root.join("new.txt")).unwrap(),
+        b"written"
+    );
     // truncate-existing on a second open.
-    let mut writer = PROVIDER.open_write(&grants, "new.txt").expect("open-write truncates");
+    let mut writer = PROVIDER
+        .open_write(&grants, "new.txt")
+        .expect("open-write truncates");
     writer.write_all(b"x").unwrap();
     drop(writer);
     assert_eq!(std::fs::read(fixture.root.join("new.txt")).unwrap(), b"x");
@@ -417,7 +438,9 @@ fn dot_spelling_corner_cases() {
     fixture.write("x.txt", b"x");
 
     // list-entries / stat / walk address the root itself.
-    let entries = PROVIDER.list_entries(&grants, ".", 100).expect("list-entries('.')");
+    let entries = PROVIDER
+        .list_entries(&grants, ".", 100)
+        .expect("list-entries('.')");
     assert!(entries.iter().any(|entry| entry.name == "x.txt"));
     let root_stat = PROVIDER.stat(&grants, ".").expect("stat('.')");
     assert_eq!(root_stat.kind, EntryKind::Directory);
@@ -425,13 +448,19 @@ fn dot_spelling_corner_cases() {
         .walk(
             &grants,
             ".",
-            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 8,
+                follow_symlinks: false,
+            },
         )
         .expect("walk('.')");
     assert_eq!(root_walk.len(), 1);
 
     // mkdir-all(".") is idempotent success (the root already exists).
-    PROVIDER.mkdir_all(&grants, ".").expect("mkdir-all('.') is idempotent success");
+    PROVIDER
+        .mkdir_all(&grants, ".")
+        .expect("mkdir-all('.') is idempotent success");
 
     // remove-file(".") is not-directory (the root is a directory).
     assert_code(
@@ -527,13 +556,17 @@ fn cancellation_is_a_typed_code() {
     let cancelled = CancelToken::new();
     cancelled.cancel();
     assert_code(
-        PROVIDER.read_chunk(&mut reader, 1024, &cancelled).map(|_| ()),
+        PROVIDER
+            .read_chunk(&mut reader, 1024, &cancelled)
+            .map(|_| ()),
         DirError::Cancelled,
         "read after cancellation",
     );
     let mut writer = PROVIDER.open_write(&grants, "w.txt").expect("open-write");
     assert_code(
-        PROVIDER.write_chunk(&mut writer, b"x", &cancelled).map(|_| ()),
+        PROVIDER
+            .write_chunk(&mut writer, b"x", &cancelled)
+            .map(|_| ()),
         DirError::Cancelled,
         "write after cancellation",
     );
@@ -568,7 +601,11 @@ fn entry_count_limit_plus_one_is_resource_limit() {
             .walk(
                 &grants,
                 ".",
-                WalkOptions { max_entries: 4, max_depth: 8, follow_symlinks: false },
+                WalkOptions {
+                    max_entries: 4,
+                    max_depth: 8,
+                    follow_symlinks: false,
+                },
             )
             .map(|_| ()),
         DirError::ResourceLimit,
@@ -599,7 +636,11 @@ fn walk_max_depth_is_a_normal_stop() {
         .walk(
             &grants,
             ".",
-            WalkOptions { max_entries: 100, max_depth: 0, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 0,
+                follow_symlinks: false,
+            },
         )
         .expect("walk at max_depth=0 succeeds (a normal stop, not a refusal)");
     assert_eq!(walk.len(), 1);
@@ -611,7 +652,11 @@ fn walk_max_depth_is_a_normal_stop() {
         .walk(
             &grants,
             ".",
-            WalkOptions { max_entries: 100, max_depth: 1, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 1,
+                follow_symlinks: false,
+            },
         )
         .expect("walk at max_depth=1 succeeds");
     let paths: Vec<&str> = walk.iter().map(|e| e.relative_path.as_str()).collect();
@@ -622,7 +667,11 @@ fn walk_max_depth_is_a_normal_stop() {
         .walk(
             &grants,
             ".",
-            WalkOptions { max_entries: 100, max_depth: 3, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 3,
+                follow_symlinks: false,
+            },
         )
         .expect("walk at max_depth=3 succeeds");
     assert!(walk.iter().any(|e| e.relative_path == "l0/l1/l2/leaf.txt"));
@@ -649,7 +698,11 @@ fn walk_follow_symlinks_semantics() {
         .walk(
             &grants,
             "real",
-            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 8,
+                follow_symlinks: false,
+            },
         )
         .expect("walk at follow=false succeeds");
     let alias_entry = walk
@@ -658,7 +711,9 @@ fn walk_follow_symlinks_semantics() {
         .expect("alias is listed");
     assert_eq!(alias_entry.kind, EntryKind::Link);
     assert!(
-        !walk.iter().any(|entry| entry.relative_path == "alias/outside.txt"),
+        !walk
+            .iter()
+            .any(|entry| entry.relative_path == "alias/outside.txt"),
         "follow=false must never descend into a symlink"
     );
 
@@ -669,7 +724,11 @@ fn walk_follow_symlinks_semantics() {
         .walk(
             &grants,
             "real",
-            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: true },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 8,
+                follow_symlinks: true,
+            },
         )
         .expect("walk at follow=true into a same-root sibling succeeds");
     let inside = walk
@@ -688,21 +747,25 @@ fn walk_follow_symlink_outside_granted_root_is_escape() {
     std::fs::create_dir_all(fixture.root.join("real")).unwrap();
     // A junction inside the granted root pointing OUTSIDE it.
     let out = fixture.root.join("real").join("out");
-    assert!(
-        make_junction(&fixture.outside, &out),
-        "junction to outside"
-    );
+    assert!(make_junction(&fixture.outside, &out), "junction to outside");
 
     // follow=false: reported as `symlink`, no refusal.
     let walk = PROVIDER
         .walk(
             &grants,
             "real",
-            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 8,
+                follow_symlinks: false,
+            },
         )
         .expect("walk at follow=false succeeds");
     assert_eq!(
-        walk.iter().find(|entry| entry.relative_path == "out").unwrap().kind,
+        walk.iter()
+            .find(|entry| entry.relative_path == "out")
+            .unwrap()
+            .kind,
         EntryKind::Link
     );
 
@@ -712,7 +775,11 @@ fn walk_follow_symlink_outside_granted_root_is_escape() {
             .walk(
                 &grants,
                 "real",
-                WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: true },
+                WalkOptions {
+                    max_entries: 100,
+                    max_depth: 8,
+                    follow_symlinks: true,
+                },
             )
             .map(|_| ()),
         DirError::Escape,
@@ -740,7 +807,9 @@ fn streaming_larger_than_8_mib_is_bounded() {
     // Streaming open-read moves the whole file in bounded chunks: never more
     // than the M9 read clamp (64 KiB) per call, no resource-limit, and the
     // host buffer never exceeds one chunk.
-    let mut reader = PROVIDER.open_read(&grants, "large.bin").expect("open-read succeeds");
+    let mut reader = PROVIDER
+        .open_read(&grants, "large.bin")
+        .expect("open-read succeeds");
     let cancel = CancelToken::new();
     let mut total = 0_u64;
     let mut peak_chunk = 0_usize;
@@ -765,12 +834,19 @@ fn streaming_larger_than_8_mib_is_bounded() {
         peak_chunk <= 64 * 1024,
         "peak host buffer must stay at one bounded chunk (got {peak_chunk} bytes)"
     );
-    assert!(calls > 100, "a 9 MiB file needs many bounded reads ({calls})");
+    assert!(
+        calls > 100,
+        "a 9 MiB file needs many bounded reads ({calls})"
+    );
 
     // One bounded write chunk (≤ 1 MiB) is all-or-error for the call.
-    let mut writer = PROVIDER.open_write(&grants, "out.bin").expect("open-write succeeds");
+    let mut writer = PROVIDER
+        .open_write(&grants, "out.bin")
+        .expect("open-write succeeds");
     let chunk = vec![0x11_u8; 1024 * 1024];
-    PROVIDER.write_chunk(&mut writer, &chunk, &cancel).expect("write chunk succeeds");
+    PROVIDER
+        .write_chunk(&mut writer, &chunk, &cancel)
+        .expect("write chunk succeeds");
     drop(writer);
     assert_eq!(
         std::fs::read(fixture.root.join("out.bin")).unwrap().len(),
@@ -782,7 +858,9 @@ fn streaming_larger_than_8_mib_is_bounded() {
 fn streaming_write_over_one_mib_is_a_typed_resource_limit() {
     let fixture = Fixture::new("write-limit");
     let grants = fixture.grants();
-    let mut writer = PROVIDER.open_write(&grants, "out.bin").expect("open-write succeeds");
+    let mut writer = PROVIDER
+        .open_write(&grants, "out.bin")
+        .expect("open-write succeeds");
     let cancel = CancelToken::new();
 
     // The M9 write bound is 1 MiB: one byte over is the typed `resource-limit`
@@ -808,7 +886,9 @@ fn streaming_read_max_zero_is_a_typed_resource_limit() {
     let fixture = Fixture::new("read-zero");
     let grants = fixture.grants();
     fixture.write("f.bin", b"abc");
-    let mut reader = PROVIDER.open_read(&grants, "f.bin").expect("open-read succeeds");
+    let mut reader = PROVIDER
+        .open_read(&grants, "f.bin")
+        .expect("open-read succeeds");
     let cancel = CancelToken::new();
 
     // `read_file_chunk` clamps `max.min(MAX_STREAM_READ)` to 0 and refuses with
@@ -834,14 +914,22 @@ fn determinism_two_runs_are_identical() {
         .walk(
             &grants,
             ".",
-            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 8,
+                follow_symlinks: false,
+            },
         )
         .unwrap();
     let second = PROVIDER
         .walk(
             &grants,
             ".",
-            WalkOptions { max_entries: 100, max_depth: 8, follow_symlinks: false },
+            WalkOptions {
+                max_entries: 100,
+                max_depth: 8,
+                follow_symlinks: false,
+            },
         )
         .unwrap();
     assert_eq!(first, second);
@@ -871,7 +959,9 @@ fn archived_resolve_write(root: &Path, path: &str) -> Result<PathBuf, String> {
     let clean = Path::new(path);
     let candidate = root.join(clean);
     let parent = candidate.parent().ok_or("no parent")?;
-    let canonical = parent.canonicalize().map_err(|error| format!("io: {error}"))?;
+    let canonical = parent
+        .canonicalize()
+        .map_err(|error| format!("io: {error}"))?;
     if !canonical.starts_with(root) {
         return Err("escape".to_owned());
     }

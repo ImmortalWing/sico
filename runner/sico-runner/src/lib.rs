@@ -26,9 +26,8 @@ pub mod ui;
 pub use dap::{RuntimeDapBackend, RuntimeDapConfig};
 use env_host::link_env;
 pub use env_host::{EnvArch, EnvClockState, EnvHostProvider, EnvOs, PlatformTag};
-use fs_host::{link_fs, link_fs_dir};
-use process_host::link_process;
 pub use fs_host::{DirEntry, FileInfo, FsDirProvider, WalkEntry, WalkOptions};
+use fs_host::{link_fs, link_fs_dir};
 pub use grants::{
     DirError, EntryKind, EnvError, EnvGrantError, EnvGrants, ExecGrantError, ExecGrants, FsGrants,
     HttpPolicy, NetGrants, ProcessError, SecureEndpoint,
@@ -42,6 +41,7 @@ pub use limits::{
     MAX_TOTAL_ARGUMENT_BYTES, RunnerLimits,
 };
 pub use process_host::ProcessHostConfig;
+use process_host::link_process;
 use scheduler::{ReadinessClass, RunIdentity, SchedulerCore, TerminalKind};
 pub use stream_provider::{StreamTransport, StreamTransportFactory};
 
@@ -1563,8 +1563,25 @@ impl Runner {
         self,
         grants: crate::ui::UiGrants,
     ) -> Result<Self, crate::ui::UiError> {
-        let backend = std::sync::Arc::new(crate::ui::D2dUiRenderer::new()?);
+        self.with_native_ui_backend_mode(
+            grants,
+            sico_ui_renderer_d2d::shell::PresentationMode::Headless,
+        )
+    }
+
+    pub fn with_native_ui_backend_mode(
+        self,
+        grants: crate::ui::UiGrants,
+        mode: sico_ui_renderer_d2d::shell::PresentationMode,
+    ) -> Result<Self, crate::ui::UiError> {
+        let backend = std::sync::Arc::new(crate::ui::D2dUiRenderer::with_presentation_mode(mode)?);
         Ok(self.with_ui_backend(grants, backend))
+    }
+
+    /// Reads back the last presented offscreen UI frame (`width`, `height`,
+    /// premultiplied BGRA8 bytes) for deterministic headless export.
+    pub fn read_presented_ui_frame(&self) -> Result<(u32, u32, Vec<u8>), crate::ui::UiError> {
+        self.ui.read_presented_frame()
     }
 
     /// Reports which versioned UI host-provider surface the component imports.
@@ -1581,7 +1598,7 @@ impl Runner {
         let mut unsupported = None;
         let mut supported = false;
         for (name, _) in component_type.imports(&self.engine) {
-            if name == crate::ui::UI_INTERFACE {
+            if name == crate::ui::UI_INTERFACE || name == crate::ui::UI_INTERFACE_V1_1 {
                 supported = true;
             } else if name.starts_with("sico:script/ui@") {
                 unsupported = Some(name);
@@ -3655,13 +3672,10 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
                     "resource-limit: too many live stream handles",
                 ));
             }
-            let resource = store
-                .data_mut()
-                .table
-                .push(HostInputStream {
-                    terminal: false,
-                    file: None,
-                })?;
+            let resource = store.data_mut().table.push(HostInputStream {
+                terminal: false,
+                file: None,
+            })?;
             store.data_mut().streams_live += 1;
             Ok((resource,))
         },
@@ -3719,7 +3733,9 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
                         stream.terminal = true;
                         Err(match error {
                             crate::grants::DirError::Cancelled => HostStreamError::Cancelled,
-                            crate::grants::DirError::ResourceLimit => HostStreamError::ResourceLimit,
+                            crate::grants::DirError::ResourceLimit => {
+                                HostStreamError::ResourceLimit
+                            }
                             _ => HostStreamError::Io,
                         })
                     }
@@ -3788,7 +3804,9 @@ fn link_streams(linker: &mut Linker<RunState>) -> Result<(), wasmtime::Error> {
                         stream.terminal = true;
                         Err(match error {
                             crate::grants::DirError::Cancelled => HostStreamError::Cancelled,
-                            crate::grants::DirError::ResourceLimit => HostStreamError::ResourceLimit,
+                            crate::grants::DirError::ResourceLimit => {
+                                HostStreamError::ResourceLimit
+                            }
                             _ => HostStreamError::Io,
                         })
                     }
@@ -4869,7 +4887,11 @@ mod tests {
             Ok(())
         }
 
-        fn flush_output(&self, _stderr: bool, _cancel: &CancelToken) -> Result<(), HostStreamError> {
+        fn flush_output(
+            &self,
+            _stderr: bool,
+            _cancel: &CancelToken,
+        ) -> Result<(), HostStreamError> {
             Ok(())
         }
 
@@ -4882,10 +4904,8 @@ mod tests {
 
     impl PumpTempDir {
         fn new(tag: &str) -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "sico-m24-pump-{tag}-{}",
-                std::process::id()
-            ));
+            let path =
+                std::env::temp_dir().join(format!("sico-m24-pump-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
@@ -5010,15 +5030,15 @@ mod tests {
         std::fs::write(&source, b"hello pump").unwrap();
 
         let (transport, stdin_reads, written) = MockStreamTransport::new(b"stdin is not the input");
-        let (mut store, input, output) = pump_fixture(
-            transport,
-            Some(std::fs::File::open(&source).unwrap()),
-            None,
-        );
+        let (mut store, input, output) =
+            pump_fixture(transport, Some(std::fs::File::open(&source).unwrap()), None);
 
         let (outcome,) = pump_streams(&mut store.as_context_mut(), input, output).unwrap();
         assert_eq!(outcome.unwrap(), b"hello pump".len() as u64);
-        assert_eq!(*written.lock().unwrap(), vec![(false, b"hello pump".to_vec())]);
+        assert_eq!(
+            *written.lock().unwrap(),
+            vec![(false, b"hello pump".to_vec())]
+        );
         assert_eq!(*stdin_reads.lock().unwrap(), 0, "stdin was consulted");
     }
 

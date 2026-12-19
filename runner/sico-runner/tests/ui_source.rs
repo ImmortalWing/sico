@@ -34,6 +34,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const UI_SOURCE: &str = include_str!("../../../tests/end-to-end/script-ui-window.sico");
 
 fn compile_source() -> Vec<u8> {
+    compile_source_text(UI_SOURCE)
+}
+
+fn compile_source_text(source: &str) -> Vec<u8> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static CALL: AtomicUsize = AtomicUsize::new(0);
     let directory = std::env::temp_dir().join(format!(
@@ -45,7 +49,7 @@ fn compile_source() -> Vec<u8> {
     std::fs::create_dir(&directory).unwrap();
     let source_path = directory.join("ui-window.sico");
     let component_path = directory.join("ui-window.component.wasm");
-    std::fs::write(&source_path, UI_SOURCE).unwrap();
+    std::fs::write(&source_path, source).unwrap();
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
     let exit = sico_cli::run(
@@ -141,6 +145,14 @@ impl UiRenderer for ScriptedUi {
         self.hit();
         Ok(true)
     }
+    fn set_enabled(&self, _handle: u64, _enabled: bool) -> Result<bool, UiError> {
+        self.hit();
+        Ok(true)
+    }
+    fn set_focus(&self, _handle: u64) -> Result<bool, UiError> {
+        self.hit();
+        Ok(true)
+    }
     fn poll_event(&self) -> Option<UiEvent> {
         self.hit();
         self.event
@@ -188,6 +200,37 @@ fn assert_exit_code(outcome: &RunOutcome, expected: i64) {
 /// has a `closed` event pending: one segment per `sico.ui.*` intrinsic.
 const GRANTED_TRANSCRIPT: &str = "window=1|column=2|text=4|button=5|row=3|progress=8\
      |dropdown=6|preview=7|set_text=1|set_progress=1|draw_image=1|run=1|poll=closed";
+
+#[test]
+fn ui_1_1_source_compiles_with_wait_focus_and_enabled() {
+    let component =
+        compile_source_text(include_str!("../../../tests/end-to-end/script-ui-1-1.sico"));
+    let runner = Runner::new().expect("runner builds");
+    assert!(
+        matches!(
+            runner.component_ui_import(&component),
+            sico_runner::UiImport::Supported
+        ),
+        "ui@1.1 must be recognized as a supported UI import"
+    );
+}
+
+#[test]
+fn ui_1_1_source_runs_and_default_denies() {
+    let component =
+        compile_source_text(include_str!("../../../tests/end-to-end/script-ui-1-1.sico"));
+    let granted = ScriptedUi::with_event(None);
+    let outcome = run_source(&component, &UiGrants { window: true }, granted.clone());
+    assert_eq!(decode_stdout(&outcome), "none");
+    assert_exit_code(&outcome, 0);
+    assert_eq!(granted.reached(), 6);
+
+    let denied = ScriptedUi::with_event(None);
+    let outcome = run_source(&component, &UiGrants::default(), denied.clone());
+    assert_eq!(decode_stdout(&outcome), "authority-denied");
+    assert_exit_code(&outcome, 1);
+    assert_eq!(denied.reached(), 0);
+}
 
 #[test]
 fn a_granted_source_receives_the_backends_node_ids() {

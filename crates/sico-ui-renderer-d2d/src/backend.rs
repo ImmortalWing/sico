@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::error::UiBackendError;
 use crate::frame::Frame;
-use crate::tree::{NodeKind, UiTree};
+use crate::presentation::PresentationOverlay;
+use crate::tree::{ButtonRole, NodeKind, UiTree};
 use crate::{render, tokens};
 
 /// Maximum UTF-8 length of a window title.
@@ -161,6 +162,26 @@ impl D2dUiBackend {
         Ok(handle)
     }
 
+    /// # Errors
+    /// Returns the button constructor's typed parent, limit or text errors.
+    pub fn button_role(
+        &self,
+        parent: u64,
+        label: &str,
+        role: ButtonRole,
+    ) -> Result<u64, UiBackendError> {
+        let handle = self.button(parent, label)?;
+        self.lock()?.tree.set_role(handle, role)?;
+        Ok(handle)
+    }
+
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind` or a poisoned-tree render error.
+    pub fn set_enabled(&self, handle: u64, enabled: bool) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.set_enabled(handle, enabled)?;
+        Ok(true)
+    }
+
     /// Adds a dropdown with a fixed option list.
     ///
     /// # Errors
@@ -269,6 +290,20 @@ impl D2dUiBackend {
             (state.tree.clone(), window)
         };
         render::render_frame(&tree, window.width, window.height)
+    }
+
+    /// # Errors
+    /// Returns `NoWindow` or the platform renderer's typed failure.
+    pub fn render_frame_overlay(
+        &self,
+        overlay: &PresentationOverlay,
+    ) -> Result<Frame, UiBackendError> {
+        let (tree, window) = {
+            let state = self.lock()?;
+            let window = state.window.clone().ok_or(UiBackendError::NoWindow)?;
+            (state.tree.clone(), window)
+        };
+        render::render_frame_overlay(&tree, window.width, window.height, overlay)
     }
 
     /// The frozen token-set identity this renderer draws with.

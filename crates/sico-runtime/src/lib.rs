@@ -698,6 +698,7 @@ fn ui_runner_command(
     let mut command = Command::new(resolve_ui_runner()?);
     command
         .arg("--grant-ui")
+        .arg("--show-window")
         .arg("--fuel")
         .arg(limits.fuel.to_string())
         .arg("--cancel-after-ms")

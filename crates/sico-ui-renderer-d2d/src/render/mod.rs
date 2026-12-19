@@ -10,6 +10,7 @@ mod win;
 
 use crate::error::UiBackendError;
 use crate::frame::Frame;
+use crate::presentation::PresentationOverlay;
 use crate::tree::UiTree;
 
 /// Releases the thread-local platform render context, if any.
@@ -32,6 +33,23 @@ pub(crate) fn render_frame(
     }
     #[cfg(not(windows))]
     {
+        unsupported::render_frame(tree, width, height)
+    }
+}
+
+pub(crate) fn render_frame_overlay(
+    tree: &UiTree,
+    width: u32,
+    height: u32,
+    overlay: &PresentationOverlay,
+) -> Result<Frame, UiBackendError> {
+    #[cfg(windows)]
+    {
+        win::render_frame_with_overlay(tree, width, height, overlay)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = overlay;
         unsupported::render_frame(tree, width, height)
     }
 }

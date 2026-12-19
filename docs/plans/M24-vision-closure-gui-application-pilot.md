@@ -114,7 +114,7 @@ application pilot.
    「receives a click routed to a node handle」为准，click 已达成；`select` 作为 `ui@1` 的
    v1.1 合同扩展，RFC-0052 Amendment A3 草案保留但不进入 v1.0。M25 §3 门 3 所称
    「native UI library mechanism」指 G1–G6 机制面，不受 M24 整体（门 3 roster / 门 6/7）
-   NO-GO 牵连。v1.0 release notes 必须显式写出 `select` 在 v1.0 不产生。
+   NO-GO 牵连。后续 WP2 已在 `ui@1.1` 交付 `select`；旧 `ui@1.0` ABI 不变，M24 overall 不因此自动翻门。
 
    **2026-12-15 方向闭合（不改写上文历史登记）**：门 5 的残余——组件主/次按钮显式角色、
    键盘焦点/禁用状态、下拉框文本渲染与 `select` 事件、真双击桌面证据——已按 2026-12-14
@@ -296,15 +296,15 @@ work package maps each concern to its contract home:
 
 > The GUI project proper — the converter reference app (source, staged
 > packages, lock, README) — has **moved out of this repository** into the
-> sibling `Sico Prism` repository (`../Sico Prism`, STEP-0718). The
-> app now lives at `../Sico Prism/apps/converter`; this repo keeps
+> sibling `Sico Prism` repository (`../Sico_Prism`, STEP-0718). The
+> app now lives at `../Sico_Prism/apps/converter`; this repo keeps
 > no copy of the converter source (the `案例项目/gui-converter` directory is
 > reduced to a pointer README).
 
 - **Ownership split**: sico owns the language, the runner and the basic UI
   runtime (`sico:script/ui@1`, the Direct2D renderer, the image engine).
   The GUI project (reference apps, Prism design system, reference PNGs,
-  acceptance) lives in `../Sico Prism`.
+  acceptance) lives in `../Sico_Prism`.
 - **Evidence ownership**: ownership of the GUI project and its acceptance
   (the app plus the §8.5 fail-closed corpora) is owned by the Prism project
   from now on. This repo keeps the evidence record

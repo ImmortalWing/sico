@@ -72,8 +72,9 @@ use windows::core::{ComInterface, PCWSTR};
 use crate::error::UiBackendError;
 use crate::frame::Frame;
 use crate::layout::Layout;
+use crate::presentation::{PresentationOverlay, popup_rects};
 use crate::tokens::{self, TextRole};
-use crate::tree::{NodeKind, UiTree};
+use crate::tree::{ButtonRole, NodeKind, UiTree};
 
 /// `LCS_sRGB` — the logical colour space of the DIB.
 const LCS_SRGB: u32 = 0x7352_4742;
@@ -220,6 +221,8 @@ struct PaletteBrushes {
     accent_border: ID2D1SolidColorBrush,
     control_fill: ID2D1SolidColorBrush,
     control_border: ID2D1SolidColorBrush,
+    border_strong: ID2D1SolidColorBrush,
+    surface_subtle: ID2D1SolidColorBrush,
     image_placeholder: ID2D1SolidColorBrush,
     progress_track: ID2D1SolidColorBrush,
 }
@@ -234,6 +237,8 @@ impl PaletteBrushes {
             accent_border: solid_brush(render_target, tokens::color::ACCENT_BORDER)?,
             control_fill: solid_brush(render_target, tokens::color::CONTROL_FILL)?,
             control_border: solid_brush(render_target, tokens::color::CONTROL_BORDER)?,
+            border_strong: solid_brush(render_target, tokens::color::BORDER_STRONG)?,
+            surface_subtle: solid_brush(render_target, tokens::color::SURFACE_SUBTLE)?,
             image_placeholder: solid_brush(render_target, tokens::color::IMAGE_PLACEHOLDER)?,
             progress_track: solid_brush(render_target, tokens::color::PROGRESS_TRACK)?,
         })
@@ -549,7 +554,18 @@ impl D2dRenderContext {
         })
     }
 
+    #[cfg(test)]
     fn render(&mut self, tree: &UiTree, width: u32, height: u32) -> Result<Frame, UiBackendError> {
+        self.render_with_overlay(tree, width, height, &PresentationOverlay::default())
+    }
+
+    fn render_with_overlay(
+        &mut self,
+        tree: &UiTree,
+        width: u32,
+        height: u32,
+        overlay: &PresentationOverlay,
+    ) -> Result<Frame, UiBackendError> {
         // Compute layout before entering BeginDraw so any refusal returns
         // cleanly without touching the render target state.
         let boxes = crate::layout::compute(tree, width, height)?;
@@ -577,6 +593,7 @@ impl D2dRenderContext {
                 &self.render_target,
                 &self.factory,
                 &boxes,
+                overlay,
                 &self.formats,
                 &self.brushes,
                 &mut self.bitmaps,
@@ -619,13 +636,22 @@ pub(crate) fn render_frame(
     width: u32,
     height: u32,
 ) -> Result<Frame, UiBackendError> {
+    render_frame_with_overlay(tree, width, height, &PresentationOverlay::default())
+}
+
+pub(crate) fn render_frame_with_overlay(
+    tree: &UiTree,
+    width: u32,
+    height: u32,
+    overlay: &PresentationOverlay,
+) -> Result<Frame, UiBackendError> {
     RENDER_CONTEXT.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
             *slot = Some(D2dRenderContext::new()?);
         }
         let result = match slot.as_mut() {
-            Some(ctx) => ctx.render(tree, width, height),
+            Some(ctx) => ctx.render_with_overlay(tree, width, height, overlay),
             None => Err(UiBackendError::RenderFailed {
                 detail: "render context missing after initialization".to_owned(),
             }),
@@ -640,12 +666,13 @@ pub(crate) fn render_frame(
 }
 
 /// Draws every node of the tree.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn draw_tree(
     tree: &UiTree,
     render_target: &ID2D1RenderTarget,
     factory: &ID2D1Factory,
     boxes: &Layout,
+    overlay: &PresentationOverlay,
     formats: &TextFormats,
     brushes: &PaletteBrushes,
     bitmaps: &mut BitmapCache,
@@ -670,13 +697,32 @@ fn draw_tree(
             }
             NodeKind::Button => {
                 let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+                let (fill, border, text) = if !node.enabled {
+                    (
+                        &brushes.surface_subtle,
+                        &brushes.border_strong,
+                        &brushes.text_secondary,
+                    )
+                } else if node.role == ButtonRole::Primary {
+                    (
+                        &brushes.accent,
+                        &brushes.accent_border,
+                        &brushes.text_on_accent,
+                    )
+                } else {
+                    (
+                        &brushes.control_fill,
+                        &brushes.border_strong,
+                        &brushes.text_primary,
+                    )
+                };
                 // SAFETY: the rounded rectangle and prebuilt brushes are live
                 // for the duration of the call.
                 unsafe {
-                    render_target.FillRoundedRectangle(&raw const shape, &brushes.accent);
+                    render_target.FillRoundedRectangle(&raw const shape, fill);
                     render_target.DrawRoundedRectangle(
                         &raw const shape,
-                        &brushes.accent_border,
+                        border,
                         tokens::geometry::BORDER_WIDTH,
                         None::<&ID2D1StrokeStyle>,
                     );
@@ -687,20 +733,25 @@ fn draw_tree(
                     &node.text,
                     TextRole::Body,
                     box_,
-                    &brushes.text_on_accent,
+                    text,
                     true,
                 );
             }
             NodeKind::Dropdown => {
+                let fill = if node.enabled {
+                    &brushes.control_fill
+                } else {
+                    &brushes.surface_subtle
+                };
                 // SAFETY: as above.
                 unsafe {
                     render_target.FillRoundedRectangle(
                         &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        &brushes.control_fill,
+                        fill,
                     );
                     render_target.DrawRoundedRectangle(
                         &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        &brushes.control_border,
+                        &brushes.border_strong,
                         tokens::geometry::BORDER_WIDTH,
                         None::<&ID2D1StrokeStyle>,
                     );
@@ -722,7 +773,11 @@ fn draw_tree(
                     display_text,
                     TextRole::Body,
                     text_box,
-                    &brushes.text_primary,
+                    if node.enabled {
+                        &brushes.text_primary
+                    } else {
+                        &brushes.text_secondary
+                    },
                     false,
                 );
                 draw_chevron(render_target, box_, &brushes.text_secondary);
@@ -762,6 +817,53 @@ fn draw_tree(
                         );
                     }
                 }
+            }
+        }
+    }
+    if let Some(focused) = overlay.focused
+        && let Some(rect) = boxes.rect(focused)
+    {
+        let ring = LayoutBox {
+            x: rect.x - 2.0,
+            y: rect.y - 2.0,
+            width: rect.width + 4.0,
+            height: rect.height + 4.0,
+        };
+        let ring_shape = rounded(ring, tokens::geometry::CORNER_RADIUS + 2.0);
+        unsafe {
+            render_target.DrawRoundedRectangle(
+                &raw const ring_shape,
+                &brushes.accent,
+                tokens::geometry::FOCUS_BORDER_WIDTH,
+                None::<&ID2D1StrokeStyle>,
+            );
+        }
+    }
+    if let Some(dropdown) = overlay.open_dropdown
+        && let Some(node) = tree.node(dropdown)
+    {
+        for (index, rect) in popup_rects(tree, boxes, dropdown, overlay.dropdown_scroll) {
+            let box_ = LayoutBox::from_rect(rect);
+            let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &brushes.border_strong,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+            if let Some(option) = node.options.get(index as usize) {
+                draw_text(
+                    render_target,
+                    formats,
+                    option,
+                    TextRole::Body,
+                    box_,
+                    &brushes.text_primary,
+                    false,
+                );
             }
         }
     }
@@ -951,7 +1053,7 @@ fn draw_image_preview(
     unsafe {
         render_target.DrawRoundedRectangle(
             &raw const panel,
-            &brushes.control_border,
+            &brushes.border_strong,
             tokens::geometry::BORDER_WIDTH,
             None::<&ID2D1StrokeStyle>,
         );

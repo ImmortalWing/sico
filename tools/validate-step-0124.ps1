@@ -106,7 +106,7 @@ foreach ($heading in 'M14：应用就绪语言基线', 'M16：Native Automation 
 
 $routeTexts = @{
     m22 = $m22Plan
-    route = Get-Content (Join-Path $root 'docs\plans\M22-M26-route-replan-v1.md') -Raw -Encoding UTF8
+    route = Get-Content (Join-Path $root 'docs\plans\strategy-review-replan-v1.md') -Raw -Encoding UTF8
     m23 = Get-Content (Join-Path $root 'docs\plans\M23-language-v1-batch-3.md') -Raw -Encoding UTF8
     m24 = Get-Content (Join-Path $root 'docs\plans\M24-vision-closure-gui-application-pilot.md') -Raw -Encoding UTF8
     m25 = Get-Content (Join-Path $root 'docs\plans\M25-release-v1-completion.md') -Raw -Encoding UTF8
@@ -120,10 +120,10 @@ function Assert-CurrentRoute([hashtable]$texts) {
     if ($texts.adr17 -notmatch '(?m)^> - status: accepted \(Option A') {
         throw 'ADR-0017 must record the accepted R0 Option A direction'
     }
-    if ($texts.route -notmatch 'A stalled\s+implementation STEP counts' -or
-        $texts.route -notmatch 'Starting with W2\s+S3/S4 implementation' -or
-        $texts.m22 -notmatch 'A stalled implementation STEP \*\*does count\*\*') {
-        throw 'M22 W2 R3 must count stalled implementation STEPs'
+    if ($texts.route -notmatch '立即冻结新的 SOA 功能扩张' -or
+        $texts.route -notmatch 'WP4：M22 records 重基线与自举闭环' -or
+        $texts.m22 -notmatch '现行 WP4 路线') {
+        throw 'M22 must follow current WP4 records rebaseline and freeze new SOA expansion'
     }
     $m23Sequence = [regex]::Match($texts.m23, '(?s)## 9\. Sequencing and dependency map.*').Value
     if ($texts.m23 -notmatch 'Route A after M22 S7 GO or Route B after an M22 R3' -or
@@ -185,7 +185,7 @@ if ($SelfTest) {
         if (-not $rejected) { throw "route validator accepted forbidden mutation: $name" }
     }
     Assert-MutationRejected 'M23-single-route' 'm23' 'Route B after an M22 R3 stop-loss declaration' 'implementation waits for M22 S7 only'
-    Assert-MutationRejected 'M22-stalls-excluded' 'route' 'implementation STEP counts' 'implementation STEP does not count'
+    Assert-MutationRejected 'M22-SOA-expansion' 'route' '立即冻结新的 SOA 功能扩张' '立即继续新的 SOA 功能扩张'
     Assert-MutationRejected 'M24-reference-only-GO' 'm24' 'gate 2 remains NO-GO/deferred' 'gate 2 remains GO'
     Assert-MutationRejected 'M25-conflated-verdict' 'm25' 'project §13 completion GO/NO-GO' 'complete-with-deferrals'
     Assert-MutationRejected 'M25-converter-gate' 'm25' 'M24 native UI library mechanism is GO' 'M24 native GUI converter is GO'
@@ -194,7 +194,7 @@ if ($SelfTest) {
     Assert-MutationRejected 'M25-direction-converter-gate' 'direction' 'M25 v1.0 发布门只依赖语言核心' 'M25 v1.0 发布门依赖外部 GUI 转换器'
     Assert-MutationRejected 'M27-blocks-v1' 'roadmap' '核心语言/Runtime/Host 能力轨（不阻塞 M25 v1.0 发布门）' '核心语言/Runtime/Host 能力轨（阻塞 M25 v1.0 发布门）'
     Assert-MutationRejected 'M28-blocks-v1' 'roadmap' '核心原生 UI 机制演进轨（不阻塞 M25 v1.0 发布门' '核心原生 UI 机制演进轨（阻塞 M25 v1.0 发布门'
-    Write-Output 'STEP_0124_NEGATIVE_OK cases=M23-single-route,M22-stalls-excluded,M24-reference-only-GO,M25-conflated-verdict,M25-converter-gate,M25-converter-not-external,M25-roadmap-converter-gate,M25-direction-converter-gate,M27-blocks-v1,M28-blocks-v1'
+    Write-Output 'STEP_0124_NEGATIVE_OK cases=M23-single-route,M22-SOA-expansion,M24-reference-only-GO,M25-conflated-verdict,M25-converter-gate,M25-converter-not-external,M25-roadmap-converter-gate,M25-direction-converter-gate,M27-blocks-v1,M28-blocks-v1'
 }
 
 # Historical per-STEP execution logs (`docs/steps/`) were archived on branch

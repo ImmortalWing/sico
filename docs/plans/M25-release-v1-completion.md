@@ -78,7 +78,7 @@ AGENT_GOAL §13. A completed audit is not itself either GO verdict:
    **2026-12-15 方向闭合**：「native UI library mechanism」门 3 指 **G1–G6 机制面**
    （STEP-0706 O3 裁决）；交互/无障碍/控件残余（roles、focus、disabled、`select` 事件、
    真双击桌面证据）属 **M28 U1/U2**，不属 M25 门 3。v1.0 release notes 须显式写出
-   `select` 在 v1.0 不产生。
+   后续 WP2 已在 `ui@1.1` 交付 `select`；旧 `ui@1.0` ABI 不变，正式发布仍以完整候选证据裁决。
 4. Platform matrix honest: declared platforms carry native or
    browser evidence; everything else is contract-verified or deferred
    with the gate named — no label laundering.

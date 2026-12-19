@@ -71,7 +71,8 @@ pub(crate) fn buffered_fs_write(
     let truncate = std::fs::symlink_metadata(&resolved).is_ok();
     let mut file = crate::grants::open_nofollow_file(&resolved, truncate)
         .map_err(|error| format!("io: {error}"))?;
-    file.write_all(content).map_err(|error| format!("io: {error}"))
+    file.write_all(content)
+        .map_err(|error| format!("io: {error}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -153,11 +154,7 @@ pub(crate) fn list_entries(
         if entries.len() >= effective {
             return Err(DirError::ResourceLimit); // the (max_entries+1)-th entry
         }
-        let name = entry
-            .file_name()
-            .to_str()
-            .ok_or(DirError::Io)?
-            .to_owned();
+        let name = entry.file_name().to_str().ok_or(DirError::Io)?.to_owned();
         let meta = std::fs::symlink_metadata(entry.path()).map_err(|_| DirError::Io)?;
         let kind = host_kind(&meta)?;
         entries.push(DirEntry { name, kind });
@@ -210,8 +207,7 @@ pub(crate) fn mkdir_all(fs: &FsGrants, path: &str) -> Result<(), DirError> {
                 match std::fs::create_dir(&prefix) {
                     Ok(()) => {}
                     Err(create) if create.kind() == std::io::ErrorKind::AlreadyExists => {
-                        let meta =
-                            std::fs::symlink_metadata(&prefix).map_err(|_| DirError::Io)?;
+                        let meta = std::fs::symlink_metadata(&prefix).map_err(|_| DirError::Io)?;
                         if meta.file_type().is_symlink() {
                             return Err(DirError::Escape);
                         }
@@ -285,7 +281,11 @@ pub(crate) fn rename(fs: &FsGrants, from_path: &str, to_path: &str) -> Result<()
 /// truncation); `max-depth` is a NORMAL STOP — a directory at `max-depth` is
 /// listed but not descended, and the walk succeeds. The walk fails closed on
 /// the first escaping or unreadable entry.
-pub(crate) fn walk(fs: &FsGrants, root_path: &str, options: WalkOptions) -> Result<Vec<WalkEntry>, DirError> {
+pub(crate) fn walk(
+    fs: &FsGrants,
+    root_path: &str,
+    options: WalkOptions,
+) -> Result<Vec<WalkEntry>, DirError> {
     let resolved_root = resolve_read_dir(&fs.read_roots, root_path)?;
     let meta = std::fs::metadata(&resolved_root).map_err(|_| DirError::NotFound)?;
     if !meta.is_dir() {
@@ -313,11 +313,7 @@ pub(crate) fn walk(fs: &FsGrants, root_path: &str, options: WalkOptions) -> Resu
             if result.len() >= effective {
                 return Err(DirError::ResourceLimit); // the (max_entries+1)-th entry
             }
-            let name = entry
-                .file_name()
-                .to_str()
-                .ok_or(DirError::Io)?
-                .to_owned();
+            let name = entry.file_name().to_str().ok_or(DirError::Io)?.to_owned();
             let relative = if relative_prefix.is_empty() {
                 name.clone()
             } else {
@@ -347,8 +343,11 @@ pub(crate) fn walk(fs: &FsGrants, root_path: &str, options: WalkOptions) -> Resu
                     } else {
                         0
                     };
-                    let descend =
-                        if target_meta.is_dir() { Some(target) } else { None };
+                    let descend = if target_meta.is_dir() {
+                        Some(target)
+                    } else {
+                        None
+                    };
                     (target_kind, target_size, descend)
                 } else {
                     (EntryKind::Link, 0, None)
@@ -374,7 +373,11 @@ pub(crate) fn walk(fs: &FsGrants, root_path: &str, options: WalkOptions) -> Resu
             });
         }
     }
-    result.sort_by(|left, right| left.relative_path.as_bytes().cmp(right.relative_path.as_bytes()));
+    result.sort_by(|left, right| {
+        left.relative_path
+            .as_bytes()
+            .cmp(right.relative_path.as_bytes())
+    });
     Ok(result)
 }
 
@@ -420,8 +423,8 @@ pub(crate) fn read_file_chunk(
     if cancel.is_cancelled() {
         return Err(DirError::Cancelled);
     }
-    let want = usize::try_from(max.min(crate::MAX_STREAM_READ))
-        .unwrap_or(crate::MAX_STREAM_READ as usize);
+    let want =
+        usize::try_from(max.min(crate::MAX_STREAM_READ)).unwrap_or(crate::MAX_STREAM_READ as usize);
     if want == 0 {
         return Err(DirError::ResourceLimit);
     }
@@ -482,7 +485,12 @@ impl FsDirProvider {
         rename(fs, from_path, to_path)
     }
 
-    pub fn walk(&self, fs: &FsGrants, root: &str, options: WalkOptions) -> Result<Vec<WalkEntry>, DirError> {
+    pub fn walk(
+        &self,
+        fs: &FsGrants,
+        root: &str,
+        options: WalkOptions,
+    ) -> Result<Vec<WalkEntry>, DirError> {
         walk(fs, root, options)
     }
 
@@ -588,10 +596,14 @@ type DirStatOutcome = Result<(Result<(EntryKindWit, u64), DirErrorWit>,), wasmti
 type DirVoidOutcome = Result<(Result<(), DirErrorWit>,), wasmtime::Error>;
 type DirWalkOutcome =
     Result<(Result<Vec<(String, EntryKindWit, u64)>, DirErrorWit>,), wasmtime::Error>;
-type DirOpenReadOutcome =
-    Result<(Result<wasmtime::component::Resource<crate::HostInputStream>, DirErrorWit>,), wasmtime::Error>;
-type DirOpenWriteOutcome =
-    Result<(Result<wasmtime::component::Resource<crate::HostOutputStream>, DirErrorWit>,), wasmtime::Error>;
+type DirOpenReadOutcome = Result<
+    (Result<wasmtime::component::Resource<crate::HostInputStream>, DirErrorWit>,),
+    wasmtime::Error,
+>;
+type DirOpenWriteOutcome = Result<
+    (Result<wasmtime::component::Resource<crate::HostOutputStream>, DirErrorWit>,),
+    wasmtime::Error,
+>;
 
 /// Wires the `sico:script/fs-dir@1.2.0` host functions (RFC-0060). Every call
 /// delegates to the typed provider; every refusal is the WIT `dir-error`.
@@ -626,42 +638,51 @@ pub(crate) fn link_fs_dir(
         },
     )?;
     let roots = read_roots.clone();
-    fs_dir.func_wrap("stat", move |_store, (path,): (String,)| -> DirStatOutcome {
-        let outcome = stat(
-            &FsGrants {
-                read_roots: roots.clone(),
-                write_roots: Vec::new(),
-            },
-            &path,
-        )
-        .map(|info| (EntryKindWit::from(info.kind), info.size))
-        .map_err(DirErrorWit::from);
-        Ok((outcome,))
-    })?;
+    fs_dir.func_wrap(
+        "stat",
+        move |_store, (path,): (String,)| -> DirStatOutcome {
+            let outcome = stat(
+                &FsGrants {
+                    read_roots: roots.clone(),
+                    write_roots: Vec::new(),
+                },
+                &path,
+            )
+            .map(|info| (EntryKindWit::from(info.kind), info.size))
+            .map_err(DirErrorWit::from);
+            Ok((outcome,))
+        },
+    )?;
     let roots = write_roots.clone();
-    fs_dir.func_wrap("mkdir-all", move |_store, (path,): (String,)| -> DirVoidOutcome {
-        let outcome = mkdir_all(
-            &FsGrants {
-                read_roots: Vec::new(),
-                write_roots: roots.clone(),
-            },
-            &path,
-        )
-        .map_err(DirErrorWit::from);
-        Ok((outcome,))
-    })?;
+    fs_dir.func_wrap(
+        "mkdir-all",
+        move |_store, (path,): (String,)| -> DirVoidOutcome {
+            let outcome = mkdir_all(
+                &FsGrants {
+                    read_roots: Vec::new(),
+                    write_roots: roots.clone(),
+                },
+                &path,
+            )
+            .map_err(DirErrorWit::from);
+            Ok((outcome,))
+        },
+    )?;
     let roots = write_roots.clone();
-    fs_dir.func_wrap("remove-file", move |_store, (path,): (String,)| -> DirVoidOutcome {
-        let outcome = remove_file(
-            &FsGrants {
-                read_roots: Vec::new(),
-                write_roots: roots.clone(),
-            },
-            &path,
-        )
-        .map_err(DirErrorWit::from);
-        Ok((outcome,))
-    })?;
+    fs_dir.func_wrap(
+        "remove-file",
+        move |_store, (path,): (String,)| -> DirVoidOutcome {
+            let outcome = remove_file(
+                &FsGrants {
+                    read_roots: Vec::new(),
+                    write_roots: roots.clone(),
+                },
+                &path,
+            )
+            .map_err(DirErrorWit::from);
+            Ok((outcome,))
+        },
+    )?;
     let roots = write_roots.clone();
     fs_dir.func_wrap(
         "rename",
@@ -697,7 +718,13 @@ pub(crate) fn link_fs_dir(
             .map(|entries| {
                 entries
                     .into_iter()
-                    .map(|entry| (entry.relative_path, EntryKindWit::from(entry.kind), entry.size))
+                    .map(|entry| {
+                        (
+                            entry.relative_path,
+                            EntryKindWit::from(entry.kind),
+                            entry.size,
+                        )
+                    })
                     .collect()
             })
             .map_err(DirErrorWit::from);
@@ -798,16 +825,18 @@ mod buffered_write_tests {
 
     impl TestFixture {
         fn new(tag: &str) -> Self {
-            let base = std::env::temp_dir().join(format!(
-                "sico-m27-fsdir-buf-{tag}-{}",
-                std::process::id()
-            ));
+            let base = std::env::temp_dir()
+                .join(format!("sico-m27-fsdir-buf-{tag}-{}", std::process::id()));
             let root = base.join("root");
             let outside = base.join("outside");
             let _ = std::fs::remove_dir_all(&base);
             std::fs::create_dir_all(&root).unwrap();
             std::fs::create_dir_all(&outside).unwrap();
-            Self { base, root, outside }
+            Self {
+                base,
+                root,
+                outside,
+            }
         }
 
         fn grants(&self) -> FsGrants {
@@ -885,9 +914,6 @@ mod buffered_write_tests {
         // The happy path still writes through the same real path.
         buffered_fs_write(&grants.write_roots, "ok.txt", b"fine")
             .expect("a normal buffered write succeeds");
-        assert_eq!(
-            std::fs::read(fixture.root.join("ok.txt")).unwrap(),
-            b"fine"
-        );
+        assert_eq!(std::fs::read(fixture.root.join("ok.txt")).unwrap(), b"fine");
     }
 }

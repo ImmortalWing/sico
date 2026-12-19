@@ -188,9 +188,19 @@ pub(crate) fn resolve_read(roots: &[PathBuf], path: &str) -> Result<PathBuf, Str
     if roots.is_empty() {
         return Err("storage.read not granted".to_owned());
     }
-    let clean = scope_path("storage.read", path)?;
+    if path.is_empty() || path.len() > MAX_FS_PATH_BYTES {
+        return Err("storage.read: path is empty or exceeds 4 KiB".to_owned());
+    }
+    let absolute = PathBuf::from(path);
+    let clean = if absolute.is_absolute() {
+        None
+    } else {
+        Some(scope_path("storage.read", path)?)
+    };
     for root in roots {
-        let candidate = root.join(&clean);
+        let candidate = clean
+            .as_ref()
+            .map_or_else(|| absolute.clone(), |clean| root.join(clean));
         if let Ok(canonical) = candidate.canonicalize() {
             return if canonical.starts_with(root) {
                 Ok(canonical)
@@ -212,8 +222,15 @@ pub(crate) fn resolve_write(roots: &[PathBuf], path: &str) -> Result<PathBuf, St
     let Some(root) = roots.first() else {
         return Err("storage.write not granted".to_owned());
     };
-    let clean = scope_path("storage.write", path)?;
-    let candidate = root.join(&clean);
+    if path.is_empty() || path.len() > MAX_FS_PATH_BYTES {
+        return Err("storage.write: path is empty or exceeds 4 KiB".to_owned());
+    }
+    let absolute = PathBuf::from(path);
+    let candidate = if absolute.is_absolute() {
+        absolute
+    } else {
+        root.join(scope_path("storage.write", path)?)
+    };
     let parent = candidate
         .parent()
         .ok_or_else(|| "storage.write: path escapes the granted scope".to_owned())?;
@@ -357,8 +374,10 @@ pub(crate) fn walk_nofollow(
     clean: &Path,
     require_parents: bool,
 ) -> Result<ResolvedWrite, DirError> {
-    let components: Vec<&std::ffi::OsStr> =
-        clean.components().map(|component| component.as_os_str()).collect();
+    let components: Vec<&std::ffi::OsStr> = clean
+        .components()
+        .map(|component| component.as_os_str())
+        .collect();
     if components.is_empty() {
         // The granted-root spelling `.`: the root itself. It was canonicalized
         // by the caller at grant time, so it is not a reparse point.
@@ -476,8 +495,7 @@ pub(crate) fn open_write_target(path: &Path, truncate: bool) -> Result<std::fs::
     })?;
     // open-then-verify for the truncate-existing case: refuse if the path is
     // (still) a reparse point after the open.
-    if truncate && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
-    {
+    if truncate && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err(DirError::Escape);
     }
     Ok(file)
@@ -938,10 +956,7 @@ pub(crate) fn resolve_process_cwd(
     }
     if cwd.is_empty() {
         // The granted root itself. It was canonicalized at grant time.
-        let root = write_roots
-            .first()
-            .ok_or(ProcessError::Denied)?
-            .clone();
+        let root = write_roots.first().ok_or(ProcessError::Denied)?.clone();
         if root.is_dir() {
             return Ok(root);
         }
@@ -971,10 +986,7 @@ pub(crate) fn resolve_process_cwd(
 /// - a registered Host-owned secret name → `denied` (the registry wins, even
 ///   if the key is also allowlisted);
 /// - a key outside `--allow-env` → `denied`.
-pub(crate) fn validate_process_env_key(
-    env: &EnvGrants,
-    key: &str,
-) -> Result<(), ProcessError> {
+pub(crate) fn validate_process_env_key(env: &EnvGrants, key: &str) -> Result<(), ProcessError> {
     if key.is_empty() || key.len() > crate::limits::MAX_ENV_KEY_BYTES {
         return Err(ProcessError::InvalidInput);
     }
@@ -1013,4 +1025,34 @@ pub(crate) fn resolve_process_env(
         }
     }
     Ok(resolved)
+}
+
+#[cfg(test)]
+mod absolute_picker_tests {
+    use super::*;
+
+    #[test]
+    fn picker_absolute_paths_are_contained_by_granted_roots() {
+        let base = std::env::temp_dir().join(format!("sico-picker-fs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let input = root.join("input.png");
+        std::fs::write(&input, b"png").unwrap();
+        let input_text = input.to_string_lossy().into_owned();
+        assert_eq!(resolve_read(&[root.clone()], &input_text).unwrap(), input);
+
+        let output = root.join("output.png");
+        let output_text = output.to_string_lossy().into_owned();
+        assert_eq!(
+            resolve_write(&[root.clone()], &output_text).unwrap(),
+            output
+        );
+
+        let outside = base.join("outside.png");
+        let outside_text = outside.to_string_lossy().into_owned();
+        assert!(resolve_write(&[root.clone()], &outside_text).is_err());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }

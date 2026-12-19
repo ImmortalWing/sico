@@ -736,6 +736,7 @@ fn run_grants_script_ui_to_the_in_process_runner() {
 
     let captured = fs::read_to_string(&capture).expect("the fake runner wrote its args");
     assert!(captured.contains("--grant-ui"), "captured: {captured}");
+    assert!(captured.contains("--show-window"), "captured: {captured}");
     let fuel = captured
         .split_whitespace()
         .collect::<Vec<_>>()

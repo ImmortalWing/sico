@@ -192,7 +192,9 @@ impl UiRenderer for ReadbackBackend {
                 Ok(Some(WindowEvent::Closed)) => return Some(UiEvent::Closed),
                 Ok(Some(WindowEvent::Clicked { .. }))
                 | Ok(Some(WindowEvent::Resized { .. }))
-                | Ok(Some(WindowEvent::Paint)) => {}
+                | Ok(Some(WindowEvent::Paint))
+                | Ok(Some(WindowEvent::KeyDown { .. }))
+                | Ok(Some(WindowEvent::FocusLost)) => {}
                 Ok(None) | Err(_) => return None,
             }
         }

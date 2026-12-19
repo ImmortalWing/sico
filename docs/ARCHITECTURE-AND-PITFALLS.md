@@ -6,7 +6,7 @@
 
 ## 一、双仓库主干架构
 
-`sico` 与同级仓库 `../Sico Prism` 为联动双仓库：
+`sico` 与同级仓库 `../Sico_Prism` 为联动双仓库：
 
 1. **语言与编译链（`sico` 根 workspace，30 个 crate）**
    - 分层硬边界（由 `tools/validate-module-boundaries.ps1` 机械强制）：
@@ -17,7 +17,7 @@
 2. **脚本运行器（独立 workspace：`runner/sico-runner/`）**
    - 负责 Wasmtime Store 生命周期、fuel 限额、取消令牌、`ui@1` / `picker` / `fs` / `http` 能力授权与类型化错误折叠。
    - **单向基座边界**：`sico` 语言与 runner 基座完全独立自包含，不反向依赖外部 `Sico Prism` 仓库；`Sico Prism` 应用直接构建并运行在 `sico` 基座之上。
-3. **设计与参考应用（同级仓库 `../Sico Prism`）**
+3. **设计与参考应用（同级仓库 `../Sico_Prism`）**
    - 持有视觉规范（`DESIGN.md`）、主干实施步（`STEPS.md`）、参考应用（`apps/converter/`、`apps/gallery/`）、窗口抓帧脚本（`tools/show-capture.ps1`、`close-window.ps1`）与真实渲染参考帧（`reference/`）。
 4. **统一验证入口（`tools/verify.ps1`）**
    - `-Scope docs`：规划合同（`validate-step-0124`）+ 版本单一真源 + 语言切换器检查 + 状态真值守卫 + `git diff --check`
@@ -33,9 +33,9 @@
 | 轨道 | 定位 | 当前真实状态 | 关键卡点 |
 |---|---|---|---|
 | **M0–M16、M21、M23** | 语言基础、脚本/并发/HTTP 宿主、v1 表达式批 | **GO**（已闭环） | 无 |
-| **M22（编译器自举）** | `selfhost/` 自编译 | **NO-GO（进行中；永久 stop-loss 已由 owner 2026-12-15 取消）**（STEP-0728） | 经普通七门 + R6 出口审计可达 GO（路线 A 已重新可用，M21 为其第一扇门）；`codegen.sico` 整文件仍停在类型化拒绝前沿；不再作为 v1.0 发布门 |
-| **M24（原生 UI 机制）** | `sico:script/ui@1` + `sico-ui-renderer-d2d` + runner 接线 | **部分完成（门 5 NO-GO）** | `prism-v1` 令牌（STEP-0716）与图片预览（STEP-0717）已落地；缺组件显式主/次角色、焦点/禁用状态、下拉框文本/`select` 事件与真双击桌面证据 |
-| **M25（v1.0 发布门）** | 语言核（M23）+ 原生 UI 机制（M24）+ 发布打包 | **NO-GO** | 依赖 M24 门 5、干净主机沙箱验证、以及 `ring` 构建依赖 `gcc.exe`（本地外部门） |
+| **M22（编译器自举）** | `selfhost/` 自编译 | **NO-GO；WP4 冻结新 SOA 扩张** | 549 站 / 136 组、0 pending / 0 陈旧；v1.0 后 records 重基线，不作为 v1.0 发布门 |
+| **M24/M28（原生 UI）** | `ui@1.0/1.1` + D2D + runner | **局部能力已交付，overall 未翻 GO** | `ui@1.1` 角色/禁用/焦点/popup select/wait/show-window 已实现；八帧与出口审计待收尾 |
+| **M25（v1.0 发布门）** | 语言核 + UI 机制 + 发布打包 | **NO-GO** | 五 scope 发布编排已接线；待干净 SHA 完整候选、双次 clean build、Sandbox 与签名裁决 |
 | **Sico Prism（外部应用）** | 设计系统 + `apps/converter` + `apps/gallery` | **进行中** | 转换器待升级完整 Prism 布局与 RFC-0057 重编码；八类参考帧待产出并目视审核 |
 
 ---

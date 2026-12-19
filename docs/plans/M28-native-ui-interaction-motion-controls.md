@@ -1,6 +1,6 @@
 # M28 execution plan: Native UI interaction, motion engine and extended controls
 
-> - status: `planned` (registered 2026-12-14 per owner directive: "补充里程碑文档")
+> - status: `in progress`（U0 合同集 ADR-0022 + RFC-0064/0065 已由 owner 2026-12-15 追认；WP2 `ui@1.1` 已实现，U3/U4 与整体出口未完成）
 > - scope: core native UI mechanism track (`sico-ui-renderer-d2d` / `sico-runner` / `sico-desktop-host` / `wit/script-ui-*`; does **not** block M25 v1.0 release gate)
 > - step reservation: **no STEP numbers reserved** (allocated only when entry gates and accepted RFC/ADR contracts are satisfied)
 > - repository boundary: **`sico` is the standalone language and UI base** — it owns widget primitives, interactive state machines, event waiting, window presentation, and the toggleable motion engine; **`Sico Prism`** is an external consumer repository owning design-system parameters (`DESIGN.md`), reference applications (`apps/gallery`, `apps/converter`), and visual reference frames, with zero reverse dependency from `sico` to `Sico Prism`
@@ -29,7 +29,7 @@ Implementation work in M28 may start only when the following entry conditions ho
 |---|---|---|
 | 1 | M24 core renderer (`sico-ui-renderer-d2d`), `ui@1` runner wiring, and deterministic layout/frame/event corpora green | **satisfied** (`verify.ps1 -Scope ui` green) |
 | 2 | Unidirectional base boundary enforced (`sico` has zero reverse dependency on `Sico Prism`) | **satisfied** (2026-12-14) |
-| 3 | M28 architecture ADR (toggleable presentation-layer motion + interactive window mode) and per-phase WIT RFCs accepted by owner | **pending** (Phase U0) |
+| 3 | M28 architecture ADR (toggleable presentation-layer motion + interactive window mode) and per-phase WIT RFCs accepted by owner | **satisfied**（ADR-0022 + RFC-0064/0065，owner 2026-12-15 追认） |
 | 4 | Non-interference invariant: M28 does not delay or alter M25 v1.0 release gates | **active policy** |
 
 Contract drafting (Phase U0) and non-breaking renderer/runner ergonomics may proceed in parallel with M24/M25 without expanding the v1.0 release gate.

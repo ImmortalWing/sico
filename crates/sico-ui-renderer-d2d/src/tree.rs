@@ -22,6 +22,12 @@ pub const MAX_OPTIONS: usize = 1024;
 /// Maximum size of one image payload in bytes.
 pub const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ButtonRole {
+    Primary,
+    Secondary,
+}
+
 /// The kind of a UI node.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NodeKind {
@@ -54,6 +60,11 @@ impl NodeKind {
     #[must_use]
     pub fn is_container(self) -> bool {
         self.accepts_children()
+    }
+
+    #[must_use]
+    pub fn is_focusable(self) -> bool {
+        matches!(self, NodeKind::Button | NodeKind::Dropdown)
     }
 }
 
@@ -113,6 +124,8 @@ pub struct UiNode {
     pub image_box: Option<(u64, u64)>,
     /// The `(done, of)` position of a progress node.
     pub progress: Option<(u64, u64)>,
+    pub role: ButtonRole,
+    pub enabled: bool,
 }
 
 impl UiNode {
@@ -126,6 +139,8 @@ impl UiNode {
             image: None,
             image_box: None,
             progress: None,
+            role: ButtonRole::Secondary,
+            enabled: true,
         }
     }
 }
@@ -229,6 +244,34 @@ impl UiTree {
             parent_node.children.push(handle);
         }
         Ok(handle)
+    }
+
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind` for a non-button target.
+    pub fn set_role(&mut self, handle: u64, role: ButtonRole) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Button {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.role = role;
+        Ok(())
+    }
+
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind` for a non-interactive target.
+    pub fn set_enabled(&mut self, handle: u64, enabled: bool) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if !node.kind.is_focusable() {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.enabled = enabled;
+        Ok(())
     }
 
     /// Replaces the text content of a node.
@@ -433,5 +476,43 @@ impl UiTree {
         }
         let index = usize::try_from(handle - 1).ok()?;
         Some(index)
+    }
+}
+
+#[cfg(test)]
+mod role_state_tests {
+    use super::*;
+
+    #[test]
+    fn buttons_have_typed_roles_and_enabled_state() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let button = tree.insert(NodeKind::Button, Some(column)).unwrap();
+        assert_eq!(tree.node(button).unwrap().role, ButtonRole::Secondary);
+        assert!(tree.node(button).unwrap().enabled);
+        tree.set_role(button, ButtonRole::Primary).unwrap();
+        tree.set_enabled(button, false).unwrap();
+        assert_eq!(tree.node(button).unwrap().role, ButtonRole::Primary);
+        assert!(!tree.node(button).unwrap().enabled);
+        assert!(matches!(
+            tree.set_enabled(999, false),
+            Err(UiBackendError::UnknownHandle)
+        ));
+    }
+
+    #[test]
+    fn non_interactive_text_cannot_be_disabled_or_focused() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let column = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let text = tree.insert(NodeKind::Text, Some(column)).unwrap();
+        assert!(matches!(
+            tree.set_enabled(text, false),
+            Err(UiBackendError::WrongParentKind)
+        ));
+        assert!(!NodeKind::Text.is_focusable());
+        assert!(NodeKind::Button.is_focusable());
+        assert!(NodeKind::Dropdown.is_focusable());
     }
 }

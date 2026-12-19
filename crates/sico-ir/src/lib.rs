@@ -1677,6 +1677,13 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
+        "sico.ui.button_role" => (
+            vec![Type::U64, Type::String, Type::Named("ui_role".into())],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
         "sico.ui.dropdown" => (
             vec![Type::U64, list_of(Type::String)],
             Type::Result {
@@ -1719,13 +1726,27 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.poll_event" => (
-            vec![],
-            // RFC-0056 D5/D7 (STEP-0632): the typed source signature. The
-            // host WIT keeps `option<ui-event>` unchanged; the guest program
-            // declares `enum ui_event` with the pinned shape and the emitter
-            // binds the canonical ABI area into the typed union.
+        "sico.ui.poll_event" | "sico.ui.wait_event" => (
+            if name == "sico.ui.wait_event" {
+                vec![Type::U64]
+            } else {
+                vec![]
+            },
             Type::Option(Box::new(Type::Named("ui_event".into()))),
+        ),
+        "sico.ui.set_enabled" => (
+            vec![Type::U64, Type::Bool],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.set_focus" => (
+            vec![Type::U64],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
         ),
         _ => match collection_intrinsic(name) {
             Some(CollectionIntrinsic {

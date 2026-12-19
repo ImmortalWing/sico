@@ -1,0 +1,46 @@
+// Append-only ui@1.1.0 realization of RFC-0064 and RFC-0065 S1-S3.
+// The ui@1.0.0 file and wire discriminants remain unchanged.
+package sico:script@1.1.0;
+
+interface ui {
+  enum ui-error {
+    unknown-handle,
+    wrong-parent-kind,
+    limit,
+    no-window,
+    event-overflow,
+    authority-denied,
+    not-enabled,
+    wrong-role,
+  }
+
+  record ui-handle { id: u64 }
+  record ui-point { x: s64, y: s64 }
+  record ui-selection { handle: ui-handle, index: u64 }
+  enum ui-role { primary, secondary }
+
+  variant ui-event {
+    click(ui-handle),
+    select(ui-selection),
+    closed,
+    focus(ui-handle),
+  }
+
+  window: func(title: string, width: s64, height: s64) -> result<ui-handle, ui-error>;
+  column: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+  row: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+  text: func(parent: ui-handle, content: string) -> result<ui-handle, ui-error>;
+  button: func(parent: ui-handle, label: string) -> result<ui-handle, ui-error>;
+  dropdown: func(parent: ui-handle, options: list<string>) -> result<ui-handle, ui-error>;
+  image-preview: func(parent: ui-handle, w: u64, h: u64) -> result<ui-handle, ui-error>;
+  progress: func(parent: ui-handle) -> result<ui-handle, ui-error>;
+  set-text: func(handle: ui-handle, content: string) -> result<bool, ui-error>;
+  set-progress: func(handle: ui-handle, done: u64, of: u64) -> result<bool, ui-error>;
+  draw-image: func(handle: ui-handle, w: u64, h: u64, pixels: list<u8>) -> result<bool, ui-error>;
+  poll-event: func() -> option<ui-event>;
+  run: func() -> result<bool, ui-error>;
+  button-role: func(parent: ui-handle, label: string, role: ui-role) -> result<ui-handle, ui-error>;
+  set-enabled: func(handle: ui-handle, enabled: bool) -> result<bool, ui-error>;
+  set-focus: func(handle: ui-handle) -> result<bool, ui-error>;
+  wait-event: func(timeout-ms: u64) -> option<ui-event>;
+}

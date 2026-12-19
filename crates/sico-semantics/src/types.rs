@@ -110,6 +110,9 @@ pub(crate) struct Model {
     /// RFC-0039 §2.4 (STEP-0147): user WIT interfaces declared in this
     /// file, keyed by interface name.
     pub(crate) interfaces: BTreeMap<String, ModelInterface>,
+    /// True when the module calls any `ui@1.1` intrinsic (`button_role`,
+    /// `set_enabled`, `set_focus`, `wait_event`), matching `script_emit`.
+    pub(crate) uses_ui_1_1: bool,
 }
 
 /// One user WIT interface's check-time shape (RFC-0039 §2.4, STEP-0147).

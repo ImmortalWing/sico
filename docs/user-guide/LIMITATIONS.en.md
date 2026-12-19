@@ -24,7 +24,7 @@ The current version of `main` is `0.1.0`; it is not a cross-platform production 
 - source-level debugging implements a minimal DAP v0 subset (12 supported requests, 20 typed refusals, 6 events, Windows runtime-verified); there is no published editor extension and manual configuration is required, see [Editor and LSP](./EDITOR.md);
 - `sico-app` only accepts a Component or a `.sapp`; it does not compile source implicitly;
 - **v1.0 language freeze scope (2026-12-03 owner ruling)**: v1.0 freezes only the 52 【确认】 (confirmed) rules of `SEMANTICS.md`; the 21 【草案】 (draft) rules are listed as v1.1 freeze candidates, and their 16 oracle corpus groups stay in the separate `draft_bucket_c_groups` key of `semantic-cases/manifest.json`, not merged into the formal v1.0 `groups`;
-- **`ui@1` `select` event (2026-12-03 owner ruling)**: v1.0 does not produce a `select` event; M24 gate 5's G4 is judged achieved on the gate text's click basis, and `select` is a v1.1 contract extension (the RFC-0052 Amendment A3 draft is retained).
+- **UI version boundary**: existing ui@1.0 components keep their three-event ABI; ui@1.1 delivers popup `select`, roles, disabled state, focus and `wait-event`. Disabled activation emits no event; `not-enabled` has no producer yet (RFC-0065 S5). Popup/focus remain interactive presentation state and do not enter offline deterministic frames. M24/M28 overall still require independent exit audits.
 - local source execution uses `sico run`; persistent single-file recompilation uses `sico watch`.
 
 ## Tool limitations

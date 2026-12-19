@@ -1,0 +1,63 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+enum ui_role:
+  case primary
+  case secondary
+end enum
+enum ui_event:
+  case click(id: U64)
+  case select(handle: U64, index: U64)
+  case closed
+  case focus(id: U64)
+end enum
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.ui.window("ui 1.1", I64.literal(320), I64.literal(160)):
+    case ok(window):
+      match sico.ui.column(window):
+        case ok(column):
+          match sico.ui.button_role(column, "OK", ui_role.primary):
+            case ok(button):
+              match sico.ui.set_enabled(button, true):
+                case ok(_):
+                  match sico.ui.set_focus(button):
+                    case ok(_):
+                      match sico.ui.wait_event(U64.literal(0)):
+                        case some(ev):
+                          return ok(ScriptOutput(stdout: sico.text.encode("event"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                        case none:
+                          return ok(ScriptOutput(stdout: sico.text.encode("none"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                      end match
+                    case error(name):
+                      return ok(ScriptOutput(stdout: sico.text.encode(name), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+                  end match
+                case error(name):
+                  return ok(ScriptOutput(stdout: sico.text.encode(name), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+              end match
+            case error(name):
+              return ok(ScriptOutput(stdout: sico.text.encode(name), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+          end match
+        case error(name):
+          return ok(ScriptOutput(stdout: sico.text.encode(name), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+    case error(name):
+      return ok(ScriptOutput(stdout: sico.text.encode(name), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function

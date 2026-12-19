@@ -34,13 +34,13 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
-use wasmtime::component::{ComponentType, Linker, Lift, Lower, Resource, ResourceType};
 use wasmtime::AsContextMut as _;
+use wasmtime::component::{ComponentType, Lift, Linker, Lower, Resource, ResourceType};
 
 use crate::stream_provider::StreamTransportFactory as _;
 
 use crate::grants::{
-    ExecEntry, ExecGrants, EnvGrants, FsGrants, ProcessError, resolve_process_cwd,
+    EnvGrants, ExecEntry, ExecGrants, FsGrants, ProcessError, resolve_process_cwd,
     resolve_process_env, validate_exec_alias,
 };
 use crate::limits::{
@@ -147,9 +147,8 @@ impl ProcessRunState {
     /// spawn; the capability was already probed at prepare).
     fn ensure_scope(&mut self) -> Result<(), ProcessError> {
         if self.scope.is_none() {
-            self.scope = Some(
-                sico_process_provider::RunScope::create().map_err(|_| ProcessError::Io)?,
-            );
+            self.scope =
+                Some(sico_process_provider::RunScope::create().map_err(|_| ProcessError::Io)?);
         }
         Ok(())
     }
@@ -463,8 +462,7 @@ fn spawn_contained(
     state.ensure_scope()?;
     let scope = state.scope.as_ref().ok_or(ProcessError::Io)?;
     let options = provider_options(prepared, Stdio::piped(), Stdio::piped(), Stdio::piped());
-    let mut spawned =
-        sico_process_provider::spawn(options, scope).map_err(|_| ProcessError::Io)?;
+    let mut spawned = sico_process_provider::spawn(options, scope).map_err(|_| ProcessError::Io)?;
     let stdout = spawned.child.stdout.take().ok_or(ProcessError::Io)?;
     let stderr = spawned.child.stderr.take().ok_or(ProcessError::Io)?;
     Ok((spawned, stdout, stderr))
@@ -519,7 +517,7 @@ fn wait_child(
                 return WaitOutcome::Exited {
                     status,
                     timed_out: false,
-                }
+                };
             }
             Ok(None) => {}
             Err(_) => return WaitOutcome::Io,
@@ -536,7 +534,7 @@ fn wait_child(
                     return WaitOutcome::Exited {
                         status,
                         timed_out: true,
-                    }
+                    };
                 }
                 Err(_) => return WaitOutcome::Io,
             }
@@ -553,10 +551,7 @@ fn wait_child(
 /// cancelled while its capture is being finalised reports `cancelled` (a typed
 /// refusal) rather than hanging the worker thread (ADR-0021 D8: bounded before
 /// allocation, never an unbounded wait).
-fn read_captured(
-    channel: &ChildChannel,
-    cancel: &crate::CancelToken,
-) -> (Vec<u8>, bool, bool) {
+fn read_captured(channel: &ChildChannel, cancel: &crate::CancelToken) -> (Vec<u8>, bool, bool) {
     match channel {
         ChildChannel::Captured { rx, overflow } => {
             let is_overflow = || overflow.load(Ordering::Relaxed);
@@ -699,9 +694,9 @@ pub(crate) fn link_process(
     fs: &FsGrants,
     env: &EnvGrants,
 ) -> Result<(), wasmtime::Error> {
-    config
-        .probe()
-        .map_err(|message| wasmtime::Error::msg(format!("process capability unavailable: {message}")))?;
+    config.probe().map_err(|message| {
+        wasmtime::Error::msg(format!("process capability unavailable: {message}"))
+    })?;
     let mut instance = linker.instance("sico:script/process@1.2.0")?;
 
     let run_config = config.clone();
@@ -723,11 +718,11 @@ pub(crate) fn link_process(
         "spawn",
         move |mut store: wasmtime::StoreContextMut<'_, RunState>,
               (options, stdin, stdout, stderr): (
-                SpawnOptionsWit,
-                Option<Resource<HostInputStream>>,
-                Option<Resource<HostOutputStream>>,
-                Option<Resource<HostOutputStream>>,
-              )|
+            SpawnOptionsWit,
+            Option<Resource<HostInputStream>>,
+            Option<Resource<HostOutputStream>>,
+            Option<Resource<HostOutputStream>>,
+        )|
               -> ProcessOutcome<Resource<HostChild>> {
             spawn_stream(
                 &mut store,
@@ -746,37 +741,29 @@ pub(crate) fn link_process(
         "[method]child.wait",
         |mut store: wasmtime::StoreContextMut<'_, RunState>,
          (rep,): (Resource<HostChild>,)|
-         -> ProcessOutcome<ExitStatusWit> {
-            child_wait(&mut store, &rep)
-        },
+         -> ProcessOutcome<ExitStatusWit> { child_wait(&mut store, &rep) },
     )?;
     instance.func_wrap(
         "[method]child.kill",
         |mut store: wasmtime::StoreContextMut<'_, RunState>,
          (rep,): (Resource<HostChild>,)|
-         -> ProcessOutcome<()> {
-            child_kill(&mut store, &rep)
-        },
+         -> ProcessOutcome<()> { child_kill(&mut store, &rep) },
     )?;
 
-    instance.resource(
-        "child",
-        ResourceType::host::<HostChild>(),
-        |mut cx, rep| {
-            let state = cx.data_mut();
-            let mut child = state.table.delete(Resource::<HostChild>::new_own(rep))?;
-            // Drop = close. Terminate the subtree (best-effort) so no child is
-            // left behind when the handle dies unreaped; the run scope (Store
-            // drop) is the backstop.
-            child.terminate_tree();
-            child.join_channels();
-            state
-                .process
-                .registry
-                .retain(|registered| *registered != rep);
-            Ok(())
-        },
-    )?;
+    instance.resource("child", ResourceType::host::<HostChild>(), |mut cx, rep| {
+        let state = cx.data_mut();
+        let mut child = state.table.delete(Resource::<HostChild>::new_own(rep))?;
+        // Drop = close. Terminate the subtree (best-effort) so no child is
+        // left behind when the handle dies unreaped; the run scope (Store
+        // drop) is the backstop.
+        child.terminate_tree();
+        child.join_channels();
+        state
+            .process
+            .registry
+            .retain(|registered| *registered != rep);
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -976,13 +963,18 @@ fn spawn_stream(
         if let Err(error) = pump_stdin(store, &rep, input) {
             // A refusal must never leave a live child behind (ADR-0021 D5):
             // tear the subtree down, drop the handle, and refuse typed.
-            store.data_mut().process.registry.retain(|r| *r != rep.rep());
+            store
+                .data_mut()
+                .process
+                .registry
+                .retain(|r| *r != rep.rep());
             if let Ok(child) = store.data_mut().table.get_mut(&rep) {
                 child.terminate_tree();
             }
-            let _ = store.data_mut().table.delete(Resource::<HostChild>::new_own(
-                rep.rep(),
-            ));
+            let _ = store
+                .data_mut()
+                .table
+                .delete(Resource::<HostChild>::new_own(rep.rep()));
             return Ok((Err(error.into()),));
         }
     } else {
@@ -1083,9 +1075,12 @@ fn pump_stdin(
     input: Resource<HostInputStream>,
 ) -> Result<(), ProcessError> {
     let bytes = {
-        let source = store.data().table.get(&input).ok().and_then(|stream| {
-            stream.file.as_ref().and_then(|file| file.try_clone().ok())
-        });
+        let source = store
+            .data()
+            .table
+            .get(&input)
+            .ok()
+            .and_then(|stream| stream.file.as_ref().and_then(|file| file.try_clone().ok()));
         match source {
             Some(mut file) => {
                 let mut buffer = Vec::new();
@@ -1212,8 +1207,7 @@ fn child_wait(
         // discard readers reach EOF and their overflow flags are final.
         child.stdout.drain_done();
         child.stderr.drain_done();
-        let discard_overflow =
-            child.stdout.has_overflow() || child.stderr.has_overflow();
+        let discard_overflow = child.stdout.has_overflow() || child.stderr.has_overflow();
         let stdout_route = child.stdout.take_stream();
         let stderr_route = child.stderr.take_stream();
         let stdin_join = child.stdin_join.take();
@@ -1233,7 +1227,11 @@ fn child_wait(
     }
     // No table borrow is held during the destination writes.
     let drain_result = drain_streamed(store, routes);
-    let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(child_start_ms);
+    let wall_ms = store
+        .data()
+        .env
+        .now_monotonic_ms()
+        .saturating_sub(child_start_ms);
     let result = match outcome {
         WaitOutcome::Cancelled => Err(ProcessError::Cancelled),
         WaitOutcome::Io => Err(ProcessError::Io),
@@ -1374,7 +1372,10 @@ pub fn run_captured_for_corpus(
         stdin: request.stdin.clone(),
     };
     if request.pre_cancel {
-        store.data().cancel.request(crate::CancellationSource::Client);
+        store
+            .data()
+            .cancel
+            .request(crate::CancellationSource::Client);
     }
     let live_after = |scope_store: &wasmtime::Store<RunState>| -> u32 {
         scope_store
@@ -1424,11 +1425,14 @@ mod tests {
             .parent()
             .and_then(|parent| parent.parent())
             .expect("CARGO_MANIFEST_DIR is under the repo");
-        let candidate = repo_root.join("target").join("debug").join(if cfg!(windows) {
-            "process_helper.exe"
-        } else {
-            "process_helper"
-        });
+        let candidate = repo_root
+            .join("target")
+            .join("debug")
+            .join(if cfg!(windows) {
+                "process_helper.exe"
+            } else {
+                "process_helper"
+            });
         assert!(
             candidate.exists(),
             "fixture process_helper not built; run `cargo build -p sico-process-provider --bins` first"
@@ -1556,7 +1560,11 @@ mod tests {
             Ok((Ok(rep),)) => rep,
             other => panic!("spawn failed: {other:?}"),
         };
-        assert_eq!(store.data().process.registry.len(), 1, "spawn registers the child");
+        assert_eq!(
+            store.data().process.registry.len(),
+            1,
+            "spawn registers the child"
+        );
         let status = match child_wait(&mut store.as_context_mut(), &rep) {
             Ok((Ok(status),)) => status,
             other => panic!("wait failed: {other:?}"),
@@ -1622,15 +1630,13 @@ mod tests {
         let env = EnvGrants::default();
         let mut store = test_store(&config);
         // A 256 KiB file-backed input stream (the child never reads it).
-        let file = std::fs::File::create(
-            std::env::temp_dir().join(format!(
+        let file = std::fs::File::create(std::env::temp_dir().join(format!(
                 "sico-spawn-stdin-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |elapsed| elapsed.as_nanos())
-            )),
-        )
+            )))
         .expect("create stdin fixture");
         let mut writer = std::io::BufWriter::new(file);
         let chunk = [b'z'; 4096];
@@ -1702,10 +1708,7 @@ mod tests {
         };
         assert_eq!(status.code, 0, "reading to EOF on a closed stdin exits 0");
         assert!(!status.timed_out, "no timeout fired");
-        assert!(
-            status.stdout.is_empty(),
-            "empty stdin echoes zero bytes"
-        );
+        assert!(status.stdout.is_empty(), "empty stdin echoes zero bytes");
         assert_eq!(
             store.data().process.registry.len(),
             0,
@@ -1746,7 +1749,10 @@ mod tests {
             other => panic!("wait failed: {other:?}"),
         };
         let wait_elapsed = started.elapsed();
-        assert!(status.timed_out, "the spawn-anchored deadline already lapsed");
+        assert!(
+            status.timed_out,
+            "the spawn-anchored deadline already lapsed"
+        );
         assert!(
             wait_elapsed < Duration::from_millis(150),
             "the wait returned without spending a fresh timeout (elapsed {wait_elapsed:?})"

@@ -37,16 +37,15 @@ git status --short
 
 默认门禁包括：
 
-1. `cargo fmt --check`；
-2. workspace 全 target、全 feature Clippy，warning 视为错误；
-3. workspace 全 target、全 feature tests；
-4. 模块依赖边界验证；
-5. release binary 构建；
+1. `tools/verify.ps1 -Scope core`（fmt、Clippy、workspace tests、模块边界）；
+2. 独立 `-Scope runner`、`-Scope ui`、`-Scope docs`、`-Scope match`，各自日志路径与 SHA-256 写入 manifest `verification[]`；
+3. 实际 rustc/cargo 身份写入 manifest `toolchain`，缺 scope 或非零退出不得形成候选；
+4. release binary 构建；
+5. 安装器执行 install → version/run → upgrade-over-existing → version/run → uninstall；
 6. 源码 `1 + 2` → Component → `.sapp` → Wasmtime，结果必须为 `3`；
 7. SDK ZIP 解压后再次运行同一源码，结果必须为 `3`；
-8. 生成并实际运行 `sico-init` EXE，验证安装、版本、PATH 与卸载；
-9. 生成并自检 registry origin operator bundle；
-10. 生成 SHA-256、SPDX SBOM、机器 manifest 和发布说明。
+8. 生成并自检 registry origin operator bundle；
+9. 生成 SHA-256、SPDX SBOM、机器 manifest 和发布说明。
 
 默认输出目录：
 

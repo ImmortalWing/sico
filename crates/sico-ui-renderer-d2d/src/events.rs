@@ -54,6 +54,11 @@ pub enum RawMessage {
         /// Client y coordinate.
         y: i32,
     },
+    KeyDown {
+        key: u32,
+        shift: bool,
+    },
+    FocusLost,
 }
 
 /// One delivered window event.
@@ -82,6 +87,11 @@ pub enum WindowEvent {
         /// Client y coordinate.
         y: i32,
     },
+    KeyDown {
+        key: u32,
+        shift: bool,
+    },
+    FocusLost,
 }
 
 /// Maps one raw OS message to the delivered event.
@@ -113,6 +123,8 @@ pub fn translate(message: RawMessage) -> Option<WindowEvent> {
                 Some(WindowEvent::Clicked { x, y })
             }
         }
+        RawMessage::KeyDown { key, shift } => Some(WindowEvent::KeyDown { key, shift }),
+        RawMessage::FocusLost => Some(WindowEvent::FocusLost),
     }
 }
 
@@ -150,6 +162,12 @@ fn serialize(events: &[WindowEvent]) -> Vec<u8> {
                 out.extend_from_slice(&x.to_le_bytes());
                 out.extend_from_slice(&y.to_le_bytes());
             }
+            WindowEvent::KeyDown { key, shift } => {
+                out.push(4);
+                out.extend_from_slice(&key.to_le_bytes());
+                out.push(u8::from(*shift));
+            }
+            WindowEvent::FocusLost => out.push(5),
         }
     }
     out

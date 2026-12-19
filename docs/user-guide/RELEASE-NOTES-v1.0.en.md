@@ -16,7 +16,7 @@
 ## Native UI mechanism (O3)
 
 - v1.0 delivers the Sico native UI library mechanism surface G1–G6: real OS window, guest-observable byte-exact frames, the `closed` event (honest degraded basis), click routing to node handles, cross-process deterministic frames, and a clean-room-consumer real source × real window.
-- **The `ui@1` `select` event is not produced in v1.0.** G4 is judged achieved on the gate text's original click basis; `select` is deferred to the v1.1 contract extension, and RFC-0052 Amendment A3 is only a draft.
+- **UI versions**: the existing ui@1.0 ABI remains compatible; ui@1.1 provides `select`, explicit roles, disabled state, focus and `wait-event`. Formal release readiness still depends on complete candidate evidence.
 - The M24 overall M17 roster and gates 6/7 are still NO-GO, and must not be claimed as overflow from this mechanism surface.
 
 ## Platform and external gating (O5)

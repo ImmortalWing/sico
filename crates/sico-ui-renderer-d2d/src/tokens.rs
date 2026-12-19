@@ -14,7 +14,7 @@
 /// Identity of the frozen token set.
 ///
 /// Bump this on any token change; the frame corpus records it.
-pub const TOKEN_SET_VERSION: &str = "prism-v1";
+pub const TOKEN_SET_VERSION: &str = "prism-v1.1";
 
 /// The Sico Prism core colour ramp (DESIGN.md §3).
 ///
@@ -38,8 +38,10 @@ pub mod color {
     pub const SURFACE_SUBTLE: u32 = 0x00EC_EBE6;
     /// Control fill for secondary controls (`#FFFFFF`).
     pub const CONTROL_FILL: u32 = 0x00FF_FFFF;
-    /// Control border (`#C9CDD0`).
+    /// Decorative control/divider border (`#C9CDD0`).
     pub const CONTROL_BORDER: u32 = 0x00C9_CDD0;
+    /// Strong interactive-control boundary (`#858B91`).
+    pub const BORDER_STRONG: u32 = 0x0085_8B91;
     /// Primary text (`#1D232A`).
     pub const TEXT_PRIMARY: u32 = 0x001D_232A;
     /// Secondary text (`#56616C`).
@@ -199,8 +201,9 @@ mod tests {
 
     #[test]
     fn prism_v1_tokens_are_frozen() {
-        assert_eq!(TOKEN_SET_VERSION, "prism-v1");
+        assert_eq!(TOKEN_SET_VERSION, "prism-v1.1");
         assert_eq!(color::ACCENT, 0x0000_7C83);
+        assert_eq!(color::BORDER_STRONG, 0x0085_8B91);
         assert_eq!(color::BACKGROUND, 0x00F5_F4F0);
         assert_eq!(color::TEXT_PRIMARY, 0x001D_232A);
         assert_eq!(color::TEXT_SECONDARY, 0x0056_616C);

@@ -314,7 +314,28 @@ pub(crate) fn build_model(
             );
         }
     }
+    model.uses_ui_1_1 = module_uses_ui_1_1(module);
     (model, facts)
+}
+
+fn module_uses_ui_1_1(module: &sico_hir::Module) -> bool {
+    module
+        .declarations
+        .iter()
+        .filter(|declaration| declaration.kind == DeclarationKind::Function)
+        .flat_map(|declaration| &declaration.lines)
+        .any(|line| {
+            line.tokens.windows(5).any(|w| {
+                w[0].text == "sico"
+                    && w[1].text == "."
+                    && w[2].text == "ui"
+                    && w[3].text == "."
+                    && matches!(
+                        w[4].text.as_str(),
+                        "button_role" | "set_enabled" | "set_focus" | "wait_event"
+                    )
+            })
+        })
 }
 
 pub(crate) fn insert_function_definition(
