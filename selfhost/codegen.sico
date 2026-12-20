@@ -9225,9 +9225,9 @@ end function
 
 // Two's-complement bit pattern -> signed decimal text (matching serde_json's
 // i64 spelling, e.g. `-5`, `-9223372036854775808`).
+// magnitude = 2^64 - pattern = (~pattern) + 1 = (MAX - pattern) + 1.
 function cg_b_i64_decimal(pattern: U64) returns Text:
   if U64.equal(U64.shr(pattern, U64.literal(63)), U64.literal(1)):
-    // magnitude = 2^64 - pattern = (~pattern) + 1 = (MAX - pattern) + 1.
     match U64.checked_sub(U64.literal(18446744073709551615), pattern):
       case ok(cgbid_i):
         match U64.checked_add(cgbid_i, U64.literal(1)):
@@ -9348,8 +9348,10 @@ end function
 // indices into `types` (always smaller than the current entry, because
 // `intern_type` interns children before parents), so `types` is built in
 // order and `cg_b_ty` can look any child up already.
+// tag 0: unit, 1: bool, 2: int, 3: i64, 4: u64, 5: float64, 6: string, 7: bytes.
+// tag 14: capability, 15: owned_resource, 16: borrowed_resource (string child).
+// tag 17: task, 18: future, 19: stream (type child).
 function cg_b_type_entry(ir: Bytes, pos: U64, strings: List[Text], types: List[Text], tag: U64) returns List[Text]:
-  // tag 0: unit, 1: bool, 2: int, 3: i64, 4: u64, 5: float64, 6: string, 7: bytes.
   if U64.less_than(tag, U64.literal(8)):
     if U64.equal(tag, U64.literal(0)):
       return cg_b_pair("{\"kind\":\"unit\"}", sico.u64.to_text(pos))
@@ -9451,7 +9453,6 @@ function cg_b_type_entry(ir: Bytes, pos: U64, strings: List[Text], types: List[T
     set frag_13 = sico.text.concat(frag_13, "}}")
     return cg_b_pair(frag_13, cg_list_at(err_13, U64.literal(1)))
   end if
-  // tag 14: capability, 15: owned_resource, 16: borrowed_resource (string child).
   if U64.equal(tag, U64.literal(14)):
     let name_14 = cg_b_u32(ir, pos)
     let name_text_14 = cg_list_at(name_14, U64.literal(0))
@@ -9482,7 +9483,6 @@ function cg_b_type_entry(ir: Bytes, pos: U64, strings: List[Text], types: List[T
     set frag_16 = sico.text.concat(frag_16, "}")
     return cg_b_pair(frag_16, cg_list_at(name_16, U64.literal(1)))
   end if
-  // tag 17: task, 18: future, 19: stream (type child).
   if U64.equal(tag, U64.literal(17)):
     let inner_17 = cg_b_u32(ir, pos)
     let inner_text_17 = cg_list_at(inner_17, U64.literal(0))
@@ -9902,9 +9902,10 @@ function cg_b_task_collect(ir: Bytes, pos: U64) returns List[Text]:
 end function
 
 // One operation, dispatched on the operation tag (STEP-0674 §layout).
+// 0 const_int (string payload), 1 const_i64, 2 const_u64, 3 const_bool,
+// 4 const_string (string payload), 5 const_bytes, 6 copy.
+// 7-16 the two-value-id ops, 17-18 shl/shr.
 function cg_b_operation(ir: Bytes, pos: U64, strings: List[Text], types: List[Text], tag: U64) returns List[Text]:
-  // 0 const_int (string payload), 1 const_i64, 2 const_u64, 3 const_bool,
-  // 4 const_string (string payload), 5 const_bytes, 6 copy.
   if U64.less_than(tag, U64.literal(7)):
     if U64.equal(tag, U64.literal(0)):
       let n = cg_b_u32(ir, pos)
@@ -9965,7 +9966,6 @@ function cg_b_operation(ir: Bytes, pos: U64, strings: List[Text], types: List[Te
     end if
     return cg_b_pair(cg_b_err("TAG"), sico.u64.to_text(pos))
   end if
-  // 7-16 the two-value-id ops, 17-18 shl/shr.
   if U64.less_than(tag, U64.literal(17)):
     if U64.equal(tag, U64.literal(7)):
       return cg_b_binop(ir, pos, "add_int")

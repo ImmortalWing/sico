@@ -13051,6 +13051,15 @@ function stc_intrinsic_argument_packed(words: List[Text], src: Bytes, name_idx: 
   return ""
 end function
 
+// STEP-0740 (M39, T2-g3): a bare integer literal (`choose(7, ready, second)`,
+// `add(base, 35)`) or a bare bool literal (`choose(value, true, first)`) used
+// as a user-call argument is a scalar `const_int`/`const_bool` operand in the
+// Rust oracle (`lower_core` lowers one `Integer`/`True`/`False` token to a
+// const). The classifier accepted only param / local / string /
+// `U64.literal(n)` here, so these fell through to the intrinsic probe and
+// refused the whole call with CALL-ARGUMENT. The arm requires the argument
+// segment to be exactly that one token, matching the oracle's single-token
+// shape; anything longer (e.g. `7 + 1`) keeps its existing refusal.
 function stc_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, expr_start: U64, receiver_idx: U64, call_open: U64, call_close: U64, seg_offset: U64, call_end: U64, mode: Text, local_names: List[Text], local_kinds: List[Text], local_values: List[U64], parameter_count: U64, base: U64, callee_ret: Text, callee_ordinal: U64) returns Text:
   let scco_words_len = sico.list.length(words)
   let scco_value = base
@@ -13141,15 +13150,6 @@ function stc_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, e
               return "ERR:E-SH-IR-CALL-ARGUMENT"
             end if
           else:
-            // STEP-0740 (M39, T2-g3): a bare integer literal (`choose(7, ready, second)`,
-            // `add(base, 35)`) or a bare bool literal (`choose(value, true, first)`) used
-            // as a user-call argument is a scalar `const_int`/`const_bool` operand in the
-            // Rust oracle (`lower_core` lowers one `Integer`/`True`/`False` token to a
-            // const). The classifier accepted only param / local / string /
-            // `U64.literal(n)` here, so these fell through to the intrinsic probe and
-            // refused the whole call with CALL-ARGUMENT. The arm requires the argument
-            // segment to be exactly that one token, matching the oracle's single-token
-            // case; anything longer (e.g. `7 + 1`) keeps its existing refusal.
             let scco_scalar_kind = constant_argument_kind(scco_atom)
             let scco_scalar = I64.literal(0)
             if is_word(scco_scalar_kind, "int"):
@@ -13303,6 +13303,10 @@ function stc_call_operand_packed(words: List[Text], src: Bytes, name_idx: U64, e
   return scco_pack
 end function
 
+// STEP-0673: a dotted intrinsic path (sico . family . member ( )
+// is a call segment too - the per-argument cascade above already
+// resolved it through construct_intrinsic_kind, so the fixed-
+// operand width check below must not run on it.
 function straight_cell_function_ir(words: List[Text], src: Bytes, name_idx: U64, body_from: U64, body_end: U64, fn_start: U64, function_ordinal: U64, return_kind: Text, parameter_count: U64) returns Text:
   let scc_words_len = sico.list.length(words)
   let scc_cell_names = sico.text.split_lines("")
@@ -13834,10 +13838,6 @@ function straight_cell_function_ir(words: List[Text], src: Bytes, name_idx: U64,
               if is_word(word_at(words, next_index(sccall_seg_start, scc_words_len)), "("):
                 set sccall_call_segment = true
               else:
-                // STEP-0673: a dotted intrinsic path (sico . family . member ( )
-                // is a call segment too - the per-argument cascade above already
-                // resolved it through construct_intrinsic_kind, so the fixed-
-                // operand width check below must not run on it.
                 if is_word(word_at(words, sccall_seg_start), "sico"):
                   if is_word(word_at(words, next_index(sccall_seg_start, scc_words_len)), "."):
                     let sccall_dot2_idx = next_index(next_index(next_index(sccall_seg_start, scc_words_len), scc_words_len), scc_words_len)
@@ -23720,6 +23720,9 @@ function match_is_whole_body(words: List[Text], body_from: U64, match_idx: U64) 
   return true
 end function
 
+// STEP-0670: only a counted-loop frame (9+ fields, field 8 == "for")
+// refuses break/continue. A plain-loop frame carries exactly
+// eight fields and must fall through to the normal handling.
 function general_while_function_ir(words: List[Text], src: Bytes, name_idx: U64, body_from: U64, body_end: U64, fn_start: U64, function_ordinal: U64, return_kind: Text, parameter_count: U64) returns Text:
   let gok = I64.literal(0)
   let gblk_instrs = sico.text.split_lines("")
@@ -24932,9 +24935,6 @@ function general_while_function_ir(words: List[Text], src: Bytes, name_idx: U64,
         match U64.checked_sub(gwh_len, U64.literal(1)):
           case ok(gbc_top):
             set gwf = sico.text.split_lines(word_at(gwh_frames, gbc_top))
-            // STEP-0670: only a `for` frame (9+ fields, field 8 == "for")
-            // refuses break/continue. A plain while frame carries exactly
-            // eight fields and must fall through to the normal handling.
             if U64.less_than(U64.literal(8), sico.list.length(gwf)):
               if is_word(word_at(gwf, U64.literal(8)), "for"):
                 return "ERR:E-SH-IR-STATEMENT"
@@ -25865,6 +25865,13 @@ function straight_environment_nested_fixed_pack(words: List[Text], src: Bytes, c
   end match
 end function
 
+// STEP-0740 (M39, T2-g3): a bare integer literal used as a user-call argument
+// (`choose(7, ready, second)`, `add(base, 35)`) is a scalar `const_int`
+// operand in the Rust oracle (`lower_core` lowers one `Integer` token to a
+// const). The classifier accepted param / local / nested call / intrinsic /
+// string / `true` / `false` / `I64.literal(n)` operands here, so a bare
+// magnitude fell through `fixed_literal_argument` (empty) and refused the
+// whole statement with CALL-ARGUMENT whereas the oracle lowered it.
 function straight_environment_operand_pack(words: List[Text], src: Bytes, caller_name_idx: U64, line_end: U64, anchor_idx: U64, anchor_offset: U64, operand_atom_idx: U64, local_names: List[Text], local_kinds: List[Text], local_values: List[U64], parameter_count: U64, base: U64) returns Text:
   let seop_atom = word_at(words, operand_atom_idx)
   let seop_nested = straight_environment_nested_fixed_pack(words, src, caller_name_idx, line_end, anchor_idx, anchor_offset, operand_atom_idx, local_names, local_kinds, local_values, parameter_count, base)
@@ -25991,13 +25998,6 @@ function straight_environment_operand_pack(words: List[Text], src: Bytes, caller
     set __flat_seop_false = sico.text.concat(__flat_seop_false, seop_false_instr)
     return __flat_seop_false
   end if
-  // STEP-0740 (M39, T2-g3): a bare integer literal used as a user-call argument
-  // (`choose(7, ready, second)`, `add(base, 35)`) is a scalar `const_int`
-  // operand in the Rust oracle (`lower_core` lowers one `Integer` token to a
-  // const). The classifier accepted param / local / nested call / intrinsic /
-  // string / `true` / `false` / `I64.literal(n)` operands here, so a bare
-  // magnitude fell through `fixed_literal_argument` (empty) and refused the
-  // whole statement with CALL-ARGUMENT while the oracle lowered it.
   if is_canonical_magnitude(seop_atom):
     let seop_int_off = word_span_offset(words, src, anchor_offset, anchor_idx, operand_atom_idx)
     let seop_int_end = seop_int_off
@@ -31024,6 +31024,9 @@ function scalar_general_route_count(words: List[Text], body_from: U64, body_end_
   return general_route_count
 end function
 
+// The checked-arithmetic emitter only supports scalar
+// (u64/i64) yielding definitions; a Result/product/variant
+// result must fall through to the general loop path.
 function scalar_ir(words: List[Text], src: Bytes) returns Text:
   let source_len = sico.bytes.length(src)
   let n = sico.list.length(words)
@@ -31417,9 +31420,6 @@ function scalar_ir(words: List[Text], src: Bytes) returns Text:
                       let casm_route_ok_case = next_index(line_end(words, casm_route_m), n)
                       let casm_route_set = next_index(line_end(words, casm_route_ok_case), n)
                       if is_word(word_at(words, casm_route_set), "set"):
-                        // The checked-arithmetic emitter only supports scalar
-                        // (u64/i64) returning functions; a Result/record/enum
-                        // return must fall through to the general while path.
                         let casm_scalar_ret = false
                         if is_word(return_type_kind, "u64"):
                           set casm_scalar_ret = true
