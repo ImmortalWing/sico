@@ -176,16 +176,25 @@ impl D2dUiBackend {
     }
 
     /// Adds a non-interactive card container (`RFC-0065 §S4`).
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent is invalid, or limits are exceeded.
     pub fn card(&self, parent: u64) -> Result<u64, UiBackendError> {
         self.lock()?.tree.insert(NodeKind::Card, Some(parent))
     }
 
     /// Adds a 1px horizontal divider leaf (`RFC-0065 §S4`).
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent is invalid, or limits are exceeded.
     pub fn divider(&self, parent: u64) -> Result<u64, UiBackendError> {
         self.lock()?.tree.insert(NodeKind::Divider, Some(parent))
     }
 
     /// Adds a boolean checkbox control (`RFC-0065 §S4`).
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent or label is invalid, or limits are exceeded.
     pub fn checkbox(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
         let mut state = self.lock()?;
         let handle = state.tree.insert(NodeKind::Checkbox, Some(parent))?;
@@ -194,6 +203,9 @@ impl D2dUiBackend {
     }
 
     /// Adds a boolean toggle switch control (`RFC-0065 §S4`).
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent or label is invalid, or limits are exceeded.
     pub fn toggle(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
         let mut state = self.lock()?;
         let handle = state.tree.insert(NodeKind::Toggle, Some(parent))?;
@@ -202,6 +214,9 @@ impl D2dUiBackend {
     }
 
     /// Adds a bounded numeric slider (`RFC-0065 §S4`); refuses out-of-range values.
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent or range is invalid, or limits are exceeded.
     pub fn slider(
         &self,
         parent: u64,
@@ -216,6 +231,9 @@ impl D2dUiBackend {
     }
 
     /// Adds a single-line text input with placeholder (`RFC-0065 §S4`).
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent or placeholder is invalid, or limits are exceeded.
     pub fn text_input(&self, parent: u64, placeholder: &str) -> Result<u64, UiBackendError> {
         let mut state = self.lock()?;
         let handle = state.tree.insert(NodeKind::TextInput, Some(parent))?;
@@ -224,6 +242,9 @@ impl D2dUiBackend {
     }
 
     /// Adds a bounded scroll viewport container (`RFC-0065 §S4`).
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent or viewport size is invalid, or limits are exceeded.
     pub fn scroll(&self, parent: u64, width: u64, height: u64) -> Result<u64, UiBackendError> {
         let mut state = self.lock()?;
         let handle = state.tree.insert(NodeKind::Scroll, Some(parent))?;
@@ -232,26 +253,41 @@ impl D2dUiBackend {
     }
 
     /// Adds a multi-view tabs container (`RFC-0065 §S4`).
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the parent is invalid, or limits are exceeded.
     pub fn tabs(&self, parent: u64) -> Result<u64, UiBackendError> {
         self.lock()?.tree.insert(NodeKind::Tabs, Some(parent))
     }
 
     /// Sets the checked state of a checkbox or toggle.
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned or the handle is not a checkbox/toggle.
     pub fn set_checked(&self, handle: u64, checked: bool) -> Result<(), UiBackendError> {
         self.lock()?.tree.set_checked(handle, checked)
     }
 
     /// Sets the current value of a slider within its declared range.
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the handle is not a slider, or the value is out of range.
     pub fn set_value(&self, handle: u64, value: i64) -> Result<(), UiBackendError> {
         self.lock()?.tree.set_value(handle, value)
     }
 
     /// Sets the `(x, y)` scroll offset of a scroll viewport.
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned or the handle is not a scroll container.
     pub fn set_scroll_offset(&self, handle: u64, x: u64, y: u64) -> Result<(), UiBackendError> {
         self.lock()?.tree.set_scroll_offset(handle, x, y)
     }
 
     /// Selects the active page of a tabs container.
+    ///
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the tree lock is poisoned, the handle is not a tabs container, or the index is out of range.
     pub fn set_active_tab(&self, handle: u64, index: usize) -> Result<(), UiBackendError> {
         self.lock()?.tree.set_active_tab(handle, index)
     }

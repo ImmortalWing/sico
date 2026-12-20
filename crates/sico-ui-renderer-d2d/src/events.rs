@@ -54,6 +54,22 @@ pub enum RawMessage {
         /// Client y coordinate.
         y: i32,
     },
+    /// A primary pointer button was released (`WM_LBUTTONUP`).
+    LeftButtonUp {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+    },
+    /// The pointer moved inside the client area (`WM_MOUSEMOVE`).
+    MouseMove {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+    },
+    /// The pointer left the client area (`WM_MOUSELEAVE`).
+    MouseLeave,
     KeyDown {
         key: u32,
         shift: bool,
@@ -87,6 +103,22 @@ pub enum WindowEvent {
         /// Client y coordinate.
         y: i32,
     },
+    /// A primary pointer button release at client coordinates.
+    LeftButtonUp {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+    },
+    /// The pointer moved to client coordinates.
+    PointerMoved {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+    },
+    /// The pointer left the window client area.
+    PointerLeft,
     KeyDown {
         key: u32,
         shift: bool,
@@ -123,6 +155,15 @@ pub fn translate(message: RawMessage) -> Option<WindowEvent> {
                 Some(WindowEvent::Clicked { x, y })
             }
         }
+        RawMessage::LeftButtonUp { x, y } => Some(WindowEvent::LeftButtonUp { x, y }),
+        RawMessage::MouseMove { x, y } => {
+            if x < 0 || y < 0 {
+                None
+            } else {
+                Some(WindowEvent::PointerMoved { x, y })
+            }
+        }
+        RawMessage::MouseLeave => Some(WindowEvent::PointerLeft),
         RawMessage::KeyDown { key, shift } => Some(WindowEvent::KeyDown { key, shift }),
         RawMessage::FocusLost => Some(WindowEvent::FocusLost),
     }
@@ -168,6 +209,17 @@ fn serialize(events: &[WindowEvent]) -> Vec<u8> {
                 out.push(u8::from(*shift));
             }
             WindowEvent::FocusLost => out.push(5),
+            WindowEvent::LeftButtonUp { x, y } => {
+                out.push(6);
+                out.extend_from_slice(&x.to_le_bytes());
+                out.extend_from_slice(&y.to_le_bytes());
+            }
+            WindowEvent::PointerMoved { x, y } => {
+                out.push(7);
+                out.extend_from_slice(&x.to_le_bytes());
+                out.extend_from_slice(&y.to_le_bytes());
+            }
+            WindowEvent::PointerLeft => out.push(8),
         }
     }
     out
@@ -206,6 +258,19 @@ mod tests {
         assert_eq!(
             translate(RawMessage::LeftButtonDown { x: 10, y: 20 }),
             Some(WindowEvent::Clicked { x: 10, y: 20 })
+        );
+        assert_eq!(
+            translate(RawMessage::LeftButtonUp { x: 10, y: 20 }),
+            Some(WindowEvent::LeftButtonUp { x: 10, y: 20 })
+        );
+        assert_eq!(translate(RawMessage::MouseMove { x: -1, y: 5 }), None);
+        assert_eq!(
+            translate(RawMessage::MouseMove { x: 12, y: 24 }),
+            Some(WindowEvent::PointerMoved { x: 12, y: 24 })
+        );
+        assert_eq!(
+            translate(RawMessage::MouseLeave),
+            Some(WindowEvent::PointerLeft)
         );
     }
 

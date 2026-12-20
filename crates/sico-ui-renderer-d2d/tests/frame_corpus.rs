@@ -418,7 +418,11 @@ fn u3_widgets_render_deterministically_and_react_to_state() {
 
     let first = backend.render_frame().expect("first frame");
     let second = backend.render_frame().expect("second frame");
-    assert_eq!(first.pixels(), second.pixels(), "U3 frame must be byte-identical");
+    assert_eq!(
+        first.pixels(),
+        second.pixels(),
+        "U3 frame must be byte-identical"
+    );
 
     backend.set_checked(check, true).expect("check");
     backend.set_checked(toggle, true).expect("toggle");
@@ -459,5 +463,8 @@ fn u4_thousand_frames_remain_byte_identical_and_bounded() {
         );
     }
     let elapsed = start.elapsed();
-    eprintln!("U4_FRAME_BUDGET frames=1000 elapsed_ms={}", elapsed.as_millis());
+    eprintln!(
+        "U4_FRAME_BUDGET frames=1000 elapsed_ms={}",
+        elapsed.as_millis()
+    );
 }

@@ -350,7 +350,7 @@ pub fn compute(tree: &UiTree, width: u32, height: u32) -> Result<Layout, UiBacke
 /// column): text and progress nodes take the full available width while
 /// controls keep their intrinsic width. Children of a horizontal container
 /// never stretch.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn place(
     tree: &UiTree,
     handle: u64,
@@ -551,9 +551,10 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
             tokens::geometry::CONTROL_HEIGHT + text_advance(&node.text),
             tokens::geometry::CONTROL_HEIGHT,
         ),
-        NodeKind::Slider | NodeKind::TextInput => {
-            (tokens::geometry::MIN_BUTTON_WIDTH * 2.0, tokens::geometry::CONTROL_HEIGHT)
-        }
+        NodeKind::Slider | NodeKind::TextInput => (
+            tokens::geometry::MIN_BUTTON_WIDTH * 2.0,
+            tokens::geometry::CONTROL_HEIGHT,
+        ),
         NodeKind::Text => (
             text_advance(&node.text),
             tokens::typography::BODY_LINE_HEIGHT,
@@ -772,14 +773,14 @@ pub mod corpus {
                 continue;
             };
             if !matches!(
-            kind,
-            NodeKind::Root
-                | NodeKind::Column
-                | NodeKind::Row
-                | NodeKind::Card
-                | NodeKind::Scroll
-                | NodeKind::Tabs
-        ) {
+                kind,
+                NodeKind::Root
+                    | NodeKind::Column
+                    | NodeKind::Row
+                    | NodeKind::Card
+                    | NodeKind::Scroll
+                    | NodeKind::Tabs
+            ) {
                 continue;
             }
             let children: Vec<u64> = (1..=layout.len() as u64)

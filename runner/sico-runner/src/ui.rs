@@ -456,12 +456,67 @@ impl D2dUiRenderer {
     pub fn with_presentation_mode(
         mode: sico_ui_renderer_d2d::shell::PresentationMode,
     ) -> Result<Self, UiError> {
-        WindowedUiBackend::with_presentation_mode(mode)
+        Self::with_presentation_and_motion(
+            mode,
+            sico_ui_renderer_d2d::shell::MotionConfig {
+                motion_enabled: mode == sico_ui_renderer_d2d::shell::PresentationMode::Interactive,
+            },
+        )
+    }
+
+    pub fn with_presentation_and_motion(
+        mode: sico_ui_renderer_d2d::shell::PresentationMode,
+        motion: sico_ui_renderer_d2d::shell::MotionConfig,
+    ) -> Result<Self, UiError> {
+        WindowedUiBackend::with_presentation_and_motion(mode, motion)
             .map(|backend| Self {
                 backend,
                 presentation: std::sync::Mutex::new(PresentationState::default()),
                 skipped_click_count: std::sync::atomic::AtomicU64::new(0),
             })
+            .map_err(fold_error)
+    }
+
+    #[must_use]
+    pub fn presentation_mode(&self) -> sico_ui_renderer_d2d::shell::PresentationMode {
+        self.backend.presentation_mode()
+    }
+
+    #[must_use]
+    pub fn motion_config(&self) -> sico_ui_renderer_d2d::shell::MotionConfig {
+        self.backend.motion_config()
+    }
+
+    #[must_use]
+    pub fn reduced_motion(&self) -> bool {
+        self.backend.reduced_motion()
+    }
+
+    #[must_use]
+    pub fn is_motion_active(&self) -> bool {
+        self.backend.is_motion_active()
+    }
+
+    pub fn overlay_snapshot(
+        &self,
+    ) -> Result<sico_ui_renderer_d2d::presentation::PresentationOverlay, UiError> {
+        self.backend.overlay_snapshot().map_err(fold_error)
+    }
+
+    #[doc(hidden)]
+    pub fn post_raw_message_for_test(
+        &self,
+        message: sico_ui_renderer_d2d::events::RawMessage,
+    ) -> Result<(), UiError> {
+        self.backend
+            .post_raw_message_for_test(message)
+            .map_err(fold_error)
+    }
+
+    #[doc(hidden)]
+    pub fn set_reduced_motion_for_test(&self, reduced: bool) -> Result<(), UiError> {
+        self.backend
+            .set_reduced_motion_for_test(reduced)
             .map_err(fold_error)
     }
 
@@ -541,6 +596,9 @@ fn classify_window_event(event: WindowEvent) -> Option<UiEvent> {
     match event {
         WindowEvent::Closed => Some(UiEvent::Closed),
         WindowEvent::Clicked { .. }
+        | WindowEvent::LeftButtonUp { .. }
+        | WindowEvent::PointerMoved { .. }
+        | WindowEvent::PointerLeft
         | WindowEvent::Resized { .. }
         | WindowEvent::Paint
         | WindowEvent::KeyDown { .. }
@@ -1047,10 +1105,9 @@ impl D2dUiRenderer {
                                 && max > min
                                 && rect.width > 0.0
                             {
-                                let frac =
-                                    ((x as f32 - rect.x) / rect.width).clamp(0.0, 1.0);
-                                let value = min
-                                    + ((max - min) as f64 * f64::from(frac)).round() as i64;
+                                let frac = ((x as f32 - rect.x) / rect.width).clamp(0.0, 1.0);
+                                let value =
+                                    min + ((max - min) as f64 * f64::from(frac)).round() as i64;
                                 let clamped = value.clamp(min, max);
                                 let _ = self.backend.set_value(id, clamped);
                                 return Some(UiEventV2::SliderChange(clamped));
@@ -1061,7 +1118,8 @@ impl D2dUiRenderer {
                             if let Some(rect) = layout.rect(id)
                                 && !node.children.is_empty()
                                 && (y as f32)
-                                    <= rect.y + sico_ui_renderer_d2d::tokens::geometry::CONTROL_HEIGHT
+                                    <= rect.y
+                                        + sico_ui_renderer_d2d::tokens::geometry::CONTROL_HEIGHT
                             {
                                 let tab_w = (rect.width / node.children.len() as f32).max(1.0);
                                 let index = (((x as f32 - rect.x) / tab_w).floor() as usize)
@@ -1088,9 +1146,7 @@ impl D2dUiRenderer {
                     && node.enabled
                 {
                     match node.kind {
-                        NodeKind::Checkbox | NodeKind::Toggle
-                            if key == ENTER || key == SPACE =>
-                        {
+                        NodeKind::Checkbox | NodeKind::Toggle if key == ENTER || key == SPACE => {
                             let _ = self.backend.set_checked(id, !node.checked);
                             return Some(UiEventV2::Toggle(UiHandle { id }));
                         }
@@ -1541,7 +1597,9 @@ fn link_ui_v2(linker: &mut wasmtime::component::Linker<RunState>) -> Result<(), 
     result_v2!("set-active-tab", bool, (node: UiHandle, index: u64), |r: &Arc<dyn UiRenderer>| {
         r.set_active_tab(node.id, index)
     });
-    result_v2!("run", bool, (), |r: &Arc<dyn UiRenderer>| r.run().map_err(UiErrorV2::from));
+    result_v2!("run", bool, (), |r: &Arc<dyn UiRenderer>| r
+        .run()
+        .map_err(UiErrorV2::from));
     ui.func_wrap(
         "poll-event",
         |store: wasmtime::StoreContextMut<'_, RunState>,
@@ -1964,21 +2022,12 @@ mod tests {
             renderer.set_checked(btn, true),
             Err(UiErrorV2::WrongParentKind)
         );
-        assert_eq!(
-            renderer.slider(card, 10, 5, 7),
-            Err(UiErrorV2::OutOfRange)
-        );
+        assert_eq!(renderer.slider(card, 10, 5, 7), Err(UiErrorV2::OutOfRange));
         assert_eq!(renderer.set_value(slider, 99), Err(UiErrorV2::OutOfRange));
         assert_eq!(renderer.set_value(slider, 7), Ok(true));
-        assert_eq!(
-            renderer.scroll(col, 0, 100),
-            Err(UiErrorV2::OutOfRange)
-        );
+        assert_eq!(renderer.scroll(col, 0, 100), Err(UiErrorV2::OutOfRange));
         assert_eq!(renderer.set_scroll_offset(scroll, 0, 12), Ok(true));
-        assert_eq!(
-            renderer.set_active_tab(tabs, 1),
-            Err(UiErrorV2::OutOfRange)
-        );
+        assert_eq!(renderer.set_active_tab(tabs, 1), Err(UiErrorV2::OutOfRange));
         assert_eq!(renderer.set_active_tab(tabs, 0), Ok(true));
 
         let over = "x".repeat(sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES + 1);

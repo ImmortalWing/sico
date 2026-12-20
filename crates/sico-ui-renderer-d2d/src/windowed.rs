@@ -35,13 +35,19 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::backend::D2dUiBackend;
 use crate::error::UiBackendError;
-use crate::events::WindowEvent;
+use crate::events::{RawMessage, WindowEvent};
 use crate::frame::Frame;
-use crate::presentation::PresentationOverlay;
-use crate::shell::{MAX_TITLE_BYTES, PresentationMode, WindowShell};
+use crate::layout::{Hit, Layout, compute as layout_compute};
+use crate::presentation::{
+    HOVER_PRESS_DURATION_MS, MOTION_STEP_INTERVAL_MS, OVERLAY_FADE_DURATION_MS,
+    POPUP_EXPAND_DURATION_MS, PresentationOverlay, ease_out,
+};
+use crate::render;
+use crate::shell::{MAX_TITLE_BYTES, MotionConfig, PresentationMode, WindowShell};
 use crate::tree::{ButtonRole, UiTree};
 
 /// The accepted client-size range in 96-DPI logical pixels. Mirrors the tree's
@@ -73,6 +79,14 @@ enum ShellCommand {
     },
     /// Presents one already-rendered frame (a pure byte copy, STEP-0577).
     Present(Frame),
+    /// Syncs the host tree + guest overlay in interactive mode, applies any
+    /// active/instant motion state, renders, and presents synchronously.
+    SyncAndPresent {
+        tree: UiTree,
+        width: u32,
+        height: u32,
+        overlay: PresentationOverlay,
+    },
     /// Pumps the message queue once and returns the next delivered event.
     Pump,
     /// Blocks the shell thread for at most `timeout_ms` for a message, then
@@ -83,6 +97,12 @@ enum ShellCommand {
     ReadPresented,
     /// Reads the current client size from the OS.
     ClientSize,
+    /// Reads the current stepped presentation overlay snapshot.
+    OverlaySnapshot,
+    /// Posts a raw OS window message for deterministic real-window testing.
+    PostRawMessageForTest(RawMessage),
+    /// Overrides the cached reduced-motion flag for deterministic tests.
+    SetReducedMotionForTest(bool),
     /// Posts a `WM_CLOSE`.
     Close,
     /// Destroys the window (idempotent).
@@ -93,11 +113,11 @@ enum ShellCommand {
 
 /// One reply from the shell thread.
 enum ShellReply {
-    /// The shell finished its one-time setup.
-    Ready(Result<(), UiBackendError>),
+    /// The shell finished its one-time setup, reporting cached `reduced_motion`.
+    Ready(Result<bool, UiBackendError>),
     /// The result of a `Create` command.
     Create(Result<(), UiBackendError>),
-    /// The result of a `Present` command.
+    /// The result of a `Present` or `SyncAndPresent` command.
     Present(Result<(), UiBackendError>),
     /// The result of a `Pump` command.
     Pump(Option<WindowEvent>),
@@ -107,10 +127,497 @@ enum ShellReply {
     ReadPresented(Result<Frame, UiBackendError>),
     /// The result of a `ClientSize` command.
     ClientSize(Result<(u32, u32), UiBackendError>),
+    /// The result of an `OverlaySnapshot` command.
+    OverlaySnapshot(PresentationOverlay),
+    /// The result of a `PostRawMessageForTest` command.
+    PostRawMessageForTest(Result<(), UiBackendError>),
+    /// The result of a `SetReducedMotionForTest` command.
+    SetReducedMotionForTest,
     /// The result of a `Close` command.
     Close(Result<(), UiBackendError>),
     /// The result of a `Destroy` command.
     Destroy(Result<(), UiBackendError>),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TransitionChannel {
+    current: f32,
+    start: f32,
+    target: f32,
+    elapsed_ms: f32,
+    duration_ms: f32,
+    active: bool,
+}
+
+impl TransitionChannel {
+    #[allow(clippy::cast_precision_loss)]
+    fn new(duration_ms: u64) -> Self {
+        Self {
+            current: 0.0,
+            start: 0.0,
+            target: 0.0,
+            elapsed_ms: 0.0,
+            duration_ms: duration_ms as f32,
+            active: false,
+        }
+    }
+
+    fn set_target(&mut self, target: f32, animate: bool) {
+        let target = target.clamp(0.0, 1.0);
+        if !animate {
+            self.current = target;
+            self.start = target;
+            self.target = target;
+            self.elapsed_ms = self.duration_ms;
+            self.active = false;
+            return;
+        }
+        if (self.target - target).abs() > f32::EPSILON
+            || (!self.active && (self.current - target).abs() > f32::EPSILON)
+        {
+            self.start = self.current;
+            self.target = target;
+            self.elapsed_ms = 0.0;
+            self.active = (self.start - self.target).abs() > f32::EPSILON;
+        }
+    }
+
+    fn reset_and_animate(&mut self, from: f32, target: f32, animate: bool) {
+        let from = from.clamp(0.0, 1.0);
+        let target = target.clamp(0.0, 1.0);
+        if !animate {
+            self.current = target;
+            self.start = target;
+            self.target = target;
+            self.elapsed_ms = self.duration_ms;
+            self.active = false;
+            return;
+        }
+        self.current = from;
+        self.start = from;
+        self.target = target;
+        self.elapsed_ms = 0.0;
+        self.active = (from - target).abs() > f32::EPSILON;
+    }
+
+    fn step(&mut self, dt_ms: f32) -> bool {
+        if !self.active {
+            return false;
+        }
+        let prev = self.current;
+        self.elapsed_ms = (self.elapsed_ms + dt_ms.max(0.0)).min(self.duration_ms);
+        let progress = if self.duration_ms <= 0.0 {
+            1.0
+        } else {
+            (self.elapsed_ms / self.duration_ms).clamp(0.0, 1.0)
+        };
+        if progress >= 1.0 {
+            self.current = self.target;
+            self.active = false;
+        } else {
+            self.current = self.start + (self.target - self.start) * ease_out(progress);
+        }
+        (self.current - prev).abs() > f32::EPSILON || !self.active
+    }
+}
+
+/// Interactive shell-thread motion state and monotonic `Instant` interpolator.
+///
+/// Lives exclusively on the shell thread (`ADR-0022 §Decision 1`); the offline
+/// renderer path never reads any clock or touches this state.
+struct InteractiveMotionState {
+    mode: PresentationMode,
+    motion_config: MotionConfig,
+    reduced_motion: bool,
+    last_step: Option<Instant>,
+    cached: Option<(UiTree, u32, u32, Layout)>,
+    guest_focused: Option<u64>,
+    guest_open_dropdown: Option<u64>,
+    guest_dropdown_scroll: u64,
+    target_hovered: Option<u64>,
+    active_hovered: Option<u64>,
+    target_pressed: Option<u64>,
+    active_pressed: Option<u64>,
+    hover_ch: TransitionChannel,
+    press_ch: TransitionChannel,
+    popup_ch: TransitionChannel,
+    fade_ch: TransitionChannel,
+    dirty: bool,
+}
+
+impl InteractiveMotionState {
+    fn new(mode: PresentationMode, motion_config: MotionConfig, reduced_motion: bool) -> Self {
+        Self {
+            mode,
+            motion_config,
+            reduced_motion,
+            last_step: None,
+            cached: None,
+            guest_focused: None,
+            guest_open_dropdown: None,
+            guest_dropdown_scroll: 0,
+            target_hovered: None,
+            active_hovered: None,
+            target_pressed: None,
+            active_pressed: None,
+            hover_ch: TransitionChannel::new(HOVER_PRESS_DURATION_MS),
+            press_ch: TransitionChannel::new(HOVER_PRESS_DURATION_MS),
+            popup_ch: TransitionChannel::new(POPUP_EXPAND_DURATION_MS),
+            fade_ch: TransitionChannel::new(OVERLAY_FADE_DURATION_MS),
+            dirty: false,
+        }
+    }
+
+    fn is_motion_active(&self) -> bool {
+        self.mode == PresentationMode::Interactive
+            && self.motion_config.motion_enabled
+            && !self.reduced_motion
+    }
+
+    fn has_active_transition(&self) -> bool {
+        self.hover_ch.active || self.press_ch.active || self.popup_ch.active || self.fade_ch.active
+    }
+
+    fn current_overlay(&self) -> PresentationOverlay {
+        PresentationOverlay {
+            focused: self.guest_focused,
+            open_dropdown: self.guest_open_dropdown,
+            dropdown_scroll: self.guest_dropdown_scroll,
+            hovered: self.active_hovered,
+            pressed: self.active_pressed,
+            hover_t: self.hover_ch.current,
+            pressed_t: self.press_ch.current,
+            popup_expand_t: self.popup_ch.current,
+            overlay_fade_t: self.fade_ch.current,
+        }
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
+        if !self.is_motion_active() {
+            // Snap any in-flight transitions immediately when reduced motion turns on.
+            let hover_target = if self.target_hovered.is_some() {
+                1.0
+            } else {
+                0.0
+            };
+            self.hover_ch.set_target(hover_target, false);
+            if self.target_hovered.is_none() {
+                self.active_hovered = None;
+            }
+            let press_target = if self.target_pressed.is_some() {
+                1.0
+            } else {
+                0.0
+            };
+            self.press_ch.set_target(press_target, false);
+            if self.target_pressed.is_none() {
+                self.active_pressed = None;
+            }
+            let popup_target = if self.guest_open_dropdown.is_some() {
+                1.0
+            } else {
+                0.0
+            };
+            self.popup_ch.set_target(popup_target, false);
+            let fade_target = if self.guest_open_dropdown.is_some() || self.guest_focused.is_some()
+            {
+                1.0
+            } else {
+                0.0
+            };
+            self.fade_ch.set_target(fade_target, false);
+            self.last_step = None;
+        }
+    }
+
+    fn sync_guest_state(
+        &mut self,
+        tree: UiTree,
+        width: u32,
+        height: u32,
+        overlay: &PresentationOverlay,
+    ) {
+        let layout = layout_compute(&tree, width, height).ok();
+        if let Some(handle) = self.target_hovered
+            && !tree
+                .node(handle)
+                .is_some_and(|node| node.enabled && node.kind.is_focusable())
+        {
+            self.target_hovered = None;
+            self.active_hovered = None;
+            self.hover_ch.set_target(0.0, false);
+        }
+        if let Some(handle) = self.target_pressed
+            && !tree
+                .node(handle)
+                .is_some_and(|node| node.enabled && node.kind.is_focusable())
+        {
+            self.target_pressed = None;
+            self.active_pressed = None;
+            self.press_ch.set_target(0.0, false);
+        }
+        self.cached = layout.map(|l| (tree, width, height, l));
+
+        let animate = self.is_motion_active();
+        if overlay.focused != self.guest_focused {
+            self.guest_focused = overlay.focused;
+            if overlay.focused.is_some() {
+                self.fade_ch.reset_and_animate(0.0, 1.0, animate);
+            } else if overlay.open_dropdown.is_none() {
+                self.fade_ch.set_target(0.0, false);
+            }
+        }
+        if overlay.open_dropdown != self.guest_open_dropdown {
+            self.guest_open_dropdown = overlay.open_dropdown;
+            if overlay.open_dropdown.is_some() {
+                self.popup_ch.reset_and_animate(0.0, 1.0, animate);
+                self.fade_ch.reset_and_animate(0.0, 1.0, animate);
+            } else {
+                self.popup_ch.set_target(0.0, false);
+                if self.guest_focused.is_some() {
+                    self.fade_ch.set_target(1.0, false);
+                } else {
+                    self.fade_ch.set_target(0.0, false);
+                }
+            }
+        }
+        if !animate {
+            if self.guest_open_dropdown.is_some() {
+                self.popup_ch.set_target(1.0, false);
+                self.fade_ch.set_target(1.0, false);
+            } else if self.guest_focused.is_some() {
+                self.fade_ch.set_target(1.0, false);
+            }
+        }
+        self.guest_dropdown_scroll = overlay.dropdown_scroll;
+        if self.has_active_transition() && self.last_step.is_none() {
+            self.last_step = Some(Instant::now());
+        }
+    }
+
+    fn set_hover(&mut self, handle: Option<u64>) {
+        if handle == self.target_hovered {
+            return;
+        }
+        self.target_hovered = handle;
+        let animate = self.is_motion_active();
+        match (self.active_hovered, handle) {
+            (_, Some(next)) => {
+                if self.active_hovered == Some(next) {
+                    self.hover_ch.set_target(1.0, animate);
+                } else {
+                    self.active_hovered = Some(next);
+                    self.hover_ch.reset_and_animate(0.0, 1.0, animate);
+                }
+            }
+            (Some(_), None) => {
+                self.hover_ch.set_target(0.0, animate);
+                if !animate || !self.hover_ch.active {
+                    self.active_hovered = None;
+                }
+            }
+            (None, None) => {}
+        }
+        self.dirty = true;
+        if self.has_active_transition() && self.last_step.is_none() {
+            self.last_step = Some(Instant::now());
+        }
+    }
+
+    fn set_pressed(&mut self, handle: Option<u64>) {
+        if handle == self.target_pressed {
+            return;
+        }
+        self.target_pressed = handle;
+        let animate = self.is_motion_active();
+        match (self.active_pressed, handle) {
+            (_, Some(next)) => {
+                if self.active_pressed == Some(next) {
+                    self.press_ch.set_target(1.0, animate);
+                } else {
+                    self.active_pressed = Some(next);
+                    self.press_ch.reset_and_animate(0.0, 1.0, animate);
+                }
+            }
+            (Some(_), None) => {
+                self.press_ch.set_target(0.0, animate);
+                if !animate || !self.press_ch.active {
+                    self.active_pressed = None;
+                }
+            }
+            (None, None) => {}
+        }
+        self.dirty = true;
+        if self.has_active_transition() && self.last_step.is_none() {
+            self.last_step = Some(Instant::now());
+        }
+    }
+
+    fn hit_interactive(&self, x: i32, y: i32) -> Option<u64> {
+        let (tree, _, _, layout) = self.cached.as_ref()?;
+        match layout.hit(x, y) {
+            Hit::Node(handle)
+                if tree
+                    .node(handle)
+                    .is_some_and(|node| node.enabled && node.kind.is_focusable()) =>
+            {
+                Some(handle)
+            }
+            Hit::Node(_) | Hit::Miss => None,
+        }
+    }
+
+    /// Processes one pumped `WindowEvent`. Returns `true` when the event is
+    /// presentation-only and consumed on the shell thread without waking the
+    /// guest.
+    fn handle_event(&mut self, event: &WindowEvent) -> bool {
+        match *event {
+            WindowEvent::PointerMoved { x, y } => {
+                let hit = self.hit_interactive(x, y);
+                self.set_hover(hit);
+                true
+            }
+            WindowEvent::PointerLeft => {
+                self.set_hover(None);
+                self.set_pressed(None);
+                true
+            }
+            WindowEvent::LeftButtonUp { .. } => {
+                self.set_pressed(None);
+                true
+            }
+            WindowEvent::Clicked { x, y } => {
+                let hit = self.hit_interactive(x, y);
+                self.set_pressed(hit);
+                false
+            }
+            WindowEvent::Resized { width, height } => {
+                if width > 0
+                    && height > 0
+                    && let Some((ref tree, ref mut cached_w, ref mut cached_h, ref mut layout)) =
+                        self.cached
+                    && let Ok(next_layout) = layout_compute(tree, width, height)
+                {
+                    *cached_w = width;
+                    *cached_h = height;
+                    *layout = next_layout;
+                }
+                false
+            }
+            WindowEvent::Closed
+            | WindowEvent::Paint
+            | WindowEvent::KeyDown { .. }
+            | WindowEvent::FocusLost => false,
+        }
+    }
+
+    fn step_clock(&mut self, now: Instant) -> bool {
+        if !self.has_active_transition() {
+            self.last_step = None;
+            return std::mem::take(&mut self.dirty);
+        }
+        let prev = self.last_step.unwrap_or(now);
+        self.last_step = Some(now);
+        let dt_ms = now.saturating_duration_since(prev).as_secs_f32() * 1000.0;
+        let mut changed = std::mem::take(&mut self.dirty);
+        changed |= self.hover_ch.step(dt_ms);
+        changed |= self.press_ch.step(dt_ms);
+        changed |= self.popup_ch.step(dt_ms);
+        changed |= self.fade_ch.step(dt_ms);
+        if !self.hover_ch.active && self.target_hovered.is_none() {
+            self.active_hovered = None;
+        }
+        if !self.press_ch.active && self.target_pressed.is_none() {
+            self.active_pressed = None;
+        }
+        if !self.has_active_transition() {
+            self.last_step = None;
+        }
+        changed
+    }
+
+    fn present_if_dirty(&mut self, shell: &mut WindowShell) -> Result<(), UiBackendError> {
+        if !self.step_clock(Instant::now()) {
+            return Ok(());
+        }
+        let Some((ref tree, width, height, _)) = self.cached else {
+            return Ok(());
+        };
+        if shell.client_size().is_err() {
+            return Ok(());
+        }
+        let overlay = self.current_overlay();
+        let frame = render::render_frame_overlay(tree, width, height, &overlay)?;
+        shell.present_frame(&frame)
+    }
+}
+
+struct ShellRenderGuard;
+
+impl Drop for ShellRenderGuard {
+    fn drop(&mut self) {
+        render::clear_thread_context();
+    }
+}
+
+fn pump_interactive(
+    shell: &mut WindowShell,
+    motion: &mut InteractiveMotionState,
+) -> Option<WindowEvent> {
+    let _ = motion.present_if_dirty(shell);
+    loop {
+        let event = shell.pump_once()?;
+        if motion.handle_event(&event) {
+            let _ = motion.present_if_dirty(shell);
+            continue;
+        }
+        let _ = motion.present_if_dirty(shell);
+        return Some(event);
+    }
+}
+
+fn wait_interactive(
+    shell: &mut WindowShell,
+    motion: &mut InteractiveMotionState,
+    timeout_ms: u32,
+) -> Result<Option<WindowEvent>, UiBackendError> {
+    if timeout_ms == 0 {
+        return Ok(pump_interactive(shell, motion));
+    }
+    if let Some(event) = pump_interactive(shell, motion) {
+        return Ok(Some(event));
+    }
+    let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+    loop {
+        motion.present_if_dirty(shell)?;
+        let now = Instant::now();
+        if now >= deadline {
+            return Ok(None);
+        }
+        let remaining_ms =
+            u32::try_from(deadline.saturating_duration_since(now).as_millis()).unwrap_or(u32::MAX);
+        if remaining_ms == 0 {
+            return Ok(None);
+        }
+        let step_ms = if motion.has_active_transition() {
+            remaining_ms.clamp(1, MOTION_STEP_INTERVAL_MS)
+        } else {
+            remaining_ms
+        };
+        if let Some(event) = shell.wait_pump(step_ms)? {
+            let consumed = motion.handle_event(&event);
+            motion.present_if_dirty(shell)?;
+            if !consumed {
+                return Ok(Some(event));
+            }
+        } else {
+            motion.present_if_dirty(shell)?;
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+        }
+    }
 }
 
 /// The shell-thread body: it owns the [`WindowShell`] for its whole lifetime.
@@ -121,7 +628,9 @@ fn shell_thread(
     cmd_rx: &Receiver<ShellCommand>,
     reply_tx: &Sender<ShellReply>,
     mode: PresentationMode,
+    motion_config: MotionConfig,
 ) {
+    let _render_guard = ShellRenderGuard;
     // The window class registration and the DPI-awareness request are process
     // wide and must happen on the thread that owns the window.
     let mut shell = match WindowShell::new_with_mode(mode) {
@@ -131,7 +640,12 @@ fn shell_thread(
             return;
         }
     };
-    if reply_tx.send(ShellReply::Ready(Ok(()))).is_err() {
+    let reduced_motion = shell.reduced_motion();
+    let mut motion = InteractiveMotionState::new(mode, motion_config, reduced_motion);
+    if reply_tx
+        .send(ShellReply::Ready(Ok(reduced_motion)))
+        .is_err()
+    {
         return;
     }
     while let Ok(command) = cmd_rx.recv() {
@@ -142,10 +656,50 @@ fn shell_thread(
                 height,
             } => ShellReply::Create(shell.create_window(&title, width, height)),
             ShellCommand::Present(frame) => ShellReply::Present(shell.present_frame(&frame)),
-            ShellCommand::Pump => ShellReply::Pump(shell.pump_once()),
-            ShellCommand::Wait { timeout_ms } => ShellReply::Wait(shell.wait_pump(timeout_ms)),
+            ShellCommand::SyncAndPresent {
+                tree,
+                width,
+                height,
+                overlay,
+            } => {
+                motion.sync_guest_state(tree, width, height, &overlay);
+                let effective = motion.current_overlay();
+                let result = if let Some((ref cached_tree, w, h, _)) = motion.cached {
+                    render::render_frame_overlay(cached_tree, w, h, &effective)
+                        .and_then(|frame| shell.present_frame(&frame))
+                } else {
+                    render::render_frame_overlay(&UiTree::default(), width, height, &effective)
+                        .and_then(|frame| shell.present_frame(&frame))
+                };
+                ShellReply::Present(result)
+            }
+            ShellCommand::Pump => {
+                let event = if mode == PresentationMode::Interactive {
+                    pump_interactive(&mut shell, &mut motion)
+                } else {
+                    shell.pump_once()
+                };
+                ShellReply::Pump(event)
+            }
+            ShellCommand::Wait { timeout_ms } => {
+                let result = if mode == PresentationMode::Interactive {
+                    wait_interactive(&mut shell, &mut motion, timeout_ms)
+                } else {
+                    shell.wait_pump(timeout_ms)
+                };
+                ShellReply::Wait(result)
+            }
             ShellCommand::ReadPresented => ShellReply::ReadPresented(shell.read_presented_frame()),
             ShellCommand::ClientSize => ShellReply::ClientSize(shell.client_size()),
+            ShellCommand::OverlaySnapshot => ShellReply::OverlaySnapshot(motion.current_overlay()),
+            ShellCommand::PostRawMessageForTest(message) => {
+                ShellReply::PostRawMessageForTest(shell.post_raw_message_for_test(message))
+            }
+            ShellCommand::SetReducedMotionForTest(reduced) => {
+                shell.set_reduced_motion_for_test(reduced);
+                motion.set_reduced_motion(reduced);
+                ShellReply::SetReducedMotionForTest
+            }
             ShellCommand::Close => ShellReply::Close(shell.close()),
             ShellCommand::Destroy => ShellReply::Destroy(shell.destroy()),
             ShellCommand::Shutdown => return,
@@ -166,6 +720,7 @@ struct ShellClient {
     cmd_tx: Sender<ShellCommand>,
     reply_rx: Mutex<Receiver<ShellReply>>,
     join: Option<JoinHandle<()>>,
+    reduced_motion: bool,
 }
 
 impl ShellClient {
@@ -176,7 +731,7 @@ impl ShellClient {
     /// Returns [`UiBackendError::UnsupportedPlatform`] on a non-Windows host,
     /// [`UiBackendError::RenderFailed`] when the thread cannot start or the
     /// shell refuses to initialize.
-    fn start(mode: PresentationMode) -> Result<Self, UiBackendError> {
+    fn start(mode: PresentationMode, motion_config: MotionConfig) -> Result<Self, UiBackendError> {
         if !cfg!(windows) {
             return Err(UiBackendError::UnsupportedPlatform);
         }
@@ -184,7 +739,7 @@ impl ShellClient {
         let (reply_tx, reply_rx) = channel();
         let join = std::thread::Builder::new()
             .name("sico-ui-shell".to_owned())
-            .spawn(move || shell_thread(&cmd_rx, &reply_tx, mode))
+            .spawn(move || shell_thread(&cmd_rx, &reply_tx, mode, motion_config))
             .map_err(|error| UiBackendError::RenderFailed {
                 detail: format!("shell thread spawn: {error}"),
             })?;
@@ -192,9 +747,13 @@ impl ShellClient {
             cmd_tx,
             reply_rx: Mutex::new(reply_rx),
             join: Some(join),
+            reduced_motion: false,
         };
         match client.recv()? {
-            ShellReply::Ready(Ok(())) => Ok(client),
+            ShellReply::Ready(Ok(reduced_motion)) => {
+                client.reduced_motion = reduced_motion;
+                Ok(client)
+            }
             ShellReply::Ready(Err(error)) => {
                 client.shutdown();
                 Err(error)
@@ -244,6 +803,45 @@ impl ShellClient {
         match self.request(ShellCommand::Present(frame))? {
             ShellReply::Present(result) => result,
             _ => Err(protocol_error("shell present")),
+        }
+    }
+
+    fn sync_and_present(
+        &self,
+        tree: UiTree,
+        width: u32,
+        height: u32,
+        overlay: PresentationOverlay,
+    ) -> Result<(), UiBackendError> {
+        match self.request(ShellCommand::SyncAndPresent {
+            tree,
+            width,
+            height,
+            overlay,
+        })? {
+            ShellReply::Present(result) => result,
+            _ => Err(protocol_error("shell sync-and-present")),
+        }
+    }
+
+    fn overlay_snapshot(&self) -> Result<PresentationOverlay, UiBackendError> {
+        match self.request(ShellCommand::OverlaySnapshot)? {
+            ShellReply::OverlaySnapshot(overlay) => Ok(overlay),
+            _ => Err(protocol_error("shell overlay-snapshot")),
+        }
+    }
+
+    fn post_raw_message_for_test(&self, message: RawMessage) -> Result<(), UiBackendError> {
+        match self.request(ShellCommand::PostRawMessageForTest(message))? {
+            ShellReply::PostRawMessageForTest(result) => result,
+            _ => Err(protocol_error("shell post-raw-message")),
+        }
+    }
+
+    fn set_reduced_motion_for_test(&self, reduced: bool) -> Result<(), UiBackendError> {
+        match self.request(ShellCommand::SetReducedMotionForTest(reduced))? {
+            ShellReply::SetReducedMotionForTest => Ok(()),
+            _ => Err(protocol_error("shell set-reduced-motion")),
         }
     }
 
@@ -319,6 +917,10 @@ fn protocol_error(stage: &str) -> UiBackendError {
 pub struct WindowedUiBackend {
     tree: D2dUiBackend,
     shell: ShellClient,
+    mode: PresentationMode,
+    motion: MotionConfig,
+    reduced_motion_override: std::sync::atomic::AtomicBool,
+    has_reduced_override: std::sync::atomic::AtomicBool,
 }
 
 impl WindowedUiBackend {
@@ -336,9 +938,84 @@ impl WindowedUiBackend {
     /// # Errors
     /// Returns `UnsupportedPlatform` or a typed shell-thread initialization failure.
     pub fn with_presentation_mode(mode: PresentationMode) -> Result<Self, UiBackendError> {
+        Self::with_presentation_and_motion(
+            mode,
+            MotionConfig {
+                motion_enabled: mode == PresentationMode::Interactive,
+            },
+        )
+    }
+
+    /// # Errors
+    /// Returns `UnsupportedPlatform` or a typed shell-thread initialization failure.
+    pub fn with_presentation_and_motion(
+        mode: PresentationMode,
+        motion: MotionConfig,
+    ) -> Result<Self, UiBackendError> {
         let tree = D2dUiBackend::new()?;
-        let shell = ShellClient::start(mode)?;
-        Ok(Self { tree, shell })
+        let shell = ShellClient::start(mode, motion)?;
+        Ok(Self {
+            tree,
+            shell,
+            mode,
+            motion,
+            reduced_motion_override: std::sync::atomic::AtomicBool::new(false),
+            has_reduced_override: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    #[must_use]
+    pub fn presentation_mode(&self) -> PresentationMode {
+        self.mode
+    }
+
+    #[must_use]
+    pub fn motion_config(&self) -> MotionConfig {
+        self.motion
+    }
+
+    #[must_use]
+    pub fn reduced_motion(&self) -> bool {
+        if self
+            .has_reduced_override
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return self
+                .reduced_motion_override
+                .load(std::sync::atomic::Ordering::Acquire);
+        }
+        self.shell.reduced_motion
+    }
+
+    #[must_use]
+    pub fn is_motion_active(&self) -> bool {
+        self.mode == PresentationMode::Interactive
+            && self.motion.motion_enabled
+            && !self.reduced_motion()
+    }
+
+    /// # Errors
+    /// Returns a typed error if the shell thread was lost.
+    pub fn overlay_snapshot(&self) -> Result<PresentationOverlay, UiBackendError> {
+        self.shell.overlay_snapshot()
+    }
+
+    #[doc(hidden)]
+    /// # Errors
+    /// Returns `NoWindow` or a typed shell-thread error.
+    pub fn post_raw_message_for_test(&self, message: RawMessage) -> Result<(), UiBackendError> {
+        self.shell.post_raw_message_for_test(message)
+    }
+
+    #[doc(hidden)]
+    /// # Errors
+    /// Returns a typed shell-thread error.
+    pub fn set_reduced_motion_for_test(&self, reduced: bool) -> Result<(), UiBackendError> {
+        self.reduced_motion_override
+            .store(reduced, std::sync::atomic::Ordering::Release);
+        self.has_reduced_override
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.shell.set_reduced_motion_for_test(reduced)
     }
 
     /// Opens the window root (the OS window and the tree root, together).
@@ -437,22 +1114,32 @@ impl WindowedUiBackend {
         self.tree.set_enabled(handle, enabled)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn card(&self, parent: u64) -> Result<u64, UiBackendError> {
         self.tree.card(parent)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn divider(&self, parent: u64) -> Result<u64, UiBackendError> {
         self.tree.divider(parent)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn checkbox(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
         self.tree.checkbox(parent, label)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn toggle(&self, parent: u64, label: &str) -> Result<u64, UiBackendError> {
         self.tree.toggle(parent, label)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn slider(
         &self,
         parent: u64,
@@ -463,34 +1150,50 @@ impl WindowedUiBackend {
         self.tree.slider(parent, min, max, value)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn text_input(&self, parent: u64, placeholder: &str) -> Result<u64, UiBackendError> {
         self.tree.text_input(parent, placeholder)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn scroll(&self, parent: u64, width: u64, height: u64) -> Result<u64, UiBackendError> {
         self.tree.scroll(parent, width, height)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn tabs(&self, parent: u64) -> Result<u64, UiBackendError> {
         self.tree.tabs(parent)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn set_checked(&self, handle: u64, checked: bool) -> Result<(), UiBackendError> {
         self.tree.set_checked(handle, checked)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn set_value(&self, handle: u64, value: i64) -> Result<(), UiBackendError> {
         self.tree.set_value(handle, value)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn set_scroll_offset(&self, handle: u64, x: u64, y: u64) -> Result<(), UiBackendError> {
         self.tree.set_scroll_offset(handle, x, y)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn set_active_tab(&self, handle: u64, index: usize) -> Result<(), UiBackendError> {
         self.tree.set_active_tab(handle, index)
     }
 
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree lock is poisoned.
     pub fn tree_snapshot(&self) -> Result<UiTree, UiBackendError> {
         self.tree.tree_snapshot()
     }
@@ -628,7 +1331,25 @@ impl WindowedUiBackend {
     /// # Errors
     /// Returns `NoWindow` or a typed offscreen-render/present failure.
     pub fn run_with_overlay(&self, overlay: &PresentationOverlay) -> Result<bool, UiBackendError> {
-        let frame = self.tree.render_frame_overlay(overlay)?;
+        if self.mode == PresentationMode::Interactive {
+            let (width, height, tree) = self.layout_input()?;
+            self.shell
+                .sync_and_present(tree, width, height, overlay.clone())?;
+            return Ok(true);
+        }
+        let mut normalized = overlay.clone();
+        if normalized.focused.is_some() && normalized.overlay_fade_t == 0.0 {
+            normalized.overlay_fade_t = 1.0;
+        }
+        if normalized.open_dropdown.is_some() {
+            if normalized.popup_expand_t == 0.0 {
+                normalized.popup_expand_t = 1.0;
+            }
+            if normalized.overlay_fade_t == 0.0 {
+                normalized.overlay_fade_t = 1.0;
+            }
+        }
+        let frame = self.tree.render_frame_overlay(&normalized)?;
         self.shell.present(frame)?;
         Ok(true)
     }

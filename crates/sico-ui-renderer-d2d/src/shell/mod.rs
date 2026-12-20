@@ -36,7 +36,7 @@ mod unsupported;
 mod win;
 
 use crate::error::UiBackendError;
-use crate::events::WindowEvent;
+use crate::events::{RawMessage, WindowEvent};
 use crate::frame::Frame;
 
 use std::marker::PhantomData;
@@ -65,6 +65,28 @@ pub enum PresentationMode {
     #[default]
     Headless,
     Interactive,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MotionConfig {
+    pub motion_enabled: bool,
+}
+
+impl Default for MotionConfig {
+    fn default() -> Self {
+        Self {
+            motion_enabled: true,
+        }
+    }
+}
+
+impl MotionConfig {
+    #[must_use]
+    pub const fn disabled() -> Self {
+        Self {
+            motion_enabled: false,
+        }
+    }
 }
 
 pub struct WindowShell {
@@ -241,6 +263,23 @@ impl WindowShell {
     /// Returns [`UiBackendError::NoWindow`] when no window exists.
     pub fn destroy(&mut self) -> Result<(), UiBackendError> {
         self.inner.destroy()
+    }
+
+    /// Whether the OS requested reduced motion (`SPI_GETCLIENTAREAANIMATION`
+    /// returned `FALSE` or failed) at interactive shell initialization.
+    #[must_use]
+    pub fn reduced_motion(&self) -> bool {
+        self.inner.reduced_motion()
+    }
+
+    #[doc(hidden)]
+    pub fn post_raw_message_for_test(&self, message: RawMessage) -> Result<(), UiBackendError> {
+        self.inner.post_raw_message_for_test(message)
+    }
+
+    #[doc(hidden)]
+    pub fn set_reduced_motion_for_test(&mut self, reduced: bool) {
+        self.inner.set_reduced_motion_for_test(reduced);
     }
 }
 

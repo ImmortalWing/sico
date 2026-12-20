@@ -31,25 +31,28 @@ use std::marker::PhantomData;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{
-    HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_FAILED, WAIT_TIMEOUT, WPARAM,
+    BOOL, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_FAILED, WAIT_TIMEOUT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     BI_BITFIELDS, BITMAPINFO, BITMAPV5HEADER, BeginPaint, BitBlt, CreateCompatibleDC,
     CreateDIBSection, DIB_USAGE, DeleteDC, DeleteObject, EndPaint, GetDC, HBITMAP, HBRUSH, HDC,
-    HGDIOBJ, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject,
+    HGDIOBJ, PAINTSTRUCT, ReleaseDC, SRCCOPY, ScreenToClient, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetProcessDpiAwarenessContext};
-use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
-    DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetCursorPos,
     GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IsWindow, LoadCursorW, MSG,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW,
-    SW_SHOW, SetWindowLongPtrW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE,
-    WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_QUIT,
-    WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SPI_GETCLIENTAREAANIMATION, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW,
+    ShowWindow, SystemParametersInfoW, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_KEYDOWN,
+    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
+    WM_QUIT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -64,6 +67,9 @@ const CLASS_NAME: &str = "sico-ui-renderer-d2d-v0";
 /// `LCS_sRGB` — the logical colour space of the DIB (same as the renderer).
 const LCS_SRGB: u32 = 0x7352_4742;
 
+/// `WM_MOUSELEAVE` (`winuser.h`, `0x02A3`) — paired with `TrackMouseEvent(TME_LEAVE)`.
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
 /// The boxed per-window state the `WndProc` mutates through `GWLP_USERDATA`.
 struct ShellState {
     /// The bounded, pre-allocated delivered-event queue.
@@ -74,6 +80,9 @@ struct ShellState {
     client: (u32, u32),
     /// True once `WM_NCDESTROY` arrived (the window is gone).
     destroyed: bool,
+    /// True once `TrackMouseEvent(TME_LEAVE)` has been armed for the current
+    /// hover span; cleared on `WM_MOUSELEAVE`.
+    tracking_leave: bool,
     /// The held GDI DIB used to present frames.
     ///
     /// Owned here so the static `WndProc` — which reaches this state through
@@ -94,6 +103,7 @@ impl ShellState {
             overflow: false,
             client: (0, 0),
             destroyed: false,
+            tracking_leave: false,
             dib: None,
         }
     }
@@ -115,6 +125,21 @@ impl ShellState {
             return;
         }
         if self.queue.iter().any(|e| matches!(e, WindowEvent::Closed)) {
+            return;
+        }
+        // Coalesce consecutive pointer moves/leaves losslessly at the tail so
+        // continuous pointer tracking never starves or overflows the bounded queue.
+        if matches!(event, WindowEvent::PointerMoved { .. })
+            && let Some(WindowEvent::PointerMoved { .. }) = self.queue.back()
+        {
+            if let Some(slot) = self.queue.back_mut() {
+                *slot = event;
+            }
+            return;
+        }
+        if matches!(event, WindowEvent::PointerLeft)
+            && matches!(self.queue.back(), Some(WindowEvent::PointerLeft))
+        {
             return;
         }
         if self.queue.len() < MAX_QUEUE_EVENTS {
@@ -140,9 +165,32 @@ impl ShellState {
                     self.overflow = true;
                 }
             }
-            // A click is a point event; it cannot coalesce, so a full queue
-            // is reported (never silent).
-            WindowEvent::Clicked { .. } | WindowEvent::KeyDown { .. } | WindowEvent::FocusLost => {
+            WindowEvent::PointerMoved { .. } => {
+                if let Some(slot) = self
+                    .queue
+                    .iter_mut()
+                    .rfind(|e| matches!(e, WindowEvent::PointerMoved { .. }))
+                {
+                    *slot = event;
+                } else {
+                    self.overflow = true;
+                }
+            }
+            WindowEvent::PointerLeft => {
+                if !self
+                    .queue
+                    .iter()
+                    .any(|e| matches!(e, WindowEvent::PointerLeft))
+                {
+                    self.overflow = true;
+                }
+            }
+            // A click/release/key/focus-lost cannot coalesce; a full queue is
+            // reported (never silent).
+            WindowEvent::Clicked { .. }
+            | WindowEvent::LeftButtonUp { .. }
+            | WindowEvent::KeyDown { .. }
+            | WindowEvent::FocusLost => {
                 self.overflow = true;
             }
             WindowEvent::Closed => {}
@@ -442,6 +490,47 @@ unsafe extern "system" fn wnd_proc(
                 });
                 LRESULT(0)
             }
+            WM_LBUTTONUP => {
+                let x = i32::from(low_word(lparam.0) as u16 as i16);
+                let y = i32::from(high_word(lparam.0) as u16 as i16);
+                with_state(hwnd, |state| {
+                    if let Some(event) = translate(RawMessage::LeftButtonUp { x, y }) {
+                        state.push(event);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                let x = i32::from(low_word(lparam.0) as u16 as i16);
+                let y = i32::from(high_word(lparam.0) as u16 as i16);
+                with_state(hwnd, |state| {
+                    if !state.tracking_leave && cursor_in_client(hwnd) {
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: u32::try_from(std::mem::size_of::<TRACKMOUSEEVENT>())
+                                .unwrap_or(0),
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        if TrackMouseEvent(&raw mut tme).is_ok() {
+                            state.tracking_leave = true;
+                        }
+                    }
+                    if let Some(event) = translate(RawMessage::MouseMove { x, y }) {
+                        state.push(event);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                with_state(hwnd, |state| {
+                    state.tracking_leave = false;
+                    if let Some(event) = translate(RawMessage::MouseLeave) {
+                        state.push(event);
+                    }
+                });
+                LRESULT(0)
+            }
             WM_KEYDOWN => {
                 let shift = GetKeyState(0x10) < 0;
                 with_state(hwnd, |state| {
@@ -473,6 +562,23 @@ unsafe extern "system" fn wnd_proc(
 /// The low 16 bits of a packed message `LPARAM`, as an unsigned width.
 fn low_word(value: isize) -> u32 {
     (value as u64 & 0xFFFF) as u32
+}
+
+/// Returns true only when the live OS cursor is currently inside `hwnd`'s
+/// client rect, preventing `TrackMouseEvent(TME_LEAVE)` from posting an
+/// immediate synthetic `WM_MOUSELEAVE` on `PostMessageW` test injections.
+unsafe fn cursor_in_client(hwnd: HWND) -> bool {
+    let mut pt = POINT::default();
+    let mut rect = RECT::default();
+    unsafe {
+        if GetCursorPos(&raw mut pt).is_err() || !ScreenToClient(hwnd, &raw mut pt).as_bool() {
+            return false;
+        }
+        if GetClientRect(hwnd, &raw mut rect).is_err() {
+            return false;
+        }
+    }
+    pt.x >= rect.left && pt.x < rect.right && pt.y >= rect.top && pt.y < rect.bottom
 }
 
 /// The high 16 bits of a packed message `LPARAM`, as an unsigned height.
@@ -541,8 +647,34 @@ pub(crate) struct WinShell {
     state: Option<Box<ShellState>>,
     quit: bool,
     mode: PresentationMode,
+    reduced_motion: bool,
     /// Deliberate `!Send + !Sync` pin; never read, never leaves the thread.
     _not_send_sync: PhantomData<*mut ()>,
+}
+
+/// Converts a `SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION)` query result
+/// into `reduced_motion`. Fail-safe accessible: `FALSE` or any Win32 failure
+/// degrades to `reduced_motion = true` (ADR-0022 §Decision 3).
+pub(crate) const fn reduced_motion_from_spi_result(result: Result<bool, ()>) -> bool {
+    match result {
+        Ok(enabled) => !enabled,
+        Err(()) => true,
+    }
+}
+
+fn query_reduced_motion() -> bool {
+    let mut enabled = BOOL(0);
+    // SAFETY: `enabled` is a live `BOOL` out-parameter of `u32`-aligned size
+    // matching `SPI_GETCLIENTAREAANIMATION`.
+    let result = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut enabled).cast::<c_void>()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    reduced_motion_from_spi_result(result.map(|()| enabled.as_bool()).map_err(|_| ()))
 }
 
 impl WinShell {
@@ -559,13 +691,57 @@ impl WinShell {
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
         }
+        let reduced_motion = if mode == PresentationMode::Interactive {
+            query_reduced_motion()
+        } else {
+            false
+        };
         Ok(Self {
             hwnd: None,
             state: None,
             quit: false,
             mode,
+            reduced_motion,
             _not_send_sync: PhantomData,
         })
+    }
+
+    pub(crate) fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
+    pub(crate) fn set_reduced_motion_for_test(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub(crate) fn post_raw_message_for_test(
+        &self,
+        message: RawMessage,
+    ) -> Result<(), UiBackendError> {
+        let hwnd = self.hwnd.ok_or(UiBackendError::NoWindow)?;
+        let pack_point = |x: i32, y: i32| -> LPARAM {
+            let lx = (i64::from(x) & 0xFFFF) as isize;
+            let ly = ((i64::from(y) & 0xFFFF) << 16) as isize;
+            LPARAM(lx | ly)
+        };
+        let (msg, wparam, lparam) = match message {
+            RawMessage::Close => (WM_CLOSE, WPARAM(0), LPARAM(0)),
+            RawMessage::Paint => (WM_PAINT, WPARAM(0), LPARAM(0)),
+            RawMessage::LeftButtonDown { x, y } => (WM_LBUTTONDOWN, WPARAM(0), pack_point(x, y)),
+            RawMessage::LeftButtonUp { x, y } => (WM_LBUTTONUP, WPARAM(0), pack_point(x, y)),
+            RawMessage::MouseMove { x, y } => (WM_MOUSEMOVE, WPARAM(0), pack_point(x, y)),
+            RawMessage::MouseLeave => (WM_MOUSELEAVE, WPARAM(0), LPARAM(0)),
+            RawMessage::KeyDown { key, .. } => (WM_KEYDOWN, WPARAM(key as usize), LPARAM(0)),
+            RawMessage::FocusLost => (WM_KILLFOCUS, WPARAM(0), LPARAM(0)),
+            RawMessage::Resize { .. } => {
+                return Err(UiBackendError::InvalidArgument {
+                    which: "raw-message",
+                });
+            }
+        };
+        unsafe { PostMessageW(hwnd, msg, wparam, lparam) }
+            .map_err(|error| render_error("PostMessageW", &error))
     }
 
     pub(crate) fn create_window(
@@ -1135,5 +1311,31 @@ mod tests {
         // shell thread-affine, so a refactor cannot silently turn it `Send +
         // Sync` (STEP-0585).
         assert_send_sync::<WinShellMarkerFreeMirror>();
+    }
+
+    #[test]
+    fn spi_reduced_motion_is_fail_safe_accessible() {
+        assert!(!reduced_motion_from_spi_result(Ok(true)));
+        assert!(reduced_motion_from_spi_result(Ok(false)));
+        assert!(reduced_motion_from_spi_result(Err(())));
+    }
+
+    #[test]
+    fn pointer_moves_and_leaves_coalesce_without_overflow() {
+        let mut state = ShellState::new();
+        for index in 0..1000 {
+            state.push(WindowEvent::PointerMoved { x: index, y: index });
+        }
+        assert!(!state.overflow);
+        assert_eq!(state.queue.len(), 1);
+        assert_eq!(
+            state.queue.front(),
+            Some(&WindowEvent::PointerMoved { x: 999, y: 999 })
+        );
+
+        state.push(WindowEvent::PointerLeft);
+        state.push(WindowEvent::PointerLeft);
+        assert_eq!(state.queue.len(), 2);
+        assert!(!state.overflow);
     }
 }

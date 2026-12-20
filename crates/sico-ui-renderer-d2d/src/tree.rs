@@ -477,9 +477,7 @@ impl UiTree {
             return Err(UiBackendError::WrongParentKind);
         }
         if index >= node.children.len() {
-            return Err(UiBackendError::InvalidArgument {
-                which: "tab-index",
-            });
+            return Err(UiBackendError::InvalidArgument { which: "tab-index" });
         }
         node.active_tab = index;
         Ok(())
@@ -849,9 +847,7 @@ mod role_state_tests {
 
         assert!(matches!(
             tree.set_active_tab(tabs, 2),
-            Err(UiBackendError::InvalidArgument {
-                which: "tab-index"
-            })
+            Err(UiBackendError::InvalidArgument { which: "tab-index" })
         ));
         tree.set_active_tab(tabs, 1).unwrap();
         assert_eq!(tree.node(tabs).unwrap().active_tab, 1);

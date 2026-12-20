@@ -72,7 +72,7 @@ use windows::core::{ComInterface, PCWSTR};
 use crate::error::UiBackendError;
 use crate::frame::Frame;
 use crate::layout::Layout;
-use crate::presentation::{PresentationOverlay, popup_rects};
+use crate::presentation::{PresentationOverlay, lerp_rgb, popup_rects};
 use crate::tokens::{self, TextRole};
 use crate::tree::{ButtonRole, NodeKind, UiTree};
 
@@ -684,6 +684,7 @@ fn draw_tree(
             render_target,
             factory,
             boxes,
+            overlay,
             formats,
             brushes,
             bitmaps,
@@ -692,57 +693,129 @@ fn draw_tree(
     if let Some(focused) = overlay.focused
         && let Some(rect) = boxes.rect(focused)
     {
-        let ring = LayoutBox {
-            x: rect.x - 2.0,
-            y: rect.y - 2.0,
-            width: rect.width + 4.0,
-            height: rect.height + 4.0,
-        };
-        let ring_shape = rounded(ring, tokens::geometry::CORNER_RADIUS + 2.0);
-        unsafe {
-            render_target.DrawRoundedRectangle(
-                &raw const ring_shape,
-                &brushes.accent,
-                tokens::geometry::FOCUS_BORDER_WIDTH,
-                None::<&ID2D1StrokeStyle>,
-            );
+        let fade = overlay.overlay_fade_t.clamp(0.0, 1.0);
+        if fade > 0.0 {
+            let ring = LayoutBox {
+                x: rect.x - 2.0,
+                y: rect.y - 2.0,
+                width: rect.width + 4.0,
+                height: rect.height + 4.0,
+            };
+            let ring_shape = rounded(ring, tokens::geometry::CORNER_RADIUS + 2.0);
+            let fade_brush = if (fade - 1.0).abs() > f32::EPSILON {
+                Some(solid_brush_rgba(
+                    render_target,
+                    tokens::color::ACCENT,
+                    fade,
+                )?)
+            } else {
+                None
+            };
+            let brush = fade_brush.as_ref().unwrap_or(&brushes.accent);
+            unsafe {
+                render_target.DrawRoundedRectangle(
+                    &raw const ring_shape,
+                    brush,
+                    tokens::geometry::FOCUS_BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
         }
     }
     if let Some(dropdown) = overlay.open_dropdown
         && let Some(node) = tree.node(dropdown)
     {
-        for (index, rect) in popup_rects(tree, boxes, dropdown, overlay.dropdown_scroll) {
-            let box_ = LayoutBox::from_rect(rect);
-            let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+        let rects = popup_rects(tree, boxes, dropdown, overlay.dropdown_scroll);
+        let expand = overlay.popup_expand_t.clamp(0.0, 1.0);
+        let fade = overlay.overlay_fade_t.clamp(0.0, 1.0);
+        if !rects.is_empty() && expand > 0.0 && fade > 0.0 {
+            let first = rects[0].1;
+            let last = rects[rects.len() - 1].1;
+            let full_height = (last.y + last.height - first.y).max(0.0);
+            let clip_rect = D2D_RECT_F {
+                left: first.x - 1.0,
+                top: first.y - 1.0,
+                right: first.x + first.width + 1.0,
+                bottom: first.y + full_height * expand + 1.0,
+            };
+            let (fill_brush, border_brush, text_brush) = if (fade - 1.0).abs() > f32::EPSILON {
+                (
+                    Some(solid_brush_rgba(
+                        render_target,
+                        tokens::color::CONTROL_FILL,
+                        fade,
+                    )?),
+                    Some(solid_brush_rgba(
+                        render_target,
+                        tokens::color::BORDER_STRONG,
+                        fade,
+                    )?),
+                    Some(solid_brush_rgba(
+                        render_target,
+                        tokens::color::TEXT_PRIMARY,
+                        fade,
+                    )?),
+                )
+            } else {
+                (None, None, None)
+            };
+            let fill_ref = fill_brush.as_ref().unwrap_or(&brushes.control_fill);
+            let border_ref = border_brush.as_ref().unwrap_or(&brushes.border_strong);
+            let text_ref = text_brush.as_ref().unwrap_or(&brushes.text_primary);
             unsafe {
-                render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
-                render_target.DrawRoundedRectangle(
-                    &raw const shape,
-                    &brushes.border_strong,
-                    tokens::geometry::BORDER_WIDTH,
-                    None::<&ID2D1StrokeStyle>,
-                );
+                render_target
+                    .PushAxisAlignedClip(&raw const clip_rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             }
-            if let Some(option) = node.options.get(index as usize) {
-                let text_box = LayoutBox {
-                    x: box_.x + tokens::geometry::CONTROL_PADDING_H,
-                    y: box_.y,
-                    width: (box_.width - tokens::geometry::CONTROL_PADDING_H * 2.0).max(0.0),
-                    height: box_.height,
-                };
-                draw_text(
-                    render_target,
-                    formats,
-                    option,
-                    TextRole::Body,
-                    text_box,
-                    &brushes.text_primary,
-                    false,
-                );
+            for (index, rect) in rects {
+                let box_ = LayoutBox::from_rect(rect);
+                let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+                unsafe {
+                    render_target.FillRoundedRectangle(&raw const shape, fill_ref);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        border_ref,
+                        tokens::geometry::BORDER_WIDTH,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+                if let Some(option) = node.options.get(index as usize) {
+                    let text_box = LayoutBox {
+                        x: box_.x + tokens::geometry::CONTROL_PADDING_H,
+                        y: box_.y,
+                        width: (box_.width - tokens::geometry::CONTROL_PADDING_H * 2.0).max(0.0),
+                        height: box_.height,
+                    };
+                    draw_text(
+                        render_target,
+                        formats,
+                        option,
+                        TextRole::Body,
+                        text_box,
+                        text_ref,
+                        false,
+                    );
+                }
+            }
+            unsafe {
+                render_target.PopAxisAlignedClip();
             }
         }
     }
     Ok(())
+}
+
+fn control_state_t(overlay: &PresentationOverlay, handle: u64) -> f32 {
+    let hover = if overlay.hovered == Some(handle) {
+        overlay.hover_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let press = if overlay.pressed == Some(handle) {
+        overlay.pressed_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    hover.max(press)
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -752,6 +825,7 @@ fn draw_node(
     render_target: &ID2D1RenderTarget,
     factory: &ID2D1Factory,
     boxes: &Layout,
+    overlay: &PresentationOverlay,
     formats: &TextFormats,
     brushes: &PaletteBrushes,
     bitmaps: &mut BitmapCache,
@@ -764,374 +838,485 @@ fn draw_node(
     };
     let box_ = LayoutBox::from_rect(rect);
     match node.kind {
-            NodeKind::Root | NodeKind::Column | NodeKind::Row => {}
-            NodeKind::Card => {
-                let shape = rounded(box_, tokens::geometry::PANEL_RADIUS);
-                // SAFETY: `render_target` and brushes are live for this pass.
-                unsafe {
-                    render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
-                    render_target.DrawRoundedRectangle(
-                        &raw const shape,
-                        &brushes.control_border,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
-                    );
-                }
-            }
-            NodeKind::Divider => {
-                let rect = box_.to_rect();
-                // SAFETY: `render_target` and `brushes.control_border` are live.
-                unsafe {
-                    render_target.FillRectangle(&raw const rect, &brushes.control_border);
-                }
-            }
-            NodeKind::Checkbox => {
-                let size = 16.0;
-                let indicator = LayoutBox {
-                    x: box_.x,
-                    y: box_.y + (box_.height - size) / 2.0,
-                    width: size,
-                    height: size,
-                };
-                let shape = rounded(indicator, tokens::geometry::CORNER_RADIUS);
-                let (fill, border) = if !node.enabled {
-                    (&brushes.surface_subtle, &brushes.border_strong)
-                } else if node.checked {
-                    (&brushes.accent, &brushes.accent_border)
-                } else {
-                    (&brushes.control_fill, &brushes.border_strong)
-                };
-                unsafe {
-                    render_target.FillRoundedRectangle(&raw const shape, fill);
-                    render_target.DrawRoundedRectangle(
-                        &raw const shape,
-                        border,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
-                    );
-                }
-                let text_box = LayoutBox {
-                    x: box_.x + size + tokens::geometry::SPACE_2,
-                    y: box_.y,
-                    width: (box_.width - size - tokens::geometry::SPACE_2).max(0.0),
-                    height: box_.height,
-                };
-                let text_brush = if node.enabled {
-                    &brushes.text_primary
-                } else {
-                    &brushes.text_secondary
-                };
-                draw_text(
-                    render_target,
-                    formats,
-                    &node.text,
-                    TextRole::Body,
-                    text_box,
-                    text_brush,
-                    false,
+        NodeKind::Root | NodeKind::Column | NodeKind::Row => {}
+        NodeKind::Card => {
+            let shape = rounded(box_, tokens::geometry::PANEL_RADIUS);
+            // SAFETY: `render_target` and brushes are live for this pass.
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &brushes.control_border,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
                 );
             }
-            NodeKind::Toggle => {
-                let track_w = 36.0;
-                let track_h = 20.0;
-                let track = LayoutBox {
-                    x: box_.x,
-                    y: box_.y + (box_.height - track_h) / 2.0,
-                    width: track_w,
-                    height: track_h,
-                };
-                let track_shape = rounded(track, track_h / 2.0);
-                let track_fill = if !node.enabled {
-                    &brushes.surface_subtle
-                } else if node.checked {
-                    &brushes.accent
-                } else {
-                    &brushes.progress_track
-                };
-                let knob_size = 14.0;
-                let knob_x = if node.checked {
-                    track.x + track_w - knob_size - 3.0
-                } else {
-                    track.x + 3.0
-                };
-                let knob = LayoutBox {
-                    x: knob_x,
-                    y: track.y + 3.0,
-                    width: knob_size,
-                    height: knob_size,
-                };
-                let knob_shape = rounded(knob, knob_size / 2.0);
-                unsafe {
-                    render_target.FillRoundedRectangle(&raw const track_shape, track_fill);
-                    render_target.FillRoundedRectangle(&raw const knob_shape, &brushes.control_fill);
-                }
-                let text_box = LayoutBox {
-                    x: box_.x + track_w + tokens::geometry::SPACE_2,
-                    y: box_.y,
-                    width: (box_.width - track_w - tokens::geometry::SPACE_2).max(0.0),
-                    height: box_.height,
-                };
-                let text_brush = if node.enabled {
-                    &brushes.text_primary
-                } else {
-                    &brushes.text_secondary
-                };
-                draw_text(
-                    render_target,
-                    formats,
-                    &node.text,
-                    TextRole::Body,
-                    text_box,
-                    text_brush,
-                    false,
+        }
+        NodeKind::Divider => {
+            let rect = box_.to_rect();
+            // SAFETY: `render_target` and `brushes.control_border` are live.
+            unsafe {
+                render_target.FillRectangle(&raw const rect, &brushes.control_border);
+            }
+        }
+        NodeKind::Checkbox => {
+            let size = 16.0;
+            let indicator = LayoutBox {
+                x: box_.x,
+                y: box_.y + (box_.height - size) / 2.0,
+                width: size,
+                height: size,
+            };
+            let shape = rounded(indicator, tokens::geometry::CORNER_RADIUS);
+            let state_t = if node.enabled && !node.checked {
+                control_state_t(overlay, handle)
+            } else {
+                0.0
+            };
+            let transient_fill = if state_t > 0.0 {
+                let rgb = lerp_rgb(
+                    tokens::color::CONTROL_FILL,
+                    tokens::color::SURFACE_SUBTLE,
+                    state_t,
+                );
+                Some(solid_brush(render_target, rgb)?)
+            } else {
+                None
+            };
+            let (fill, border) = if !node.enabled {
+                (&brushes.surface_subtle, &brushes.border_strong)
+            } else if node.checked {
+                (&brushes.accent, &brushes.accent_border)
+            } else {
+                (
+                    transient_fill.as_ref().unwrap_or(&brushes.control_fill),
+                    &brushes.border_strong,
+                )
+            };
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const shape, fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    border,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
                 );
             }
-            NodeKind::Slider => {
-                let track_h = tokens::geometry::PROGRESS_HEIGHT;
-                let track = LayoutBox {
-                    x: box_.x,
-                    y: box_.y + (box_.height - track_h) / 2.0,
-                    width: box_.width,
-                    height: track_h,
-                };
-                let track_shape = rounded(track, tokens::geometry::PROGRESS_RADIUS);
-                let fraction = match node.slider_range {
-                    Some((min, max)) if max > min => {
-                        ((node.slider_value - min) as f32 / (max - min) as f32).clamp(0.0, 1.0)
-                    }
-                    _ => 0.0,
-                };
-                let fill = LayoutBox {
-                    x: track.x,
-                    y: track.y,
-                    width: track.width * fraction,
-                    height: track_h,
-                };
-                let fill_shape = rounded(fill, tokens::geometry::PROGRESS_RADIUS);
-                let knob_size = 14.0;
-                let knob = LayoutBox {
-                    x: (track.x + track.width * fraction - knob_size / 2.0)
-                        .clamp(track.x, (track.x + track.width - knob_size).max(track.x)),
-                    y: box_.y + (box_.height - knob_size) / 2.0,
-                    width: knob_size,
-                    height: knob_size,
-                };
-                let knob_shape = rounded(knob, knob_size / 2.0);
-                let active_brush = if node.enabled {
-                    &brushes.accent
-                } else {
-                    &brushes.border_strong
-                };
-                unsafe {
-                    render_target
-                        .FillRoundedRectangle(&raw const track_shape, &brushes.progress_track);
-                    render_target.FillRoundedRectangle(&raw const fill_shape, active_brush);
-                    render_target.FillRoundedRectangle(&raw const knob_shape, &brushes.control_fill);
-                    render_target.DrawRoundedRectangle(
-                        &raw const knob_shape,
-                        active_brush,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
-                    );
-                }
+            let text_box = LayoutBox {
+                x: box_.x + size + tokens::geometry::SPACE_2,
+                y: box_.y,
+                width: (box_.width - size - tokens::geometry::SPACE_2).max(0.0),
+                height: box_.height,
+            };
+            let text_brush = if node.enabled {
+                &brushes.text_primary
+            } else {
+                &brushes.text_secondary
+            };
+            draw_text(
+                render_target,
+                formats,
+                &node.text,
+                TextRole::Body,
+                text_box,
+                text_brush,
+                false,
+            );
+        }
+        NodeKind::Toggle => {
+            let track_w = 36.0;
+            let track_h = 20.0;
+            let track = LayoutBox {
+                x: box_.x,
+                y: box_.y + (box_.height - track_h) / 2.0,
+                width: track_w,
+                height: track_h,
+            };
+            let track_shape = rounded(track, track_h / 2.0);
+            let track_fill = if !node.enabled {
+                &brushes.surface_subtle
+            } else if node.checked {
+                &brushes.accent
+            } else {
+                &brushes.progress_track
+            };
+            let knob_size = 14.0;
+            let knob_x = if node.checked {
+                track.x + track_w - knob_size - 3.0
+            } else {
+                track.x + 3.0
+            };
+            let knob = LayoutBox {
+                x: knob_x,
+                y: track.y + 3.0,
+                width: knob_size,
+                height: knob_size,
+            };
+            let knob_shape = rounded(knob, knob_size / 2.0);
+            let state_t = if node.enabled {
+                control_state_t(overlay, handle)
+            } else {
+                0.0
+            };
+            let transient_knob = if state_t > 0.0 {
+                let rgb = lerp_rgb(
+                    tokens::color::CONTROL_FILL,
+                    tokens::color::SURFACE_SUBTLE,
+                    state_t,
+                );
+                Some(solid_brush(render_target, rgb)?)
+            } else {
+                None
+            };
+            let knob_fill = transient_knob.as_ref().unwrap_or(&brushes.control_fill);
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const track_shape, track_fill);
+                render_target.FillRoundedRectangle(&raw const knob_shape, knob_fill);
             }
-            NodeKind::TextInput => {
-                let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
-                let fill = if node.enabled {
-                    &brushes.control_fill
-                } else {
-                    &brushes.surface_subtle
-                };
-                unsafe {
-                    render_target.FillRoundedRectangle(&raw const shape, fill);
-                    render_target.DrawRoundedRectangle(
-                        &raw const shape,
-                        &brushes.border_strong,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
-                    );
+            let text_box = LayoutBox {
+                x: box_.x + track_w + tokens::geometry::SPACE_2,
+                y: box_.y,
+                width: (box_.width - track_w - tokens::geometry::SPACE_2).max(0.0),
+                height: box_.height,
+            };
+            let text_brush = if node.enabled {
+                &brushes.text_primary
+            } else {
+                &brushes.text_secondary
+            };
+            draw_text(
+                render_target,
+                formats,
+                &node.text,
+                TextRole::Body,
+                text_box,
+                text_brush,
+                false,
+            );
+        }
+        NodeKind::Slider => {
+            let track_h = tokens::geometry::PROGRESS_HEIGHT;
+            let track = LayoutBox {
+                x: box_.x,
+                y: box_.y + (box_.height - track_h) / 2.0,
+                width: box_.width,
+                height: track_h,
+            };
+            let track_shape = rounded(track, tokens::geometry::PROGRESS_RADIUS);
+            let fraction = match node.slider_range {
+                Some((min, max)) if max > min => {
+                    ((node.slider_value - min) as f32 / (max - min) as f32).clamp(0.0, 1.0)
                 }
-                let text_box = LayoutBox {
-                    x: box_.x + tokens::geometry::CONTROL_PADDING_H,
-                    y: box_.y,
-                    width: (box_.width - tokens::geometry::CONTROL_PADDING_H * 2.0).max(0.0),
-                    height: box_.height,
-                };
-                let (content, brush) = if node.text.is_empty() {
-                    (node.placeholder.as_str(), &brushes.text_secondary)
-                } else if node.enabled {
-                    (node.text.as_str(), &brushes.text_primary)
-                } else {
-                    (node.text.as_str(), &brushes.text_secondary)
-                };
-                draw_text(
-                    render_target,
-                    formats,
-                    content,
-                    TextRole::Body,
-                    text_box,
-                    brush,
-                    false,
+                _ => 0.0,
+            };
+            let fill = LayoutBox {
+                x: track.x,
+                y: track.y,
+                width: track.width * fraction,
+                height: track_h,
+            };
+            let fill_shape = rounded(fill, tokens::geometry::PROGRESS_RADIUS);
+            let knob_size = 14.0;
+            let knob = LayoutBox {
+                x: (track.x + track.width * fraction - knob_size / 2.0)
+                    .clamp(track.x, (track.x + track.width - knob_size).max(track.x)),
+                y: box_.y + (box_.height - knob_size) / 2.0,
+                width: knob_size,
+                height: knob_size,
+            };
+            let knob_shape = rounded(knob, knob_size / 2.0);
+            let active_brush = if node.enabled {
+                &brushes.accent
+            } else {
+                &brushes.border_strong
+            };
+            let state_t = if node.enabled {
+                control_state_t(overlay, handle)
+            } else {
+                0.0
+            };
+            let transient_knob = if state_t > 0.0 {
+                let rgb = lerp_rgb(
+                    tokens::color::CONTROL_FILL,
+                    tokens::color::SURFACE_SUBTLE,
+                    state_t,
+                );
+                Some(solid_brush(render_target, rgb)?)
+            } else {
+                None
+            };
+            let knob_fill = transient_knob.as_ref().unwrap_or(&brushes.control_fill);
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const track_shape, &brushes.progress_track);
+                render_target.FillRoundedRectangle(&raw const fill_shape, active_brush);
+                render_target.FillRoundedRectangle(&raw const knob_shape, knob_fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const knob_shape,
+                    active_brush,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
                 );
             }
-            NodeKind::Scroll => {
-                let shape = rounded(box_, tokens::geometry::PANEL_RADIUS);
-                unsafe {
-                    render_target.DrawRoundedRectangle(
-                        &raw const shape,
-                        &brushes.control_border,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
+        }
+        NodeKind::TextInput => {
+            let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+            let state_t = if node.enabled {
+                control_state_t(overlay, handle)
+            } else {
+                0.0
+            };
+            let transient_fill = if state_t > 0.0 {
+                let rgb = lerp_rgb(
+                    tokens::color::CONTROL_FILL,
+                    tokens::color::SURFACE_SUBTLE,
+                    state_t,
+                );
+                Some(solid_brush(render_target, rgb)?)
+            } else {
+                None
+            };
+            let fill = if node.enabled {
+                transient_fill.as_ref().unwrap_or(&brushes.control_fill)
+            } else {
+                &brushes.surface_subtle
+            };
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const shape, fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &brushes.border_strong,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+            let text_box = LayoutBox {
+                x: box_.x + tokens::geometry::CONTROL_PADDING_H,
+                y: box_.y,
+                width: (box_.width - tokens::geometry::CONTROL_PADDING_H * 2.0).max(0.0),
+                height: box_.height,
+            };
+            let (content, brush) = if node.text.is_empty() {
+                (node.placeholder.as_str(), &brushes.text_secondary)
+            } else if node.enabled {
+                (node.text.as_str(), &brushes.text_primary)
+            } else {
+                (node.text.as_str(), &brushes.text_secondary)
+            };
+            draw_text(
+                render_target,
+                formats,
+                content,
+                TextRole::Body,
+                text_box,
+                brush,
+                false,
+            );
+        }
+        NodeKind::Scroll => {
+            let shape = rounded(box_, tokens::geometry::PANEL_RADIUS);
+            unsafe {
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &brushes.control_border,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+        }
+        NodeKind::Tabs => {
+            let bar = LayoutBox {
+                x: box_.x,
+                y: box_.y,
+                width: box_.width,
+                height: tokens::geometry::CONTROL_HEIGHT,
+            };
+            let rect = bar.to_rect();
+            unsafe {
+                render_target.FillRectangle(&raw const rect, &brushes.surface_subtle);
+            }
+        }
+        NodeKind::Text => {
+            draw_text(
+                render_target,
+                formats,
+                &node.text,
+                TextRole::Body,
+                box_,
+                &brushes.text_primary,
+                false,
+            );
+        }
+        NodeKind::Button => {
+            let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+            let hover_t = if node.enabled && overlay.hovered == Some(handle) {
+                overlay.hover_t.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let press_t = if node.enabled && overlay.pressed == Some(handle) {
+                overlay.pressed_t.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let transient_fill = if !node.enabled {
+                None
+            } else if node.role == ButtonRole::Primary {
+                if hover_t > 0.0 || press_t > 0.0 {
+                    let hovered_rgb =
+                        lerp_rgb(tokens::color::ACCENT, tokens::color::ACCENT_HOVER, hover_t);
+                    let rgb = lerp_rgb(hovered_rgb, tokens::color::ACCENT_PRESSED, press_t);
+                    Some(solid_brush(render_target, rgb)?)
+                } else {
+                    None
+                }
+            } else {
+                let state_t = hover_t.max(press_t);
+                if state_t > 0.0 {
+                    let rgb = lerp_rgb(
+                        tokens::color::CONTROL_FILL,
+                        tokens::color::SURFACE_SUBTLE,
+                        state_t,
                     );
+                    Some(solid_brush(render_target, rgb)?)
+                } else {
+                    None
                 }
-            }
-            NodeKind::Tabs => {
-                let bar = LayoutBox {
-                    x: box_.x,
-                    y: box_.y,
-                    width: box_.width,
-                    height: tokens::geometry::CONTROL_HEIGHT,
-                };
-                let rect = bar.to_rect();
-                unsafe {
-                    render_target.FillRectangle(&raw const rect, &brushes.surface_subtle);
-                }
-            }
-            NodeKind::Text => {
-                draw_text(
-                    render_target,
-                    formats,
-                    &node.text,
-                    TextRole::Body,
-                    box_,
+            };
+            let (fill, border, text) = if !node.enabled {
+                (
+                    &brushes.surface_subtle,
+                    &brushes.border_strong,
+                    &brushes.text_secondary,
+                )
+            } else if node.role == ButtonRole::Primary {
+                (
+                    transient_fill.as_ref().unwrap_or(&brushes.accent),
+                    &brushes.accent_border,
+                    &brushes.text_on_accent,
+                )
+            } else {
+                (
+                    transient_fill.as_ref().unwrap_or(&brushes.control_fill),
+                    &brushes.border_strong,
                     &brushes.text_primary,
-                    false,
+                )
+            };
+            // SAFETY: the rounded rectangle and prebuilt brushes are live
+            // for the duration of the call.
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const shape, fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    border,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
                 );
             }
-            NodeKind::Button => {
-                let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
-                let (fill, border, text) = if !node.enabled {
-                    (
-                        &brushes.surface_subtle,
-                        &brushes.border_strong,
-                        &brushes.text_secondary,
-                    )
-                } else if node.role == ButtonRole::Primary {
-                    (
+            draw_text(
+                render_target,
+                formats,
+                &node.text,
+                TextRole::Body,
+                box_,
+                text,
+                true,
+            );
+        }
+        NodeKind::Dropdown => {
+            let state_t = if node.enabled {
+                control_state_t(overlay, handle)
+            } else {
+                0.0
+            };
+            let transient_fill = if state_t > 0.0 {
+                let rgb = lerp_rgb(
+                    tokens::color::CONTROL_FILL,
+                    tokens::color::SURFACE_SUBTLE,
+                    state_t,
+                );
+                Some(solid_brush(render_target, rgb)?)
+            } else {
+                None
+            };
+            let fill = if node.enabled {
+                transient_fill.as_ref().unwrap_or(&brushes.control_fill)
+            } else {
+                &brushes.surface_subtle
+            };
+            // SAFETY: as above.
+            unsafe {
+                render_target
+                    .FillRoundedRectangle(&rounded(box_, tokens::geometry::CORNER_RADIUS), fill);
+                render_target.DrawRoundedRectangle(
+                    &rounded(box_, tokens::geometry::CORNER_RADIUS),
+                    &brushes.border_strong,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+            let text_box = LayoutBox {
+                x: box_.x + tokens::geometry::CONTROL_PADDING_H,
+                y: box_.y,
+                width: (box_.width - tokens::geometry::DROPDOWN_CHEVRON_WIDTH).max(0.0),
+                height: box_.height,
+            };
+            let display_text = if node.text.is_empty() {
+                node.options.first().map_or("", String::as_str)
+            } else {
+                node.text.as_str()
+            };
+            draw_text(
+                render_target,
+                formats,
+                display_text,
+                TextRole::Body,
+                text_box,
+                if node.enabled {
+                    &brushes.text_primary
+                } else {
+                    &brushes.text_secondary
+                },
+                false,
+            );
+            draw_chevron(render_target, box_, &brushes.text_secondary);
+        }
+        NodeKind::ImagePreview => {
+            draw_image_preview(
+                render_target,
+                factory,
+                formats,
+                bitmaps,
+                box_,
+                node,
+                brushes,
+            )?;
+        }
+        NodeKind::Progress => {
+            let (done, of) = node.progress.unwrap_or((0, 1));
+            let ratio = if of == 0 {
+                0.0
+            } else {
+                (done as f32 / of as f32).clamp(0.0, 1.0)
+            };
+            // SAFETY: as above.
+            unsafe {
+                render_target.FillRoundedRectangle(
+                    &rounded(box_, tokens::geometry::PROGRESS_RADIUS),
+                    &brushes.progress_track,
+                );
+                if ratio > 0.0 {
+                    let filled = LayoutBox {
+                        width: box_.width * ratio,
+                        ..box_
+                    };
+                    render_target.FillRoundedRectangle(
+                        &rounded(filled, tokens::geometry::PROGRESS_RADIUS),
                         &brushes.accent,
-                        &brushes.accent_border,
-                        &brushes.text_on_accent,
-                    )
-                } else {
-                    (
-                        &brushes.control_fill,
-                        &brushes.border_strong,
-                        &brushes.text_primary,
-                    )
-                };
-                // SAFETY: the rounded rectangle and prebuilt brushes are live
-                // for the duration of the call.
-                unsafe {
-                    render_target.FillRoundedRectangle(&raw const shape, fill);
-                    render_target.DrawRoundedRectangle(
-                        &raw const shape,
-                        border,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
                     );
-                }
-                draw_text(
-                    render_target,
-                    formats,
-                    &node.text,
-                    TextRole::Body,
-                    box_,
-                    text,
-                    true,
-                );
-            }
-            NodeKind::Dropdown => {
-                let fill = if node.enabled {
-                    &brushes.control_fill
-                } else {
-                    &brushes.surface_subtle
-                };
-                // SAFETY: as above.
-                unsafe {
-                    render_target.FillRoundedRectangle(
-                        &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        fill,
-                    );
-                    render_target.DrawRoundedRectangle(
-                        &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                        &brushes.border_strong,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
-                    );
-                }
-                let text_box = LayoutBox {
-                    x: box_.x + tokens::geometry::CONTROL_PADDING_H,
-                    y: box_.y,
-                    width: (box_.width - tokens::geometry::DROPDOWN_CHEVRON_WIDTH).max(0.0),
-                    height: box_.height,
-                };
-                let display_text = if node.text.is_empty() {
-                    node.options.first().map_or("", String::as_str)
-                } else {
-                    node.text.as_str()
-                };
-                draw_text(
-                    render_target,
-                    formats,
-                    display_text,
-                    TextRole::Body,
-                    text_box,
-                    if node.enabled {
-                        &brushes.text_primary
-                    } else {
-                        &brushes.text_secondary
-                    },
-                    false,
-                );
-                draw_chevron(render_target, box_, &brushes.text_secondary);
-            }
-            NodeKind::ImagePreview => {
-                draw_image_preview(
-                    render_target,
-                    factory,
-                    formats,
-                    bitmaps,
-                    box_,
-                    node,
-                    brushes,
-                )?;
-            }
-            NodeKind::Progress => {
-                let (done, of) = node.progress.unwrap_or((0, 1));
-                let ratio = if of == 0 {
-                    0.0
-                } else {
-                    (done as f32 / of as f32).clamp(0.0, 1.0)
-                };
-                // SAFETY: as above.
-                unsafe {
-                    render_target.FillRoundedRectangle(
-                        &rounded(box_, tokens::geometry::PROGRESS_RADIUS),
-                        &brushes.progress_track,
-                    );
-                    if ratio > 0.0 {
-                        let filled = LayoutBox {
-                            width: box_.width * ratio,
-                            ..box_
-                        };
-                        render_target.FillRoundedRectangle(
-                            &rounded(filled, tokens::geometry::PROGRESS_RADIUS),
-                            &brushes.accent,
-                        );
-                    }
                 }
             }
         }
+    }
     if node.kind == NodeKind::Scroll {
         let clip = box_.to_rect();
         // SAFETY: `render_target` is live and clip push/pop are balanced.
@@ -1145,6 +1330,7 @@ fn draw_node(
                 render_target,
                 factory,
                 boxes,
+                overlay,
                 formats,
                 brushes,
                 bitmaps,
@@ -1161,6 +1347,7 @@ fn draw_node(
                 render_target,
                 factory,
                 boxes,
+                overlay,
                 formats,
                 brushes,
                 bitmaps,
@@ -1174,6 +1361,7 @@ fn draw_node(
                 render_target,
                 factory,
                 boxes,
+                overlay,
                 formats,
                 brushes,
                 bitmaps,
@@ -1199,6 +1387,26 @@ fn solid_brush(
     unsafe {
         render_target
             .CreateSolidColorBrush(&color(rgb), None)
+            .map_err(|error| render_error("CreateSolidColorBrush", &error))
+    }
+}
+
+fn solid_brush_rgba(
+    render_target: &ID2D1RenderTarget,
+    rgb: u32,
+    alpha: f32,
+) -> Result<ID2D1SolidColorBrush, UiBackendError> {
+    let (red, green, blue, _) = tokens::to_color_f(rgb);
+    let rgba = D2D1_COLOR_F {
+        r: red,
+        g: green,
+        b: blue,
+        a: alpha.clamp(0.0, 1.0),
+    };
+    // SAFETY: the render target is live and the colour is a plain value.
+    unsafe {
+        render_target
+            .CreateSolidColorBrush(&raw const rgba, None)
             .map_err(|error| render_error("CreateSolidColorBrush", &error))
     }
 }

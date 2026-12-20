@@ -5,7 +5,7 @@
 //! pretending to own a window.
 
 use crate::error::UiBackendError;
-use crate::events::WindowEvent;
+use crate::events::{RawMessage, WindowEvent};
 use crate::frame::Frame;
 
 /// The non-Windows shell: every method refuses.
@@ -74,4 +74,17 @@ impl NoShell {
     pub(crate) fn destroy(&mut self) -> Result<(), UiBackendError> {
         Err(UiBackendError::UnsupportedPlatform)
     }
+
+    pub(crate) fn reduced_motion(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn post_raw_message_for_test(
+        &self,
+        _message: RawMessage,
+    ) -> Result<(), UiBackendError> {
+        Err(UiBackendError::UnsupportedPlatform)
+    }
+
+    pub(crate) fn set_reduced_motion_for_test(&mut self, _reduced: bool) {}
 }

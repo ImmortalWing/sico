@@ -10,11 +10,40 @@ use crate::layout::{Layout, Rect};
 use crate::tokens;
 use crate::tree::UiTree;
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub const HOVER_PRESS_DURATION_MS: u64 = 120;
+pub const POPUP_EXPAND_DURATION_MS: u64 = 160;
+pub const OVERLAY_FADE_DURATION_MS: u64 = 180;
+pub const MOTION_STEP_INTERVAL_MS: u32 = 16;
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PresentationOverlay {
     pub focused: Option<u64>,
     pub open_dropdown: Option<u64>,
     pub dropdown_scroll: u64,
+    pub hovered: Option<u64>,
+    pub pressed: Option<u64>,
+    pub hover_t: f32,
+    pub pressed_t: f32,
+    pub popup_expand_t: f32,
+    pub overlay_fade_t: f32,
+}
+
+#[must_use]
+pub fn ease_out(t: f32) -> f32 {
+    let clamped = t.clamp(0.0, 1.0);
+    let inv = 1.0 - clamped;
+    1.0 - inv * inv * inv
+}
+
+#[must_use]
+pub fn lerp_rgb(from: u32, to: u32, t: f32) -> u32 {
+    let clamped = t.clamp(0.0, 1.0);
+    let lerp_ch = |shift: u32| -> u32 {
+        let a = ((from >> shift) & 0xFF) as f32;
+        let b = ((to >> shift) & 0xFF) as f32;
+        (a + (b - a) * clamped).round().clamp(0.0, 255.0) as u32
+    };
+    (lerp_ch(16) << 16) | (lerp_ch(8) << 8) | lerp_ch(0)
 }
 
 #[must_use]
@@ -131,6 +160,43 @@ mod tests {
         assert_eq!(
             focus_order(&tree, &layout),
             vec![check, toggle, slider, input, tabs]
+        );
+    }
+
+    #[test]
+    fn overlay_default_and_easing_are_deterministic() {
+        let overlay = PresentationOverlay::default();
+        assert_eq!(overlay.focused, None);
+        assert_eq!(overlay.open_dropdown, None);
+        assert_eq!(overlay.dropdown_scroll, 0);
+        assert_eq!(overlay.hovered, None);
+        assert_eq!(overlay.pressed, None);
+        assert_eq!(overlay.hover_t, 0.0);
+        assert_eq!(overlay.pressed_t, 0.0);
+        assert_eq!(overlay.popup_expand_t, 0.0);
+        assert_eq!(overlay.overlay_fade_t, 0.0);
+
+        assert!((ease_out(-0.5) - 0.0).abs() < f32::EPSILON);
+        assert!((ease_out(0.0) - 0.0).abs() < f32::EPSILON);
+        assert!((ease_out(0.5) - 0.875).abs() < f32::EPSILON);
+        assert!((ease_out(1.0) - 1.0).abs() < f32::EPSILON);
+        assert!((ease_out(1.5) - 1.0).abs() < f32::EPSILON);
+
+        assert_eq!(
+            lerp_rgb(tokens::color::ACCENT, tokens::color::ACCENT_HOVER, 0.0),
+            tokens::color::ACCENT
+        );
+        assert_eq!(
+            lerp_rgb(tokens::color::ACCENT, tokens::color::ACCENT_HOVER, 1.0),
+            tokens::color::ACCENT_HOVER
+        );
+        assert_eq!(
+            lerp_rgb(
+                tokens::color::CONTROL_FILL,
+                tokens::color::SURFACE_SUBTLE,
+                1.0
+            ),
+            tokens::color::SURFACE_SUBTLE
         );
     }
 }

@@ -217,6 +217,9 @@ impl UiRenderer for ReadbackBackend {
             match self.inner.poll_event() {
                 Ok(Some(WindowEvent::Closed)) => return Some(UiEvent::Closed),
                 Ok(Some(WindowEvent::Clicked { .. }))
+                | Ok(Some(WindowEvent::LeftButtonUp { .. }))
+                | Ok(Some(WindowEvent::PointerMoved { .. }))
+                | Ok(Some(WindowEvent::PointerLeft))
                 | Ok(Some(WindowEvent::Resized { .. }))
                 | Ok(Some(WindowEvent::Paint))
                 | Ok(Some(WindowEvent::KeyDown { .. }))
