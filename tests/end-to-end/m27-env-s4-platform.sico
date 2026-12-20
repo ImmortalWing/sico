@@ -1,0 +1,75 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EnvOs:
+  case Windows
+  case Linux
+  case Macos
+  case Unknown
+end enum
+
+enum EnvArch:
+  case X86_64
+  case Aarch64
+  case Unknown
+end enum
+
+record PlatformTag:
+  field os: EnvOs
+  field cpu: EnvArch
+end record
+
+function os_name(os: EnvOs) returns Text:
+  match os:
+    case EnvOs.Windows:
+      return "windows"
+    case EnvOs.Linux:
+      return "linux"
+    case EnvOs.Macos:
+      return "macos"
+    case EnvOs.Unknown:
+      return "unknown"
+  end match
+end function
+
+function arch_name(cpu: EnvArch) returns Text:
+  match cpu:
+    case EnvArch.X86_64:
+      return "x86-64"
+    case EnvArch.Aarch64:
+      return "aarch64"
+    case EnvArch.Unknown:
+      return "unknown"
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let first = sico.env.platform()
+  let second = sico.env.platform()
+  let a = sico.text.concat(os_name(first.os), sico.text.concat(":", arch_name(first.cpu)))
+  let b = sico.text.concat(os_name(second.os), sico.text.concat(":", arch_name(second.cpu)))
+  if sico.text.compare(a, b) == I64.literal(0):
+    return ok(ScriptOutput(stdout: sico.text.encode(a), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+  end if
+  return ok(ScriptOutput(stdout: sico.text.encode("mismatch"), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+end function

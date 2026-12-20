@@ -1,0 +1,71 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EnvError:
+  case Denied
+  case InvalidInput
+  case ResourceLimit
+  case Io
+end enum
+
+function format_env_get(key: Text) returns Text:
+  match sico.env.get(key):
+    case ok(opt):
+      match opt:
+        case some(val):
+          return sico.text.concat("some:", val)
+        case none:
+          return "none"
+      end match
+    case error(err):
+      match err:
+        case EnvError.Denied:
+          return "denied"
+        case EnvError.InvalidInput:
+          return "invalid-input"
+        case EnvError.ResourceLimit:
+          return "resource-limit"
+        case EnvError.Io:
+          return "io"
+      end match
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  if sico.list.length(input.arguments) == U64.literal(0):
+    let empty_res = format_env_get("")
+    return ok(ScriptOutput(stdout: sico.text.encode(empty_res), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+  end if
+  let out = ""
+  let first = true
+  for key in input.arguments:
+    let formatted = format_env_get(key)
+    if first:
+      set out = formatted
+      set first = false
+    else:
+      set out = sico.text.concat(out, sico.text.concat("|", formatted))
+    end if
+  end for
+  return ok(ScriptOutput(stdout: sico.text.encode(out), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function

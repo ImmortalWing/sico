@@ -1,0 +1,39 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let keys = sico.env.list_keys()
+  let count = sico.list.length(keys)
+  let joined = ""
+  let first = true
+  for k in keys:
+    if first:
+      set joined = k
+      set first = false
+    else:
+      set joined = sico.text.concat(joined, sico.text.concat(",", k))
+    end if
+  end for
+  let out = sico.text.concat("count=", sico.text.concat(sico.u64.to_text(count), sico.text.concat("|keys=", joined)))
+  return ok(ScriptOutput(stdout: sico.text.encode(out), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function

@@ -2054,7 +2054,7 @@ fn malformed_component() -> Vec<u8> {
         false,
         false,
         false,
-        false, // ui@1.1 is not used by this v1 fixture.
+        sico_codegen_wasm::UiVersion::V1_0, // ui@1.0 is the default version for this v1 fixture.
         // env (STEP-0741 clock intrinsics): this guest calls none.
         false,
         &[],

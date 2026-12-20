@@ -777,13 +777,25 @@ impl FunctionBuilder<'_> {
             let Some(Type::Result { ok, .. }) = expected else {
                 return unsupported("unconstrained ok", token_range(tokens));
             };
+            let ty = expected.expect("checked above").clone();
+            if matches!(ok.as_ref(), Type::Unit) && arguments.is_empty() {
+                let value = self.emit(
+                    ty.clone(),
+                    Operation::Variant {
+                        name: "ok".into(),
+                        payload: Vec::new(),
+                    },
+                    token_range(tokens),
+                    output,
+                );
+                return Ok((value, ty));
+            }
             let [argument] = arguments.as_slice() else {
                 return unsupported("ok arity", token_range(tokens));
             };
             let argument = self
                 .expression(argument_value(argument), Some(ok), output)?
                 .0;
-            let ty = expected.expect("checked above").clone();
             let value = self.emit(
                 ty.clone(),
                 Operation::Variant {

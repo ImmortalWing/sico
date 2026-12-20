@@ -15,6 +15,12 @@ use super::types::{
     TypeDefinition, Value, VariantDefinition,
 };
 
+struct ActiveMatchScope {
+    depth: u16,
+    scrutinee: Option<Type>,
+    bindings: Vec<(String, Option<Type>)>,
+}
+
 #[allow(clippy::too_many_lines)]
 pub(crate) fn analyze_function(
     function: &FunctionDefinition,
@@ -66,6 +72,7 @@ pub(crate) fn analyze_function(
     // RFC-0049 (STEP-0329): let-bound bindings keyed by their region's
     // `end` line — they become visible only after the region joins.
     let mut pending_let_binds: BTreeMap<usize, (String, Type)> = BTreeMap::new();
+    let mut active_matches: Vec<ActiveMatchScope> = Vec::new();
     for (line_index, line) in function.body.iter().enumerate() {
         open_scopes.retain(|(close_index, _)| *close_index > line_index);
         open_loops.retain(|close_index| *close_index > line_index);
@@ -109,7 +116,7 @@ pub(crate) fn analyze_function(
                                 model.types.get(name),
                                 Some(TypeDefinition::Record { fields, .. })
                                     if fields.values().all(|field| matches!(&field.ty, Type::Named(n) if n == "I64" || n == "U64"))
-                            )
+                            ) || is_pinned_fs_dir_list_record(model, name)
                     )
                 };
                 let binding_ty = match &subject.ty {
@@ -298,10 +305,48 @@ pub(crate) fn analyze_function(
                 check_expression_statement(&line.tokens, &locals, model, diagnostics, line.range);
             }
             LineKind::Match => {
-                infer_match_scrutinee(line, &locals, model, diagnostics);
+                let scrutinee = infer_match_scrutinee(line, &locals, model, diagnostics);
+                active_matches.push(ActiveMatchScope {
+                    depth: line.depth,
+                    scrutinee,
+                    bindings: Vec::new(),
+                });
                 check_match(line_index, function, model, diagnostics, facts);
             }
+            LineKind::MatchArm => {
+                if let Some(scope) = active_matches.last_mut()
+                    && line.depth == scope.depth + 1
+                {
+                    for (name, previous) in scope.bindings.drain(..) {
+                        if let Some(previous) = previous {
+                            locals.insert(name, previous);
+                        } else {
+                            locals.remove(&name);
+                        }
+                    }
+                    if let Some((binding, bound_ty)) =
+                        match_arm_binding(line, scope.scrutinee.as_ref())
+                    {
+                        let previous = locals.insert(binding.clone(), bound_ty);
+                        scope.bindings.push((binding, previous));
+                    }
+                }
+            }
             LineKind::End => {
+                while active_matches
+                    .last()
+                    .is_some_and(|scope| scope.depth >= line.depth)
+                {
+                    if let Some(scope) = active_matches.pop() {
+                        for (name, previous) in scope.bindings {
+                            if let Some(previous) = previous {
+                                locals.insert(name, previous);
+                            } else {
+                                locals.remove(&name);
+                            }
+                        }
+                    }
+                }
                 if let Some((name, ty)) = pending_let_binds.remove(&line_index) {
                     locals.insert(name.clone(), ty);
                     if !active_for_bindings.contains_key(&name) {
@@ -671,11 +716,41 @@ pub(crate) fn infer_match_scrutinee(
     locals: &BTreeMap<String, Type>,
     model: &Model,
     diagnostics: &mut Vec<SemanticDiagnostic>,
-) {
+) -> Option<Type> {
     if line.tokens.len() >= 3 {
         let scrutinee = &line.tokens[1..line.tokens.len() - 1];
-        infer_expression(scrutinee, locals, model, diagnostics);
+        return Some(infer_expression(scrutinee, locals, model, diagnostics).ty);
     }
+    None
+}
+
+fn match_arm_binding(line: &Line, scrutinee: Option<&Type>) -> Option<(String, Type)> {
+    let scrutinee = scrutinee?;
+    // Pattern form: `case ok(name):` | `case error(name):` | `case some(name):`
+    if line.tokens.len() < 6
+        || line.tokens.get(2).map(|token| token.kind) != Some(TokenKind::LeftParen)
+        || line.tokens.get(4).map(|token| token.kind) != Some(TokenKind::RightParen)
+    {
+        return None;
+    }
+    let ident = line.tokens.get(3)?;
+    if ident.kind != TokenKind::Identifier {
+        return None;
+    }
+    let bound_ty = match (line.tokens.get(1)?.kind, scrutinee) {
+        (TokenKind::OkKeyword, _) => result_parts(scrutinee)?.0,
+        (TokenKind::ErrorKeyword, _) => result_parts(scrutinee)?.1,
+        (TokenKind::SomeKeyword, Type::Generic { name, arguments })
+            if name == "Option" && arguments.len() == 1 =>
+        {
+            &arguments[0]
+        }
+        _ => return None,
+    };
+    if matches!(bound_ty, Type::Unknown) {
+        return None;
+    }
+    Some((ident.text.clone(), bound_ty.clone()))
 }
 
 /// Maps each `end` line index to the absolute index of the construct it
@@ -990,8 +1065,10 @@ pub(crate) fn check_resource_async_stream(
                 );
             }
         }
-        for token in &line.tokens {
-            if token.kind != TokenKind::Spawn {
+        for (idx, token) in line.tokens.iter().enumerate() {
+            if token.kind != TokenKind::Spawn
+                || (idx > 0 && line.tokens[idx - 1].kind == TokenKind::Dot)
+            {
                 continue;
             }
             if let Some(scope) = scopes.last_mut() {
@@ -1436,7 +1513,11 @@ pub(crate) fn task_escapes_via_return(
     spawned: &BTreeSet<String>,
 ) -> bool {
     tokens.iter().any(|token| spawned.contains(&token.text))
-        || (depth > 0 && tokens.iter().any(|token| token.kind == TokenKind::Spawn))
+        || (depth > 0
+            && tokens.iter().enumerate().any(|(idx, token)| {
+                token.kind == TokenKind::Spawn
+                    && !(idx > 0 && tokens[idx - 1].kind == TokenKind::Dot)
+            }))
 }
 
 pub(crate) fn is_task_type(ty: &Type) -> bool {
@@ -2708,19 +2789,28 @@ pub(crate) fn infer_call(
             check_ui_1_1_event_shape(model, diagnostics, range);
         } else if callee == "sico.ui.button_role" {
             check_ui_role_shape(model, diagnostics, range);
+        } else if callee == "sico.env.get" {
+            check_env_error_shape(model, diagnostics, range);
+        } else if callee == "sico.env.platform" {
+            check_platform_tag_shape(model, diagnostics, range);
+        } else if callee.starts_with("sico.fs_dir.") {
+            check_fs_dir_shape(&callee, model, diagnostics, range);
+        } else if callee.starts_with("sico.process.") {
+            check_process_shape(&callee, model, diagnostics, range);
         }
         return value;
     }
 
     // RFC-0047 D5 (STEP-0274): `List[record]` monomorphs. Only record
-    // types whose fields are all flat `I64`/`U64` get an executable
-    // typing here; anything else keeps its typed unknown-callee refusal
-    // (no check/build gap, mirroring `flat_ir_types`).
+    // types whose fields are all flat `I64`/`U64` (plus RFC-0060 pinned
+    // `DirEntry` and `WalkEntry`) get an executable typing here; anything
+    // else keeps its typed unknown-callee refusal.
     if let Some((operation, record)) = parse_record_list_suffix(&callee)
         && let Some(TypeDefinition::Record { fields, .. }) = model.types.get(record)
-        && fields
+        && (fields
             .values()
             .all(|field| matches!(&field.ty, Type::Named(name) if name == "I64" || name == "U64"))
+            || is_pinned_fs_dir_list_record(model, record))
     {
         return infer_record_list_call(operation, record, &values, range, diagnostics);
     }
@@ -2899,6 +2989,425 @@ fn check_ui_event_shape_impl(
                     .to_owned()
             },
             [("enum", "ui_event")],
+            range,
+        );
+    }
+}
+
+fn enum_matches_pinned(model: &Model, enum_name: &str, expected_variants: &[&str]) -> bool {
+    matches!(
+        model.types.get(enum_name),
+        Some(TypeDefinition::Enum { variants })
+            if variants.len() == expected_variants.len()
+                && variants.iter().zip(expected_variants).all(|(declared, expected)| {
+                    declared.name == *expected && declared.payload.is_empty()
+                })
+    )
+}
+
+/// RFC-0062 & Tower Ruling 1 (S3): `EnvError` must be declared with the pinned
+/// host enum shape `Denied | InvalidInput | ResourceLimit | Io` (exact order,
+/// zero payload). Any missing declaration or mismatch is `E2028`.
+fn check_env_error_shape(
+    model: &Model,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+    range: TextRange,
+) {
+    const VARIANTS: [&str; 4] = ["Denied", "InvalidInput", "ResourceLimit", "Io"];
+    if !enum_matches_pinned(model, "EnvError", &VARIANTS) {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "enum EnvError must be declared with the pinned host shape: \
+             case Denied, case InvalidInput, case ResourceLimit, case Io"
+                .to_owned(),
+            [("enum", "EnvError")],
+            range,
+        );
+    }
+}
+
+/// RFC-0062 & Tower Ruling 1 (S4): `EnvOs`, `EnvArch`, and `PlatformTag` must
+/// be declared with the pinned host shapes in exact variant/field order.
+fn check_platform_tag_shape(
+    model: &Model,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+    range: TextRange,
+) {
+    const OS_VARIANTS: [&str; 4] = ["Windows", "Linux", "Macos", "Unknown"];
+    const ARCH_VARIANTS: [&str; 3] = ["X86_64", "Aarch64", "Unknown"];
+    if !enum_matches_pinned(model, "EnvOs", &OS_VARIANTS) {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "enum EnvOs must be declared with the pinned host shape: \
+             case Windows, case Linux, case Macos, case Unknown"
+                .to_owned(),
+            [("enum", "EnvOs")],
+            range,
+        );
+    }
+    if !enum_matches_pinned(model, "EnvArch", &ARCH_VARIANTS) {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "enum EnvArch must be declared with the pinned host shape: \
+             case X86_64, case Aarch64, case Unknown"
+                .to_owned(),
+            [("enum", "EnvArch")],
+            range,
+        );
+    }
+    let valid_record = match model.types.get("PlatformTag") {
+        Some(TypeDefinition::Record { fields, .. }) => {
+            fields.len() == 2
+                && match (fields.get("os"), fields.get("cpu")) {
+                    (Some(os), Some(cpu)) => {
+                        matches!(&os.ty, Type::Named(name) if name == "EnvOs")
+                            && matches!(&cpu.ty, Type::Named(name) if name == "EnvArch")
+                            && os.range.start() < cpu.range.start()
+                    }
+                    _ => false,
+                }
+        }
+        _ => false,
+    };
+    if !valid_record {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "record PlatformTag must be declared with the pinned host shape: \
+             field os: EnvOs, field cpu: EnvArch"
+                .to_owned(),
+            [("record", "PlatformTag")],
+            range,
+        );
+    }
+}
+
+fn record_matches_pinned(model: &Model, record_name: &str, expected: &[(&str, &str)]) -> bool {
+    let expected: Vec<(&str, Type)> = expected
+        .iter()
+        .map(|(field_name, type_name)| (*field_name, Type::named(*type_name)))
+        .collect();
+    record_matches_pinned_types(model, record_name, &expected)
+}
+
+fn record_matches_pinned_types(
+    model: &Model,
+    record_name: &str,
+    expected: &[(&str, Type)],
+) -> bool {
+    let Some(TypeDefinition::Record { fields, .. }) = model.types.get(record_name) else {
+        return false;
+    };
+    if fields.len() != expected.len() {
+        return false;
+    }
+    let mut prev_start = None;
+    for (field_name, expected_type) in expected {
+        let Some(field) = fields.get(*field_name) else {
+            return false;
+        };
+        if &field.ty != expected_type {
+            return false;
+        }
+        let start = field.range.start();
+        if let Some(prev) = prev_start
+            && start <= prev
+        {
+            return false;
+        }
+        prev_start = Some(start);
+    }
+    true
+}
+
+fn is_pinned_fs_dir_list_record(model: &Model, record_name: &str) -> bool {
+    const ENTRY_KIND_VARIANTS: [&str; 3] = ["File", "Directory", "Symlink"];
+    enum_matches_pinned(model, "EntryKind", &ENTRY_KIND_VARIANTS)
+        && match record_name {
+            "DirEntry" => record_matches_pinned(
+                model,
+                "DirEntry",
+                &[("name", "Text"), ("kind", "EntryKind")],
+            ),
+            "WalkEntry" => record_matches_pinned(
+                model,
+                "WalkEntry",
+                &[
+                    ("relative_path", "Text"),
+                    ("kind", "EntryKind"),
+                    ("size", "U64"),
+                ],
+            ),
+            _ => false,
+        }
+}
+
+/// RFC-0060 (M27 Gate 2): validates the pinned source types required by each
+/// `sico.fs_dir.*` call (`EntryKind`, `DirError`, `ListOptions`, `WalkOptions`,
+/// `DirEntry`, `FileInfo`, `WalkEntry`). Any missing declaration or shape/order
+/// mismatch triggers `E2028`.
+#[allow(clippy::too_many_lines)]
+fn check_fs_dir_shape(
+    callee: &str,
+    model: &Model,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+    range: TextRange,
+) {
+    const ENTRY_KIND_VARIANTS: [&str; 3] = ["File", "Directory", "Symlink"];
+    const DIR_ERROR_VARIANTS: [&str; 9] = [
+        "Denied",
+        "Escape",
+        "NotFound",
+        "NotDirectory",
+        "Exists",
+        "InvalidInput",
+        "ResourceLimit",
+        "Cancelled",
+        "Io",
+    ];
+    if !enum_matches_pinned(model, "DirError", &DIR_ERROR_VARIANTS) {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "enum DirError must be declared with the pinned host shape: \
+             case Denied, case Escape, case NotFound, case NotDirectory, case Exists, \
+             case InvalidInput, case ResourceLimit, case Cancelled, case Io"
+                .to_owned(),
+            [("enum", "DirError")],
+            range,
+        );
+    }
+    if matches!(
+        callee,
+        "sico.fs_dir.list_entries" | "sico.fs_dir.stat" | "sico.fs_dir.walk"
+    ) && !enum_matches_pinned(model, "EntryKind", &ENTRY_KIND_VARIANTS)
+    {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "enum EntryKind must be declared with the pinned host shape: \
+             case File, case Directory, case Symlink"
+                .to_owned(),
+            [("enum", "EntryKind")],
+            range,
+        );
+    }
+    match callee {
+        "sico.fs_dir.list_entries" => {
+            if !record_matches_pinned(model, "ListOptions", &[("max_entries", "U64")]) {
+                push_diagnostic(
+                    diagnostics,
+                    "E2028",
+                    "HOST_ENUM_SHAPE_MISMATCH",
+                    "record ListOptions must be declared with the pinned host shape: \
+                     field max_entries: U64"
+                        .to_owned(),
+                    [("record", "ListOptions")],
+                    range,
+                );
+            }
+            if !record_matches_pinned(
+                model,
+                "DirEntry",
+                &[("name", "Text"), ("kind", "EntryKind")],
+            ) {
+                push_diagnostic(
+                    diagnostics,
+                    "E2028",
+                    "HOST_ENUM_SHAPE_MISMATCH",
+                    "record DirEntry must be declared with the pinned host shape: \
+                     field name: Text, field kind: EntryKind"
+                        .to_owned(),
+                    [("record", "DirEntry")],
+                    range,
+                );
+            }
+        }
+        "sico.fs_dir.stat" => {
+            if !record_matches_pinned(model, "FileInfo", &[("kind", "EntryKind"), ("size", "U64")])
+            {
+                push_diagnostic(
+                    diagnostics,
+                    "E2028",
+                    "HOST_ENUM_SHAPE_MISMATCH",
+                    "record FileInfo must be declared with the pinned host shape: \
+                     field kind: EntryKind, field size: U64"
+                        .to_owned(),
+                    [("record", "FileInfo")],
+                    range,
+                );
+            }
+        }
+        "sico.fs_dir.walk" => {
+            if !record_matches_pinned(
+                model,
+                "WalkOptions",
+                &[
+                    ("max_entries", "U64"),
+                    ("max_depth", "U64"),
+                    ("follow_symlinks", "Bool"),
+                ],
+            ) {
+                push_diagnostic(
+                    diagnostics,
+                    "E2028",
+                    "HOST_ENUM_SHAPE_MISMATCH",
+                    "record WalkOptions must be declared with the pinned host shape: \
+                     field max_entries: U64, field max_depth: U64, field follow_symlinks: Bool"
+                        .to_owned(),
+                    [("record", "WalkOptions")],
+                    range,
+                );
+            }
+            if !record_matches_pinned(
+                model,
+                "WalkEntry",
+                &[
+                    ("relative_path", "Text"),
+                    ("kind", "EntryKind"),
+                    ("size", "U64"),
+                ],
+            ) {
+                push_diagnostic(
+                    diagnostics,
+                    "E2028",
+                    "HOST_ENUM_SHAPE_MISMATCH",
+                    "record WalkEntry must be declared with the pinned host shape: \
+                     field relative_path: Text, field kind: EntryKind, field size: U64"
+                        .to_owned(),
+                    [("record", "WalkEntry")],
+                    range,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+/// RFC-0061 (M27 Gate 3): validates the pinned source types required by each
+/// `sico.process.*` call (`ProcessError`, `CaptureOptions`, `SpawnOptions`,
+/// `ExitStatus`). Any missing declaration or shape/order mismatch is `E2028`.
+#[allow(clippy::too_many_lines)]
+fn check_process_shape(
+    callee: &str,
+    model: &Model,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+    range: TextRange,
+) {
+    const PROCESS_ERROR_VARIANTS: [&str; 8] = [
+        "Denied",
+        "NotFound",
+        "PinMismatch",
+        "InvalidInput",
+        "Escape",
+        "ResourceLimit",
+        "Cancelled",
+        "Io",
+    ];
+    if !enum_matches_pinned(model, "ProcessError", &PROCESS_ERROR_VARIANTS) {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "enum ProcessError must be declared with the pinned host shape: \
+             case Denied, case NotFound, case PinMismatch, case InvalidInput, \
+             case Escape, case ResourceLimit, case Cancelled, case Io"
+                .to_owned(),
+            [("enum", "ProcessError")],
+            range,
+        );
+    }
+    let list_text = Type::Generic {
+        name: "List".to_owned(),
+        arguments: vec![Type::named("Text")],
+    };
+    let option_u64 = Type::Generic {
+        name: "Option".to_owned(),
+        arguments: vec![Type::named("U64")],
+    };
+    if callee == "sico.process.run"
+        && !record_matches_pinned_types(
+            model,
+            "CaptureOptions",
+            &[
+                ("alias", Type::named("Text")),
+                ("argv", list_text.clone()),
+                ("cwd", Type::named("Text")),
+                ("env", list_text.clone()),
+                ("timeout_ms", Type::named("U64")),
+                ("stdin", Type::named("Bytes")),
+            ],
+        )
+    {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "record CaptureOptions must be declared with the pinned host shape: \
+             field alias: Text, field argv: List[Text], field cwd: Text, \
+             field env: List[Text], field timeout_ms: U64, field stdin: Bytes"
+                .to_owned(),
+            [("record", "CaptureOptions")],
+            range,
+        );
+    }
+    if callee == "sico.process.spawn"
+        && !record_matches_pinned_types(
+            model,
+            "SpawnOptions",
+            &[
+                ("alias", Type::named("Text")),
+                ("argv", list_text.clone()),
+                ("cwd", Type::named("Text")),
+                ("env", list_text),
+                ("timeout_ms", Type::named("U64")),
+            ],
+        )
+    {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "record SpawnOptions must be declared with the pinned host shape: \
+             field alias: Text, field argv: List[Text], field cwd: Text, \
+             field env: List[Text], field timeout_ms: U64"
+                .to_owned(),
+            [("record", "SpawnOptions")],
+            range,
+        );
+    }
+    if matches!(callee, "sico.process.run" | "sico.process.wait")
+        && !record_matches_pinned_types(
+            model,
+            "ExitStatus",
+            &[
+                ("code", Type::named("I64")),
+                ("signal", option_u64),
+                ("stdout", Type::named("Bytes")),
+                ("stderr", Type::named("Bytes")),
+                ("wall_ms", Type::named("U64")),
+                ("timed_out", Type::named("Bool")),
+            ],
+        )
+    {
+        push_diagnostic(
+            diagnostics,
+            "E2028",
+            "HOST_ENUM_SHAPE_MISMATCH",
+            "record ExitStatus must be declared with the pinned host shape: \
+             field code: I64, field signal: Option[U64], field stdout: Bytes, \
+             field stderr: Bytes, field wall_ms: U64, field timed_out: Bool"
+                .to_owned(),
+            [("record", "ExitStatus")],
             range,
         );
     }
@@ -3431,6 +3940,105 @@ pub(crate) fn infer_stdlib_call(
         | "sico.arena.exit_scratch"
         | "sico.env.now_monotonic_ms"
         | "sico.env.elapsed_ms" => (vec![], named("U64")),
+        "sico.env.list_keys" => (vec![], list_text()),
+        "sico.env.get" => (
+            vec![named("Text")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![
+                    Type::Generic {
+                        name: "Option".to_owned(),
+                        arguments: vec![named("Text")],
+                    },
+                    named("EnvError"),
+                ],
+            },
+        ),
+        "sico.env.platform" => (vec![], named("PlatformTag")),
+        // RFC-0060 (M27 Gate 2): `sico:script/fs-dir@1.2.0`.
+        "sico.fs_dir.list_entries" => (
+            vec![named("Text"), named("ListOptions")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![generic("List", named("DirEntry")), named("DirError")],
+            },
+        ),
+        "sico.fs_dir.stat" => (
+            vec![named("Text")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("FileInfo"), named("DirError")],
+            },
+        ),
+        "sico.fs_dir.mkdir_all" | "sico.fs_dir.remove_file" => (
+            vec![named("Text")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Unit"), named("DirError")],
+            },
+        ),
+        "sico.fs_dir.rename" => (
+            vec![named("Text"), named("Text")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Unit"), named("DirError")],
+            },
+        ),
+        "sico.fs_dir.walk" => (
+            vec![named("Text"), named("WalkOptions")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![generic("List", named("WalkEntry")), named("DirError")],
+            },
+        ),
+        "sico.fs_dir.open_read" => (
+            vec![named("Text")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("InputStream"), named("DirError")],
+            },
+        ),
+        "sico.fs_dir.open_write" => (
+            vec![named("Text")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("OutputStream"), named("DirError")],
+            },
+        ),
+        // RFC-0061 (M27 Gate 3): `sico:script/process@1.2.0`.
+        "sico.process.run" => (
+            vec![named("CaptureOptions")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("ExitStatus"), named("ProcessError")],
+            },
+        ),
+        "sico.process.spawn" => (
+            vec![
+                named("SpawnOptions"),
+                generic("Option", named("InputStream")),
+                generic("Option", named("OutputStream")),
+                generic("Option", named("OutputStream")),
+            ],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Child"), named("ProcessError")],
+            },
+        ),
+        "sico.process.wait" => (
+            vec![named("Child")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("ExitStatus"), named("ProcessError")],
+            },
+        ),
+        "sico.process.kill" => (
+            vec![named("Child")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Unit"), named("ProcessError")],
+            },
+        ),
         "sico.fs.read" => (
             vec![named("Text")],
             Type::Generic {
@@ -3500,14 +4108,16 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("U64"), named("Text")],
             },
         ),
-        "sico.ui.column" | "sico.ui.row" | "sico.ui.progress" => (
+        "sico.ui.column" | "sico.ui.row" | "sico.ui.progress" | "sico.ui.card"
+        | "sico.ui.divider" | "sico.ui.tabs" => (
             vec![named("U64")],
             Type::Generic {
                 name: "Result".to_owned(),
                 arguments: vec![named("U64"), named("Text")],
             },
         ),
-        "sico.ui.text" | "sico.ui.button" => (
+        "sico.ui.text" | "sico.ui.button" | "sico.ui.checkbox" | "sico.ui.toggle"
+        | "sico.ui.text_input" => (
             vec![named("U64"), named("Text")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -3542,7 +4152,7 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("Bool"), named("Text")],
             },
         ),
-        "sico.ui.set_progress" => (
+        "sico.ui.set_progress" | "sico.ui.set_scroll_offset" => (
             vec![named("U64"), named("U64"), named("U64")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -3574,7 +4184,7 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("ui_event")],
             },
         ),
-        "sico.ui.set_enabled" => (
+        "sico.ui.set_enabled" | "sico.ui.set_checked" => (
             vec![named("U64"), named("Bool")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -3586,20 +4196,6 @@ pub(crate) fn infer_stdlib_call(
             Type::Generic {
                 name: "Result".to_owned(),
                 arguments: vec![named("Bool"), named("Text")],
-            },
-        ),
-        "sico.ui.card" | "sico.ui.divider" | "sico.ui.tabs" => (
-            vec![named("U64")],
-            Type::Generic {
-                name: "Result".to_owned(),
-                arguments: vec![named("U64"), named("Text")],
-            },
-        ),
-        "sico.ui.checkbox" | "sico.ui.toggle" | "sico.ui.text_input" => (
-            vec![named("U64"), named("Text")],
-            Type::Generic {
-                name: "Result".to_owned(),
-                arguments: vec![named("U64"), named("Text")],
             },
         ),
         "sico.ui.slider" => (
@@ -3616,22 +4212,8 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("U64"), named("Text")],
             },
         ),
-        "sico.ui.set_checked" => (
-            vec![named("U64"), named("Bool")],
-            Type::Generic {
-                name: "Result".to_owned(),
-                arguments: vec![named("Bool"), named("Text")],
-            },
-        ),
         "sico.ui.set_value" => (
             vec![named("U64"), named("I64")],
-            Type::Generic {
-                name: "Result".to_owned(),
-                arguments: vec![named("Bool"), named("Text")],
-            },
-        ),
-        "sico.ui.set_scroll_offset" => (
-            vec![named("U64"), named("U64"), named("U64")],
             Type::Generic {
                 name: "Result".to_owned(),
                 arguments: vec![named("Bool"), named("Text")],
@@ -3693,9 +4275,16 @@ pub(crate) fn infer_result_constructor(
     values: &[Value],
     range: TextRange,
 ) -> Option<Value> {
-    let value_type = values
-        .first()
-        .map_or(Type::Unknown, |value| value.ty.clone());
+    let value_type = values.first().map_or_else(
+        || {
+            if callee == "ok" {
+                Type::named("Unit")
+            } else {
+                Type::Unknown
+            }
+        },
+        |value| value.ty.clone(),
+    );
     if callee == "some" {
         // RFC-0056 D4: `some(x)` mirrors `ok(x)` — the payload type comes
         // from the argument; the Option's full type is constrained by the
@@ -4046,20 +4635,109 @@ mod tests {
         );
     }
 
-    /// The three unimplemented env functions and an unknown name keep their
-    /// typed refusal: `infer_stdlib_call` returns `None`, which falls
-    /// through to the `E2031 UNRESOLVED_CALL_TARGET` diagnostic — never a
-    /// silent non-import and never a text alias.
+    /// RFC-0062 S2–S4: `list_keys`, `get`, and `platform` resolve to their
+    /// pinned source types (`List[Text]`, `Result[Option[Text], EnvError]`,
+    /// `PlatformTag`); unknown `sico.env.*` names stay typed refusals
+    /// (`E2031 UNRESOLVED_CALL_TARGET`).
     #[test]
-    fn unimplemented_env_functions_stay_typed_refusals() {
-        for name in [
-            "sico.env.get",
-            "sico.env.list_keys",
-            "sico.env.platform",
-            "sico.env.bogus",
-        ] {
-            assert_eq!(infer(name), None, "{name} must stay a typed refusal");
-        }
+    fn env_s2_s3_s4_types_and_unknown_refusal() {
+        assert_eq!(
+            Some(Type::Generic {
+                name: "List".to_owned(),
+                arguments: vec![Type::Named("Text".to_owned())],
+            }),
+            infer("sico.env.list_keys")
+        );
+        assert_eq!(
+            Some(Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![
+                    Type::Generic {
+                        name: "Option".to_owned(),
+                        arguments: vec![Type::Named("Text".to_owned())],
+                    },
+                    Type::Named("EnvError".to_owned()),
+                ],
+            }),
+            infer("sico.env.get")
+        );
+        assert_eq!(
+            Some(Type::Named("PlatformTag".to_owned())),
+            infer("sico.env.platform")
+        );
+        assert_eq!(
+            infer("sico.env.bogus"),
+            None,
+            "unknown env function must stay a typed refusal"
+        );
+    }
+
+    #[test]
+    fn env_shape_mismatch_triggers_e2028() {
+        let missing_env_error = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(0),
+            "env_missing_err.sico",
+            "function main() returns U64:\n  let _r = sico.env.get(\"K\")\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&missing_env_error).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when EnvError is missing: {:?}",
+            analysis.diagnostics
+        );
+
+        let wrong_order_env_error = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(1),
+            "env_wrong_order_err.sico",
+            "enum EnvError:\n  case Io\n  case Denied\n  case InvalidInput\n  case ResourceLimit\nend enum\nfunction main() returns U64:\n  let _r = sico.env.get(\"K\")\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&wrong_order_env_error).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when EnvError order is wrong: {:?}",
+            analysis.diagnostics
+        );
+
+        let payload_env_error = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(2),
+            "env_payload_err.sico",
+            "enum EnvError:\n  case Denied(msg: Text)\n  case InvalidInput\n  case ResourceLimit\n  case Io\nend enum\nfunction main() returns U64:\n  let _r = sico.env.get(\"K\")\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&payload_env_error).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when EnvError variant carries payload: {:?}",
+            analysis.diagnostics
+        );
+
+        let swapped_platform_fields = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(3),
+            "env_swapped_platform.sico",
+            "enum EnvOs:\n  case Windows\n  case Linux\n  case Macos\n  case Unknown\nend enum\nenum EnvArch:\n  case X86_64\n  case Aarch64\n  case Unknown\nend enum\nrecord PlatformTag:\n  field cpu: EnvArch\n  field os: EnvOs\nend record\nfunction main() returns U64:\n  let _p = sico.env.platform()\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&swapped_platform_fields).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when PlatformTag field order is wrong: {:?}",
+            analysis.diagnostics
+        );
+
+        let valid_env_shapes = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(4),
+            "env_valid_shapes.sico",
+            "enum EnvError:\n  case Denied\n  case InvalidInput\n  case ResourceLimit\n  case Io\nend enum\nenum EnvOs:\n  case Windows\n  case Linux\n  case Macos\n  case Unknown\nend enum\nenum EnvArch:\n  case X86_64\n  case Aarch64\n  case Unknown\nend enum\nrecord PlatformTag:\n  field os: EnvOs\n  field cpu: EnvArch\nend record\nfunction main() returns U64:\n  let _k = sico.env.list_keys()\n  let _g = sico.env.get(\"K\")\n  let _p = sico.env.platform()\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&valid_env_shapes).expect("analyze");
+        assert!(
+            !analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "unexpected E2028 for valid env shapes: {:?}",
+            analysis.diagnostics
+        );
     }
 
     #[test]
@@ -4088,6 +4766,98 @@ mod tests {
             analysis_v10.diagnostics.iter().any(|d| d.code == "E2028"),
             "expected E2028 for v1.0 poll_event with 4-variant ui_event: {:?}",
             analysis_v10.diagnostics
+        );
+    }
+
+    #[test]
+    fn fs_dir_shape_checks_and_unit_result_coverage() {
+        let missing_dir_error = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(0),
+            "fs_dir_missing_err.sico",
+            "function main() returns U64:\n  let _r = sico.fs_dir.mkdir_all(\"sub\")\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&missing_dir_error).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when DirError is missing: {:?}",
+            analysis.diagnostics
+        );
+
+        let wrong_dir_error = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(1),
+            "fs_dir_wrong_err.sico",
+            "enum DirError:\n  case Io\n  case Denied\nend enum\nfunction main() returns U64:\n  let _r = sico.fs_dir.remove_file(\"a\")\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&wrong_dir_error).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when DirError variants are wrong: {:?}",
+            analysis.diagnostics
+        );
+
+        let swapped_walk_opts = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(2),
+            "fs_dir_swapped_walk_opts.sico",
+            "enum EntryKind:\n  case File\n  case Directory\n  case Symlink\nend enum\nenum DirError:\n  case Denied\n  case Escape\n  case NotFound\n  case NotDirectory\n  case Exists\n  case InvalidInput\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\nrecord WalkOptions:\n  field max_depth: U64\n  field max_entries: U64\n  field follow_symlinks: Bool\nend record\nrecord WalkEntry:\n  field relative_path: Text\n  field kind: EntryKind\n  field size: U64\nend record\nfunction main() returns U64:\n  let opts = WalkOptions(max_depth: U64.literal(1), max_entries: U64.literal(10), follow_symlinks: false)\n  let _w = sico.fs_dir.walk(\".\", opts)\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&swapped_walk_opts).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when WalkOptions field order is wrong: {:?}",
+            analysis.diagnostics
+        );
+
+        let valid_fs_dir = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(3),
+            "fs_dir_valid.sico",
+            "enum EntryKind:\n  case File\n  case Directory\n  case Symlink\nend enum\nenum DirError:\n  case Denied\n  case Escape\n  case NotFound\n  case NotDirectory\n  case Exists\n  case InvalidInput\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\nrecord ListOptions:\n  field max_entries: U64\nend record\nrecord WalkOptions:\n  field max_entries: U64\n  field max_depth: U64\n  field follow_symlinks: Bool\nend record\nrecord DirEntry:\n  field name: Text\n  field kind: EntryKind\nend record\nrecord FileInfo:\n  field kind: EntryKind\n  field size: U64\nend record\nrecord WalkEntry:\n  field relative_path: Text\n  field kind: EntryKind\n  field size: U64\nend record\nfunction helper() returns Result[Unit, DirError]:\n  return ok()\nend function\nfunction main() returns U64:\n  match helper():\n    case ok:\n      let _d = U64.literal(0)\n    case error(_):\n      return U64.literal(1)\n  end match\n  match sico.fs_dir.mkdir_all(\"sub\"):\n    case ok(_):\n      let _k = U64.literal(0)\n    case error(_):\n      return U64.literal(2)\n  end match\n  let _rm = sico.fs_dir.remove_file(\"a\")\n  let _rn = sico.fs_dir.rename(\"a\", \"b\")\n  let _st = sico.fs_dir.stat(\"b\")\n  match sico.fs_dir.list_entries(\".\", ListOptions(max_entries: U64.literal(10))):\n    case ok(entries):\n      for entry in entries:\n        let _n = entry.name\n      end for\n    case error(_):\n      return U64.literal(3)\n  end match\n  match sico.fs_dir.walk(\".\", WalkOptions(max_entries: U64.literal(10), max_depth: U64.literal(4), follow_symlinks: false)):\n    case ok(items):\n      for item in items:\n        let _p = item.relative_path\n        let _s = item.size\n      end for\n    case error(_):\n      return U64.literal(4)\n  end match\n  let _or = sico.fs_dir.open_read(\"b\")\n  let _ow = sico.fs_dir.open_write(\"c\")\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&valid_fs_dir).expect("analyze");
+        assert!(
+            analysis.diagnostics.is_empty(),
+            "expected zero diagnostics for valid fs_dir program: {:?}",
+            analysis.diagnostics
+        );
+    }
+
+    #[test]
+    fn process_shape_checks_and_signatures() {
+        let missing_process_error = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(0),
+            "process_missing_err.sico",
+            "function main() returns U64:\n  let _k = sico.process.kill\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let _ = missing_process_error;
+
+        let wrong_order_opts = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(1),
+            "process_wrong_opts.sico",
+            "enum ProcessError:\n  case Denied\n  case NotFound\n  case PinMismatch\n  case InvalidInput\n  case Escape\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\nrecord CaptureOptions:\n  field argv: List[Text]\n  field alias: Text\n  field cwd: Text\n  field env: List[Text]\n  field timeout_ms: U64\n  field stdin: Bytes\nend record\nrecord ExitStatus:\n  field code: I64\n  field signal: Option[U64]\n  field stdout: Bytes\n  field stderr: Bytes\n  field wall_ms: U64\n  field timed_out: Bool\nend record\nfunction main() returns U64:\n  let opts = CaptureOptions(argv: sico.text.split_lines(\"\"), alias: \"echo\", cwd: \"\", env: sico.text.split_lines(\"\"), timeout_ms: U64.literal(0), stdin: sico.text.encode(\"\"))\n  let _r = sico.process.run(opts)\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&wrong_order_opts).expect("analyze");
+        assert!(
+            analysis.diagnostics.iter().any(|d| d.code == "E2028"),
+            "expected E2028 when CaptureOptions field order is wrong: {:?}",
+            analysis.diagnostics
+        );
+
+        let valid_process = sico_source::SourceFile::from_text(
+            sico_source::SourceId::new(2),
+            "process_valid.sico",
+            "enum ProcessError:\n  case Denied\n  case NotFound\n  case PinMismatch\n  case InvalidInput\n  case Escape\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\nrecord CaptureOptions:\n  field alias: Text\n  field argv: List[Text]\n  field cwd: Text\n  field env: List[Text]\n  field timeout_ms: U64\n  field stdin: Bytes\nend record\nrecord SpawnOptions:\n  field alias: Text\n  field argv: List[Text]\n  field cwd: Text\n  field env: List[Text]\n  field timeout_ms: U64\nend record\nrecord ExitStatus:\n  field code: I64\n  field signal: Option[U64]\n  field stdout: Bytes\n  field stderr: Bytes\n  field wall_ms: U64\n  field timed_out: Bool\nend record\nfunction main() returns U64:\n  let cap = CaptureOptions(alias: \"echo\", argv: sico.text.split_lines(\"\"), cwd: \"\", env: sico.text.split_lines(\"\"), timeout_ms: U64.literal(0), stdin: sico.text.encode(\"\"))\n  match sico.process.run(cap):\n    case ok(st):\n      let _c = st.code\n      let _t = st.timed_out\n    case error(_):\n      return U64.literal(1)\n  end match\n  let sp = SpawnOptions(alias: \"echo\", argv: sico.text.split_lines(\"\"), cwd: \"\", env: sico.text.split_lines(\"\"), timeout_ms: U64.literal(0))\n  match sico.process.spawn(sp, none, some(sico.stream.stdout()), none):\n    case ok(child):\n      match sico.process.kill(child):\n        case ok(_):\n          let _x = U64.literal(0)\n        case error(_):\n          return U64.literal(2)\n      end match\n      match sico.process.wait(child):\n        case ok(st2):\n          let _w = st2.wall_ms\n        case error(_):\n          return U64.literal(3)\n      end match\n    case error(_):\n      return U64.literal(4)\n  end match\n  return U64.literal(0)\nend function\n",
+        )
+        .expect("source");
+        let analysis = crate::analyze(&valid_process).expect("analyze");
+        assert!(
+            analysis.diagnostics.is_empty(),
+            "expected zero diagnostics for valid process program: {:?}",
+            analysis.diagnostics
         );
     }
 }

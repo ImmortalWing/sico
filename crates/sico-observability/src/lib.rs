@@ -24,6 +24,15 @@ pub const MAX_RUNTIME_FRAMES: usize = 256;
 pub const MAX_MESSAGE_BYTES: usize = 65_536;
 pub const MAX_CANCEL_REQUEST_BYTES: usize = 4_096;
 pub const EXECUTION_EVENT_SCHEMA: &str = "sico.execution-event.v0";
+/// Append-only M10 `process@1.2.0` execution event kinds (RFC-0061, M27 §7
+/// Ruling 2; follows the RFC-0052 A2 append-only extension discipline on
+/// `sico.execution-event.v0`, owner acceptance tracked). Metadata rides in
+/// `ExecutionEventPayload.message` (`<= MAX_MESSAGE_BYTES`) so existing
+/// `#[serde(deny_unknown_fields)]` consumers remain compatible.
+pub const PROCESS_EVENT_KIND_SPAWN: &str = "process-spawn";
+pub const PROCESS_EVENT_KIND_EXIT: &str = "process-exit";
+pub const PROCESS_EVENT_KIND_KILL: &str = "process-kill";
+pub const PROCESS_EVENT_KIND_ERROR: &str = "process-error";
 pub const MAX_EXECUTION_EVENT_BYTES: usize = 1024 * 1024;
 pub const MAX_OUTPUT_CHUNK_BYTES: usize = 64 * 1024;
 pub const MAX_CAPTURED_CHANNEL_BYTES: usize = 1024 * 1024;
@@ -385,6 +394,10 @@ pub fn validate_execution_event(event: &ExecutionEvent) -> Result<(), ContractEr
             | "fault"
             | "truncated"
             | "dropped"
+            | PROCESS_EVENT_KIND_SPAWN
+            | PROCESS_EVENT_KIND_EXIT
+            | PROCESS_EVENT_KIND_KILL
+            | PROCESS_EVENT_KIND_ERROR
     ) {
         return Err(ContractError::InvalidIdentity("event-kind".into()));
     }
@@ -1584,5 +1597,33 @@ mod tests {
             p95 < 5_000_000_000,
             "lookup batch unexpectedly stalled: {p95}ns"
         );
+    }
+
+    #[test]
+    fn process_execution_event_kinds_validate_and_preserve_strict_payload() {
+        for kind in [
+            PROCESS_EVENT_KIND_SPAWN,
+            PROCESS_EVENT_KIND_EXIT,
+            PROCESS_EVENT_KIND_KILL,
+            PROCESS_EVENT_KIND_ERROR,
+        ] {
+            let mut ev = event(1, kind);
+            ev.cause = "guest".into();
+            ev.payload.message = Some("alias=echo argv_count=1".into());
+            let bytes = canonical_json(&ev).unwrap();
+            assert_eq!(parse_execution_event(&bytes).unwrap(), ev);
+        }
+        let mut oversized = event(2, PROCESS_EVENT_KIND_ERROR);
+        oversized.cause = "host".into();
+        oversized.payload.message = Some("x".repeat(MAX_MESSAGE_BYTES + 1));
+        assert!(matches!(
+            validate_execution_event(&oversized),
+            Err(ContractError::Limit("event-message"))
+        ));
+        let unknown_field = br#"{"schema":"sico.execution-event.v0","run_id":"run-1","generation_id":1,"sequence":0,"kind":"process-spawn","task_id":null,"parent_task_id":null,"scope_id":null,"cause":"guest","payload":{"alias":"echo"}}"#;
+        assert!(matches!(
+            parse_execution_event(unknown_field),
+            Err(ContractError::Json(_))
+        ));
     }
 }

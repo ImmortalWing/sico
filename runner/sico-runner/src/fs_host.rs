@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
-use wasmtime::component::{ComponentType, Linker, Lower};
+use wasmtime::component::{ComponentType, Lift, Linker, Lower};
 
 use crate::CancelToken;
 use crate::RunState;
@@ -531,7 +531,8 @@ impl FsDirProvider {
 
 /// WIT `dir-error` discriminant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ComponentType, Lower)]
-#[component(variant)]
+#[component(enum)]
+#[repr(u8)]
 enum DirErrorWit {
     #[component(name = "denied")]
     Denied,
@@ -571,7 +572,8 @@ impl From<DirError> for DirErrorWit {
 
 /// WIT `entry-kind` discriminant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ComponentType, Lower)]
-#[component(variant)]
+#[component(enum)]
+#[repr(u8)]
 enum EntryKindWit {
     #[component(name = "file")]
     File,
@@ -591,11 +593,51 @@ impl From<EntryKind> for EntryKindWit {
     }
 }
 
-type DirListOutcome = Result<(Result<Vec<(String, EntryKindWit)>, DirErrorWit>,), wasmtime::Error>;
-type DirStatOutcome = Result<(Result<(EntryKindWit, u64), DirErrorWit>,), wasmtime::Error>;
+#[derive(Clone, Copy, Debug, ComponentType, Lift)]
+#[component(record)]
+struct ListOptionsWit {
+    #[component(name = "max-entries")]
+    max_entries: u64,
+}
+
+#[derive(Clone, Debug, ComponentType, Lower)]
+#[component(record)]
+struct DirEntryWit {
+    name: String,
+    kind: EntryKindWit,
+}
+
+#[derive(Clone, Copy, Debug, ComponentType, Lower)]
+#[component(record)]
+struct FileInfoWit {
+    kind: EntryKindWit,
+    size: u64,
+}
+
+#[derive(Clone, Copy, Debug, ComponentType, Lift)]
+#[component(record)]
+struct WalkOptionsWit {
+    #[component(name = "max-entries")]
+    max_entries: u64,
+    #[component(name = "max-depth")]
+    max_depth: u64,
+    #[component(name = "follow-symlinks")]
+    follow_symlinks: bool,
+}
+
+#[derive(Clone, Debug, ComponentType, Lower)]
+#[component(record)]
+struct WalkEntryWit {
+    #[component(name = "relative-path")]
+    relative_path: String,
+    kind: EntryKindWit,
+    size: u64,
+}
+
+type DirListOutcome = Result<(Result<Vec<DirEntryWit>, DirErrorWit>,), wasmtime::Error>;
+type DirStatOutcome = Result<(Result<FileInfoWit, DirErrorWit>,), wasmtime::Error>;
 type DirVoidOutcome = Result<(Result<(), DirErrorWit>,), wasmtime::Error>;
-type DirWalkOutcome =
-    Result<(Result<Vec<(String, EntryKindWit, u64)>, DirErrorWit>,), wasmtime::Error>;
+type DirWalkOutcome = Result<(Result<Vec<WalkEntryWit>, DirErrorWit>,), wasmtime::Error>;
 type DirOpenReadOutcome = Result<
     (Result<wasmtime::component::Resource<crate::HostInputStream>, DirErrorWit>,),
     wasmtime::Error,
@@ -618,19 +660,22 @@ pub(crate) fn link_fs_dir(
     let roots = read_roots.clone();
     fs_dir.func_wrap(
         "list-entries",
-        move |_store, (dir, options): (String, (u64,))| -> DirListOutcome {
+        move |_store, (dir, options): (String, ListOptionsWit)| -> DirListOutcome {
             let outcome = list_entries(
                 &FsGrants {
                     read_roots: roots.clone(),
                     write_roots: Vec::new(),
                 },
                 &dir,
-                options.0,
+                options.max_entries,
             )
             .map(|entries| {
                 entries
                     .into_iter()
-                    .map(|entry| (entry.name, EntryKindWit::from(entry.kind)))
+                    .map(|entry| DirEntryWit {
+                        name: entry.name,
+                        kind: EntryKindWit::from(entry.kind),
+                    })
                     .collect()
             })
             .map_err(DirErrorWit::from);
@@ -648,7 +693,10 @@ pub(crate) fn link_fs_dir(
                 },
                 &path,
             )
-            .map(|info| (EntryKindWit::from(info.kind), info.size))
+            .map(|info| FileInfoWit {
+                kind: EntryKindWit::from(info.kind),
+                size: info.size,
+            })
             .map_err(DirErrorWit::from);
             Ok((outcome,))
         },
@@ -702,7 +750,7 @@ pub(crate) fn link_fs_dir(
     let roots = read_roots.clone();
     fs_dir.func_wrap(
         "walk",
-        move |_store, (root, options): (String, (u64, u64, bool))| -> DirWalkOutcome {
+        move |_store, (root, options): (String, WalkOptionsWit)| -> DirWalkOutcome {
             let outcome = walk(
                 &FsGrants {
                     read_roots: roots.clone(),
@@ -710,20 +758,18 @@ pub(crate) fn link_fs_dir(
                 },
                 &root,
                 WalkOptions {
-                    max_entries: options.0,
-                    max_depth: options.1,
-                    follow_symlinks: options.2,
+                    max_entries: options.max_entries,
+                    max_depth: options.max_depth,
+                    follow_symlinks: options.follow_symlinks,
                 },
             )
             .map(|entries| {
                 entries
                     .into_iter()
-                    .map(|entry| {
-                        (
-                            entry.relative_path,
-                            EntryKindWit::from(entry.kind),
-                            entry.size,
-                        )
+                    .map(|entry| WalkEntryWit {
+                        relative_path: entry.relative_path,
+                        kind: EntryKindWit::from(entry.kind),
+                        size: entry.size,
                     })
                     .collect()
             })

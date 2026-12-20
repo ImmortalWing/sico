@@ -38,6 +38,7 @@ fn run() -> i32 {
     let mut json = false;
     let mut grant_ui = false;
     let mut show_window = false;
+    let mut disable_motion = false;
     let mut dump_frame: Option<std::path::PathBuf> = None;
     let mut grant_picker = false;
     let mut component = None;
@@ -50,6 +51,8 @@ fn run() -> i32 {
     let mut exec = sico_runner::ExecGrants::default();
     let mut max_child_procs = None;
     let mut child_timeout_ms = None;
+    let mut high_integrity = false;
+    let mut trusted_host_tools = std::collections::BTreeSet::new();
     let mut trust_root_paths: Vec<PathBuf> = Vec::new();
     let mut secret_file_path: Option<PathBuf> = None;
     let mut cancel_after_ms = None;
@@ -73,6 +76,8 @@ fn run() -> i32 {
             grant_ui = true;
         } else if argument == "--show-window" {
             show_window = true;
+        } else if argument == "--disable-motion" {
+            disable_motion = true;
         } else if argument == "--dump-frame" {
             let Some(path) = args.next() else {
                 return diagnostic(json, "cli", "--dump-frame requires a path");
@@ -200,6 +205,13 @@ fn run() -> i32 {
                     );
                 }
             }
+        } else if argument == "--high-integrity" {
+            high_integrity = true;
+        } else if argument == "--trusted-host-tool" {
+            let Some(alias) = args.next() else {
+                return diagnostic(json, "cli", "missing alias after --trusted-host-tool");
+            };
+            trusted_host_tools.insert(alias);
         } else if argument == "--http-trust-roots" {
             let Some(path) = args.next() else {
                 return diagnostic(json, "cli", "missing path after --http-trust-roots");
@@ -243,7 +255,7 @@ fn run() -> i32 {
         return diagnostic(
             json,
             "cli",
-            "usage: sico-runner [--watch] [--json] [--grant-ui] [--show-window] [--picker] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] PROGRAM.component.wasm [-- ARGS...]",
+            "usage: sico-runner [--watch] [--json] [--grant-ui] [--show-window] [--disable-motion] [--picker] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX]... [--high-integrity] [--trusted-host-tool ALIAS]... [--max-child-procs N] [--child-timeout-ms MS] PROGRAM.component.wasm [-- ARGS...]",
         );
     };
     if !watch && watch_runs.is_some() {
@@ -320,11 +332,22 @@ fn run() -> i32 {
     // at prepare time and refused (fail-closed) if containment is unavailable.
     let mut process_config = sico_runner::ProcessHostConfig::default();
     process_config.exec = exec;
+    process_config.high_integrity = high_integrity;
+    process_config.trusted_host_tools = trusted_host_tools;
     if let Some(count) = max_child_procs {
         process_config.max_child_procs = count;
     }
     if let Some(ms) = child_timeout_ms {
         process_config.default_timeout_ms = ms;
+    }
+    // ADR-0021 §D5 & Replan §5: probe nested Job Object / process containment
+    // and enforce --exec-sha256 / --trusted-host-tool at runner startup before
+    // preparing or executing the component.
+    let process_enabled = runner.component_imports_process(&component)
+        || max_child_procs.is_some()
+        || child_timeout_ms.is_some();
+    if let Err(message) = process_config.probe_startup(process_enabled) {
+        return diagnostic(json, "process-capability-unavailable", &message);
     }
     runner = runner.with_process_config(process_config);
     // The shipped executable host must wire `ui@1` explicitly. A declared but
@@ -354,16 +377,21 @@ fn run() -> i32 {
             } else {
                 sico_ui_renderer_d2d::shell::PresentationMode::Headless
             };
-            runner = match runner.with_native_ui_backend_mode(UiGrants { window: true }, mode) {
-                Ok(runner) => runner,
-                Err(error) => {
-                    return diagnostic(
-                        json,
-                        "ui-backend-unavailable",
-                        &format!("native UI backend unavailable: {error:?}"),
-                    );
-                }
+            let motion = sico_ui_renderer_d2d::shell::MotionConfig {
+                motion_enabled: !disable_motion,
             };
+            let renderer =
+                match sico_runner::ui::D2dUiRenderer::with_presentation_and_motion(mode, motion) {
+                    Ok(renderer) => std::sync::Arc::new(renderer),
+                    Err(error) => {
+                        return diagnostic(
+                            json,
+                            "ui-backend-unavailable",
+                            &format!("native UI backend unavailable: {error:?}"),
+                        );
+                    }
+                };
+            runner = runner.with_ui_backend(UiGrants { window: true }, renderer);
         }
     }
     if grant_picker {

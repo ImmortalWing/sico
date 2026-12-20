@@ -123,6 +123,8 @@ pub struct ObservedRun {
     pub outcome: RunOutcome,
     pub fault: Option<RuntimeFault>,
     pub cancellation_source: Option<CancellationSource>,
+    #[doc(hidden)]
+    pub process_events: Vec<crate::process_host::ProcessEventRecord>,
 }
 
 /// A single point-in-time fuel reading taken by the epoch-deadline watchdog.
@@ -379,6 +381,7 @@ impl RuntimeDebugSession {
             outcome: execution.outcome,
             fault,
             cancellation_source: execution.cancellation_source,
+            process_events: execution.process_events,
         })
     }
 }
@@ -521,6 +524,7 @@ impl ObservedRun {
             outcome,
             fault,
             cancellation_source: None,
+            process_events: Vec::new(),
         })
     }
 }
@@ -543,6 +547,21 @@ pub fn execution_events<R: EventRedactor>(
     let mut sequence = 0_u64;
     for kind in ["accepted", "started"] {
         queue.push(base_event(run_id, generation_id, sequence, kind, "launch"))?;
+        sequence += 1;
+    }
+    for record in &observed.process_events {
+        let mut event = base_event(run_id, generation_id, sequence, record.kind, record.cause);
+        let redacted = redactor.redact(record.message.as_bytes());
+        let mut text = String::from_utf8_lossy(&redacted).into_owned();
+        if text.len() > sico_observability::MAX_MESSAGE_BYTES {
+            let mut end = sico_observability::MAX_MESSAGE_BYTES;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+        }
+        event.payload.message = Some(text);
+        queue.push(event)?;
         sequence += 1;
     }
     if let RunOutcome::Output(output) = &observed.outcome {
@@ -1657,6 +1676,18 @@ impl Runner {
             .any(|(name, _)| name == "sico:script/streams@0.1.0")
     }
 
+    /// True when the component imports `sico:script/process@1.2.0` (`ADR-0021 §D5`).
+    #[must_use]
+    pub fn component_imports_process(&self, component: &[u8]) -> bool {
+        let Ok(component) = self.compile_cached(component) else {
+            return false;
+        };
+        component
+            .component_type()
+            .imports(&self.engine)
+            .any(|(name, _)| name == "sico:script/process@1.2.0")
+    }
+
     /// Validates input bounds and runs one Program Component to completion.
     ///
     /// # Errors
@@ -2523,6 +2554,7 @@ impl PreparedProgram {
                             frames: engine_frames(&error),
                             cancellation_source: None,
                             fuel: FuelTrace::default(),
+                            process_events: Vec::new(),
                         },
                     };
                 let decision = arbiter.commit(execution.outcome);
@@ -2536,6 +2568,7 @@ impl PreparedProgram {
                 if let Err(message) = settle_scheduler(store.data_mut(), terminal) {
                     execution.outcome = RunOutcome::Launch(message);
                 }
+                execution.process_events = store.data().process.events.clone();
                 done.store(true, Ordering::Relaxed);
                 let _ = watchdog.join();
                 drop(binding);
@@ -2615,6 +2648,7 @@ impl PreparedProgram {
             outcome: execution.outcome,
             fault,
             cancellation_source: execution.cancellation_source,
+            process_events: execution.process_events,
         })
     }
 
@@ -2823,6 +2857,7 @@ impl PreparedProgram {
                                     // body executed, so there is no meaningful
                                     // per-call fuel burn to attribute.
                                     fuel: FuelTrace::default(),
+                                    process_events: Vec::new(),
                                 },
                             );
                         }
@@ -2859,6 +2894,7 @@ impl PreparedProgram {
         if let Err(message) = scheduler_outcome {
             execution.outcome = RunOutcome::Launch(message);
         }
+        execution.process_events = store.data().process.events.clone();
         done.store(true, Ordering::Relaxed);
         let _ = watchdog.join();
         execution
@@ -2946,6 +2982,7 @@ impl PreparedProgram {
                         timeline: Vec::new(),
                         exhaustion,
                     },
+                    process_events: Vec::new(),
                 }
             }
         }
@@ -3033,6 +3070,7 @@ struct Execution {
     /// never surfaced through [`RunOutcome`], so the plain run paths are
     /// byte-identical in behavior.
     fuel: FuelTrace,
+    process_events: Vec<crate::process_host::ProcessEventRecord>,
 }
 
 impl Execution {
@@ -3042,6 +3080,7 @@ impl Execution {
             frames: Vec::new(),
             cancellation_source: None,
             fuel: FuelTrace::default(),
+            process_events: Vec::new(),
         }
     }
 }
@@ -4257,6 +4296,7 @@ mod tests {
             }),
             fault: None,
             cancellation_source: None,
+            process_events: Vec::new(),
         };
         let frames = execution_events(&observed, "run-1", 7, &SecretRedactor).unwrap();
         let events: Vec<_> = frames
@@ -4273,6 +4313,66 @@ mod tests {
                 .filter(|event| matches!(event.kind.as_str(), "terminal" | "fault"))
                 .count(),
             1
+        );
+        assert!(
+            !frames
+                .iter()
+                .any(|frame| frame.windows(6).any(|window| window == b"secret"))
+        );
+    }
+
+    #[test]
+    fn process_events_produce_redacted_bounded_execution_events() {
+        let observed = ObservedRun {
+            outcome: RunOutcome::Output(ScriptOutput {
+                stdout: b"ok".to_vec(),
+                stderr: Vec::new(),
+                exit_code: 0,
+            }),
+            fault: None,
+            cancellation_source: None,
+            process_events: vec![
+                process_host::ProcessEventRecord {
+                    kind: sico_observability::PROCESS_EVENT_KIND_SPAWN,
+                    cause: "guest",
+                    message: "alias=tool argv_count=1 mode=capture secret=leaked".to_owned(),
+                },
+                process_host::ProcessEventRecord {
+                    kind: sico_observability::PROCESS_EVENT_KIND_EXIT,
+                    cause: "guest",
+                    message: "alias=tool exit=0 signal=none wall_ms=4 stdout_bytes=2 stderr_bytes=0 timed_out=false"
+                        .to_owned(),
+                },
+                process_host::ProcessEventRecord {
+                    kind: sico_observability::PROCESS_EVENT_KIND_KILL,
+                    cause: "guest",
+                    message: "alias=tool".to_owned(),
+                },
+                process_host::ProcessEventRecord {
+                    kind: sico_observability::PROCESS_EVENT_KIND_ERROR,
+                    cause: "host",
+                    message: "alias=tool error=io".to_owned(),
+                },
+            ],
+        };
+        let frames = execution_events(&observed, "run-proc-1", 11, &SecretRedactor).unwrap();
+        let events: Vec<_> = frames
+            .iter()
+            .map(|frame| sico_observability::parse_execution_event(frame).unwrap())
+            .collect();
+        let kinds: Vec<_> = events.iter().map(|event| event.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                "accepted",
+                "started",
+                "process-spawn",
+                "process-exit",
+                "process-kill",
+                "process-error",
+                "stdout",
+                "terminal",
+            ]
         );
         assert!(
             !frames

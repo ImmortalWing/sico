@@ -75,6 +75,14 @@ pub(crate) struct ScriptEmit {
     env: bool,
     /// Core function indices of the used `sico.env.*` imports, by intrinsic.
     env_indices: BTreeMap<&'static str, u32>,
+    /// RFC-0060 (`sico:script/fs-dir@1.2.0`): the program calls a `sico.fs_dir.*` intrinsic.
+    fs_dir: bool,
+    /// Core function indices of the `sico.fs_dir.*` imports, by intrinsic.
+    fs_dir_indices: BTreeMap<&'static str, u32>,
+    /// RFC-0061 (`sico:script/process@1.2.0`): the program calls a `sico.process.*` intrinsic.
+    process: bool,
+    /// Core function indices of the `sico.process.*` imports, by intrinsic.
+    process_indices: BTreeMap<&'static str, u32>,
     /// RFC-0039 §2.4 (STEP-0147): user-WIT package imports, deterministic
     /// (instance-name, function-name) order, with their core indices.
     user_imports: Vec<canonical::UserImport>,
@@ -122,6 +130,8 @@ pub(crate) fn compile_script_program_parts(
     let mut ui_1_1 = false;
     let mut ui_2_0 = false;
     let mut env = false;
+    let mut fs_dir = false;
+    let mut process = false;
     let mut user_call_names = std::collections::BTreeSet::new();
     for function in &module.functions {
         for block in &function.blocks {
@@ -179,10 +189,24 @@ pub(crate) fn compile_script_program_parts(
                             ui_1_1 = true;
                             ui_2_0 = true;
                         }
-                        // STEP-0741 (RFC-0062 §Clock contract): only the
-                        // S1 clock pair is reachable; get/list_keys/platform
-                        // stay typed refusals (never silent non-imports).
-                        "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => env = true,
+                        // RFC-0062 (S1–S4): `sico.env.*` on `sico:script/env@1.2.0`.
+                        "sico.env.now_monotonic_ms"
+                        | "sico.env.elapsed_ms"
+                        | "sico.env.list_keys"
+                        | "sico.env.get"
+                        | "sico.env.platform" => env = true,
+                        // RFC-0060: `sico.fs_dir.*` on `sico:script/fs-dir@1.2.0`.
+                        "sico.fs_dir.list_entries"
+                        | "sico.fs_dir.stat"
+                        | "sico.fs_dir.mkdir_all"
+                        | "sico.fs_dir.remove_file"
+                        | "sico.fs_dir.rename"
+                        | "sico.fs_dir.walk"
+                        | "sico.fs_dir.open_read"
+                        | "sico.fs_dir.open_write" => fs_dir = true,
+                        // RFC-0061: `sico.process.*` on `sico:script/process@1.2.0`.
+                        "sico.process.run" | "sico.process.spawn" | "sico.process.wait"
+                        | "sico.process.kill" => process = true,
                         _ => {}
                     }
                     // RFC-0039 §2.4 (STEP-0147): user-WIT package imports
@@ -336,6 +360,8 @@ pub(crate) fn compile_script_program_parts(
             || picker
             || ui
             || env
+            || fs_dir
+            || process
             || !user_imports.is_empty(),
     ) + (fs.import_count() - u32::from(fs.any()))
         + streams.import_count()
@@ -350,6 +376,12 @@ pub(crate) fn compile_script_program_parts(
         + u32::try_from(canonical::ENV_IMPORTS.len())
             .map_err(|_| unsupported("run", "env import table exceeds arena"))?
             * u32::from(env)
+        + u32::try_from(canonical::FS_DIR_IMPORTS.len())
+            .map_err(|_| unsupported("run", "fs-dir import table exceeds arena"))?
+            * u32::from(fs_dir)
+        + u32::try_from(canonical::PROCESS_IMPORTS.len())
+            .map_err(|_| unsupported("run", "process import table exceeds arena"))?
+            * u32::from(process)
         + user_function_count;
     let function_indices = module
         .functions
@@ -374,6 +406,8 @@ pub(crate) fn compile_script_program_parts(
     let mut picker_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut ui_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut env_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
+    let mut fs_dir_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
+    let mut process_indices: BTreeMap<&'static str, u32> = BTreeMap::new();
     let mut user_indices: BTreeMap<String, u32> = BTreeMap::new();
     {
         let mut next = 1_u32; // core import 0 is the transport realloc
@@ -424,6 +458,24 @@ pub(crate) fn compile_script_program_parts(
             }
             next += u32::try_from(canonical::ENV_IMPORTS.len()).unwrap_or(u32::MAX);
         }
+        if fs_dir {
+            for (index, import) in canonical::FS_DIR_IMPORTS.iter().enumerate() {
+                fs_dir_indices.insert(
+                    import.intrinsic,
+                    next + u32::try_from(index).unwrap_or(u32::MAX),
+                );
+            }
+            next += u32::try_from(canonical::FS_DIR_IMPORTS.len()).unwrap_or(u32::MAX);
+        }
+        if process {
+            for (index, import) in canonical::PROCESS_IMPORTS.iter().enumerate() {
+                process_indices.insert(
+                    import.intrinsic,
+                    next + u32::try_from(index).unwrap_or(u32::MAX),
+                );
+            }
+            next += u32::try_from(canonical::PROCESS_IMPORTS.len()).unwrap_or(u32::MAX);
+        }
         for import in &user_imports {
             for function in &import.functions {
                 user_indices.insert(format!("{}.{}", import.name, function.name), next);
@@ -436,6 +488,11 @@ pub(crate) fn compile_script_program_parts(
         for block in &function.blocks {
             for instruction in &block.instructions {
                 if let Operation::Intrinsic { name, .. } = &instruction.operation {
+                    if sico_ir::record_list_intrinsic(name).is_some_and(|list| {
+                        matches!(list.record.as_str(), "DirEntry" | "WalkEntry")
+                    }) {
+                        continue;
+                    }
                     for helper in helper_dependencies(name) {
                         used_helpers.insert(helper);
                     }
@@ -481,18 +538,23 @@ pub(crate) fn compile_script_program_parts(
         ui_error_table,
         env,
         env_indices,
+        fs_dir,
+        fs_dir_indices,
+        process,
+        process_indices,
         user_imports,
         user_indices,
     };
+    // RFC-0056 D2 + RFC-0062 S3/S4: register user enums BEFORE user records
+    // so records with enum-typed fields (e.g. `PlatformTag { os: EnvOs,
+    // cpu: EnvArch }`) flatten cleanly.
+    emit.abi.register_user_enums(&module.enums);
     // RFC-0047 D4 (STEP-0272): user record declarations flatten to their
     // field sequence before any layout planning consumes the ABI.
     emit.abi.register_user_records(&module.records);
-    // RFC-0056 D2: user enum declarations register their internal union
-    // layout (tag + widest payload). Boundary flattening is unaffected.
-    emit.abi.register_user_enums(&module.enums);
     let variant_tags = VariantTags::new(module, Some(&emit.abi))?;
     let core = build_script_core(module, run, &emit, &function_indices, &variant_tags)?;
-    let component = canonical::wrap_script_component(
+    let component = canonical::wrap_script_component_with_extensions(
         &core.bytes,
         fs,
         streams,
@@ -502,6 +564,8 @@ pub(crate) fn compile_script_program_parts(
         ui,
         ui_version,
         env,
+        fs_dir,
+        process,
         &emit.user_imports,
         arena_base,
     )?;
@@ -559,6 +623,8 @@ fn build_script_core(
             || emit.picker
             || emit.ui
             || emit.env
+            || emit.fs_dir
+            || emit.process
             || !emit.user_imports.is_empty(),
     ) + (emit.fs.import_count() - u32::from(emit.fs.any()))
         + emit.streams.import_count()
@@ -576,6 +642,14 @@ fn build_script_core(
             .map_err(|_| unsupported("run", "env import table exceeds arena"))
             .unwrap_or(u32::MAX)
             * u32::from(emit.env)
+        + u32::try_from(canonical::FS_DIR_IMPORTS.len())
+            .map_err(|_| unsupported("run", "fs-dir import table exceeds arena"))
+            .unwrap_or(u32::MAX)
+            * u32::from(emit.fs_dir)
+        + u32::try_from(canonical::PROCESS_IMPORTS.len())
+            .map_err(|_| unsupported("run", "process import table exceeds arena"))
+            .unwrap_or(u32::MAX)
+            * u32::from(emit.process)
         + emit
             .user_imports
             .iter()
@@ -588,6 +662,8 @@ fn build_script_core(
         || emit.picker
         || emit.ui
         || emit.env
+        || emit.fs_dir
+        || emit.process
         || !emit.user_imports.is_empty()
     {
         // Import types occupy type indices 0..import_count so the
@@ -683,6 +759,50 @@ fn build_script_core(
         }
         if emit.env {
             for import in canonical::ENV_IMPORTS {
+                types.ty().function(
+                    import
+                        .core_params
+                        .iter()
+                        .map(|flat| match flat {
+                            Flat::I32 => ValType::I32,
+                            Flat::I64 => ValType::I64,
+                        })
+                        .collect::<Vec<_>>(),
+                    import
+                        .core_results
+                        .iter()
+                        .map(|flat| match flat {
+                            Flat::I32 => ValType::I32,
+                            Flat::I64 => ValType::I64,
+                        })
+                        .collect::<Vec<_>>(),
+                );
+            }
+        }
+        if emit.fs_dir {
+            for import in canonical::FS_DIR_IMPORTS {
+                types.ty().function(
+                    import
+                        .core_params
+                        .iter()
+                        .map(|flat| match flat {
+                            Flat::I32 => ValType::I32,
+                            Flat::I64 => ValType::I64,
+                        })
+                        .collect::<Vec<_>>(),
+                    import
+                        .core_results
+                        .iter()
+                        .map(|flat| match flat {
+                            Flat::I32 => ValType::I32,
+                            Flat::I64 => ValType::I64,
+                        })
+                        .collect::<Vec<_>>(),
+                );
+            }
+        }
+        if emit.process {
+            for import in canonical::PROCESS_IMPORTS {
                 types.ty().function(
                     import
                         .core_params
@@ -820,6 +940,8 @@ fn build_script_core(
         || emit.picker
         || emit.ui
         || emit.env
+        || emit.fs_dir
+        || emit.process
         || !emit.user_imports.is_empty()
     {
         // The transport module owns the memory and the bump allocator; the
@@ -902,6 +1024,8 @@ fn build_script_core(
         || emit.picker
         || emit.ui
         || emit.env
+        || emit.fs_dir
+        || emit.process
         || !emit.user_imports.is_empty();
     if transport && arena_used {
         return Err(unsupported(
@@ -931,6 +1055,8 @@ fn finish_script_core(
         || emit.picker
         || emit.ui
         || emit.env
+        || emit.fs_dir
+        || emit.process
         || !emit.user_imports.is_empty();
     let imports = transport.then(|| script_transport_imports(emit));
     let mut memories = MemorySection::new();
@@ -1009,6 +1135,7 @@ fn finish_script_core(
     }
     Ok(output.finish())
 }
+#[allow(clippy::too_many_lines)]
 fn script_transport_imports(emit: &ScriptEmit) -> ImportSection {
     let mut imports = ImportSection::new();
     // The transport memory is imported as memory 0 (the only memory), so one
@@ -1087,6 +1214,26 @@ fn script_transport_imports(emit: &ScriptEmit) -> ImportSection {
         for import in canonical::ENV_IMPORTS {
             imports.import(
                 canonical::ENV_INTERFACE,
+                import.function,
+                EntityType::Function(type_index),
+            );
+            type_index += 1;
+        }
+    }
+    if emit.fs_dir {
+        for import in canonical::FS_DIR_IMPORTS {
+            imports.import(
+                canonical::FS_DIR_INTERFACE,
+                import.function,
+                EntityType::Function(type_index),
+            );
+            type_index += 1;
+        }
+    }
+    if emit.process {
+        for import in canonical::PROCESS_IMPORTS {
+            imports.import(
+                canonical::PROCESS_INTERFACE,
                 import.function,
                 EntityType::Function(type_index),
             );
@@ -1222,38 +1369,17 @@ impl LocalLayout {
             });
             let (types, fields) = match aggregate {
                 Some((emit, flat)) => {
-                    let fields = match &parameter.ty {
-                        Type::Named(name) => emit.abi.record(name).map_or_default(|record| {
-                            record
-                                .fields
-                                .iter()
-                                .map(|field| {
-                                    (
-                                        ir_field_name(&field.name),
-                                        (field.slot_start..field.slot_start + field.slot_len)
-                                            .collect::<Vec<usize>>(),
-                                    )
-                                })
-                                .collect()
-                        }),
-                        // Synthetic payload fields for `case ok(x)` matching
-                        // on Result parameters.
-                        Type::Result { ok, error } => {
-                            let mut fields: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-                            if let (Some(ok_flat), Some(error_flat)) =
-                                (emit.abi.flat_ir_types(ok), emit.abi.flat_ir_types(error))
-                            {
-                                fields.insert("ok".to_owned(), (1..=ok_flat.len()).collect());
-                                fields.insert(
-                                    "error".to_owned(),
-                                    (1 + ok_flat.len()..1 + ok_flat.len() + error_flat.len())
-                                        .collect(),
-                                );
-                            }
-                            fields
-                        }
-                        _ => BTreeMap::new(),
+                    let mut fields = BTreeMap::new();
+                    let mut layout = ValueLayout {
+                        slots: Vec::new(),
+                        types: Vec::new(),
+                        fields: BTreeMap::new(),
+                        variant: false,
                     };
+                    apply_result_fields(&mut layout, Some(&emit.abi), &parameter.ty);
+                    apply_option_fields(&mut layout, Some(&emit.abi), &parameter.ty);
+                    apply_enum_fields(&mut layout, Some(&emit.abi), &parameter.ty);
+                    fields.extend(layout.fields);
                     (
                         flat.iter()
                             .map(|flat| match flat {
@@ -1282,7 +1408,7 @@ impl LocalLayout {
                     slots,
                     types,
                     fields,
-                    variant: matches!(&parameter.ty, Type::Result { .. } | Type::Option(_)),
+                    variant: is_variant_type(&parameter.ty, script.map(|emit| &emit.abi)),
                 },
             );
         }
@@ -1418,11 +1544,7 @@ fn inferred_local_layout(
             // A spilled user-enum subject (the `#match` binding cell or the
             // STEP-0137 subject cell) reads back as a variant: match
             // dispatch reads its discriminant through `tag()`.
-            layout.variant = matches!(&decl.ty, Type::Result { .. } | Type::Option(_))
-                || matches!(
-                    (&decl.ty, script),
-                    (Type::Named(name), Some(abi)) if abi.user_enums.contains_key(name)
-                );
+            layout.variant = is_variant_type(&decl.ty, script);
         }
         Operation::Construct { fields, .. } if matches!(&instruction.ty, Type::List(_)) => {
             // A collect list is a (table, count) pair in the bounded arena,
@@ -1484,11 +1606,7 @@ fn inferred_local_layout(
             // discriminant.
             apply_option_fields(&mut layout, script, &instruction.ty);
             apply_enum_fields(&mut layout, script, &instruction.ty);
-            layout.variant = matches!(&instruction.ty, Type::Result { .. } | Type::Option(_))
-                || matches!(
-                    (&instruction.ty, script),
-                    (Type::Named(name), Some(abi)) if abi.user_enums.contains_key(name)
-                );
+            layout.variant = is_variant_type(&instruction.ty, script);
         }
         Operation::Variant { name, payload } => {
             layout.types.push(ValType::I32);
@@ -1530,7 +1648,7 @@ fn inferred_local_layout(
                 }
                 1
             } else if let (Some(abi), Type::Result { ok, error }) = (script, &instruction.ty) {
-                match (abi.flat_ir_types(ok), abi.flat_ir_types(error)) {
+                match (result_ok_flat(abi, ok), abi.flat_ir_types(error)) {
                     (Some(ok_flat), Some(_error_flat)) if name == "error" => {
                         layout
                             .types
@@ -1550,6 +1668,34 @@ fn inferred_local_layout(
                         1
                     }
                 }
+            } else if let (Some(abi), Type::Option(inner)) = (script, &instruction.ty)
+                && payload_types.is_empty()
+            {
+                if let Some(flat) = abi.flat_ir_types(inner) {
+                    layout
+                        .types
+                        .extend(flat.iter().copied().map(flat_local_type));
+                } else if let Type::Named(inner_name) = inner.as_ref()
+                    && let Some(enumeration) = abi.user_enums.get(inner_name)
+                {
+                    layout.types.push(ValType::I32);
+                    let widest = enumeration
+                        .cases
+                        .iter()
+                        .map(|case| case.payload.len())
+                        .max()
+                        .unwrap_or(0);
+                    if let Some(widest_case) = enumeration
+                        .cases
+                        .iter()
+                        .find(|case| case.payload.len() == widest)
+                    {
+                        layout
+                            .types
+                            .extend(widest_case.payload.iter().copied().map(flat_local_type));
+                    }
+                }
+                1
             } else {
                 layout.types.extend_from_slice(&payload_types);
                 1
@@ -1587,8 +1733,18 @@ fn inferred_local_layout(
             }
         }
         _ => {
-            layout.variant = matches!(&instruction.ty, Type::Result { .. } | Type::Option(_));
+            layout.variant = is_variant_type(&instruction.ty, script);
             layout.types = lower_local_types(&function.name, &instruction.ty, script)?;
+            if let Some(record) = script.and_then(|abi| record_fields(abi, &instruction.ty)) {
+                for field in &record.fields {
+                    layout.fields.insert(
+                        ir_field_name(&field.name),
+                        (field.slot_start..field.slot_start + field.slot_len).collect(),
+                    );
+                }
+            }
+            apply_option_fields(&mut layout, script, &instruction.ty);
+            apply_enum_fields(&mut layout, script, &instruction.ty);
             // Result-typed values carry both payloads' field maps with
             // shifted slot indices: ok fields after the tag, error fields
             // after the ok payload. This lets the boundary lower results
@@ -1597,7 +1753,7 @@ fn inferred_local_layout(
             // `case ok(x)` projection.
             if let (Some(abi), Type::Result { ok, error }) = (script, &instruction.ty)
                 && let (Some(ok_flat), Some(error_flat)) =
-                    (abi.flat_ir_types(ok), abi.flat_ir_types(error))
+                    (result_ok_flat(abi, ok), abi.flat_ir_types(error))
             {
                 layout
                     .fields
@@ -1636,6 +1792,16 @@ fn inferred_local_layout(
         }
     }
     Ok(layout)
+}
+fn is_variant_type(ty: &Type, script: Option<&ScriptAbi>) -> bool {
+    matches!(ty, Type::Result { .. } | Type::Option(_))
+        || matches!(
+            (ty, script),
+            (Type::Named(name), Some(abi))
+                if abi.user_enums.contains_key(name)
+                    || name == "ScriptErrorCode"
+                    || name == sico_ir::NUMERIC_ERROR_TYPE
+        )
 }
 fn record_fields<'a>(abi: &'a ScriptAbi, ty: &Type) -> Option<&'a canonical::RecordLayout> {
     match ty {
@@ -1712,7 +1878,7 @@ fn apply_result_fields(layout: &mut ValueLayout, script: Option<&ScriptAbi>, ty:
         }
     }
     if let (Some(abi), Type::Result { ok, error }) = (script, ty)
-        && let Some(ok_flat) = abi.flat_ir_types(ok)
+        && let Some(ok_flat) = result_ok_flat(abi, ok)
     {
         layout
             .fields
@@ -1745,6 +1911,13 @@ fn apply_result_fields(layout: &mut ValueLayout, script: Option<&ScriptAbi>, ty:
                 );
             }
         }
+    }
+}
+fn result_ok_flat(abi: &ScriptAbi, ok: &Type) -> Option<Vec<Flat>> {
+    if matches!(ok, Type::Unit) {
+        Some(Vec::new())
+    } else {
+        abi.flat_ir_types(ok)
     }
 }
 fn flat_local_type(flat: Flat) -> ValType {
@@ -1871,8 +2044,19 @@ fn emit_match_condition(
     }
     Ok(())
 }
+fn module_uses_intrinsic(module: &IrModule, target: &str) -> bool {
+    module.functions.iter().any(|function| {
+        function.blocks.iter().any(|block| {
+            block.instructions.iter().any(|instruction| {
+                matches!(&instruction.operation, Operation::Intrinsic { name, .. } if name == target)
+            })
+        })
+    })
+}
+
 pub(crate) struct VariantTags(BTreeMap<String, i32>);
 impl VariantTags {
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn new(module: &IrModule, script: Option<&ScriptAbi>) -> Result<Self, CodegenError> {
         let mut names = std::collections::BTreeSet::new();
         for function in &module.functions {
@@ -1891,34 +2075,28 @@ impl VariantTags {
                 }
             }
         }
-        let uses_ui_events = module.functions.iter().any(|function| {
-            function.blocks.iter().any(|block| {
-                block.instructions.iter().any(|instruction| {
-                    matches!(
-                        &instruction.operation,
-                        Operation::Intrinsic { name, .. }
-                            if name == "sico.ui.poll_event" || name == "sico.ui.wait_event"
-                    )
-                })
-            })
-        });
+        let uses_ui_events = module_uses_intrinsic(module, "sico.ui.poll_event")
+            || module_uses_intrinsic(module, "sico.ui.wait_event");
         if uses_ui_events && let Some(variants) = module.enums.get("ui_event") {
             for variant in variants {
                 names.insert(format!("ui_event.{}", variant.name));
             }
         }
-        let uses_ui_roles = module.functions.iter().any(|function| {
-            function.blocks.iter().any(|block| {
-                block.instructions.iter().any(|instruction| {
-                    matches!(&instruction.operation, Operation::Intrinsic { name, .. } if name == "sico.ui.button_role")
-                })
-            })
-        });
-        if uses_ui_roles && let Some(variants) = module.enums.get("ui_role") {
+        if module_uses_intrinsic(module, "sico.ui.button_role")
+            && let Some(variants) = module.enums.get("ui_role")
+        {
             for variant in variants {
                 names.insert(format!("ui_role.{}", variant.name));
             }
         }
+        let uses_env_get = module_uses_intrinsic(module, "sico.env.get");
+        let uses_env_platform = module_uses_intrinsic(module, "sico.env.platform");
+        let uses_fs_dir = canonical::FS_DIR_IMPORTS
+            .iter()
+            .any(|import| module_uses_intrinsic(module, import.intrinsic));
+        let uses_process = canonical::PROCESS_IMPORTS
+            .iter()
+            .any(|import| module_uses_intrinsic(module, import.intrinsic));
         let mut tags = BTreeMap::new();
         let mut next = 0_i32;
         if let Some(abi) = script {
@@ -1938,6 +2116,81 @@ impl VariantTags {
             }
             for (case, tag) in &abi.error_tags {
                 tags.insert(format!("ScriptErrorCode.{}", kebab_to_camel(case)), *tag);
+            }
+            if uses_env_get {
+                for (tag, case) in ["Denied", "InvalidInput", "ResourceLimit", "Io"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    tags.insert(
+                        format!("EnvError.{case}"),
+                        i32::try_from(tag).expect("env-error tag fits i32"),
+                    );
+                }
+            }
+            if uses_env_platform {
+                for (tag, case) in ["Windows", "Linux", "Macos", "Unknown"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    tags.insert(
+                        format!("EnvOs.{case}"),
+                        i32::try_from(tag).expect("os tag fits i32"),
+                    );
+                }
+                for (tag, case) in ["X86_64", "Aarch64", "Unknown"].into_iter().enumerate() {
+                    tags.insert(
+                        format!("EnvArch.{case}"),
+                        i32::try_from(tag).expect("arch tag fits i32"),
+                    );
+                }
+            }
+            if uses_fs_dir {
+                for (tag, case) in ["File", "Directory", "Symlink"].into_iter().enumerate() {
+                    tags.insert(
+                        format!("EntryKind.{case}"),
+                        i32::try_from(tag).expect("entry-kind tag fits i32"),
+                    );
+                }
+                for (tag, case) in [
+                    "Denied",
+                    "Escape",
+                    "NotFound",
+                    "NotDirectory",
+                    "Exists",
+                    "InvalidInput",
+                    "ResourceLimit",
+                    "Cancelled",
+                    "Io",
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    tags.insert(
+                        format!("DirError.{case}"),
+                        i32::try_from(tag).expect("dir-error tag fits i32"),
+                    );
+                }
+            }
+            if uses_process {
+                for (tag, case) in [
+                    "Denied",
+                    "NotFound",
+                    "PinMismatch",
+                    "InvalidInput",
+                    "Escape",
+                    "ResourceLimit",
+                    "Cancelled",
+                    "Io",
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    tags.insert(
+                        format!("ProcessError.{case}"),
+                        i32::try_from(tag).expect("process-error tag fits i32"),
+                    );
+                }
             }
             next = 2;
         }
@@ -3592,7 +3845,7 @@ fn emit_ui_call(
     body.instruction(&Instruction::LocalSet(return_area));
     body.instruction(&Instruction::LocalGet(return_area));
     body.instruction(&Instruction::I32Const(
-        i32::try_from(canonical::UI_ERROR_TEXTS.len())
+        i32::try_from(emit.ui_version.error_texts().len())
             .map_err(|_| unsupported(&function.name, "ui error table length"))?,
     ));
     body.instruction(&Instruction::I32GeU);
@@ -3730,10 +3983,10 @@ fn emit_ui_poll_event(
     let closed = context
         .variant_tags
         .get(&function.name, "ui_event.closed")?;
-    let focus = if emit.ui_version != canonical::UiVersion::V1_0 {
-        Some(context.variant_tags.get(&function.name, "ui_event.focus")?)
-    } else {
+    let focus = if emit.ui_version == canonical::UiVersion::V1_0 {
         None
+    } else {
+        Some(context.variant_tags.get(&function.name, "ui_event.focus")?)
     };
     let none_tag = context.variant_tags.get(&function.name, "none")?;
 
@@ -3845,6 +4098,1071 @@ fn emit_env_clock_call(
     };
     body.instruction(&Instruction::Call(import));
     body.instruction(&Instruction::LocalSet(*value));
+    Ok(())
+}
+
+fn emit_enum_tag_map(body: &mut Function, src: u32, dst: u32, tags: &[i32]) {
+    for (wire, guest_tag) in tags.iter().enumerate() {
+        body.instruction(&Instruction::LocalGet(src));
+        body.instruction(&Instruction::I32Const(
+            i32::try_from(wire).expect("enum wire index fits i32"),
+        ));
+        body.instruction(&Instruction::I32Eq);
+        body.instruction(&Instruction::If(BlockType::Empty));
+        body.instruction(&Instruction::I32Const(*guest_tag));
+        body.instruction(&Instruction::LocalSet(dst));
+        body.instruction(&Instruction::Else);
+    }
+    body.instruction(&Instruction::Unreachable);
+    for _ in tags {
+        body.instruction(&Instruction::End);
+    }
+}
+
+/// Lowers `sico.env.list_keys()` (RFC-0062 S2): returns `list<string>` as the
+/// canonical `(table_ptr, count)` pair in an 8-byte caller-allocated area.
+fn emit_env_list_keys_call(
+    context: &CompileContext<'_>,
+    body: &mut Function,
+    instruction: &sico_ir::Instruction,
+) -> Result<(), CodegenError> {
+    let function = context.function;
+    let layout = context.layout;
+    let Some(emit) = context.script else {
+        return Err(unsupported(
+            &function.name,
+            "env call outside script profile",
+        ));
+    };
+    let Some((return_area, _)) = context.scratch else {
+        return Err(unsupported(&function.name, "env call scratch layout"));
+    };
+    let import = emit
+        .env_indices
+        .get("sico.env.list_keys")
+        .copied()
+        .ok_or_else(|| unsupported(&function.name, "env import layout"))?;
+    let [table, count] = layout.get(&function.name, instruction.result)? else {
+        return Err(unsupported(&function.name, "env list_keys result layout"));
+    };
+    let mem = |offset: u64| MemArg {
+        offset,
+        align: 2,
+        memory_index: 0,
+    };
+    body.instruction(&Instruction::I32Const(
+        i32::try_from(canonical::ENV_LIST_KEYS_RESULT_SIZE)
+            .map_err(|_| unsupported(&function.name, "env result area"))?,
+    ));
+    body.instruction(&Instruction::Call(emit.alloc_index));
+    body.instruction(&Instruction::LocalSet(return_area));
+    for offset in [0_u64, 4] {
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Const(0));
+        body.instruction(&Instruction::I32Store(mem(offset)));
+    }
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::Call(import));
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::I32Load(mem(0)));
+    body.instruction(&Instruction::LocalSet(*table));
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::I32Load(mem(4)));
+    body.instruction(&Instruction::LocalSet(*count));
+    Ok(())
+}
+
+/// Lowers `sico.env.get(key: Text) -> Result[Option[Text], EnvError]` (RFC-0062 S3):
+/// 16-byte canonical ABI area (`result` tag @0, `option` tag or `env-error`
+/// discriminant @4, `some` string `(ptr, len)` @8/@12) -> 5-slot guest layout
+/// `[result_tag, option_tag, ok_ptr, ok_len, err_tag]`.
+#[allow(clippy::too_many_lines)]
+fn emit_env_get_call(
+    context: &CompileContext<'_>,
+    body: &mut Function,
+    instruction: &sico_ir::Instruction,
+    arguments: &[ValueId],
+) -> Result<(), CodegenError> {
+    let function = context.function;
+    let layout = context.layout;
+    let Some(emit) = context.script else {
+        return Err(unsupported(
+            &function.name,
+            "env call outside script profile",
+        ));
+    };
+    let Some((return_area, copy_destination)) = context.scratch else {
+        return Err(unsupported(&function.name, "env call scratch layout"));
+    };
+    let import = emit
+        .env_indices
+        .get("sico.env.get")
+        .copied()
+        .ok_or_else(|| unsupported(&function.name, "env import layout"))?;
+    let [key_arg] = arguments else {
+        return Err(unsupported(&function.name, "env get arity"));
+    };
+    let [key_ptr, key_len] = layout.get(&function.name, *key_arg)? else {
+        return Err(unsupported(&function.name, "env get argument layout"));
+    };
+    let value_layout = layout.layout(&function.name, instruction.result)?;
+    let [tag, opt_tag, ok_ptr, ok_len, err_tag] = value_layout.slots.as_slice() else {
+        return Err(unsupported(&function.name, "env get result layout"));
+    };
+    for (slot, ty) in value_layout.slots.iter().zip(&value_layout.types) {
+        zero_local(body, *slot, *ty);
+    }
+    let some_tag = context.variant_tags.get(&function.name, "some")?;
+    let none_tag = context.variant_tags.get(&function.name, "none")?;
+    let ok_tag = context.variant_tags.get(&function.name, "ok")?;
+    let error_tag = context.variant_tags.get(&function.name, "error")?;
+    let denied = context
+        .variant_tags
+        .get(&function.name, "EnvError.Denied")?;
+    let invalid_input = context
+        .variant_tags
+        .get(&function.name, "EnvError.InvalidInput")?;
+    let resource_limit = context
+        .variant_tags
+        .get(&function.name, "EnvError.ResourceLimit")?;
+    let io = context.variant_tags.get(&function.name, "EnvError.Io")?;
+
+    let mem = |offset: u64, align: u32| MemArg {
+        offset,
+        align,
+        memory_index: 0,
+    };
+    body.instruction(&Instruction::I32Const(
+        i32::try_from(canonical::ENV_GET_RESULT_SIZE)
+            .map_err(|_| unsupported(&function.name, "env result area"))?,
+    ));
+    body.instruction(&Instruction::Call(emit.alloc_index));
+    body.instruction(&Instruction::LocalSet(return_area));
+    for offset in (0..canonical::ENV_GET_RESULT_SIZE).step_by(4) {
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Const(0));
+        body.instruction(&Instruction::I32Store(mem(u64::from(offset), 2)));
+    }
+    body.instruction(&Instruction::LocalGet(*key_ptr));
+    body.instruction(&Instruction::LocalGet(*key_len));
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::Call(import));
+
+    // Result tag @0: 0 = ok, 1 = err (fail-closed otherwise).
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::I32Load8U(mem(0, 0)));
+    body.instruction(&Instruction::LocalTee(copy_destination));
+    body.instruction(&Instruction::I32Eqz);
+    body.instruction(&Instruction::If(BlockType::Empty));
+    {
+        body.instruction(&Instruction::I32Const(ok_tag));
+        body.instruction(&Instruction::LocalSet(*tag));
+        // Option tag @4: 0 = none, 1 = some.
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load8U(mem(4, 0)));
+        body.instruction(&Instruction::LocalTee(copy_destination));
+        body.instruction(&Instruction::I32Const(1));
+        body.instruction(&Instruction::I32Eq);
+        body.instruction(&Instruction::If(BlockType::Empty));
+        body.instruction(&Instruction::I32Const(some_tag));
+        body.instruction(&Instruction::LocalSet(*opt_tag));
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load(mem(8, 2)));
+        body.instruction(&Instruction::LocalSet(*ok_ptr));
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load(mem(12, 2)));
+        body.instruction(&Instruction::LocalSet(*ok_len));
+        body.instruction(&Instruction::Else);
+        body.instruction(&Instruction::LocalGet(copy_destination));
+        body.instruction(&Instruction::I32Eqz);
+        body.instruction(&Instruction::If(BlockType::Empty));
+        body.instruction(&Instruction::I32Const(none_tag));
+        body.instruction(&Instruction::LocalSet(*opt_tag));
+        body.instruction(&Instruction::Else);
+        body.instruction(&Instruction::Unreachable);
+        body.instruction(&Instruction::End);
+        body.instruction(&Instruction::End);
+    }
+    body.instruction(&Instruction::Else);
+    body.instruction(&Instruction::LocalGet(copy_destination));
+    body.instruction(&Instruction::I32Const(1));
+    body.instruction(&Instruction::I32Eq);
+    body.instruction(&Instruction::If(BlockType::Empty));
+    {
+        body.instruction(&Instruction::I32Const(error_tag));
+        body.instruction(&Instruction::LocalSet(*tag));
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load8U(mem(4, 0)));
+        body.instruction(&Instruction::LocalSet(copy_destination));
+        emit_enum_tag_map(
+            body,
+            copy_destination,
+            *err_tag,
+            &[denied, invalid_input, resource_limit, io],
+        );
+    }
+    body.instruction(&Instruction::Else);
+    body.instruction(&Instruction::Unreachable);
+    body.instruction(&Instruction::End);
+    body.instruction(&Instruction::End);
+    Ok(())
+}
+
+/// Lowers `sico.env.platform() -> PlatformTag` (RFC-0062 S4):
+/// `os` discriminant @0, `cpu` discriminant @1. Pre-fills with 0xFF so an
+/// unwritten slot traps instead of silently aliasing `Windows` / `X86_64`.
+fn emit_env_platform_call(
+    context: &CompileContext<'_>,
+    body: &mut Function,
+    instruction: &sico_ir::Instruction,
+) -> Result<(), CodegenError> {
+    let function = context.function;
+    let layout = context.layout;
+    let Some(emit) = context.script else {
+        return Err(unsupported(
+            &function.name,
+            "env call outside script profile",
+        ));
+    };
+    let Some((return_area, copy_destination)) = context.scratch else {
+        return Err(unsupported(&function.name, "env call scratch layout"));
+    };
+    let import = emit
+        .env_indices
+        .get("sico.env.platform")
+        .copied()
+        .ok_or_else(|| unsupported(&function.name, "env import layout"))?;
+    let os_slots = layout.field(&function.name, instruction.result, "os")?;
+    let cpu_slots = layout.field(&function.name, instruction.result, "cpu")?;
+    let ([os_slot], [cpu_slot]) = (os_slots.as_slice(), cpu_slots.as_slice()) else {
+        return Err(unsupported(&function.name, "env platform result layout"));
+    };
+    let os_tags = [
+        context.variant_tags.get(&function.name, "EnvOs.Windows")?,
+        context.variant_tags.get(&function.name, "EnvOs.Linux")?,
+        context.variant_tags.get(&function.name, "EnvOs.Macos")?,
+        context.variant_tags.get(&function.name, "EnvOs.Unknown")?,
+    ];
+    let cpu_tags = [
+        context.variant_tags.get(&function.name, "EnvArch.X86_64")?,
+        context
+            .variant_tags
+            .get(&function.name, "EnvArch.Aarch64")?,
+        context
+            .variant_tags
+            .get(&function.name, "EnvArch.Unknown")?,
+    ];
+    let mem = |offset: u64, align: u32| MemArg {
+        offset,
+        align,
+        memory_index: 0,
+    };
+    body.instruction(&Instruction::I32Const(
+        i32::try_from(canonical::ENV_PLATFORM_RESULT_SIZE)
+            .map_err(|_| unsupported(&function.name, "env result area"))?,
+    ));
+    body.instruction(&Instruction::Call(emit.alloc_index));
+    body.instruction(&Instruction::LocalSet(return_area));
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::I32Const(-1));
+    body.instruction(&Instruction::I32Store(mem(0, 2)));
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::Call(import));
+
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::I32Load8U(mem(0, 0)));
+    body.instruction(&Instruction::LocalSet(copy_destination));
+    emit_enum_tag_map(body, copy_destination, *os_slot, &os_tags);
+
+    body.instruction(&Instruction::LocalGet(return_area));
+    body.instruction(&Instruction::I32Load8U(mem(1, 0)));
+    body.instruction(&Instruction::LocalSet(copy_destination));
+    emit_enum_tag_map(body, copy_destination, *cpu_slot, &cpu_tags);
+    Ok(())
+}
+/// Lowers one `sico.fs_dir.*` call (`sico:script/fs-dir@1.2.0`, RFC-0060).
+#[allow(clippy::too_many_lines)]
+fn emit_fs_dir_call(
+    context: &CompileContext<'_>,
+    body: &mut Function,
+    instruction: &sico_ir::Instruction,
+    name: &str,
+    arguments: &[ValueId],
+) -> Result<(), CodegenError> {
+    let function = context.function;
+    let layout = context.layout;
+    let Some(emit) = context.script else {
+        return Err(unsupported(
+            &function.name,
+            "fs-dir call outside script profile",
+        ));
+    };
+    let Some((return_area, copy_destination)) = context.scratch else {
+        return Err(unsupported(&function.name, "fs-dir call scratch layout"));
+    };
+    let import = emit
+        .fs_dir_indices
+        .get(name)
+        .copied()
+        .ok_or_else(|| unsupported(&function.name, "fs-dir import layout"))?;
+    let result = layout.get(&function.name, instruction.result)?;
+    let pair = |index: usize| -> Result<[u32; 2], CodegenError> {
+        let [pointer, length] = layout.get(&function.name, arguments[index])? else {
+            return Err(unsupported(&function.name, "fs-dir operand pair layout"));
+        };
+        Ok([*pointer, *length])
+    };
+    let mem = |offset: u64, align: u32| MemArg {
+        offset,
+        align,
+        memory_index: 0,
+    };
+    let dir_error_tags = [
+        context
+            .variant_tags
+            .get(&function.name, "DirError.Denied")?,
+        context
+            .variant_tags
+            .get(&function.name, "DirError.Escape")?,
+        context
+            .variant_tags
+            .get(&function.name, "DirError.NotFound")?,
+        context
+            .variant_tags
+            .get(&function.name, "DirError.NotDirectory")?,
+        context
+            .variant_tags
+            .get(&function.name, "DirError.Exists")?,
+        context
+            .variant_tags
+            .get(&function.name, "DirError.InvalidInput")?,
+        context
+            .variant_tags
+            .get(&function.name, "DirError.ResourceLimit")?,
+        context
+            .variant_tags
+            .get(&function.name, "DirError.Cancelled")?,
+        context.variant_tags.get(&function.name, "DirError.Io")?,
+    ];
+    let entry_kind_tags = [
+        context.variant_tags.get(&function.name, "EntryKind.File")?,
+        context
+            .variant_tags
+            .get(&function.name, "EntryKind.Directory")?,
+        context
+            .variant_tags
+            .get(&function.name, "EntryKind.Symlink")?,
+    ];
+    let alloc_zeroed = |body: &mut Function, size: u32| -> Result<(), CodegenError> {
+        let alloc_size = size.max(4);
+        body.instruction(&Instruction::I32Const(
+            i32::try_from(alloc_size).map_err(|_| unsupported(&function.name, "fs-dir area"))?,
+        ));
+        body.instruction(&Instruction::Call(emit.alloc_index));
+        body.instruction(&Instruction::LocalSet(return_area));
+        for offset in (0..alloc_size).step_by(4) {
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::I32Store(mem(u64::from(offset), 2)));
+        }
+        Ok(())
+    };
+    let validate_result_tag = |body: &mut Function, tag_slot: u32| {
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load8U(mem(0, 0)));
+        body.instruction(&Instruction::LocalSet(tag_slot));
+        body.instruction(&Instruction::LocalGet(tag_slot));
+        body.instruction(&Instruction::I32Const(2));
+        body.instruction(&Instruction::I32GeU);
+        body.instruction(&Instruction::If(BlockType::Empty));
+        body.instruction(&Instruction::Unreachable);
+        body.instruction(&Instruction::End);
+    };
+
+    match name {
+        "sico.fs_dir.list_entries" | "sico.fs_dir.walk" => {
+            let [tag, ok_table, ok_count, err_tag] = result else {
+                return Err(unsupported(&function.name, "fs-dir list result layout"));
+            };
+            alloc_zeroed(body, canonical::FS_DIR_LIST_RESULT_SIZE)?;
+            let [path_ptr, path_len] = pair(0)?;
+            body.instruction(&Instruction::LocalGet(path_ptr));
+            body.instruction(&Instruction::LocalGet(path_len));
+            if name == "sico.fs_dir.list_entries" {
+                let [max_entries] = layout.get(&function.name, arguments[1])? else {
+                    return Err(unsupported(
+                        &function.name,
+                        "fs-dir ListOptions operand layout",
+                    ));
+                };
+                body.instruction(&Instruction::LocalGet(*max_entries));
+            } else {
+                let [max_entries, max_depth, follow_symlinks] =
+                    layout.get(&function.name, arguments[1])?
+                else {
+                    return Err(unsupported(
+                        &function.name,
+                        "fs-dir WalkOptions operand layout",
+                    ));
+                };
+                body.instruction(&Instruction::LocalGet(*max_entries));
+                body.instruction(&Instruction::LocalGet(*max_depth));
+                body.instruction(&Instruction::LocalGet(*follow_symlinks));
+            }
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::Call(import));
+            validate_result_tag(body, *tag);
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(4, 2)));
+            body.instruction(&Instruction::LocalSet(*ok_table));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(8, 2)));
+            body.instruction(&Instruction::LocalSet(*ok_count));
+            let entry_size = if name == "sico.fs_dir.list_entries" {
+                canonical::FS_DIR_ENTRY_SIZE
+            } else {
+                canonical::FS_DIR_WALK_ENTRY_SIZE
+            };
+            let max_count = i32::try_from(u32::MAX / entry_size)
+                .map_err(|_| unsupported(&function.name, "fs-dir entry count bound"))?;
+            body.instruction(&Instruction::LocalGet(*ok_count));
+            body.instruction(&Instruction::I32Const(max_count));
+            body.instruction(&Instruction::I32GtU);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::Unreachable);
+            body.instruction(&Instruction::End);
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_tag));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*ok_table));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*ok_count));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(4, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *err_tag, &dir_error_tags);
+            body.instruction(&Instruction::End);
+        }
+        "sico.fs_dir.stat" => {
+            let [tag, ok_kind, ok_size, err_tag] = result else {
+                return Err(unsupported(&function.name, "fs-dir stat result layout"));
+            };
+            alloc_zeroed(body, canonical::FS_DIR_STAT_RESULT_SIZE)?;
+            let [path_ptr, path_len] = pair(0)?;
+            body.instruction(&Instruction::LocalGet(path_ptr));
+            body.instruction(&Instruction::LocalGet(path_len));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::Call(import));
+            validate_result_tag(body, *tag);
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *ok_kind, &entry_kind_tags);
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I64Load(mem(16, 3)));
+            body.instruction(&Instruction::LocalSet(*ok_size));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_tag));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*ok_kind));
+            body.instruction(&Instruction::I64Const(0));
+            body.instruction(&Instruction::LocalSet(*ok_size));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *err_tag, &dir_error_tags);
+            body.instruction(&Instruction::End);
+        }
+        "sico.fs_dir.mkdir_all" | "sico.fs_dir.remove_file" | "sico.fs_dir.rename" => {
+            let [tag, err_tag] = result else {
+                return Err(unsupported(&function.name, "fs-dir unit result layout"));
+            };
+            alloc_zeroed(body, canonical::FS_DIR_VOID_RESULT_SIZE)?;
+            let [first_ptr, first_len] = pair(0)?;
+            body.instruction(&Instruction::LocalGet(first_ptr));
+            body.instruction(&Instruction::LocalGet(first_len));
+            if name == "sico.fs_dir.rename" {
+                let [second_ptr, second_len] = pair(1)?;
+                body.instruction(&Instruction::LocalGet(second_ptr));
+                body.instruction(&Instruction::LocalGet(second_len));
+            }
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::Call(import));
+            validate_result_tag(body, *tag);
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_tag));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(1, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *err_tag, &dir_error_tags);
+            body.instruction(&Instruction::End);
+        }
+        "sico.fs_dir.open_read" | "sico.fs_dir.open_write" => {
+            let [tag, ok_handle, err_tag] = result else {
+                return Err(unsupported(&function.name, "fs-dir open result layout"));
+            };
+            alloc_zeroed(body, canonical::FS_DIR_OPEN_RESULT_SIZE)?;
+            let [path_ptr, path_len] = pair(0)?;
+            body.instruction(&Instruction::LocalGet(path_ptr));
+            body.instruction(&Instruction::LocalGet(path_len));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::Call(import));
+            validate_result_tag(body, *tag);
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(4, 2)));
+            body.instruction(&Instruction::LocalSet(*ok_handle));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_tag));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*ok_handle));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(4, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *err_tag, &dir_error_tags);
+            body.instruction(&Instruction::End);
+        }
+        _ => return Err(unsupported(&function.name, "fs-dir intrinsic")),
+    }
+    Ok(())
+}
+
+/// Lowers `sico.list.{empty,length,get,append}[DirEntry|WalkEntry]` inline over
+/// canonical ABI `(table_ptr, count)` arrays without touching scalar/I64 record
+/// list helpers.
+#[allow(clippy::too_many_lines)]
+fn emit_fs_dir_record_list_call(
+    context: &CompileContext<'_>,
+    body: &mut Function,
+    instruction: &sico_ir::Instruction,
+    list: &sico_ir::RecordListIntrinsic,
+    arguments: &[ValueId],
+) -> Result<(), CodegenError> {
+    let function = context.function;
+    let layout = context.layout;
+    let Some(emit) = context.script else {
+        return Err(unsupported(
+            &function.name,
+            "fs-dir list call outside script profile",
+        ));
+    };
+    let Some((scratch_a, scratch_b)) = context.scratch else {
+        return Err(unsupported(&function.name, "fs-dir list scratch layout"));
+    };
+    let result = layout.get(&function.name, instruction.result)?;
+    let mem = |offset: u64, align: u32| MemArg {
+        offset,
+        align,
+        memory_index: 0,
+    };
+    let stride = match list.record.as_str() {
+        "DirEntry" => canonical::FS_DIR_ENTRY_SIZE,
+        "WalkEntry" => canonical::FS_DIR_WALK_ENTRY_SIZE,
+        _ => return Err(unsupported(&function.name, "fs-dir list record")),
+    };
+    let stride_i32 = i32::try_from(stride).expect("entry stride fits i32");
+    match list.operation {
+        sico_ir::RecordListOperation::Empty => {
+            let [table, count] = result else {
+                return Err(unsupported(&function.name, "fs-dir list empty layout"));
+            };
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*table));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*count));
+        }
+        sico_ir::RecordListOperation::Length => {
+            let [value] = result else {
+                return Err(unsupported(&function.name, "fs-dir list length layout"));
+            };
+            let [_, count] = layout.get(&function.name, arguments[0])? else {
+                return Err(unsupported(&function.name, "fs-dir list subject layout"));
+            };
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I64ExtendI32U);
+            body.instruction(&Instruction::LocalSet(*value));
+        }
+        sico_ir::RecordListOperation::Get => {
+            let [table, count] = layout.get(&function.name, arguments[0])? else {
+                return Err(unsupported(&function.name, "fs-dir list subject layout"));
+            };
+            let index = layout.scalar(&function.name, arguments[1])?;
+            let overflow = context
+                .variant_tags
+                .get(&function.name, "NumericError.overflow")?;
+            let entry_kind_tags = [
+                context.variant_tags.get(&function.name, "EntryKind.File")?,
+                context
+                    .variant_tags
+                    .get(&function.name, "EntryKind.Directory")?,
+                context
+                    .variant_tags
+                    .get(&function.name, "EntryKind.Symlink")?,
+            ];
+            body.instruction(&Instruction::LocalGet(index));
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I64ExtendI32U);
+            body.instruction(&Instruction::I64GeU);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            if list.record == "DirEntry" {
+                let [tag, ptr, len, kind, error_tag] = result else {
+                    return Err(unsupported(&function.name, "DirEntry get result layout"));
+                };
+                body.instruction(&Instruction::I32Const(1));
+                body.instruction(&Instruction::LocalSet(*tag));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*ptr));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*len));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*kind));
+                body.instruction(&Instruction::I32Const(overflow));
+                body.instruction(&Instruction::LocalSet(*error_tag));
+            } else {
+                let [tag, ptr, len, kind, size, error_tag] = result else {
+                    return Err(unsupported(&function.name, "WalkEntry get result layout"));
+                };
+                body.instruction(&Instruction::I32Const(1));
+                body.instruction(&Instruction::LocalSet(*tag));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*ptr));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*len));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*kind));
+                body.instruction(&Instruction::I64Const(0));
+                body.instruction(&Instruction::LocalSet(*size));
+                body.instruction(&Instruction::I32Const(overflow));
+                body.instruction(&Instruction::LocalSet(*error_tag));
+            }
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::LocalGet(*table));
+            body.instruction(&Instruction::LocalGet(index));
+            body.instruction(&Instruction::I32WrapI64);
+            body.instruction(&Instruction::I32Const(stride_i32));
+            body.instruction(&Instruction::I32Mul);
+            body.instruction(&Instruction::I32Add);
+            body.instruction(&Instruction::LocalSet(scratch_a));
+            if list.record == "DirEntry" {
+                let [tag, ptr, len, kind, error_tag] = result else {
+                    return Err(unsupported(&function.name, "DirEntry get result layout"));
+                };
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*tag));
+                body.instruction(&Instruction::LocalGet(scratch_a));
+                body.instruction(&Instruction::I32Load(mem(0, 2)));
+                body.instruction(&Instruction::LocalSet(*ptr));
+                body.instruction(&Instruction::LocalGet(scratch_a));
+                body.instruction(&Instruction::I32Load(mem(4, 2)));
+                body.instruction(&Instruction::LocalSet(*len));
+                body.instruction(&Instruction::LocalGet(scratch_a));
+                body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                body.instruction(&Instruction::LocalSet(scratch_b));
+                emit_enum_tag_map(body, scratch_b, *kind, &entry_kind_tags);
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*error_tag));
+            } else {
+                let [tag, ptr, len, kind, size, error_tag] = result else {
+                    return Err(unsupported(&function.name, "WalkEntry get result layout"));
+                };
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*tag));
+                body.instruction(&Instruction::LocalGet(scratch_a));
+                body.instruction(&Instruction::I32Load(mem(0, 2)));
+                body.instruction(&Instruction::LocalSet(*ptr));
+                body.instruction(&Instruction::LocalGet(scratch_a));
+                body.instruction(&Instruction::I32Load(mem(4, 2)));
+                body.instruction(&Instruction::LocalSet(*len));
+                body.instruction(&Instruction::LocalGet(scratch_a));
+                body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                body.instruction(&Instruction::LocalSet(scratch_b));
+                emit_enum_tag_map(body, scratch_b, *kind, &entry_kind_tags);
+                body.instruction(&Instruction::LocalGet(scratch_a));
+                body.instruction(&Instruction::I64Load(mem(16, 3)));
+                body.instruction(&Instruction::LocalSet(*size));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalSet(*error_tag));
+            }
+            body.instruction(&Instruction::End);
+        }
+        sico_ir::RecordListOperation::Append => {
+            let [new_table, new_count] = result else {
+                return Err(unsupported(&function.name, "fs-dir list append layout"));
+            };
+            let [table, count] = layout.get(&function.name, arguments[0])? else {
+                return Err(unsupported(&function.name, "fs-dir list subject layout"));
+            };
+            let max_count = i32::try_from(u32::MAX / stride - 1)
+                .map_err(|_| unsupported(&function.name, "fs-dir append bound"))?;
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I32Const(max_count));
+            body.instruction(&Instruction::I32GtU);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::Unreachable);
+            body.instruction(&Instruction::End);
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I32Const(1));
+            body.instruction(&Instruction::I32Add);
+            body.instruction(&Instruction::I32Const(stride_i32));
+            body.instruction(&Instruction::I32Mul);
+            body.instruction(&Instruction::Call(emit.alloc_index));
+            body.instruction(&Instruction::LocalSet(scratch_a));
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::I32GtU);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::LocalGet(scratch_a));
+            body.instruction(&Instruction::LocalGet(*table));
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I32Const(stride_i32));
+            body.instruction(&Instruction::I32Mul);
+            body.instruction(&Instruction::MemoryCopy {
+                dst_mem: 0,
+                src_mem: 0,
+            });
+            body.instruction(&Instruction::End);
+            body.instruction(&Instruction::LocalGet(scratch_a));
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I32Const(stride_i32));
+            body.instruction(&Instruction::I32Mul);
+            body.instruction(&Instruction::I32Add);
+            body.instruction(&Instruction::LocalSet(scratch_b));
+            if list.record == "DirEntry" {
+                let [ptr, len, kind] = layout.get(&function.name, arguments[1])? else {
+                    return Err(unsupported(&function.name, "DirEntry append elem layout"));
+                };
+                body.instruction(&Instruction::LocalGet(scratch_b));
+                body.instruction(&Instruction::LocalGet(*ptr));
+                body.instruction(&Instruction::I32Store(mem(0, 2)));
+                body.instruction(&Instruction::LocalGet(scratch_b));
+                body.instruction(&Instruction::LocalGet(*len));
+                body.instruction(&Instruction::I32Store(mem(4, 2)));
+                body.instruction(&Instruction::LocalGet(scratch_b));
+                body.instruction(&Instruction::LocalGet(*kind));
+                body.instruction(&Instruction::I32Store8(mem(8, 0)));
+            } else {
+                let [ptr, len, kind, size] = layout.get(&function.name, arguments[1])? else {
+                    return Err(unsupported(&function.name, "WalkEntry append elem layout"));
+                };
+                body.instruction(&Instruction::LocalGet(scratch_b));
+                body.instruction(&Instruction::LocalGet(*ptr));
+                body.instruction(&Instruction::I32Store(mem(0, 2)));
+                body.instruction(&Instruction::LocalGet(scratch_b));
+                body.instruction(&Instruction::LocalGet(*len));
+                body.instruction(&Instruction::I32Store(mem(4, 2)));
+                body.instruction(&Instruction::LocalGet(scratch_b));
+                body.instruction(&Instruction::LocalGet(*kind));
+                body.instruction(&Instruction::I32Store8(mem(8, 0)));
+                body.instruction(&Instruction::LocalGet(scratch_b));
+                body.instruction(&Instruction::LocalGet(*size));
+                body.instruction(&Instruction::I64Store(mem(16, 3)));
+            }
+            body.instruction(&Instruction::LocalGet(*count));
+            body.instruction(&Instruction::I32Const(1));
+            body.instruction(&Instruction::I32Add);
+            body.instruction(&Instruction::LocalSet(*new_count));
+            body.instruction(&Instruction::LocalGet(scratch_a));
+            body.instruction(&Instruction::LocalSet(*new_table));
+        }
+    }
+    Ok(())
+}
+
+/// Lowers one `sico.process.*` call (`sico:script/process@1.2.0`, RFC-0061).
+#[allow(clippy::too_many_lines)]
+fn emit_process_call(
+    context: &CompileContext<'_>,
+    body: &mut Function,
+    instruction: &sico_ir::Instruction,
+    name: &str,
+    arguments: &[ValueId],
+) -> Result<(), CodegenError> {
+    let function = context.function;
+    let layout = context.layout;
+    let Some(emit) = context.script else {
+        return Err(unsupported(
+            &function.name,
+            "process call outside script profile",
+        ));
+    };
+    let Some((return_area, copy_destination)) = context.scratch else {
+        return Err(unsupported(&function.name, "process call scratch layout"));
+    };
+    let import = emit
+        .process_indices
+        .get(name)
+        .copied()
+        .ok_or_else(|| unsupported(&function.name, "process import layout"))?;
+    let result = layout.get(&function.name, instruction.result)?;
+    let mem = |offset: u64, align: u32| MemArg {
+        offset,
+        align,
+        memory_index: 0,
+    };
+    let some_tag = context.variant_tags.get(&function.name, "some")?;
+    let none_tag = context.variant_tags.get(&function.name, "none")?;
+    let process_error_tags = [
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.Denied")?,
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.NotFound")?,
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.PinMismatch")?,
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.InvalidInput")?,
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.Escape")?,
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.ResourceLimit")?,
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.Cancelled")?,
+        context
+            .variant_tags
+            .get(&function.name, "ProcessError.Io")?,
+    ];
+    let alloc_zeroed = |body: &mut Function, size: u32| -> Result<(), CodegenError> {
+        let alloc_size = size.max(4);
+        body.instruction(&Instruction::I32Const(
+            i32::try_from(alloc_size).map_err(|_| unsupported(&function.name, "process area"))?,
+        ));
+        body.instruction(&Instruction::Call(emit.alloc_index));
+        body.instruction(&Instruction::LocalSet(return_area));
+        for offset in (0..alloc_size).step_by(4) {
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::I32Store(mem(u64::from(offset), 2)));
+        }
+        Ok(())
+    };
+    let validate_result_tag = |body: &mut Function, tag_slot: u32| {
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load8U(mem(0, 0)));
+        body.instruction(&Instruction::LocalSet(tag_slot));
+        body.instruction(&Instruction::LocalGet(tag_slot));
+        body.instruction(&Instruction::I32Const(2));
+        body.instruction(&Instruction::I32GeU);
+        body.instruction(&Instruction::If(BlockType::Empty));
+        body.instruction(&Instruction::Unreachable);
+        body.instruction(&Instruction::End);
+    };
+
+    match name {
+        "sico.process.run" | "sico.process.wait" => {
+            let [
+                tag,
+                code,
+                sig_tag,
+                sig_val,
+                out_ptr,
+                out_len,
+                err_ptr,
+                err_len,
+                wall_ms,
+                timed_out,
+                err_tag,
+            ] = result
+            else {
+                return Err(unsupported(
+                    &function.name,
+                    "process exit-status result layout",
+                ));
+            };
+            alloc_zeroed(body, canonical::PROCESS_EXIT_RESULT_SIZE)?;
+            if name == "sico.process.run" {
+                let opts = layout.get(&function.name, arguments[0])?;
+                if opts.len() != 11 {
+                    return Err(unsupported(&function.name, "CaptureOptions operand layout"));
+                }
+                for slot in opts {
+                    body.instruction(&Instruction::LocalGet(*slot));
+                }
+            } else {
+                let child = layout.scalar(&function.name, arguments[0])?;
+                body.instruction(&Instruction::LocalGet(child));
+            }
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::Call(import));
+            validate_result_tag(body, *tag);
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I64Load(mem(8, 3)));
+            body.instruction(&Instruction::LocalSet(*code));
+            // signal: option<u64> at offset 16 (wire tag @16, u64 @24)
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(16, 0)));
+            body.instruction(&Instruction::LocalTee(copy_destination));
+            body.instruction(&Instruction::I32Const(1));
+            body.instruction(&Instruction::I32Eq);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::I32Const(some_tag));
+            body.instruction(&Instruction::LocalSet(*sig_tag));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I64Load(mem(24, 3)));
+            body.instruction(&Instruction::LocalSet(*sig_val));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::LocalGet(copy_destination));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::I32Const(none_tag));
+            body.instruction(&Instruction::LocalSet(*sig_tag));
+            body.instruction(&Instruction::I64Const(0));
+            body.instruction(&Instruction::LocalSet(*sig_val));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::Unreachable);
+            body.instruction(&Instruction::End);
+            body.instruction(&Instruction::End);
+            // stdout @32/@36, stderr @40/@44, wall-ms @48, timed-out @56
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(32, 2)));
+            body.instruction(&Instruction::LocalSet(*out_ptr));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(36, 2)));
+            body.instruction(&Instruction::LocalSet(*out_len));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(40, 2)));
+            body.instruction(&Instruction::LocalSet(*err_ptr));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(44, 2)));
+            body.instruction(&Instruction::LocalSet(*err_len));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I64Load(mem(48, 3)));
+            body.instruction(&Instruction::LocalSet(*wall_ms));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(56, 0)));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::I32Ne);
+            body.instruction(&Instruction::LocalSet(*timed_out));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_tag));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::I64Const(0));
+            body.instruction(&Instruction::LocalSet(*code));
+            body.instruction(&Instruction::I32Const(none_tag));
+            body.instruction(&Instruction::LocalSet(*sig_tag));
+            body.instruction(&Instruction::I64Const(0));
+            body.instruction(&Instruction::LocalSet(*sig_val));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*out_ptr));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*out_len));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_ptr));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_len));
+            body.instruction(&Instruction::I64Const(0));
+            body.instruction(&Instruction::LocalSet(*wall_ms));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*timed_out));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *err_tag, &process_error_tags);
+            body.instruction(&Instruction::End);
+        }
+        "sico.process.spawn" => {
+            let [tag, child_handle, err_tag] = result else {
+                return Err(unsupported(&function.name, "process spawn result layout"));
+            };
+            alloc_zeroed(body, canonical::PROCESS_SPAWN_RESULT_SIZE)?;
+            let opts = layout.get(&function.name, arguments[0])?;
+            if opts.len() != 9 {
+                return Err(unsupported(&function.name, "SpawnOptions operand layout"));
+            }
+            for slot in opts {
+                body.instruction(&Instruction::LocalGet(*slot));
+            }
+            for stream_arg in &arguments[1..=3] {
+                let [opt_tag, handle] = layout.get(&function.name, *stream_arg)? else {
+                    return Err(unsupported(&function.name, "process stream Option layout"));
+                };
+                body.instruction(&Instruction::LocalGet(*opt_tag));
+                body.instruction(&Instruction::I32Const(some_tag));
+                body.instruction(&Instruction::I32Ne);
+                body.instruction(&Instruction::LocalGet(*opt_tag));
+                body.instruction(&Instruction::I32Const(none_tag));
+                body.instruction(&Instruction::I32Ne);
+                body.instruction(&Instruction::I32And);
+                body.instruction(&Instruction::If(BlockType::Empty));
+                body.instruction(&Instruction::Unreachable);
+                body.instruction(&Instruction::End);
+                body.instruction(&Instruction::LocalGet(*opt_tag));
+                body.instruction(&Instruction::I32Const(some_tag));
+                body.instruction(&Instruction::I32Eq);
+                body.instruction(&Instruction::LocalGet(*handle));
+                body.instruction(&Instruction::I32Const(0));
+                body.instruction(&Instruction::LocalGet(*opt_tag));
+                body.instruction(&Instruction::I32Const(some_tag));
+                body.instruction(&Instruction::I32Eq);
+                body.instruction(&Instruction::Select);
+            }
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::Call(import));
+            validate_result_tag(body, *tag);
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load(mem(4, 2)));
+            body.instruction(&Instruction::LocalSet(*child_handle));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_tag));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*child_handle));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(4, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *err_tag, &process_error_tags);
+            body.instruction(&Instruction::End);
+        }
+        "sico.process.kill" => {
+            let [tag, err_tag] = result else {
+                return Err(unsupported(&function.name, "process kill result layout"));
+            };
+            alloc_zeroed(body, canonical::PROCESS_VOID_RESULT_SIZE)?;
+            let child = layout.scalar(&function.name, arguments[0])?;
+            body.instruction(&Instruction::LocalGet(child));
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::Call(import));
+            validate_result_tag(body, *tag);
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::If(BlockType::Empty));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalSet(*err_tag));
+            body.instruction(&Instruction::Else);
+            body.instruction(&Instruction::LocalGet(return_area));
+            body.instruction(&Instruction::I32Load8U(mem(1, 0)));
+            body.instruction(&Instruction::LocalSet(copy_destination));
+            emit_enum_tag_map(body, copy_destination, *err_tag, &process_error_tags);
+            body.instruction(&Instruction::End);
+        }
+        _ => return Err(unsupported(&function.name, "process intrinsic")),
+    }
     Ok(())
 }
 /// Lowers one `sico.picker.*` call (STEP-0627, RFC-0055). The guest-facing
@@ -4546,10 +5864,37 @@ fn emit_intrinsic(
         "sico.ui.poll_event" | "sico.ui.wait_event" => {
             emit_ui_poll_event(context, body, instruction, name, arguments)?;
         }
-        // STEP-0741 (RFC-0062 §Clock contract): the S1 clock pair — a
-        // plain `u64` returned directly by the canonical ABI.
+        // RFC-0062 (S1–S4): `sico.env.*` on `sico:script/env@1.2.0`.
         "sico.env.now_monotonic_ms" | "sico.env.elapsed_ms" => {
             emit_env_clock_call(context, body, instruction, name, arguments)?;
+        }
+        "sico.env.list_keys" => {
+            emit_env_list_keys_call(context, body, instruction)?;
+        }
+        "sico.env.get" => {
+            emit_env_get_call(context, body, instruction, arguments)?;
+        }
+        "sico.env.platform" => {
+            emit_env_platform_call(context, body, instruction)?;
+        }
+        "sico.fs_dir.list_entries"
+        | "sico.fs_dir.stat"
+        | "sico.fs_dir.mkdir_all"
+        | "sico.fs_dir.remove_file"
+        | "sico.fs_dir.rename"
+        | "sico.fs_dir.walk"
+        | "sico.fs_dir.open_read"
+        | "sico.fs_dir.open_write" => {
+            emit_fs_dir_call(context, body, instruction, name, arguments)?;
+        }
+        _ if sico_ir::record_list_intrinsic(name)
+            .is_some_and(|list| matches!(list.record.as_str(), "DirEntry" | "WalkEntry")) =>
+        {
+            let list = sico_ir::record_list_intrinsic(name).expect("matched");
+            emit_fs_dir_record_list_call(context, body, instruction, &list, arguments)?;
+        }
+        "sico.process.run" | "sico.process.spawn" | "sico.process.wait" | "sico.process.kill" => {
+            emit_process_call(context, body, instruction, name, arguments)?;
         }
         _ if name.starts_with("sico:user/") => {
             emit_user_call(context, body, instruction, name, arguments)?;

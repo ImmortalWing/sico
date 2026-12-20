@@ -57,6 +57,19 @@ const STREAM_CHUNK: usize = 64 * 1024;
 /// backpressure, never drops").
 const STREAM_CHANNEL_DEPTH: usize = 8;
 
+/// Maximum per-run `process-*` event records retained on [`ProcessRunState`].
+pub const MAX_PROCESS_EVENTS: usize = 256;
+
+/// One bounded, pre-redacted `process-*` M10 observability record emitted by
+/// `sico:script/process@1.2.0` (`process-spawn`, `process-exit`, `process-kill`,
+/// `process-error`). Never carries `argv` contents, `cwd`, or env values.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProcessEventRecord {
+    pub kind: &'static str,
+    pub cause: &'static str,
+    pub message: String,
+}
+
 /// The frozen per-run `process@1.2.0` policy (default-deny: an empty
 /// `--allow-exec` list means the capability is not granted and every call
 /// fails closed with `denied`).
@@ -69,6 +82,12 @@ pub struct ProcessHostConfig {
     /// `--child-timeout-ms`: the per-child wall-clock default (applied when a
     /// `timeout-ms` of 0 is supplied).
     pub default_timeout_ms: u64,
+    /// High-integrity mode (`Replan §5`): enforces `--exec-sha256` pins on all
+    /// allowlisted aliases unless explicitly opted into `--trusted-host-tool`.
+    pub high_integrity: bool,
+    /// Explicit `--trusted-host-tool <ALIAS>` opt-ins permitted without
+    /// `--exec-sha256` in high-integrity mode.
+    pub trusted_host_tools: std::collections::BTreeSet<String>,
 }
 
 impl Default for ProcessHostConfig {
@@ -77,11 +96,40 @@ impl Default for ProcessHostConfig {
             exec: ExecGrants::default(),
             max_child_procs: DEFAULT_MAX_CHILD_PROCS,
             default_timeout_ms: DEFAULT_CHILD_TIMEOUT_MS,
+            high_integrity: false,
+            trusted_host_tools: std::collections::BTreeSet::new(),
         }
     }
 }
 
 impl ProcessHostConfig {
+    /// Validates high-integrity pin policy (`--exec-sha256` required on
+    /// allowlisted aliases unless opted in via `--trusted-host-tool`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed message when `--trusted-host-tool` names an invalid
+    /// alias or when high-integrity mode encounters an unpinned alias without
+    /// an explicit `--trusted-host-tool` opt-in.
+    pub fn validate_integrity(&self) -> Result<(), String> {
+        for alias in &self.trusted_host_tools {
+            validate_exec_alias(alias).map_err(|error| {
+                format!("invalid --trusted-host-tool '{alias}': {}", error.message())
+            })?;
+        }
+        if self.high_integrity {
+            for entry in &self.exec.entries {
+                if entry.sha256.is_none() && !self.trusted_host_tools.contains(&entry.alias) {
+                    return Err(format!(
+                        "high-integrity mode requires --exec-sha256 for allowlisted alias '{}' (or explicit --trusted-host-tool {})",
+                        entry.alias, entry.alias
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Probes the platform containment primitive at prepare time (RFC-0061
     /// fail-closed startup precondition). An empty allowlist needs no
     /// containment, so it probes successfully (default-deny).
@@ -91,7 +139,31 @@ impl ProcessHostConfig {
     /// A typed message when the platform cannot create the run scope — the
     /// caller refuses `process.spawn` at startup rather than degrading.
     pub fn probe(&self) -> Result<(), String> {
+        self.validate_integrity()?;
         if self.exec.entries.is_empty() {
+            return Ok(());
+        }
+        sico_process_provider::RunScope::create()
+            .map(|_| ())
+            .map_err(|error| format!("process containment unavailable: {error}"))
+    }
+
+    /// Probes containment and pin policy eagerly at runner startup (`ADR-0021 §D5`).
+    /// When process capability/flags are enabled (`force == true`), `RunScope`
+    /// is probed unconditionally before execution rather than waiting for the
+    /// first spawn.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed failure if high-integrity policy fails or nested
+    /// containment (`RunScope::create`) is unavailable.
+    pub fn probe_startup(&self, force: bool) -> Result<(), String> {
+        self.validate_integrity()?;
+        if !force
+            && self.exec.entries.is_empty()
+            && !self.high_integrity
+            && self.trusted_host_tools.is_empty()
+        {
             return Ok(());
         }
         sico_process_provider::RunScope::create()
@@ -116,6 +188,8 @@ pub(crate) struct ProcessRunState {
     /// run clock, so every child deadline is `min(child, remaining)`. `None`
     /// when no run budget was supplied (the typed corpus).
     pub(crate) run_budget_ms: Option<u64>,
+    /// Bounded per-run M10 `process-*` observability events.
+    pub(crate) events: Vec<ProcessEventRecord>,
 }
 
 impl ProcessRunState {
@@ -130,6 +204,17 @@ impl ProcessRunState {
             max_child_procs: config.max_child_procs,
             default_timeout_ms: config.default_timeout_ms,
             run_budget_ms: None,
+            events: Vec::new(),
+        }
+    }
+
+    pub(crate) fn push_event(&mut self, kind: &'static str, cause: &'static str, message: String) {
+        if self.events.len() < MAX_PROCESS_EVENTS {
+            self.events.push(ProcessEventRecord {
+                kind,
+                cause,
+                message,
+            });
         }
     }
 
@@ -407,6 +492,7 @@ pub(crate) struct HostChild {
     /// on its own call time.
     spawn_deadline: Instant,
     start_ms: u64,
+    alias: String,
     /// The cached wait result, so `wait` is idempotent (a second `wait` on a
     /// reaped child returns the same record / the same typed refusal).
     outcome: Option<Result<ExitStatusWit, ProcessError>>,
@@ -771,6 +857,82 @@ pub(crate) fn link_process(
 // Captured `run`.
 // ---------------------------------------------------------------------------
 
+fn sanitize_event_alias(alias: &str) -> &str {
+    if validate_exec_alias(alias).is_ok() {
+        alias
+    } else {
+        "<invalid-alias>"
+    }
+}
+
+fn process_error_code(error: ProcessError) -> &'static str {
+    match error {
+        ProcessError::Denied => "denied",
+        ProcessError::NotFound => "not-found",
+        ProcessError::PinMismatch => "pin-mismatch",
+        ProcessError::InvalidInput => "invalid-input",
+        ProcessError::Escape => "escape",
+        ProcessError::ResourceLimit => "resource-limit",
+        ProcessError::Cancelled => "cancelled",
+        ProcessError::Io => "io",
+    }
+}
+
+fn process_error_cause(error: ProcessError) -> &'static str {
+    match error {
+        ProcessError::Cancelled => "client",
+        ProcessError::Io => "host",
+        _ => "guest",
+    }
+}
+
+fn push_process_error_event(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    alias: &str,
+    error: ProcessError,
+) {
+    let safe_alias = sanitize_event_alias(alias);
+    let code = process_error_code(error);
+    store.data_mut().process.push_event(
+        sico_observability::PROCESS_EVENT_KIND_ERROR,
+        process_error_cause(error),
+        format!("alias={safe_alias} error={code}"),
+    );
+}
+
+fn push_process_exit_event(
+    store: &mut wasmtime::StoreContextMut<'_, RunState>,
+    alias: &str,
+    status: &ExitStatusWit,
+    stdout_bytes: usize,
+    stderr_bytes: usize,
+) {
+    let safe_alias = sanitize_event_alias(alias);
+    let cause = if status.timed_out {
+        "timeout"
+    } else if status.signal.is_some() {
+        "signal"
+    } else {
+        "guest"
+    };
+    let signal_text = status
+        .signal
+        .map_or_else(|| "none".to_owned(), |value| value.to_string());
+    let exit_text = if status.timed_out || status.signal.is_some() {
+        "none".to_owned()
+    } else {
+        status.code.to_string()
+    };
+    store.data_mut().process.push_event(
+        sico_observability::PROCESS_EVENT_KIND_EXIT,
+        cause,
+        format!(
+            "alias={safe_alias} exit={exit_text} signal={signal_text} wall_ms={} stdout_bytes={stdout_bytes} stderr_bytes={stderr_bytes} timed_out={}",
+            status.wall_ms, status.timed_out
+        ),
+    );
+}
+
 fn run_capture(
     store: &mut wasmtime::StoreContextMut<'_, RunState>,
     config: &ProcessHostConfig,
@@ -792,20 +954,37 @@ fn run_capture(
         store.data().env.now_monotonic_ms(),
     ) {
         Ok(prepared) => prepared,
-        Err(error) => return Ok((Err(error.into()),)),
+        Err(error) => {
+            push_process_error_event(store, &options.alias, error);
+            return Ok((Err(error.into()),));
+        }
     };
     if options.stdin.len() > MAX_CHILD_CAPTURE_BYTES {
+        push_process_error_event(store, &options.alias, ProcessError::ResourceLimit);
         return Ok((Err(ProcessErrorWit::ResourceLimit),));
     }
     if store.data().process.live_children() >= store.data().process.max_child_procs {
+        push_process_error_event(store, &options.alias, ProcessError::ResourceLimit);
         return Ok((Err(ProcessErrorWit::ResourceLimit),));
     }
     let start_ms = store.data().env.now_monotonic_ms();
     let (mut spawned, stdout, stderr) =
         match spawn_contained(&mut store.data_mut().process, &prepared) {
             Ok(value) => value,
-            Err(error) => return Ok((Err(error.into()),)),
+            Err(error) => {
+                push_process_error_event(store, &options.alias, error);
+                return Ok((Err(error.into()),));
+            }
         };
+    {
+        let safe_alias = sanitize_event_alias(&options.alias).to_owned();
+        let argv_count = options.argv.len();
+        store.data_mut().process.push_event(
+            sico_observability::PROCESS_EVENT_KIND_SPAWN,
+            "guest",
+            format!("alias={safe_alias} argv_count={argv_count}"),
+        );
+    }
     let cancel = store.data().cancel.clone();
     // The child's absolute deadline: a late reaping (or a blocking wait) must
     // never re-base the timeout, and the run clock stays an upper bound.
@@ -858,27 +1037,39 @@ fn run_capture(
     let (stderr_bytes, stderr_overflow, _) = read_captured(&stderr_channel, &cancel);
     let wall_ms = store.data().env.now_monotonic_ms().saturating_sub(start_ms);
     match outcome {
-        WaitOutcome::Cancelled => Ok((Err(ProcessErrorWit::Cancelled),)),
-        WaitOutcome::Io => Ok((Err(ProcessErrorWit::Io),)),
+        WaitOutcome::Cancelled => {
+            push_process_error_event(store, &options.alias, ProcessError::Cancelled);
+            Ok((Err(ProcessErrorWit::Cancelled),))
+        }
+        WaitOutcome::Io => {
+            push_process_error_event(store, &options.alias, ProcessError::Io);
+            Ok((Err(ProcessErrorWit::Io),))
+        }
         WaitOutcome::Exited { status, timed_out } => {
             if capture_cancelled {
                 // The run was cancelled while the capture was being finalised
                 // (a descendant that escaped the job held the pipe open): a
                 // typed cancellation, never a hang.
+                push_process_error_event(store, &options.alias, ProcessError::Cancelled);
                 return Ok((Err(ProcessErrorWit::Cancelled),));
             }
             if stdout_overflow || stderr_overflow {
                 // The exit record is not returned and nothing is truncated.
+                push_process_error_event(store, &options.alias, ProcessError::ResourceLimit);
                 return Ok((Err(ProcessErrorWit::ResourceLimit),));
             }
-            Ok((Ok(ExitStatusWit {
+            let stdout_len = stdout_bytes.len();
+            let stderr_len = stderr_bytes.len();
+            let exit_status = ExitStatusWit {
                 code: status.code().map_or(0, i64::from),
                 signal: signal_of(&status),
                 stdout: stdout_bytes,
                 stderr: stderr_bytes,
                 wall_ms,
                 timed_out,
-            }),))
+            };
+            push_process_exit_event(store, &options.alias, &exit_status, stdout_len, stderr_len);
+            Ok((Ok(exit_status),))
         }
     }
 }
@@ -912,16 +1103,23 @@ fn spawn_stream(
         store.data().env.now_monotonic_ms(),
     ) {
         Ok(prepared) => prepared,
-        Err(error) => return Ok((Err(error.into()),)),
+        Err(error) => {
+            push_process_error_event(store, &options.alias, error);
+            return Ok((Err(error.into()),));
+        }
     };
     if store.data().process.live_children() >= store.data().process.max_child_procs {
+        push_process_error_event(store, &options.alias, ProcessError::ResourceLimit);
         return Ok((Err(ProcessErrorWit::ResourceLimit),));
     }
     let start_ms = store.data().env.now_monotonic_ms();
     let (spawned, stdout_pipe, stderr_pipe) =
         match spawn_contained(&mut store.data_mut().process, &prepared) {
             Ok(value) => value,
-            Err(error) => return Ok((Err(error.into()),)),
+            Err(error) => {
+                push_process_error_event(store, &options.alias, error);
+                return Ok((Err(error.into()),));
+            }
         };
     // The stream destination is captured at spawn time (the resource may be
     // dropped before `wait`).
@@ -943,15 +1141,22 @@ fn spawn_stream(
         stdin_join: None,
         spawn_deadline,
         start_ms,
+        alias: options.alias.clone(),
         outcome: None,
     }) {
         Ok(resource) => resource,
-        Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+        Err(_) => {
+            push_process_error_event(store, &options.alias, ProcessError::Io);
+            return Ok((Err(ProcessErrorWit::Io),));
+        }
     };
     {
         let child = match store.data_mut().table.get_mut(&rep) {
             Ok(child) => child,
-            Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+            Err(_) => {
+                push_process_error_event(store, &options.alias, ProcessError::Io);
+                return Ok((Err(ProcessErrorWit::Io),));
+            }
         };
         child.spawned = Some(spawned);
         child.stdout = route_channel(stdout_pipe, stdout_dest);
@@ -975,6 +1180,7 @@ fn spawn_stream(
                 .data_mut()
                 .table
                 .delete(Resource::<HostChild>::new_own(rep.rep()));
+            push_process_error_event(store, &options.alias, error);
             return Ok((Err(error.into()),));
         }
     } else {
@@ -989,6 +1195,15 @@ fn spawn_stream(
                 drop(spawned.child.stdin.take());
             }
         }
+    }
+    {
+        let safe_alias = sanitize_event_alias(&options.alias).to_owned();
+        let argv_count = options.argv.len();
+        store.data_mut().process.push_event(
+            sico_observability::PROCESS_EVENT_KIND_SPAWN,
+            "guest",
+            format!("alias={safe_alias} argv_count={argv_count}"),
+        );
     }
     Ok((Ok(rep),))
 }
@@ -1179,15 +1394,19 @@ fn child_wait(
     // out — all inside one short table borrow. `take_stream` leaves a
     // `Discard` placeholder so the stream reader is released only by
     // `drain_streamed`, never by the resource-table borrow.
-    let (outcome, routes, discard_overflow, child_start_ms, stdin_join) = {
+    let (outcome, routes, discard_overflow, child_start_ms, child_alias, stdin_join) = {
         let child = match store.data_mut().table.get_mut(rep) {
             Ok(child) => child,
-            Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+            Err(_) => {
+                push_process_error_event(store, "<unknown>", ProcessError::Io);
+                return Ok((Err(ProcessErrorWit::Io),));
+            }
         };
         // wall-ms is measured from the child's SPAWN (RFC-0061 §Exit-status
         // record: the run's monotonic clock), not from the `wait` call, so a
         // streaming child that ran for a while reports its real duration.
         let child_start_ms = child.start_ms;
+        let child_alias = child.alias.clone();
         let outcome = match child.spawned.take() {
             Some(mut spawned) => wait_child(
                 &mut spawned,
@@ -1216,6 +1435,7 @@ fn child_wait(
             [stdout_route, stderr_route].into_iter().flatten().collect(),
             discard_overflow,
             child_start_ms,
+            child_alias,
             stdin_join,
         )
     };
@@ -1270,6 +1490,10 @@ fn child_wait(
         .process
         .registry
         .retain(|registered| *registered != rep.rep());
+    match &result {
+        Ok(status) => push_process_exit_event(store, &child_alias, status, 0, 0),
+        Err(error) => push_process_error_event(store, &child_alias, *error),
+    }
     Ok((result.map_err(ProcessErrorWit::from),))
 }
 
@@ -1278,11 +1502,23 @@ fn child_kill(
     store: &mut wasmtime::StoreContextMut<'_, RunState>,
     rep: &Resource<HostChild>,
 ) -> ProcessOutcome<()> {
-    let child = match store.data_mut().table.get(rep) {
-        Ok(child) => child,
-        Err(_) => return Ok((Err(ProcessErrorWit::Io),)),
+    let alias = {
+        let child = match store.data_mut().table.get(rep) {
+            Ok(child) => child,
+            Err(_) => {
+                push_process_error_event(store, "<unknown>", ProcessError::Io);
+                return Ok((Err(ProcessErrorWit::Io),));
+            }
+        };
+        child.terminate_tree();
+        child.alias.clone()
     };
-    child.terminate_tree();
+    let safe_alias = sanitize_event_alias(&alias).to_owned();
+    store.data_mut().process.push_event(
+        sico_observability::PROCESS_EVENT_KIND_KILL,
+        "guest",
+        format!("alias={safe_alias}"),
+    );
     Ok((Ok(()),))
 }
 
@@ -1448,6 +1684,7 @@ mod tests {
             exec,
             max_child_procs,
             default_timeout_ms: 60000,
+            ..ProcessHostConfig::default()
         }
     }
 
@@ -1767,5 +2004,30 @@ mod tests {
             0,
             "wait reaps the child from the registry"
         );
+    }
+
+    #[test]
+    fn high_integrity_requires_digest_pin_or_trusted_host_tool_and_probe_startup_succeeds() {
+        let mut config = test_config("ping", &ping_exe(), 4);
+        assert!(config.probe_startup(true).is_ok());
+
+        config.high_integrity = true;
+        let err = config
+            .validate_integrity()
+            .expect_err("unpinned alias must fail closed in high-integrity mode");
+        assert!(err.contains("high-integrity mode requires --exec-sha256"));
+        assert!(config.probe_startup(true).is_err());
+
+        config.trusted_host_tools.insert("ping".to_owned());
+        assert!(config.validate_integrity().is_ok());
+        assert!(config.probe_startup(true).is_ok());
+
+        config.trusted_host_tools.clear();
+        let digest = {
+            let bytes = std::fs::read(ping_exe()).expect("ping binary readable");
+            hex_digest(&Sha256::digest(&bytes))
+        };
+        config.exec.pin("ping", &digest).expect("valid pin");
+        assert!(config.validate_integrity().is_ok());
     }
 }

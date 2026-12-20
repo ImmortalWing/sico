@@ -14,7 +14,7 @@ mod debug;
 mod script_emit;
 
 pub use canonical::{
-    FsUse, SCRIPT_MAX_MEMORY_BYTES, SCRIPT_MEMORY_BYTES, SCRIPT_WIT, StreamUse,
+    FsUse, SCRIPT_MAX_MEMORY_BYTES, SCRIPT_MEMORY_BYTES, SCRIPT_WIT, StreamUse, UiVersion,
     script_types_instance, wrap_script_component,
 };
 pub use debug::{DebugArtifact, DebugBuildInput};

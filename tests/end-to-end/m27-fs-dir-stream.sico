@@ -1,0 +1,127 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record ListOptions:
+  field max_entries: U64
+end record
+
+record WalkOptions:
+  field max_entries: U64
+  field max_depth: U64
+  field follow_symlinks: Bool
+end record
+
+record DirEntry:
+  field name: Text
+  field kind: EntryKind
+end record
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+record WalkEntry:
+  field relative_path: Text
+  field kind: EntryKind
+  field size: U64
+end record
+
+function format_dir_error(err: DirError) returns Text:
+  match err:
+    case DirError.Denied:
+      return "denied"
+    case DirError.Escape:
+      return "escape"
+    case DirError.NotFound:
+      return "not-found"
+    case DirError.NotDirectory:
+      return "not-directory"
+    case DirError.Exists:
+      return "exists"
+    case DirError.InvalidInput:
+      return "invalid-input"
+    case DirError.ResourceLimit:
+      return "resource-limit"
+    case DirError.Cancelled:
+      return "cancelled"
+    case DirError.Io:
+      return "io"
+  end match
+end function
+
+function arg_or_default(args: List[Text], idx: U64, fallback: Text) returns Text:
+  match sico.list.get(args, idx):
+    case ok(val):
+      return val
+    case error(_):
+      return fallback
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let src_path = arg_or_default(input.arguments, U64.literal(0), "src.bin")
+  let dst_path = arg_or_default(input.arguments, U64.literal(1), "dst.bin")
+  match sico.fs_dir.open_read(src_path):
+    case ok(inp):
+      match sico.fs_dir.open_write(dst_path):
+        case ok(outp):
+          match sico.stream.pump(inp, outp):
+            case ok(total):
+              let _ok_in = sico.stream.close_input(inp)
+              let _ok_out = sico.stream.close_output(outp)
+              let ok_msg = sico.text.concat("pumped:", sico.u64.to_text(total))
+              return ok(ScriptOutput(stdout: sico.text.encode(ok_msg), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+            case error(err_text):
+              let _p_in = sico.stream.close_input(inp)
+              let _p_out = sico.stream.close_output(outp)
+              return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(err_text), exit_code: I64.literal(1)))
+          end match
+        case error(err):
+          let _w_in = sico.stream.close_input(inp)
+          let w_msg = sico.text.concat("open_write:", format_dir_error(err))
+          return ok(ScriptOutput(stdout: sico.text.encode(w_msg), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+    case error(err):
+      let r_msg = sico.text.concat("open_read:", format_dir_error(err))
+      return ok(ScriptOutput(stdout: sico.text.encode(r_msg), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function

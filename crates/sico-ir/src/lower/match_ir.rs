@@ -478,6 +478,10 @@ pub(crate) fn parse_pattern(tokens: &[HirToken]) -> Pattern {
             TokenKind::Ignore | TokenKind::Underscore => Pattern::Wildcard,
             TokenKind::True => Pattern::Bool(true),
             TokenKind::False => Pattern::Bool(false),
+            TokenKind::OkKeyword => Pattern::Variant {
+                name: "ok".into(),
+                payload: Vec::new(),
+            },
             // RFC-0056 D4: bare `none` is the payload-less Option case.
             TokenKind::None => Pattern::Variant {
                 name: "none".into(),

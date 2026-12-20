@@ -1545,6 +1545,100 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
         | "sico.arena.exit_scratch"
         | "sico.env.now_monotonic_ms"
         | "sico.env.elapsed_ms" => (vec![], Type::U64),
+        // RFC-0062 S2–S4 (`env@1.2.0` list-keys, get, platform).
+        "sico.env.list_keys" => (vec![], list_of(Type::String)),
+        "sico.env.get" => (
+            vec![Type::String],
+            Type::Result {
+                ok: Box::new(Type::Option(Box::new(Type::String))),
+                error: Box::new(Type::Named("EnvError".to_owned())),
+            },
+        ),
+        "sico.env.platform" => (vec![], Type::Named("PlatformTag".to_owned())),
+        // RFC-0060 (M27 Gate 2): `sico:script/fs-dir@1.2.0`.
+        "sico.fs_dir.list_entries" => (
+            vec![Type::String, Type::Named("ListOptions".to_owned())],
+            Type::Result {
+                ok: Box::new(list_of(Type::Named("DirEntry".to_owned()))),
+                error: Box::new(Type::Named("DirError".to_owned())),
+            },
+        ),
+        "sico.fs_dir.stat" => (
+            vec![Type::String],
+            Type::Result {
+                ok: Box::new(Type::Named("FileInfo".to_owned())),
+                error: Box::new(Type::Named("DirError".to_owned())),
+            },
+        ),
+        "sico.fs_dir.mkdir_all" | "sico.fs_dir.remove_file" => (
+            vec![Type::String],
+            Type::Result {
+                ok: Box::new(Type::Unit),
+                error: Box::new(Type::Named("DirError".to_owned())),
+            },
+        ),
+        "sico.fs_dir.rename" => (
+            vec![Type::String, Type::String],
+            Type::Result {
+                ok: Box::new(Type::Unit),
+                error: Box::new(Type::Named("DirError".to_owned())),
+            },
+        ),
+        "sico.fs_dir.walk" => (
+            vec![Type::String, Type::Named("WalkOptions".to_owned())],
+            Type::Result {
+                ok: Box::new(list_of(Type::Named("WalkEntry".to_owned()))),
+                error: Box::new(Type::Named("DirError".to_owned())),
+            },
+        ),
+        "sico.fs_dir.open_read" => (
+            vec![Type::String],
+            Type::Result {
+                ok: Box::new(Type::Named("InputStream".to_owned())),
+                error: Box::new(Type::Named("DirError".to_owned())),
+            },
+        ),
+        "sico.fs_dir.open_write" => (
+            vec![Type::String],
+            Type::Result {
+                ok: Box::new(Type::Named("OutputStream".to_owned())),
+                error: Box::new(Type::Named("DirError".to_owned())),
+            },
+        ),
+        // RFC-0061 (M27 Gate 3): `sico:script/process@1.2.0`.
+        "sico.process.run" => (
+            vec![Type::Named("CaptureOptions".to_owned())],
+            Type::Result {
+                ok: Box::new(Type::Named("ExitStatus".to_owned())),
+                error: Box::new(Type::Named("ProcessError".to_owned())),
+            },
+        ),
+        "sico.process.spawn" => (
+            vec![
+                Type::Named("SpawnOptions".to_owned()),
+                Type::Option(Box::new(Type::Named("InputStream".to_owned()))),
+                Type::Option(Box::new(Type::Named("OutputStream".to_owned()))),
+                Type::Option(Box::new(Type::Named("OutputStream".to_owned()))),
+            ],
+            Type::Result {
+                ok: Box::new(Type::Named("Child".to_owned())),
+                error: Box::new(Type::Named("ProcessError".to_owned())),
+            },
+        ),
+        "sico.process.wait" => (
+            vec![Type::Named("Child".to_owned())],
+            Type::Result {
+                ok: Box::new(Type::Named("ExitStatus".to_owned())),
+                error: Box::new(Type::Named("ProcessError".to_owned())),
+            },
+        ),
+        "sico.process.kill" => (
+            vec![Type::Named("Child".to_owned())],
+            Type::Result {
+                ok: Box::new(Type::Unit),
+                error: Box::new(Type::Named("ProcessError".to_owned())),
+            },
+        ),
         "sico.fs.read" => (
             vec![Type::String],
             Type::Result {
@@ -1663,14 +1757,16 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.column" | "sico.ui.row" | "sico.ui.progress" => (
+        "sico.ui.column" | "sico.ui.row" | "sico.ui.progress" | "sico.ui.card"
+        | "sico.ui.divider" | "sico.ui.tabs" => (
             vec![Type::U64],
             Type::Result {
                 ok: Box::new(Type::U64),
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.text" | "sico.ui.button" => (
+        "sico.ui.text" | "sico.ui.button" | "sico.ui.checkbox" | "sico.ui.toggle"
+        | "sico.ui.text_input" => (
             vec![Type::U64, Type::String],
             Type::Result {
                 ok: Box::new(Type::U64),
@@ -1705,7 +1801,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.set_progress" => (
+        "sico.ui.set_progress" | "sico.ui.set_scroll_offset" => (
             vec![Type::U64, Type::U64, Type::U64],
             Type::Result {
                 ok: Box::new(Type::Bool),
@@ -1734,7 +1830,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
             },
             Type::Option(Box::new(Type::Named("ui_event".into()))),
         ),
-        "sico.ui.set_enabled" => (
+        "sico.ui.set_enabled" | "sico.ui.set_checked" => (
             vec![Type::U64, Type::Bool],
             Type::Result {
                 ok: Box::new(Type::Bool),
@@ -1745,20 +1841,6 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
             vec![Type::U64],
             Type::Result {
                 ok: Box::new(Type::Bool),
-                error: Box::new(Type::String),
-            },
-        ),
-        "sico.ui.card" | "sico.ui.divider" | "sico.ui.tabs" => (
-            vec![Type::U64],
-            Type::Result {
-                ok: Box::new(Type::U64),
-                error: Box::new(Type::String),
-            },
-        ),
-        "sico.ui.checkbox" | "sico.ui.toggle" | "sico.ui.text_input" => (
-            vec![Type::U64, Type::String],
-            Type::Result {
-                ok: Box::new(Type::U64),
                 error: Box::new(Type::String),
             },
         ),
@@ -1776,22 +1858,8 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.set_checked" => (
-            vec![Type::U64, Type::Bool],
-            Type::Result {
-                ok: Box::new(Type::Bool),
-                error: Box::new(Type::String),
-            },
-        ),
         "sico.ui.set_value" => (
             vec![Type::U64, Type::I64],
-            Type::Result {
-                ok: Box::new(Type::Bool),
-                error: Box::new(Type::String),
-            },
-        ),
-        "sico.ui.set_scroll_offset" => (
-            vec![Type::U64, Type::U64, Type::U64],
             Type::Result {
                 ok: Box::new(Type::Bool),
                 error: Box::new(Type::String),
@@ -2278,22 +2346,160 @@ mod env_clock_tests {
         );
     }
 
-    /// The three unimplemented env functions and an unknown name stay
-    /// `None` here — a typed refusal at lowering (no silent non-import, no
-    /// text alias), mirroring the checker's E2031 path.
+    /// RFC-0062 S2–S4: `list_keys`, `get`, and `platform` signatures match the
+    /// pinned WIT/source contract; unknown `sico.env.*` names stay `None`
+    /// (typed refusal at lowering).
     #[test]
-    fn unimplemented_env_functions_stay_typed_refusals() {
-        for name in [
-            "sico.env.get",
-            "sico.env.list_keys",
-            "sico.env.platform",
-            "sico.env.bogus",
-        ] {
+    fn env_s2_s3_s4_signatures_and_unknown_refusal() {
+        assert_eq!(
+            intrinsic_signature("sico.env.list_keys"),
+            Some((vec![], Type::List(Box::new(Type::String))))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.env.get"),
+            Some((
+                vec![Type::String],
+                Type::Result {
+                    ok: Box::new(Type::Option(Box::new(Type::String))),
+                    error: Box::new(Type::Named("EnvError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.env.platform"),
+            Some((vec![], Type::Named("PlatformTag".to_owned())))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.env.bogus"),
+            None,
+            "unknown env function must stay a typed refusal"
+        );
+    }
+
+    #[test]
+    fn fs_dir_signatures_and_unknown_refusal() {
+        assert_eq!(
+            intrinsic_signature("sico.fs_dir.list_entries"),
+            Some((
+                vec![Type::String, Type::Named("ListOptions".to_owned())],
+                Type::Result {
+                    ok: Box::new(Type::List(Box::new(Type::Named("DirEntry".to_owned())))),
+                    error: Box::new(Type::Named("DirError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.fs_dir.stat"),
+            Some((
+                vec![Type::String],
+                Type::Result {
+                    ok: Box::new(Type::Named("FileInfo".to_owned())),
+                    error: Box::new(Type::Named("DirError".to_owned())),
+                },
+            ))
+        );
+        for op in ["sico.fs_dir.mkdir_all", "sico.fs_dir.remove_file"] {
             assert_eq!(
-                intrinsic_signature(name),
-                None,
-                "{name} must stay a typed refusal"
+                intrinsic_signature(op),
+                Some((
+                    vec![Type::String],
+                    Type::Result {
+                        ok: Box::new(Type::Unit),
+                        error: Box::new(Type::Named("DirError".to_owned())),
+                    },
+                ))
             );
         }
+        assert_eq!(
+            intrinsic_signature("sico.fs_dir.rename"),
+            Some((
+                vec![Type::String, Type::String],
+                Type::Result {
+                    ok: Box::new(Type::Unit),
+                    error: Box::new(Type::Named("DirError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.fs_dir.walk"),
+            Some((
+                vec![Type::String, Type::Named("WalkOptions".to_owned())],
+                Type::Result {
+                    ok: Box::new(Type::List(Box::new(Type::Named("WalkEntry".to_owned())))),
+                    error: Box::new(Type::Named("DirError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.fs_dir.open_read"),
+            Some((
+                vec![Type::String],
+                Type::Result {
+                    ok: Box::new(Type::Named("InputStream".to_owned())),
+                    error: Box::new(Type::Named("DirError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.fs_dir.open_write"),
+            Some((
+                vec![Type::String],
+                Type::Result {
+                    ok: Box::new(Type::Named("OutputStream".to_owned())),
+                    error: Box::new(Type::Named("DirError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(intrinsic_signature("sico.fs_dir.bogus"), None);
+    }
+
+    #[test]
+    fn process_signatures_and_unknown_refusal() {
+        assert_eq!(
+            intrinsic_signature("sico.process.run"),
+            Some((
+                vec![Type::Named("CaptureOptions".to_owned())],
+                Type::Result {
+                    ok: Box::new(Type::Named("ExitStatus".to_owned())),
+                    error: Box::new(Type::Named("ProcessError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.process.spawn"),
+            Some((
+                vec![
+                    Type::Named("SpawnOptions".to_owned()),
+                    Type::Option(Box::new(Type::Named("InputStream".to_owned()))),
+                    Type::Option(Box::new(Type::Named("OutputStream".to_owned()))),
+                    Type::Option(Box::new(Type::Named("OutputStream".to_owned()))),
+                ],
+                Type::Result {
+                    ok: Box::new(Type::Named("Child".to_owned())),
+                    error: Box::new(Type::Named("ProcessError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.process.wait"),
+            Some((
+                vec![Type::Named("Child".to_owned())],
+                Type::Result {
+                    ok: Box::new(Type::Named("ExitStatus".to_owned())),
+                    error: Box::new(Type::Named("ProcessError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(
+            intrinsic_signature("sico.process.kill"),
+            Some((
+                vec![Type::Named("Child".to_owned())],
+                Type::Result {
+                    ok: Box::new(Type::Unit),
+                    error: Box::new(Type::Named("ProcessError".to_owned())),
+                },
+            ))
+        );
+        assert_eq!(intrinsic_signature("sico.process.bogus"), None);
     }
 }

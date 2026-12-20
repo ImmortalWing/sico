@@ -791,9 +791,20 @@ fn lower_function(
             // RFC-0044: the frozen revision-guard path declines non-Revision
             // equality (the common `if a == b: return ...` shape); those
             // fall back to the general CFG, which lowers infix equality.
-            match lower_revision_if(declaration, index, &mut builder, &body_return_type)? {
-                Some(blocks) => blocks,
-                None => lower_general(declaration, &mut builder, &body_return_type, &scope_plan)?,
+            let saved_next_value = builder.next_value;
+            let saved_bindings = builder.bindings.clone();
+            let saved_cells = builder.cells.clone();
+            let saved_locals = builder.locals.clone();
+            if let Some(blocks) =
+                lower_revision_if(declaration, index, &mut builder, &body_return_type)?
+            {
+                blocks
+            } else {
+                builder.next_value = saved_next_value;
+                builder.bindings = saved_bindings;
+                builder.cells = saved_cells;
+                builder.locals = saved_locals;
+                lower_general(declaration, &mut builder, &body_return_type, &scope_plan)?
             }
         } else {
             lower_general(declaration, &mut builder, &body_return_type, &scope_plan)?
