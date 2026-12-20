@@ -97,15 +97,25 @@ A standalone runner binary (its own Cargo workspace). Called automatically by `s
 ```text
 sico-runner [--json] [--fs-read-root PATH]... [--fs-write-root PATH]... \
   [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... \
+  [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX]... \
+  [--high-integrity] [--trusted-host-tool ALIAS]... \
+  [--max-child-procs N] [--child-timeout-ms MS] \
   [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]
 ```
 
-HTTP authorization denies all outbound requests by default; grant explicitly:
+HTTP, environment, and subprocess capabilities deny by default; grant explicitly:
 
 | Switch | Meaning |
 |---|---|
 | `--allow-net HOST:PORT` | grants one exact outbound HTTP endpoint (repeatable) |
 | `--allow-endpoint scheme://HOST[:PORT]` | grants a secure endpoint (TLS trust roots apply) |
+| `--allow-env KEY` | allows reading one exact environment key name (never ambient env or secrets) |
+| `--allow-exec ALIAS=PATH` | grants one named executable alias (alias lookup only, shell-free literal argv) |
+| `--exec-sha256 ALIAS HEX` | binds a 64-hex SHA-256 digest pin to an alias (re-hashed before every spawn) |
+| `--high-integrity` | high-integrity mode: requires `--exec-sha256` on all `--allow-exec` aliases unless opted into `--trusted-host-tool` |
+| `--trusted-host-tool ALIAS` | explicitly trusts an unpinned host tool alias under `--high-integrity` |
+| `--max-child-procs N` | maximum concurrently live child processes per run |
+| `--child-timeout-ms MS` | default per-child wall-clock timeout in milliseconds |
 | `--http-trust-roots FILE` | PEM trust roots bundle, total ≤ 1 MiB (repeatable) |
 | `--secret-file FILE` | secret injection registry (JSON, ≤ 64 KiB; values enter only via file, never argv) |
 

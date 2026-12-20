@@ -8,6 +8,14 @@
 - **WP2 `ui@1.1` + `Sico Prism`**：核心实现、I1–I3/M1/M7 审查修复、`sico-runner --dump-frame` 无头导出已落地；`reference/converter/` 六张纯离线双进程一致帧 + 两张交互真实窗口帧全部完成目视审核。
 - **验证入口分段**：`tools/verify.ps1 -Scope runner -RunnerPartition fast`（`1/1 + 64/64` 通过）与 `-RunnerPartition selfhost`（独立跑约 86 分钟的 M22 差分语料）已分离，保留五 scope 发布合同不变。
 
+## 已确认执行路线（2026-12-20）
+
+按 owner 确认顺序推进（不预留未来 STEP 号）：
+
+1. **P0（文档对齐、全量验证与分批提交提案）**：对齐审计/计划/状态文档矛盾，在 `sico` 与 `Sico_Prism` 双仓库完成验证矩阵，并在获得明确提交授权后按子系统分批提交工作区改动。
+2. **P1（M25 发布候选 — 仅本机可执行部分）**：在干净已提交 SHA 上无跳过执行 `tools/release-windows.ps1`（不传 `-AllowDirty`/`-SkipQualityGates`），并做两次独立 clean build 比对全部发布资产 SHA-256；Windows Sandbox D1–D3 与代码签名继续显式登记为外部/owner 门控阻塞。
+3. **P2（M27 H3–H4 与 H5 离线）**：依次交付纯 Sico 包（`sico:user/json@1.0.0` → `path-glob@1.0.0` → `regex-lite@1.0.0` 线性 NFA → `digest-diff@1.0.0`）、`sico run --profile harness` 与内容寻址编译缓存 / MCP harness 工具、H4 三类仓内脚本双跑对等替换（自 `validate-step-0124.ps1` 起步），以及 H5 离线 12–20 题评测套件与确定性评分器（实模评测保持 owner 凭据门控）。
+
 ## 阶段一：M28 Phase U3 — 基础桌面控件（`ui@2`）
 
 **渲染底座已完成（2026-12-19，`sico-ui-renderer-d2d` 56/56 通过，未提交）**：
@@ -27,10 +35,11 @@
 1. [已完成] 1,000 帧连续渲染确定性与耗时实测（`u4_thousand_frames_remain_byte_identical_and_bounded`：`frames=1000 elapsed_ms=1484`，约 1.48ms/帧，逐字节一致）。
 2. [已完成] `Sico_Prism` `gallery.sico` 迁移至 `ui@1.1`（4 变体 `ui_event` + `wait_event(1000)` 消除忙等），编译与 default-deny（`exit=121`）通过。
 3. [已完成] 空闲 `wait_event` CPU 实测（`gallery.sico` `wait_event(1000)`：`cpu_ms=0 wall_ms=3264.9 cpu_pct=0% rss_mb=60.3 handles=370`）与 M28 U4 出口审计报告（[m28-u4-exit-audit-v1.md](../reports/m28-u4-exit-audit-v1.md)）。
+4. [已完成（工作区未提交）] 动效引擎与 `gallery` 四视图重冻结：`sico-ui-renderer-d2d` `motion_and_pointer` 与 `ui_motion`（6/6 通过，settled interactive idle `cpu_percent=0.000%`）；`Sico_Prism` `apps/gallery/gallery.sico` 迁移至 `prism-v1.1` / `button_role`，`tools/export-gallery.ps1` 完成四视图参考帧重冻结与 DPI 96 目视审核。
 
 ## 阶段三：WP3 / M27 — Harness-AI 能力与狗粮替换
 
-1. **H1–H2 收口**：`env@1.2.0`/`fs-dir@1`/`process@1` 宿主实现与语料已在 `runner -RunnerPartition fast` 通过；源级当前仅开放 `now_monotonic_ms`/`elapsed_ms`，待补齐 `env.get`/`list_keys`/`platform`、`fs-dir@1`、`process@1` 源级接线。
+1. [已完成（工作区未提交）] **H1–H2 收口**：`env@1.2.0`（S2 `list_keys`、S3 `get`、S4 `platform`）、`fs-dir@1`（basic/stream）与 `process@1`（basic/stream + M10 `process-*` 脱敏事件）源级接线、e2e 语料与负例测试已在工作区落地并通过 `bootstrap_bundle`（4/4）与 `process_source`（4/4）；详见 [m27-m25-closure-audit-v1.md](../reports/m27-m25-closure-audit-v1.md)。
 2. **H3 标准库包**：`sico/json`、`sico/path-glob`、`sico/regex-lite`（线性 NFA）、`sico/digest-diff`，以及 `sico run --profile harness` 单命令体验。
 3. **H4 仓内狗粮**：`m27-harness-clock-fs-smoke.sico` 与 `m27-dogfood-contract-check.sico`（真实读取并校验 `release-gate-contract-v1.json` 的 UTF-8/JSON/`schema`/`gates`，未授权 `exit=122`、缺字段 `exit=1`、通过 `exit=0`）已实跑通过；待双跑对标替换完整 `.py`（静态扫描）与 `.ps1`（`verify.ps1 -Scope docs`）。
 

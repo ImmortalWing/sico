@@ -37,6 +37,8 @@ powershell -File ../Sico_Prism/tools/verify-converter.ps1
 powershell -File tools/test-release-manifest.ps1
 ```
 
-当前令牌为 `prism-v1.1`，强边界 `#858B91`；focus/dropdown 是交互证据，其余六帧仍需纯离线导出。
+当前令牌为 `prism-v1.1`，强边界 `#858B91`；focus/dropdown 是交互证据，其余六帧为纯离线导出；gallery 四视图已重冻结。
 
-验证现状：docs/match/ui、renderer 全套、Prism 全套（含九用例）及 `runner -RunnerPartition fast`（1/1 + 64/64）通过。core 为 109/110 测试二进制通过，唯一失败是既有 `sico-process-provider assigned_process_count_tracks_live_processes_not_a_constant`。`runner -RunnerPartition selfhost` 已重跑（5155.1s）：316 passed / 2 failed / 17 ignored，唯一两项失败仍为 `straight_environment_operand_pack` block `48` 的既有 range 差异。
+M27 H0–H2（`env@1.2.0` S2–S4、`fs-dir@1`、`process@1` + M10 脱敏事件）源级接线与 M28 动效（`ui_motion` 6/6，settled idle `0.000%` CPU）已在工作区未提交状态落地；H3–H5 剩余项与 M25 外部阻塞详单见 `docs/reports/m27-m25-closure-audit-v1.md`。
+
+验证现状（2026-12-20，双仓库未提交）：已按 owner 确认路线 `P0 → P1 本机部分 → P2` 对齐文档并完成 P0 非提交验证。`sico`：`-Scope match`（549 站 / 136 组）、`-Scope ui`（5/5 二进制，28/28）、`-Scope runner -RunnerPartition fast`（timing-sensitive 1/1 + fast 67/67）、`-Scope core`（fmt/clippy/test 112/112/module boundaries；既有 `sico-process-provider` 并发抖动本次未复现）、`test-release-manifest.ps1` 与 `-Scope docs`（待本轮改后终跑）均通过；`-RunnerPartition selfhost` 全量（335 测试，~85 分钟）延期至 P1 干净 SHA `tools/release-windows.ps1`。`Sico_Prism`：6/6 脚本通过（`test-run-app`/`test-capture-tools`/`test-converter`/`check-token-parity` 16 色/`check-contrast` 16 组，及 `clean-room-consumer` 的 `verify-converter` 9/9）。双仓库工作区提交待 owner 明确批准后执行。

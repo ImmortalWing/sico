@@ -9,9 +9,9 @@
 | M22 自举 | NO-GO；WP4 维护态 | 549 站 / 136 组、0 pending / 0 陈旧；3/9 整文件 byte-exact。冻结新 SOA 扩张，v1.0 后 records 重基线；不阻塞发布。 |
 | M24 原生 UI 机制 | NO-GO overall | `ui@1.0` 兼容，`ui@1.1` 已交付角色、禁用、焦点、popup select、wait、显式可见窗口与 `--dump-frame` 无头导出；禁用激活无事件，`not-enabled` 暂无 producer（RFC-0065 S5）；整体出口证据待 U3/U4 收口。 |
 | M25 v1.0 发布 | NO-GO | 五 scope 发布编排、工具链/manifest 证据和 upgrade 演练已接线。待干净 SHA 完整候选、双次 clean build、Sandbox D1–D3 与签名裁决。 |
-| M27 Harness | 进行中 | `env@1.2.0`/`fs-dir@1`/`process@1` 宿主层与语料已通过；仓内狗粮（`m27-harness-clock-fs-smoke.sico`、`m27-dogfood-contract-check.sico` 校验 `release-gate-contract-v1.json`）已实跑通过。待 `env.get`/`list_keys`/`platform`、`fs-dir`/`process` 源级接线与 H3/H4 全量替换。 |
-| M28 UI 扩展 | 进行中（U0–U4 预算通过） | WP2、U3（`ui@2.0.0` 全链路 8 控件 + `Scroll` 裁剪 + 交互事件路由）与 U4 预算（1,000 帧 1484ms 一致、空闲 `wait_event` 0% CPU / 60.3 MB RSS、`gallery` 迁移 `ui@1.1`）已通过；详见 `docs/reports/m28-u4-exit-audit-v1.md`，待动效与 `gallery` 重冻结。 |
-| Sico Prism | 外部应用，转换器 v1 完成 | 转换器重编码、`ui@1.1` 迁移、九用例通过；6 张纯离线双进程一致 PNG + 2 张真实窗口交互 PNG 全部完成目视审核；gallery 迁移归后续 U4。目录为 `../Sico_Prism`。 |
+| M27 Harness | 进行中（H0–H2 源级接线已落地） | `env@1.2.0`（S2 `list_keys`、S3 `get`、S4 `platform`）、`fs-dir@1`（basic/stream）与 `process@1`（basic/stream + M10 `process-*` 脱敏事件）源级接线与语料已在工作区落地并通过 `bootstrap_bundle` (4/4) 与 `process_source` (4/4)；仓内狗粮已实跑通过。待 H3 纯 Sico 包（RFC-0063）与 harness CLI/MCP、H4 三类全量双跑对等替换、H5 离线/实模评测；详见 `docs/reports/m27-m25-closure-audit-v1.md`。 |
+| M28 UI 扩展 | 进行中（U0–U4 预算与动效已通过） | WP2、U3（`ui@2.0.0` 全链路 8 控件 + `Scroll` 裁剪 + 交互事件路由）、U4 预算、`ui_motion`（6/6，settled idle `0.000%` CPU）及 `gallery` 迁移 `ui@1.1` 重冻结已落地；详见 `docs/reports/m28-u4-exit-audit-v1.md` 与 `docs/reports/m27-m25-closure-audit-v1.md`。 |
+| Sico Prism | 外部应用，转换器 v1 与 Gallery 重冻结完成 | 转换器重编码、`ui@1.1` 迁移、九用例通过；converter 8 张 PNG 与 gallery 4 张 PNG 完成导出与目视审核；JPEG 包重钉与原子写为具名外部/后续残余。目录为 `../Sico_Prism`。 |
 
 ## 验证入口
 

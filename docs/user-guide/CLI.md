@@ -97,15 +97,25 @@ sico explain <CODE>
 ```text
 sico-runner [--json] [--fs-read-root PATH]... [--fs-write-root PATH]... \
   [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... \
+  [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX]... \
+  [--high-integrity] [--trusted-host-tool ALIAS]... \
+  [--max-child-procs N] [--child-timeout-ms MS] \
   [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]
 ```
 
-HTTP 授权默认拒绝一切出站请求，显式授予：
+HTTP、环境变量与子进程授权均默认拒绝，显式授予：
 
 | 开关 | 含义 |
 |---|---|
 | `--allow-net HOST:PORT` | 授予一个精确出站 HTTP 端点（可重复） |
 | `--allow-endpoint scheme://HOST[:PORT]` | 授予安全端点（TLS trust roots 生效） |
+| `--allow-env KEY` | 允许读取指定环境变量键名（不暴露未授权键或 secret） |
+| `--allow-exec ALIAS=PATH` | 授予一个具名可执行文件别名（仅别名查找、无 shell 展开） |
+| `--exec-sha256 ALIAS HEX` | 为别名绑定可执行文件 SHA-256 摘要 pin（每次 spawn 前流式复核） |
+| `--high-integrity` | 高完整度模式：要求所有 `--allow-exec` 别名带 `--exec-sha256`（除非显式 `--trusted-host-tool`） |
+| `--trusted-host-tool ALIAS` | 在高完整度模式下显式批准某个未 pin 的宿主机工具别名 |
+| `--max-child-procs N` | 单次运行最大并发子进程数上限 |
+| `--child-timeout-ms MS` | 默认单子进程超时（毫秒） |
 | `--http-trust-roots FILE` | PEM trust roots bundle，合计 ≤ 1 MiB（可重复） |
 | `--secret-file FILE` | secret 注入注册表（JSON，≤ 64 KiB；值只经文件进入，不进入 argv） |
 

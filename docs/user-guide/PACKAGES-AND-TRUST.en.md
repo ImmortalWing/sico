@@ -78,6 +78,13 @@ use pkg <name> version <n> expose <Interface>
 
 Resolution locks versions and digests via `sico-lock.json` (a missing entry, digest mismatch, or failed signature verification yields a typed refusal such as E8013 respectively); an in-package `interface <Name> version <n>` becomes the `sico:user/<name>@<n>` import identity, and a qualified `<package>.<function>` call becomes a Component import. The v0 value set is restricted (amendment A7: scalars, one level of List, and Result with scalar errors); a package must be a pure, zero-authority Component — a package carrying its own imports is refused (E8021); the exports shape is gated by the producer stamp digest check (E8016); at most 16 packages at a time (E8015).
 
+## Supervised Process Execution and Filesystem Policy (ADR-0021)
+
+- **Default-deny, shell-free process execution**: `sico.process.*` denies all execution by default. Guest source references only allowlisted aliases from `--allow-exec ALIAS=PATH` (never raw paths or shell command strings); `argv` slots pass verbatim with no shell tokenization (`;`, `&&`, `|`, `$()` are literal data), `cwd` is confined inside `--fs-write-root`, and child `env` passes only `--allow-env` key names (secrets are never materialized).
+- **Digest pin policy and high-integrity mode**: `--exec-sha256 ALIAS HEX` re-hashes the target executable via bounded streaming before every `run`/`spawn` and rejects drift with `PinMismatch`. Under `--high-integrity`, all allowlisted aliases require `--exec-sha256` unless explicitly opted into `--trusted-host-tool ALIAS` (failing closed at runner startup otherwise).
+- **Nested containment and Unix daemonization boundary**: When process capability or flags are active, `sico-runner` eagerly probes containment at startup (nested Job Objects with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` on Windows) and fails closed before execution if unavailable. Windows nested Jobs cover the full child subtree; Unix relies on process groups (`kill(-child-pgid)`), so a descendant that daemonizes via `setsid`/`setpgid` leaves that process group and is excluded from the zero-orphan guarantee.
+- **No-follow symlink default**: `fs-dir` (`WalkOptions.follow_symlinks`) defaults to `false`; symlinks/reparse points are reported as `EntryKind.Symlink` and never followed outside granted roots.
+
 ## Security boundaries
 
 - a development seed must not be reused as a production key;
