@@ -4,8 +4,9 @@
 `feat/gate4close-record-gate-4-closure-from-th`，base `dev`）。本步在依赖任务
 M96（STEP-0753，RFC-0063 四包接线）、M97（STEP-0754，MCP harness 工具）、
 M99（STEP-0757，`-Scope core` 自满足 runner 前置）、M98（STEP-0755，文档残留）与
-M95（STEP-0755 前身，gate 4 拆分纠正）**全部合入 `dev` 之后**，从合并后的真实证据
-记录 M27 exit gate 4 的闭门。闭门由 tower 按本证据与测试结果作出；本步不自行改门
+M95（gate 4 拆分纠正，`05d48fc` / `a38f5ee`，无 STEP 记录）在本步启动时均已合入
+`dev`，本步从合并后的真实证据记录 M27 exit gate 4 的闭门。闭门由 tower 按本证据与
+测试结果作出；本步不自行改门
 的**裁决**，只记录裁决所依据的证据、命令与真实输出。
 
 范围：`docs/STATUS.md`、`docs/plans/M27-harness-ai-script-orchestration.md`、
@@ -16,11 +17,13 @@ M95（STEP-0755 前身，gate 4 拆分纠正）**全部合入 `dev` 之后**，�
 
 ## 1. 合并后基线（测量 tip）
 
-本步所有「当前/已合并」git 事实在测量 tip **`55b0e8b`**（`dev` 头，2026-12-22，
-工作树与 `dev` 一致，`git merge-base dev HEAD` = `55b0e8b`）上测得；`dev` 头随后续
-合入移动，故本证据内一切 git 事实均标注该 tip，不作「当前」未标注断言。
+本步所有「已合并」git 事实在**撰写时（2026-12-22，round 1）**的 `dev` 头
+**`55b0e8b`** 上测得（当时 `git merge-base dev HEAD` = `55b0e8b`）。`dev` 头随后续
+合入移动（`merge-base` 随每次 rebase 移动），故本证据内一切 git 事实均标注该测量
+tip，不作「当前」未标注断言；本文件不记录 `merge-base`/`git log dev` 的**实时查询
+结果**。
 
-合并状态（`git log --oneline -40 dev`，tip `55b0e8b`）：
+合并状态（撰写时 `git log --oneline -40 dev` 于 tip `55b0e8b` 上的输出）：
 
 - **M95（gate 4 拆分纠正）**：`05d48fc` Merge branch `feat/gate4split-correct-the-overclaimed-gate`（`a38f5ee` docs(m27): correct overclaimed gate 4 closure into measured 4a/4b/4c）。
 - **M96（RFC-0063 四包接线，4a）**：`5b683e9` Merge branch `feat/stdlibpackages-wire-the-four-rfc-0063-pa`（`1225808` feat(m27): wire the four RFC-0063 stdlib packages as consumers）。
@@ -34,19 +37,25 @@ M95（STEP-0755 前身，gate 4 拆分纠正）**全部合入 `dev` 之后**，�
 
 - **(a)** `crates/sico-mcp-server/src/lib.rs` 的 `TOOL_NAMES` 实际集合；
 - **(b)** 包消费方测试在本机 MSVC runner workspace 通过；
-- **(c)** `-Scope core` 在合并后 `dev` 头通过（自满足 runner 前置）；
-- **(d)** `-Scope docs` 在合并后 `dev` 头通过；
+- **(c)** `-Scope core` 在测量 tip `55b0e8b`（撰写时 `dev` 头）通过（自满足 runner 前置）；
+- **(d)** `-Scope docs` 在测量 tip `55b0e8b`（撰写时 `dev` 头）通过；
 - **(e)** `-Scope runner` 在本机实际运行范围（如实陈述，不冒充全量）；
 - **(f)** warm-cache 数值：**引用** M90 决策与 STEP-0747 survey，**不重新测量**。
 
 ## 3. 验证命令与结果
 
-运行环境：Windows 主机；根 workspace 工具链 `1.100.0-x86_64-pc-windows-gnu`
-（`RUSTUP_TOOLCHAIN` 根配置），runner workspace 独立工具链 **MSVC
-`1.100.0-x86_64-pc-windows-msvc`**（GNU 在 `ring` 上失败——缺
-`gcc.exe`/`dlltool.exe`，按 STEP-0745/0753 既有裁决用 MSVC）；`CARGO_TARGET_DIR`
-指向 `C:/sico-build/`（D: 空间受限，mission note 允许）；`sico` 编译链 = GNU
-`1.100.0-x86_64-pc-windows-gnu`（根 workspace 配置）。
+运行环境：Windows 主机。根 workspace 由 `rust-toolchain.toml` 钉
+`channel = "1.100.0"`（无 host 后缀；`components = ["clippy","rustfmt"]`），本步
+cargo 命令未设 `RUSTUP_TOOLCHAIN` 覆盖，故在该 Windows 主机上解析到默认 host 的
+**MSVC `1.100.0-x86_64-pc-windows-msvc`**。§3b（4a 包消费方）与 §3b'（4c MCP 集成）
+的 cargo 命令因此均在 **MSVC** 下运行；GNU `*-x86_64-pc-windows-gnu` 在本机不可
+构建——`ring`（`sico-http-provider`/`wasmtime` 的 cc-rs 构建）缺
+`gcc.exe`/`dlltool.exe` 而失败，按 STEP-0745/0753 既有裁决用 MSVC
+（`runner/sico-runner/` 为独立 workspace，同样用 MSVC；AGENTS.md 的根 workspace
+GNU 配置不适用于本步——本步未设 `RUSTUP_TOOLCHAIN`，且 GNU 在此不可构建）。
+`CARGO_TARGET_DIR` 指向 `C:/sico-build/`（D: 空间受限，mission note 允许）。
+**`-Scope docs`（§3d）不调用 cargo**（仅文档/契约守卫，见 `tools/verify.ps1` 的
+`docs` 分支），不受工具链影响。
 
 ### (a) TOOL_NAMES 实际集合
 
@@ -149,7 +158,7 @@ runner 二进制（同一源、同一提交 `55b0e8b`、同一 MSVC 工具链）
 → **9 passed / 0 failed**（上表）。`-Scope core` 的 runner 前置步骤在规范二进制存在
 时复用（不重建），故本复制与 verify.ps1 的「复用既有」分支一致。
 
-### (c) `-Scope core`（合并后 `dev` 头）
+### (c) `-Scope core`（测量 tip `55b0e8b`，撰写时 `dev` 头）
 
 **本步结果（如实）**：`-Scope core` **在本步窗口内未完整跑完**，未取得 `VERIFY_OK scope=core`。
 两次尝试均因**并发 cargo 锁争用**而中断：
@@ -166,12 +175,12 @@ runner 二进制（同一源、同一提交 `55b0e8b`、同一 MSVC 工具链）
 **未闭环**；其剩余工作见 §6。本步的 4a/4c 执行证据来自**直接运行**的两个测试
 （§3b 包消费方、§3b' MCP），不依赖 `-Scope core` 的 `cargo test --workspace`。
 
-（记录口径：本步在合并后 `dev` 头 `55b0e8b` 上运行；`tools/verify.ps1 -Scope core`
+（记录口径：本步在测量 tip `55b0e8b`（撰写时合并后 `dev` 头）上运行；`tools/verify.ps1 -Scope core`
 在干净树与无并发争用窗口下由 M99（STEP-0757 §4 B/C/H）已录得
 `VERIFY_OK scope=core`（`116 passed / 0 failed / 0 timed out of 116 binaries`），
 本步不引用先前证据、只记录本步实测。）
 
-### (d) `-Scope docs`（合并后 `dev` 头）
+### (d) `-Scope docs`（测量 tip `55b0e8b`，撰写时 `dev` 头）
 
 命令：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope docs`。
 
@@ -233,14 +242,14 @@ MSVC runner 工具链）：`timing-sensitive` + 除 `selfhost_compiler` 外全�
    经 `process@1` 的 PowerShell 多工具编排器——**未建**。具名为剩余工作。
 3. **Gate 6**：本步**不编辑** gate 6 行。任务 M105（STEP-0762，离线确定性套件）在返工中，
    持有该行；它在本步之后合入。
-4. **Gate 7 保持 OPEN**。记录本机在合并后 `dev` 头已运行与未运行项（见 §5）。
+4. **Gate 7 保持 OPEN**。记录本机在测量 tip `55b0e8b`（撰写时 `dev` 头）已运行与未运行项（见 §5）。
 5. **M27 overall 保持 NO-GO**，开放门具名：gate 5 第三端口、gate 6 离线套件（待 M105）、
    gate 7 干净 GNU 宿主。**M25 v1.0 保持 NO-GO**，三项外部前置不变（MinGW-w64 工具链、
    Windows Sandbox D1–D3、Authenticode 签名）。
 
-## 5. 门 7 在本机的已运行 / 未运行项（合并后 `dev` 头 `55b0e8b`）
+## 5. 门 7 在本机的已运行 / 未运行项（撰写时 `dev` 头 `55b0e8b`，2026-12-22）
 
-**已运行（本机，MSVC runner / GNU 根）**：
+**已运行（本机，MSVC runner 与 MSVC 根 workspace）**：
 
 - `-Scope docs` → **VERIFY_OK**（§3d，六子守卫全 PASS）。
 - `-Scope core` → **未在本步窗口内完成**（§3c，如实）：两次尝试均因并发 cargo 锁
@@ -309,7 +318,7 @@ cargo 锁争用未在本步窗口内完成，如实记录。门 7 的剩余工�
 ## 8. 证据标签与诚实性核对
 
 - **`internal-fixture`**：§3 的测试在测试内驱动语料与提交工件，可复现；`-Scope docs`
-  为本步在合并后 `dev` 头实际运行并录得 `VERIFY_OK`（非照抄先前证据）；`-Scope core`
+  为本步在测量 tip `55b0e8b` 实际运行并录得 `VERIFY_OK`（非照抄先前证据）；`-Scope core`
   本步实际运行但**未在本步窗口内完成**（§3c，如实）。
 - **`clean-room-consumer`**：`harness_mcp` 以真实 server 二进制 + 真实 runner 驱动；
   包消费方测试在消费侧（锁 + 工件 + `sico build` + `prepare_program_with_packages`）验证。
