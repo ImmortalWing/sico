@@ -1,7 +1,8 @@
 # STEP-0755 — 证据：M98 清掉三条已登记的低优先级文档残留
 
 日期：2026-12-21。任务：M98（worktree `wt-98`，分支
-`feat/docsresidual-clear-the-three-recorded-lo`，base `dev`，HEAD `5b683e9`）。本步清掉三条
+`feat/docsresidual-clear-the-three-recorded-lo`，base `dev`，撰写时（round 1）HEAD
+`5b683e9`）。本步清掉三条
 由更早 tower 工作登记、但一直未修的**低优先级文档残留**，并按 AGENTS.md 的「取更低声称、修权威
 文档、不发明新声称」原则先取真实证据再动手。
 
@@ -338,9 +339,10 @@ script-v0 源，标准输出必须为 `3`（无对应 manifest 字段）。上�
 
 `tools/verify.ps1 -Scope docs` 在 round-1 修正后的 tip（`aa45a0e`）重跑 → `VERIFY_OK`
 （六子步全过；日志 `target/verify-logs/verify-docs-20261221-223024.log`）。撰写时（round 1）
-`dev` 头为 `5b683e9`；M97 合入后 `dev` 已到 `257a4d2`，merge-base 仍为 `5b683e9`
-（`git merge-tree --write-tree dev <branch>` exit 0）。round-2 前 tower 已把本分支 rebase 到
-当前 `dev`（tip `31c15b1`）；round-2 的重跑结果见 §9.5。
+`dev` 头为 `5b683e9`；M97 合入后 `dev` 移到 `257a4d2`；round-2 前 tower 已把本分支 rebase 到
+`dev`（rebase (finish) 于 `31c15b1`，reflog 可查），故当前 `git merge-base dev HEAD` =
+`257a4d2`，`5b683e9` 仍为其祖先；`merge-base` 随每次 rebase 移动，故本步不钉死该值。
+`git merge-tree --write-tree dev <branch>` 仍 exit 0。round-2 的重跑结果见 §9.5。
 
 ### 9.5 Round-2 修正（历史归因句 + dev 头陈述）
 
@@ -366,10 +368,36 @@ verdict `p2-1items` / `fix-then-merge`，reviewed `aa45a0e`）指出 §9.1 新�
 标量冒烟断言 `true`，今天脚本里仍保留 `1 + 2` → `3` 断言的只有这条 script-v0 冒烟」。
 门禁 6/7 的操作断言（`true`）本就正确，未再改动。
 
-**dev 头陈述**（§9.4）：`dev` 仍停在 `5b683e9` 的说法改为「撰写时（round 1）`dev` 头为
-`5b683e9`；M97 合入后 `dev` 已到 `257a4d2`，merge-base 仍为 `5b683e9`（`git merge-tree
---write-tree dev <branch>` exit 0）」。
+**dev 头 / merge-base 陈述**（§9.4）：`dev` 仍停在 `5b683e9` 的说法改为「撰写时（round 1）
+`dev` 头为 `5b683e9`；M97 合入后 `dev` 移到 `257a4d2`」。round-3 审查指出「merge-base 仍为
+`5b683e9`」在 tower rebase 后不成立，已按 §9.6 不再钉死该值（当前 `git merge-base dev HEAD`
+= `257a4d2`，`5b683e9` 仍为其祖先）。
 
 **复验**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope docs`
 在 round-2 改动落盘后重跑 → `VERIFY_OK`（六子步全过；日志
 `target/verify-logs/verify-docs-20261221-224651.log`；工作树 tip `31c15b1` + 本次改动）。
+
+### 9.6 Round-3 修正（merge-base 陈述不再钉死）
+
+round-3 审查（`review-feat-docsresidual-clear-the-three-recorded-lo-review-m98-r3-r1.md`，
+verdict `p2-1items` / `fix-then-merge`，reviewed `e71d909`）确认 round-2 的历史归因逐句成立，
+但指出一处在 scope 内的缺陷：§9.4 与 §9.5 写的「merge-base 仍为 `5b683e9`」在 tower rebase 后
+不成立。
+
+**核对**（非照抄审查结论）：`git merge-base dev HEAD` = `257a4d2`（不是 `5b683e9`）；
+`5b683e9` 仍为 HEAD 祖先（`git merge-base --is-ancestor 5b683e9 HEAD` 真）；reflog 记录
+`rebase (start): checkout 257a4d2…` → `rebase (finish): returning to
+refs/heads/feat/docsresidual-clear-the-three-recorded-lo`（`31c15b1`），证明是 tower 在
+round-2 前把本分支 rebase 到当时 `dev` 的头 `257a4d2`。
+
+**改动**：§9.4 与 §9.5 的「merge-base 仍为 `5b683e9`」改为不钉死该值——写明「撰写时（round 1）
+`dev` 头为 `5b683e9`；M97 合入后 `dev` 移到 `257a4d2`；tower 在 round-2 前把本分支 rebase 到
+`dev`，故当前 `git merge-base dev HEAD` = `257a4d2`，`5b683e9` 仍为其祖先；`merge-base` 随
+每次 rebase 移动，故不钉死该值」。文件头（第 4 行）的「HEAD `5b683e9`」同样限定为
+「撰写时（round 1）HEAD `5b683e9`」，避免被读成当前值。文件内其余对 `5b683e9` 的引用
+（§1 的 M92 合入祖先判定与 §6 的命令记录）仍为真（`babe013`、`7719448` 均为 HEAD 祖先），
+无需改。
+
+**复验**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope docs`
+在 round-3 改动落盘后重跑 → `VERIFY_OK`（六子步全过；日志
+`target/verify-logs/verify-docs-20261221-230354.log`；工作树 tip 见 `git log --oneline -1`）。
