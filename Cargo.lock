@@ -751,6 +751,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sico-ai-tools",
+ "sico-cli",
 ]
 
 [[package]]
