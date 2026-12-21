@@ -84,7 +84,8 @@ pub(crate) fn analyze_function(
                 // new-operator refusal stays on the build channel per the
                 // RFC §7 channel split.
                 check_condition_atoms(condition_tokens, diagnostics);
-                let condition = infer_expression(condition_tokens, &locals, model, diagnostics);
+                let condition =
+                    infer_expression(condition_tokens, &locals, model, diagnostics, false);
                 require_type(&Type::named("Bool"), &condition, diagnostics);
             }
             LineKind::For => {
@@ -104,6 +105,7 @@ pub(crate) fn analyze_function(
                     &locals,
                     model,
                     diagnostics,
+                    false,
                 );
                 let executable_element = |ty: &Type| {
                     matches!(
@@ -204,8 +206,13 @@ pub(crate) fn analyze_function(
                 }
                 let name = line.tokens.get(1).map_or("", |token| token.text.as_str());
                 let declared = locals.get(name).cloned();
-                let value =
-                    infer_expression(&line.tokens[equal + 1..], &locals, model, diagnostics);
+                let value = infer_expression(
+                    &line.tokens[equal + 1..],
+                    &locals,
+                    model,
+                    diagnostics,
+                    false,
+                );
                 if let Some(declared) = declared {
                     require_type(&declared, &value, diagnostics);
                     locals.insert(name.to_owned(), value.ty);
@@ -260,7 +267,7 @@ pub(crate) fn analyze_function(
                         diagnostics,
                     )
                 } else {
-                    infer_expression(&line.tokens[3..], &locals, model, diagnostics)
+                    infer_expression(&line.tokens[3..], &locals, model, diagnostics, false)
                 };
                 // RFC-0046 D2: a propagating `let` yields the ok payload
                 // (numeric in both supported forms), never the Result
@@ -284,7 +291,7 @@ pub(crate) fn analyze_function(
                 });
             }
             LineKind::Return if line.tokens.len() >= 2 => {
-                let value = infer_expression(&line.tokens[1..], &locals, model, diagnostics);
+                let value = infer_expression(&line.tokens[1..], &locals, model, diagnostics, false);
                 if is_task_type(&value.ty)
                     && task_escapes_via_return(&line.tokens[1..], line.depth, &spawned)
                 {
@@ -452,7 +459,7 @@ pub(crate) fn check_expression_statement(
     diagnostics: &mut Vec<SemanticDiagnostic>,
     range: TextRange,
 ) {
-    let value = infer_expression(tokens, locals, model, diagnostics);
+    let value = infer_expression(tokens, locals, model, diagnostics, false);
     if result_parts(&value.ty).is_some() {
         push_diagnostic(
             diagnostics,
@@ -536,7 +543,13 @@ pub(crate) fn check_let_arm(
         );
         return None;
     }
-    Some(infer_expression(&line.tokens, locals, model, diagnostics))
+    Some(infer_expression(
+        &line.tokens,
+        locals,
+        model,
+        diagnostics,
+        false,
+    ))
 }
 
 pub(crate) fn check_let_arm_mismatch(
@@ -575,7 +588,7 @@ pub(crate) fn check_let_bound_if(
     let line = &function.body[line_index];
     let condition_tokens = &line.tokens[4..line.tokens.len() - 1];
     check_condition_atoms(condition_tokens, diagnostics);
-    let condition = infer_expression(condition_tokens, locals, model, diagnostics);
+    let condition = infer_expression(condition_tokens, locals, model, diagnostics, false);
     require_type(&Type::named("Bool"), &condition, diagnostics);
     let (else_index, end_index) = let_region_close(&function.body, line_index + 1, line.depth);
     let Some(else_index) = else_index else {
@@ -635,7 +648,7 @@ pub(crate) fn check_let_bound_match(
 ) {
     let line = &function.body[line_index];
     let subject_tokens = &line.tokens[4..line.tokens.len() - 1];
-    infer_expression(subject_tokens, locals, model, diagnostics);
+    infer_expression(subject_tokens, locals, model, diagnostics, false);
     check_match(line_index, function, model, diagnostics, facts);
     let mut arm_ranges: Vec<(usize, usize)> = Vec::new();
     let mut end_index = None;
@@ -719,7 +732,7 @@ pub(crate) fn infer_match_scrutinee(
 ) -> Option<Type> {
     if line.tokens.len() >= 3 {
         let scrutinee = &line.tokens[1..line.tokens.len() - 1];
-        return Some(infer_expression(scrutinee, locals, model, diagnostics).ty);
+        return Some(infer_expression(scrutinee, locals, model, diagnostics, false).ty);
     }
     None
 }
@@ -1784,7 +1797,7 @@ pub(crate) fn infer_propagate(
     model: &Model,
     diagnostics: &mut Vec<SemanticDiagnostic>,
 ) -> Value {
-    let source = infer_expression(tokens, locals, model, diagnostics);
+    let source = infer_expression(tokens, locals, model, diagnostics, false);
     let Some((ok_type, source_error)) = result_parts(&source.ty) else {
         return unknown(source.range);
     };
@@ -1860,7 +1873,7 @@ pub(crate) fn infer_try(
     model: &Model,
     diagnostics: &mut Vec<SemanticDiagnostic>,
 ) -> Value {
-    let source = infer_expression(tokens, locals, model, diagnostics);
+    let source = infer_expression(tokens, locals, model, diagnostics, false);
     let Some((ok_type, source_error)) = result_parts(&source.ty) else {
         return unknown(source.range);
     };
@@ -2369,13 +2382,18 @@ pub(crate) fn infer_expression(
     locals: &BTreeMap<String, Type>,
     model: &Model,
     diagnostics: &mut Vec<SemanticDiagnostic>,
+    // M92 (review P1-1): true when this expression is the direct argument of an
+    // `I64.literal`/`U64.literal` call, so the negative-literal arm defers the
+    // out-of-i64 refusal to `infer_fixed_width_call` (which emits the
+    // fixed-width-specific range diagnostic).
+    in_fixed_width_literal_argument: bool,
 ) -> Value {
     let range = token_range(tokens);
     if tokens.is_empty() {
         return unknown(range);
     }
     if tokens[0].kind == TokenKind::Await {
-        let awaited = infer_expression(&tokens[1..], locals, model, diagnostics);
+        let awaited = infer_expression(&tokens[1..], locals, model, diagnostics, false);
         if let Type::Generic { name, arguments } = awaited.ty
             && matches!(name.as_str(), "Future" | "Task")
             && arguments.len() == 1
@@ -2389,7 +2407,7 @@ pub(crate) fn infer_expression(
         return unknown(range);
     }
     if tokens[0].kind == TokenKind::Spawn {
-        let spawned = infer_expression(&tokens[1..], locals, model, diagnostics);
+        let spawned = infer_expression(&tokens[1..], locals, model, diagnostics, false);
         let result = match spawned.ty {
             Type::Generic { name, arguments } if name == "Future" && arguments.len() == 1 => {
                 arguments[0].clone()
@@ -2409,15 +2427,53 @@ pub(crate) fn infer_expression(
         && minus.kind == TokenKind::Minus
         && integer.kind == TokenKind::Integer
     {
-        return Value {
-            ty: Type::named("Int"),
+        // M92 (review P1-1): the magnitude must fit i64 or the build channel
+        // rejects the constant ("Int is outside the proven i64 probe") after
+        // this check channel returned `unknown`. Refuse here so check and
+        // build agree; the lowerer canonicalizes in-range literals (so `-0`
+        // -> "0" and `-007` -> "-7", which canonical_integer requires).
+        let negated = integer
+            .text
+            .parse::<i128>()
+            .ok()
+            .and_then(i128::checked_neg);
+        // M92 (review P1-1): the magnitude must fit i64, otherwise the build
+        // channel would reject the constant ("Int is outside the proven i64
+        // probe") after this check channel returned `unknown`. Canonicalization
+        // from the parsed value (so `-0` -> "0" and `-007` -> "-7") lives in the
+        // lowerer; `canonical_integer` rejects a leading zero.
+        if let Some(value) = negated
+            && value >= i128::from(i64::MIN)
+        {
+            return Value {
+                ty: Type::named("Int"),
+                range,
+                integer: Some(value),
+            };
+        }
+        // An out-of-range `-N` argument to `I64.literal`/`U64.literal` keeps
+        // its folded value so `infer_fixed_width_call` emits the
+        // fixed-width-specific range diagnostic instead of this one.
+        if in_fixed_width_literal_argument {
+            return Value {
+                ty: Type::named("Int"),
+                range,
+                integer: negated,
+            };
+        }
+        let found = format!("-{}", integer.text);
+        push_diagnostic(
+            diagnostics,
+            "E2001",
+            "TYPE_MISMATCH",
+            format!("integer literal {found} is outside the i64 range"),
+            [
+                ("expected", "an integer literal within the i64 range"),
+                ("found", found.as_str()),
+            ],
             range,
-            integer: integer
-                .text
-                .parse::<i128>()
-                .ok()
-                .and_then(i128::checked_neg),
-        };
+        );
+        return unknown(range);
     }
     // RFC-0048 (STEP-0328): `&&` splits before the comparisons it conjoins —
     // both operands are condition shapes and the result is Bool. Left-to-right
@@ -2425,8 +2481,8 @@ pub(crate) fn infer_expression(
     // nested-branch desugar; the condition-position operand rules live in
     // `check_condition_atoms`.
     if let Some(index) = top_level_kind(tokens, TokenKind::AmpAmp) {
-        let left = infer_expression(&tokens[..index], locals, model, diagnostics);
-        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics);
+        let left = infer_expression(&tokens[..index], locals, model, diagnostics, false);
+        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics, false);
         require_type(&Type::named("Bool"), &left, diagnostics);
         require_type(&Type::named("Bool"), &right, diagnostics);
         return Value {
@@ -2436,8 +2492,8 @@ pub(crate) fn infer_expression(
         };
     }
     if let Some(index) = top_level_any(tokens, COMPARISON_KINDS) {
-        let left = infer_expression(&tokens[..index], locals, model, diagnostics);
-        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics);
+        let left = infer_expression(&tokens[..index], locals, model, diagnostics, false);
+        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics, false);
         // RFC-0047 D3 (STEP-0273): record equality/ordering is refused in
         // v0 (no consumer; field-wise comparison composes explicitly).
         // One diagnostic per comparison, on the first record-typed side.
@@ -2470,8 +2526,8 @@ pub(crate) fn infer_expression(
         };
     }
     if let Some(index) = top_level_kind(tokens, TokenKind::Plus) {
-        let left = infer_expression(&tokens[..index], locals, model, diagnostics);
-        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics);
+        let left = infer_expression(&tokens[..index], locals, model, diagnostics, false);
+        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics, false);
         if left.ty == right.ty
             && matches!(&left.ty, Type::Named(name) if matches!(name.as_str(), "I64" | "U64"))
         {
@@ -2523,41 +2579,42 @@ pub(crate) fn infer_expression(
     // lowerer refuses it as `unsupported core expression` after the check
     // channel returned `unknown` (the M88 check/build divergence class), so
     // every binary `-` is a typed refusal here, before the build channel is
-    // reached. Same-width `I64`/`U64` keep the RFC-0003 unchecked-arithmetic
-    // refusal verbatim; every other operand pair reports the executable
-    // subtraction surface (the checked fixed-width method).
+    // reached. The refusal is unconditional: an operand that infers `unknown`
+    // (for example an unresolved name) cannot make the expression buildable,
+    // so gating on known operands would let `a - undefinedName` pass `check`
+    // and fail `build`. Same-width `I64`/`U64` keep the RFC-0003
+    // unchecked-arithmetic refusal verbatim; every other operand pair reports
+    // the executable subtraction surface (the checked fixed-width method).
     if let Some(index) = top_level_kind(tokens, TokenKind::Minus)
         && index > 0
     // a leading minus is the unary negation handled below
     {
-        let left = infer_expression(&tokens[..index], locals, model, diagnostics);
-        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics);
-        if !left.ty.is_unknown() && !right.ty.is_unknown() {
-            if left.ty == right.ty
-                && matches!(&left.ty, Type::Named(name) if matches!(name.as_str(), "I64" | "U64"))
-            {
-                let expected = format!("{}.checked_sub", left.ty);
-                push_diagnostic(
-                    diagnostics,
-                    "E2001",
-                    "TYPE_MISMATCH",
-                    format!("expected {expected}, found unchecked -"),
-                    [("expected", expected.as_str()), ("found", "unchecked -")],
-                    range,
-                );
-            } else {
-                push_diagnostic(
-                    diagnostics,
-                    "E2001",
-                    "TYPE_MISMATCH",
-                    "expected I64.checked_sub or U64.checked_sub, found the - operator".to_owned(),
-                    [
-                        ("expected", "I64.checked_sub or U64.checked_sub"),
-                        ("found", "the - operator"),
-                    ],
-                    range,
-                );
-            }
+        let left = infer_expression(&tokens[..index], locals, model, diagnostics, false);
+        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics, false);
+        if left.ty == right.ty
+            && matches!(&left.ty, Type::Named(name) if matches!(name.as_str(), "I64" | "U64"))
+        {
+            let expected = format!("{}.checked_sub", left.ty);
+            push_diagnostic(
+                diagnostics,
+                "E2001",
+                "TYPE_MISMATCH",
+                format!("expected {expected}, found unchecked -"),
+                [("expected", expected.as_str()), ("found", "unchecked -")],
+                range,
+            );
+        } else {
+            push_diagnostic(
+                diagnostics,
+                "E2001",
+                "TYPE_MISMATCH",
+                "expected I64.checked_sub or U64.checked_sub, found the - operator".to_owned(),
+                [
+                    ("expected", "I64.checked_sub or U64.checked_sub"),
+                    ("found", "the - operator"),
+                ],
+                range,
+            );
         }
         return unknown(range);
     }
@@ -2582,11 +2639,17 @@ pub(crate) fn infer_expression(
     }
 
     if matches!(tokens[0].kind, TokenKind::Move | TokenKind::Borrow) {
-        return infer_expression(&tokens[1..], locals, model, diagnostics);
+        return infer_expression(&tokens[1..], locals, model, diagnostics, false);
     }
     if tokens[0].kind == TokenKind::LeftParen && matching_close(tokens, 0) == Some(tokens.len() - 1)
     {
-        return infer_expression(&tokens[1..tokens.len() - 1], locals, model, diagnostics);
+        return infer_expression(
+            &tokens[1..tokens.len() - 1],
+            locals,
+            model,
+            diagnostics,
+            false,
+        );
     }
     if let Some(left) = top_level_kind(tokens, TokenKind::LeftParen)
         && matching_close(tokens, left) == Some(tokens.len() - 1)
@@ -2644,7 +2707,7 @@ pub(crate) fn infer_expression(
                 integer: None,
             };
         }
-        let base = infer_expression(&tokens[..1], locals, model, diagnostics);
+        let base = infer_expression(&tokens[..1], locals, model, diagnostics, false);
         if let Type::Named(type_name) = &base.ty
             && let Some(TypeDefinition::Record { fields, .. }) = model.types.get(type_name)
             && let Some(field) = fields.get(&tokens[2].text)
@@ -2847,9 +2910,22 @@ pub(crate) fn infer_call(
         callee = stripped;
     }
     let arguments = split_arguments(&tokens[left + 1..tokens.len() - 1]);
+    // M92 (review P1-1): an out-of-i64 `-N` argument to `I64.literal`/`U64.literal`
+    // must keep the fixed-width literal's own range diagnostic (`infer_fixed_width_call`),
+    // so the negative-literal arm below is told it is a fixed-width literal argument
+    // and defers the out-of-range refusal.
+    let fixed_width_literal = matches!(callee.as_str(), "I64.literal" | "U64.literal");
     let values: Vec<_> = arguments
         .iter()
-        .map(|argument| infer_expression(argument.tokens, locals, model, diagnostics))
+        .map(|argument| {
+            infer_expression(
+                argument.tokens,
+                locals,
+                model,
+                diagnostics,
+                fixed_width_literal,
+            )
+        })
         .collect();
 
     if let Some(result) = infer_result_constructor(&callee, &values, range) {
@@ -3531,7 +3607,7 @@ pub(crate) fn infer_collect_tasks(
     let mut element = Type::Unknown;
     if let Some(elements) = list_elements(arguments[0].tokens) {
         for element_tokens in elements {
-            let value = infer_expression(element_tokens, locals, model, diagnostics);
+            let value = infer_expression(element_tokens, locals, model, diagnostics, false);
             let expected = Type::Generic {
                 name: "Task".to_owned(),
                 arguments: vec![element.clone()],
