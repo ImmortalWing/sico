@@ -1,9 +1,12 @@
 # STEP-0746 — 证据：M27 H4 slice 1 — 自举注释纪律扫描器的纯 Sico 移植（100% 判决对等）
 
 日期：2026-12-21。任务：M82（worktree `wt-82`，分支 `feat/h4dogfood-port-comment-discipline-scanne`，
-base `dev`，初版 HEAD `443dd98`，r1 评审对象 `2551efe`，本版为 r1 修订后的重提交）。
-r1（review-m82-r1，fix-then-merge）指出的问题本版全部处理：P1-1 变异语料每 case 独立树、
+base `dev`，初版 HEAD `443dd98`，r1 评审对象 `2551efe`，r1 修订 `7d9445e`，本版为 r2 修订后的重提交）。
+r1（review-m82-r1，fix-then-merge）指出的问题已全部处理：P1-1 变异语料每 case 独立树、
 P2-1 偏差清单更正、P2-2 行级对等措辞 + 输出换行、P2-3 证据/测试卫生。
+r2 遗留的 P2 也已处理：`comment_discipline_parity.rs` 头注释仍把 CRLF 称作偏差，改为点名
+lone-CR 偏差并注明语料无行边空白；另按可选项把**不可读路径**（目录冒充文件）case 折进判决级
+对等注记，并补为测试内的独立 case。
 
 背景：`docs/plans/M27-harness-ai-script-orchestration.md` §H4 第 1 项要求把
 `tools/validate-selfhost-comment-discipline.py`（STEP-0508，M22 S5）移植为纯 Sico harness 脚本，
@@ -23,7 +26,7 @@ Python 扫描器保持字节原样作为 oracle；`tools/verify.ps1` 与 `tools/
 | 文件 | 类型 | 说明 |
 |---|---|---|
 | `tests/end-to-end/m27-comment-discipline.sico` | 新增 | 纯 Sico 移植（12,748 B / 325 行），`sico check` / `sico build --profile script-v0` 全绿 |
-| `runner/sico-runner/tests/comment_discipline_parity.rs` | 新增 | 3 个测试（真实仓库、变异语料、根参数直传），441 行 |
+| `runner/sico-runner/tests/comment_discipline_parity.rs` | 新增 | 3 个测试（真实仓库、变异语料、根参数直传），473 行 |
 | `runner/sico-runner/tests/bootstrap_bundle.rs` | 修改 | 把 `m27-comment-discipline.sico` 登记进 post-freeze 批次清单（§1 列表） |
 | `docs/evidence/m27/step-0746-*.md` | 新增 | 本证据 |
 
@@ -107,9 +110,10 @@ GNU 1.100.0），Python 3.15.2（`py -3`）。`runner/sico-runner/` 为独立 Ca
 | F | `tools/verify.ps1 -Scope docs`（Windows PowerShell 5.1） | **VERIFY_OK**：6/6 检查全过 |
 
 - C 的 3 个测试：`comment_discipline_parity_real_repo_files`（真实仓库，行级对等，预期由 oracle 推导
-  而非硬编码 RED）、`comment_discipline_parity_mutation_corpus`（7 case 行级 + 1 非 UTF-8 判决级，
-  **每 case 一棵独立临时树**——r1 修正：共享树会让 `missing-parser` 扫到前一 case 的残留文件，
-  `DirError.NotFound → ": missing"` 路径从未被触发）、`comment_discipline_explicit_root_argument_is_honoured`
+  而非硬编码 RED）、`comment_discipline_parity_mutation_corpus`（7 case 行级 + 2 判决级——非 UTF-8 与
+  不可读路径/目录冒充文件，**每 case 一棵独立临时树**——r1 修正：共享树会让 `missing-parser`
+  扫到前一 case 的残留文件，`DirError.NotFound → ": missing"` 路径从未被触发）、
+  `comment_discipline_explicit_root_argument_is_honoured`
   （根参数直传，无 Python 时与其他两测试一样 skip）。C 编译 port 走进程内 `sico_cli::run`，
   spawn 真实 `sico-runner` 二进制。
 - D 的 `frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle` 断言每个 `tests/end-to-end/**`
@@ -133,11 +137,18 @@ GNU 1.100.0），Python 3.15.2（`py -3`）。`runner/sico-runner/` 为独立 Ca
 | word-parser-twice | 1 | 1 | 空 | 2（同一行两词） | ✅ 行级 |
 | missing-parser | 1 | 1 | 空 | `selfhost/parser.sico: missing` | ✅ 行级（独立树，真触 `NotFound`） |
 | non-utf8-parser | 1 | 1 | 空 | 非空（Python traceback / port `non-utf8`） | ✅ 判决级 |
+| unreadable-parser | 1 | 1 | 空 | 非空（Python traceback / port `read refused: io:`） | ✅ 判决级 |
 
 变异语料（CLEAN/INSIDE_BODY/WORD/NON_UTF8 常量）为字节精确、LF-only（`write_corpus` 断言），
 每个 case 先断言 Python oracle 自身判决（语料确实触发规则），再比对 port。r1 起每 case 一棵
 独立临时树（见 §5 注），`missing-parser` 因此真的触发 `DirError.NotFound`（此前共享树让它扫到
 前一 case 残留的 `parser.sico` 字节，测试虽绿但该负例从未被行使）。
+
+两个**判决级** case 只断言判决（exit 1、两侧 stdout 空、port stderr 非空），不断言 stderr 文本：
+Python 对应行为是未捕获异常（`UnicodeDecodeError` / `PermissionError`-`IsADirectoryError`），
+traceback 与平台相关；port 侧则是 fail-closed 的类型化问题行（`non-utf8` / `read refused: io:`）。
+`unreadable-parser` 把 `parser.sico` 建成**目录**：Python `path.exists()` 为真、随后 `read_text`
+抛错（exit 1）；port `fs_dir.stat` 成功、`sico.fs.read` 拒绝（exit 1）——判决一致。
 
 ## 7. 证据标签与诚实性核对
 

@@ -10,10 +10,13 @@
 //! `selfhost/` tree is mutated; the Sico port is pointed at the same temp
 //! root via its explicit root argument and the runner's `--fs-read-root`.
 //!
-//! The corpus is LF-only by construction (asserted below), which keeps the
-//! documented CRLF deviation of the port (see the .sico header) out of scope.
-//! If no Python interpreter is available the test skips: Python is the parity
-//! oracle, and a host without it cannot prove parity.
+//! The corpus is LF-only by construction (asserted below) and carries no
+//! whitespace at line edges, which keeps the port's two documented divergences
+//! (lone-CR line endings and Unicode-whitespace line-edge trim; see the .sico
+//! header and the STEP-0746 evidence) out of scope. CRLF is NOT a divergence:
+//! the reference reads with universal newlines, so `\r\n` never reaches the
+//! raw-line comparison. If no Python interpreter is available the test skips:
+//! Python is the parity oracle, and a host without it cannot prove parity.
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -359,6 +362,35 @@ fn comment_discipline_parity_mutation_corpus() {
     assert!(
         !String::from_utf8_lossy(&port_out.stderr).is_empty(),
         "non-utf8: port fails closed with a RED diagnostic"
+    );
+
+    // Unreadable path: `parser.sico` is a DIRECTORY, not a file. Python's
+    // `path.exists()` is true, then `read_text` raises an uncaught
+    // PermissionError/IsADirectoryError; the port's `fs_dir.stat` succeeds and
+    // `sico.fs.read` refuses with a typed `read refused: io:`. Both exit 1 with
+    // empty stdout — verdict-level parity, the same shape as the non-UTF8 case.
+    // The stderr TEXT differs by platform and is not asserted.
+    let fixture = TempFixture::new("mutation-unreadable");
+    std::fs::create_dir_all(fixture.base.join("tools")).expect("create tools");
+    std::fs::create_dir_all(fixture.base.join(PARSER_PATH))
+        .expect("create parser.sico as a directory");
+    std::fs::write(fixture.base.join(CODEGEN_PATH), CLEAN_CODEGEN)
+        .expect("write codegen.sico");
+    let scanner_path = fixture
+        .base
+        .join("tools/validate-selfhost-comment-discipline.py");
+    std::fs::write(&scanner_path, &scanner_source).expect("write scanner copy");
+    let python_out = run_python(&scanner_path);
+    let port_out = run_port(&component, &fixture.base);
+    assert_eq!(exit_code(&python_out), 1, "unreadable: Python exit 1");
+    assert_eq!(exit_code(&port_out), 1, "unreadable: port exit 1");
+    assert!(
+        python_out.stdout.is_empty() && port_out.stdout.is_empty(),
+        "unreadable: both stdout empty (no GREEN verdict)"
+    );
+    assert!(
+        !String::from_utf8_lossy(&port_out.stderr).is_empty(),
+        "unreadable: port fails closed with a RED diagnostic"
     );
 }
 
