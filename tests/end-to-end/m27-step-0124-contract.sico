@@ -49,8 +49,9 @@
 //     (both rejected by the lowerer), so `assert_current_route` takes the
 //     eight route texts as separate parameters and signals success with `""`
 //     (and the self-test passes one field's replacement as a plain argument).
-//   * `sico.text.replace` is type-checked but not emitted by the script-v0
-//     codegen, so `.Replace` is the byte-level `text_replace` here.
+//   * `sico.text.replace` is refused at `sico check` (E2031) and has no
+//     script-v0 codegen implementation, so `.Replace` is the byte-level
+//     `text_replace` here.
 //   * Non-UTF-8 source: the reference's reader decodes invalid bytes with
 //     U+FFFD replacement and returns normally (exit 0); this port reads bytes
 //     and fails closed (exit 1, empty stdout). This is an INTENTIONAL

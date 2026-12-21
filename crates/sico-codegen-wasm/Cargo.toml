@@ -15,6 +15,7 @@ wasmparser.workspace = true
 wit-parser.workspace = true
 
 [dev-dependencies]
+sico-semantics = { path = "../sico-semantics" }
 sico-source = { path = "../sico-source" }
 
 [lints]

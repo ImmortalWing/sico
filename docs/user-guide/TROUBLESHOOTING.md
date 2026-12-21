@@ -55,7 +55,7 @@ end function
 
 ## backend refusal
 
-`sico check` 覆盖的语言范围比当前 codegen 更广。records/enum、Result 与一般函数调用现已可执行；仍会 typed 拒绝的代表性缺口：`sico.text.replace`（build 拒绝，STEP-0203）、checked-result ABI 缝（用户函数直接返回 `Result` 的 script-profile build 拒绝——先在调用点做 checked match）、一等 Task/Future/Stream 值、`try` 表达式（仅 check 阶段）、`List[record]`（E2031）。逐项清单参见[语言支持边界](./LANGUAGE-BASICS.md)与 `tests/language-matrix/application-profile-v0.json`。
+`sico check` 覆盖的语言范围比当前 codegen 更广。records/enum、Result 与一般函数调用现已可执行；仍会 typed 拒绝的代表性缺口：`sico.text.replace`（check 拒绝，E2031，STEP-0203 登记、STEP-0749 前移至 check）、checked-result ABI 缝（用户函数直接返回 `Result` 的 script-profile build 拒绝——先在调用点做 checked match）、一等 Task/Future/Stream 值、`try` 表达式（仅 check 阶段）、`List[record]`（E2031）。逐项清单参见[语言支持边界](./LANGUAGE-BASICS.md)与 `tests/language-matrix/application-profile-v0.json`。
 
 ## package 要求 `--trusted-key`
 

@@ -55,11 +55,12 @@
 //     and `validate_doc`, and a `"FAIL:"` prefix on `validate`'s result. This
 //     is a documented divergence in HOW the checks are wired, not in the
 //     assertions or verdicts.
-//   * `sico.text.replace` is type-checked but not emitted by the script-v0
-//     codegen ("unsupported stdlib intrinsic"), so `.Replace` is implemented as
-//     the byte-level `text_replace` here; semantics (all non-overlapping
-//     occurrences, ordinal) match .NET `String.Replace`. (Unused by this
-//     validator but kept for the shared helper shape.)
+//   * `sico.text.replace` is refused at `sico check` (E2031) and has no
+//     script-v0 codegen implementation ("unsupported stdlib intrinsic"), so
+//     `.Replace` is implemented as the byte-level `text_replace` here;
+//     semantics (all non-overlapping occurrences, ordinal) match .NET
+//     `String.Replace`. (Unused by this validator but kept for the shared
+//     helper shape.)
 //   * Non-UTF-8 source: the reference's `[IO.File]::ReadAllText(..., UTF8)`
 //     decodes invalid bytes with U+FFFD replacement and returns normally
 //     (exit 0); this port reads bytes and fails closed (exit 1, empty stdout).

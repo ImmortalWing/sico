@@ -55,7 +55,7 @@ end function
 
 ## Backend refusal
 
-`sico check` covers a wider language surface than the current codegen. records/enum, Result and general function calls are now executable; representative gaps still typed-refused: `sico.text.replace` (build refused, STEP-0203), the checked-result ABI seam (script-profile build refused when a user function returns `Result` directly — do the checked match at the call site first), first-class Task/Future/Stream values, `try` expressions (check phase only), `List[record]` (E2031). For the item-by-item list see [language support boundaries](./LANGUAGE-BASICS.md) and `tests/language-matrix/application-profile-v0.json`.
+`sico check` covers a wider language surface than the current codegen. records/enum, Result and general function calls are now executable; representative gaps still typed-refused: `sico.text.replace` (refused at check, E2031, registered by STEP-0203 and moved to check by STEP-0749), the checked-result ABI seam (script-profile build refused when a user function returns `Result` directly — do the checked match at the call site first), first-class Task/Future/Stream values, `try` expressions (check phase only), `List[record]` (E2031). For the item-by-item list see [language support boundaries](./LANGUAGE-BASICS.md) and `tests/language-matrix/application-profile-v0.json`.
 
 ## Package requires `--trusted-key`
 
