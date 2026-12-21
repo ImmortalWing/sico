@@ -121,6 +121,44 @@ evidence or name their external gate. `production` claims require
 owner-supplied production inputs and are out of scope for the internal
 verdict.
 
+## 7. Decision record — v1.0 verdict and external prerequisites (2026-12-21)
+
+**Authority:** owner-delegated tower decision dated **2026-12-21** ("授权你来裁决"): the tower is
+authorized to adjudicate the three previously owner-gated decisions. This section records the M25
+v1.0 decision; the gate-4 renegotiation and the H5 live-model arm are recorded in the M27 plan.
+
+**Decision — v1.0 stays NO-GO.** Three external prerequisites remain unclosed on this host; none is
+satisfied by this mission, and this mission installs no system toolchain and produces no release
+asset:
+
+1. **MinGW-w64 providing a real `gcc.exe` plus a working `dlltool.exe`** — rustup's self-contained
+   `gcc.exe` is linker-only (its `GCC-WARNING.txt` states it cannot compile C), and its `dlltool.exe`
+   fails with `CreateProcess` when rustc invokes it. This is required because the GNU target
+   (`x86_64-pc-windows-gnu`) builds `ring`/`wasmtime` through `cc-rs` in the `core` and `runner`
+   verification scopes. The gate already refuses before any long build with a typed
+   `PREFLIGHT_GNU_C_MISSING` check (`tools/release-windows.ps1`).
+2. **Windows Sandbox D1–D3** (install/run/upgrade/uninstall read-only sandbox evidence) — this host
+   has no `WindowsSandbox.exe`.
+3. **Authenticode signing** — owner-provided signing credentials.
+
+**Owner-run path (no install performed here):** provide a real MinGW-w64 toolchain either by adding
+its `bin` directory to `PATH` or by setting `SICO_MINGW_BIN`, then re-run the release gate without
+skips:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-windows.ps1 `
+  -OutputRoot target/release-outputs/build-1 `
+  -RuntimePath "<wasmtime-v46.0.1-x86_64-mingw>\wasmtime.exe"
+```
+
+**Source of the measurement and the named block:** `docs/evidence/m25/2026-12-21-clean-sha-release-candidate.md`
+§10 (M83): the gate refused in ≈ 4.4 s with
+`PREFLIGHT_GNU_C_MISSING tool=gcc.exe fix='install MinGW-w64 (gcc), add its bin to PATH, or set SICO_MINGW_BIN'`
+on clean SHA `42c5288`. The GNU target contract (`release-windows.ps1` host check +
+`validate-release-manifest.ps1` target check) is **kept**, not widened, and the target is not
+switched to MSVC. The existing `PREFLIGHT_GNU_C_MISSING` gate in `tools/release-windows.ps1` is the
+recorded point of refusal.
+
 ## 7. Kickoff requirement
 
 First STEP is an inventory: diff the current §13 table (STEP-0170)
