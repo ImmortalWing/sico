@@ -47,7 +47,7 @@ git status --short
 8. 生成并自检 registry origin operator bundle；
 9. 生成 SHA-256、SPDX SBOM、机器 manifest 和发布说明。
 
-另有一条脚本路径冒烟不在上表编号内：`sico run` 执行 `I64.checked_add(1,2)` 的 script-v0 源，标准输出必须为 `3`（无对应 manifest 字段）。上表 6/7 旧文本的「源码 `1 + 2` → … 结果必须为 `3`」即指这条冒烟。
+另有一条脚本路径冒烟不在上表编号内：`sico run` 执行 `I64.checked_add(1,2)` 的 script-v0 源，标准输出必须为 `3`（无对应 manifest 字段）。上表 6/7 旧文本的「源码 `1 + 2` → … 结果必须为 `3`」描述的是 2026-07 首次引入脚本时的 app-host 冒烟（`main() returns Int: return 1 + 2`，经 build → pack → `sico-app run`）；脚本现已改为 Bool 标量冒烟断言 `true`，今天脚本里仍保留 `1 + 2` → `3` 断言的只有这条 script-v0 冒烟。
 
 默认输出目录：
 

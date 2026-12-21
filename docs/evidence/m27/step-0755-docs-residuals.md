@@ -302,8 +302,19 @@ verdict `p2-1items` / `merge`，reviewed `9ab468e`）确认三条残留全部交
 ```text
 另有一条脚本路径冒烟不在上表编号内：`sico run` 执行 `I64.checked_add(1,2)` 的
 script-v0 源，标准输出必须为 `3`（无对应 manifest 字段）。上表 6/7 旧文本的
-「源码 `1 + 2` → … 结果必须为 `3`」即指这条冒烟。
+「源码 `1 + 2` → … 结果必须为 `3`」描述的是 2026-07 首次引入脚本时的 app-host
+冒烟（`main() returns Int: return 1 + 2`，经 build → pack → `sico-app run`）；
+脚本现已改为 Bool 标量冒烟断言 `true`，今天脚本里仍保留 `1 + 2` → `3` 断言的
+只有这条 script-v0 冒烟。
 ```
+
+历史核对（round-2 审查 P2-1 后补）：`git show 1157fd4:tools/release-windows.ps1` 的
+211-236 行确认旧 app-host 冒烟为 `one-plus-two.sico`
+（`main() returns Int: return 1 + 2`），经 `sico build` → `sico-app pack` →
+`sico-app run --runtime` 断言 `'3'`，解压 SDK 冒烟同样断言 `'3'`；`6520b59`
+（2026-09-13，STEP-0144-0172）首次加入 script-path 冒烟（`sico run` +
+`I64.checked_add(1,2)`），并在同一 commit 把 app-host 冒烟改为 Bool/`true`。
+故旧门禁 6/7 的 `1 + 2` → `3` 描述的是当时的 app-host 冒烟，不是 script-path 冒烟。
 
 ### 9.2 四个单行 nit
 
@@ -325,6 +336,40 @@ script-v0 源，标准输出必须为 `3`（无对应 manifest 字段）。上�
 
 ### 9.4 复验
 
-`tools/verify.ps1 -Scope docs` 在 round-1 修正后的 tip 重跑 → `VERIFY_OK`（六子步全过；
-日志 `target/verify-logs/verify-docs-20261221-223024.log`）。`dev` 仍停在本任务 base
-`5b683e9`，无需 rebase；工作树 tip 提交见 `git log --oneline -1`。
+`tools/verify.ps1 -Scope docs` 在 round-1 修正后的 tip（`aa45a0e`）重跑 → `VERIFY_OK`
+（六子步全过；日志 `target/verify-logs/verify-docs-20261221-223024.log`）。撰写时（round 1）
+`dev` 头为 `5b683e9`；M97 合入后 `dev` 已到 `257a4d2`，merge-base 仍为 `5b683e9`
+（`git merge-tree --write-tree dev <branch>` exit 0）。round-2 前 tower 已把本分支 rebase 到
+当前 `dev`（tip `31c15b1`）；round-2 的重跑结果见 §9.5。
+
+### 9.5 Round-2 修正（历史归因句 + dev 头陈述）
+
+round-2 审查（`review-feat-docsresidual-clear-the-three-recorded-lo-review-m98-r2-r1.md`，
+verdict `p2-1items` / `fix-then-merge`，reviewed `aa45a0e`）指出 §9.1 新增句把旧门禁 6/7 的
+`1 + 2` → `3` 归因给 script-path 冒烟——历史归因不成立。这是「不得发明新声称」要避免的那类
+错误。
+
+**自行核对的 git 历史**（非照抄审查结论）：
+
+- `git show 1157fd4:tools/release-windows.ps1` 211-236 行：旧 app-host 冒烟写
+  `one-plus-two.sico`（`function main() returns Int: return 1 + 2`），经 `sico build` →
+  `sico-app pack` → `sico-app run --allow-unsigned-dev --runtime <wasmtime>`，断言
+  `$smokeResult -cne '3'`；解压 SDK 冒烟同样断言 `'3'`。即旧门禁 6/7 文本描述的是**当时的
+  app-host 冒烟**，且与文档同 commit（`1157fd4`，2026-07-16）一起引入。
+- `6520b59`（2026-09-13，STEP-0144-0172）把 app-host 冒烟改为 `scalar-main.sico`
+  （Bool，`I64.equal(1,1)`）并断言 `'true'`，**在同一 commit** 首次加入 script-path 冒烟
+  `checked-add-script.sico`（`sico run` + `I64.checked_add(1,2)`，stdout `3`）。
+
+**改动**：`docs/development/RELEASING.md:50` 与 §9.1 同句改为「上表 6/7 旧文本的
+「源码 `1 + 2` → … 结果必须为 `3`」描述的是 2026-07 首次引入脚本时的 app-host 冒烟
+（`main() returns Int: return 1 + 2`，经 build → pack → `sico-app run`）；脚本现已改为 Bool
+标量冒烟断言 `true`，今天脚本里仍保留 `1 + 2` → `3` 断言的只有这条 script-v0 冒烟」。
+门禁 6/7 的操作断言（`true`）本就正确，未再改动。
+
+**dev 头陈述**（§9.4）：`dev` 仍停在 `5b683e9` 的说法改为「撰写时（round 1）`dev` 头为
+`5b683e9`；M97 合入后 `dev` 已到 `257a4d2`，merge-base 仍为 `5b683e9`（`git merge-tree
+--write-tree dev <branch>` exit 0）」。
+
+**复验**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope docs`
+在 round-2 改动落盘后重跑 → `VERIFY_OK`（六子步全过；日志
+`target/verify-logs/verify-docs-20261221-224651.log`；工作树 tip `31c15b1` + 本次改动）。
