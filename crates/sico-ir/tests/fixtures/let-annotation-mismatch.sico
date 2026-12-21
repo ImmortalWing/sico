@@ -1,0 +1,17 @@
+// M101 STEP-0759 (RFC-0049 §3): a `let` binding type annotation is a verified
+// constraint, not a silently dropped one. The initializer is checked against
+// the annotation, so `let m: Text = 0` is refused at `sico check` with
+// `E2001 TYPE_MISMATCH` (expected Text, found Int) at the initializer's span,
+// and the build channel refuses with the identical diagnostic (it runs the same
+// semantic pass first).
+//
+// Before STEP-0759 the checker inferred the RHS from the token after the
+// binding name, so the annotation was accepted and then discarded and the
+// binding was inserted as `unknown`: this source passed `sico check` and, once
+// `m` was consumed, failed `sico build` with `IR verifier rejected compiler
+// output: TypeMismatch`. The parity guard lives in
+// crates/sico-ir/tests/let_annotation_parity.rs.
+function main() returns Unit:
+  let m: Text = 0
+  return Unit
+end function

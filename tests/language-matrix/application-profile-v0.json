@@ -255,6 +255,14 @@
         "rfc": "RFC-0056",
         "semantics": "declared-enum payload-binding match arms (single- and multi-slot, `case Enum.case(x)` / `case Enum.case(a, b)`) + Option[T] with some/none constructors and `case some(x)`/`case none` arms; typed refusals: match payload binding arity (lower), E3001 family for unqualified/nested arms (semantics, unchanged), E2028 HOST_ENUM_SHAPE_MISMATCH for the pinned `ui_event` declaration, unconstrained some/none (lower); user enums and Option stay INTERNAL in v0: function signatures refuse non-scalar parameter/result (producer = sico.ui.poll_event typed Option[ui_event], ui.wit/runner bytes unchanged)",
         "notes": "e2e enum-payload-match.sico runs through the real runner (x|7:9|hello); runner ui_source suite 6/6 with handle/index attribution (click:5/select:6:2); frozen frontier probe tools/probe-language-v1-batch4-frontier.ps1 13/13; nested (binding) patterns stay refused in v0 (sequential-match idiom), ui_event shape pinned snake_case source name"
+      },
+      "let-binding-type-annotation-matching": {
+        "check": true,
+        "build": true,
+        "step": "STEP-0759",
+        "rfc": "RFC-0049 §3",
+        "semantics": "`let x: T = v` whose initializer v has type T: the annotation is a verified constraint, the binding takes the initializer's type (which equals T here), and check and build agree on it; the annotation must be a v0 type expression — a single identifier or `Ident[ … ]` with its matching close bracket last",
+        "notes": "no corpus consumer: the frozen corpora, selfhost/ and examples/ contain no annotated let, so no `run` claim is made; the row is nonetheless executable at check/build (the annotation is a verified constraint, the binding takes the initializer's type). STEP-0759 closes the check/build divergence in which the annotation was accepted and then dropped (binding degraded to `unknown`). Programs that previously failed check now pass because the dropped annotation no longer degrades the binding to `unknown` — a misparse-artifact correction, not new language support: `let x: I64 = I64.literal(1)`, `let x: Bool = I64.equal(...)` and `let x: Result[I64, NumericError] = I64.checked_add(...)` are all check 0 / build 0. A wrong error type (`let x: Result[I64, Text] = I64.checked_add(...)`) still fails check — but now for the correct reason, a genuine E2001 annotation/initializer mismatch (`expected Result[I64, Text], found Result[I64, NumericError]`), replacing the old E2031 unresolved-call-target artifact; that program is not presented as newly passing"
       }
     },
     "refused": {
@@ -441,6 +449,14 @@
         "refusal": "unsupported non-scalar parameter/result at build for user-enum- or Option-typed function signatures (internal-only values in v0; the WIT/package boundary keeps refusing the same shapes via flat_ir_types)",
         "step": "STEP-0630..0631",
         "rfc": "RFC-0056"
+      },
+      "let-binding-type-annotation-mismatch": {
+        "check": true,
+        "build": true,
+        "refusal": "E2001 TYPE_MISMATCH at check with the initializer's span: `let x: T = v` is refused when v is not T, and the annotation must be a v0 type expression (a single identifier, or `Ident[ … ]` with its matching close bracket last) — a non-identifier shape such as `(Int, Int)` / `[Int]`, a qualified `sico.text.Text`, or trailing junk is refused naming the full annotation text (`expected (Int,Int), found Int`) instead of being accepted and dropped; the build channel runs the same semantic pass first, so it refuses with the identical diagnostic",
+        "step": "STEP-0759",
+        "rfc": "RFC-0049 §3",
+        "notes": "before STEP-0759 the annotation was accepted and then dropped: the checker inferred the RHS from the annotation token, so the binding was inserted as `unknown`, the `+` refusal was skipped by the `!is_unknown` guard (`let n1: Number = 0; let n2: Number = 0; let s = n1 + n2` checked and built with exit 0), and a consumed annotated let failed build with IR verifier `TypeMismatch` (`let m: Text = 0` -> check 0, build 2); the annotated let-bound block form (`let x: T = if …`) stays a parse refusal (RFC-0049 §3), unchanged by STEP-0759"
       }
     },
     "proposed": {
