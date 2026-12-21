@@ -243,6 +243,8 @@ fn run_driver(component: &Path, root: &Path, scope: &str, timeout_ms: &str) -> O
         .arg("COMSPEC")
         .arg("--allow-env")
         .arg("SystemDrive")
+        .arg("--allow-env")
+        .arg("LOCALAPPDATA")
         .arg("--fuel")
         .arg(PORT_FUEL.to_string())
         .arg(component)

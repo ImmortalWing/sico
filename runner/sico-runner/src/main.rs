@@ -1,7 +1,7 @@
 //! `sico-runner`: in-process runner for `sico:script/program@0.1.0` Program
 //! Components with the RFC-0029 exit mapping.
 //!
-//! Usage: `sico-runner [--json] [--grant-ui] [--show-window] [--picker] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
+//! Usage: `sico-runner [--json] [--grant-ui] [--show-window] [--picker] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-endpoint scheme://HOST[:PORT]]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX] [--max-child-procs N] [--child-timeout-ms MS] [--timeout-ms MS] [--http-trust-roots FILE]... [--secret-file FILE] PROGRAM.component.wasm [-- ARGS...]`
 //!
 //! Guest stdin is the process stdin (bounded, 8 MiB). Guest stdout goes to
 //! process stdout; everything else is a machine-readable JSON diagnostic on
@@ -30,6 +30,19 @@ const MAX_DEBUG_IDENTITY_BYTES: u64 = 1024 * 1024;
 const MAX_CANCEL_REQUEST_BYTES: u64 = 4 * 1024;
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
 
+/// Hard ceiling for the `--timeout-ms` run budget, in milliseconds (2 hours).
+///
+/// `limits.timeout` is the guest's **total** wall clock and it is the ceiling
+/// every `process@1` child inherits (`min(child timeout_ms, remaining run
+/// budget)`, `process_host.rs::validate`). The longest legitimate single
+/// harness step measured so far is `tools/verify.ps1 -Scope core` at ~19
+/// minutes (1124 s, recorded in `docs/evidence/m27/step-0763-h4-verify-orchestrator-parity.md`
+/// §10), so two hours leaves ~6x headroom. Above the ceiling a caller is
+/// asking for effectively unbounded wall time, which would defeat the
+/// deterministic bounded-resource contract (RFC-0061), so the value is
+/// refused typed with a stable message — never silently clamped down.
+const MAX_RUN_TIMEOUT_MS: u64 = 2 * 60 * 60 * 1000;
+
 fn main() {
     std::process::exit(run());
 }
@@ -57,6 +70,7 @@ fn run() -> i32 {
     let mut secret_file_path: Option<PathBuf> = None;
     let mut cancel_after_ms = None;
     let mut fuel = None;
+    let mut run_timeout_ms = None;
     let mut watch = false;
     let mut watch_runs = None;
     let mut watch_poll_ms = 25_u64;
@@ -123,6 +137,29 @@ fn run() -> i32 {
             match value.parse::<u64>() {
                 Ok(value) if value > 0 => fuel = Some(value),
                 _ => return diagnostic(json, "cli", "--fuel expects a positive integer"),
+            }
+        } else if argument == "--timeout-ms" {
+            let Some(value) = args.next() else {
+                return diagnostic(json, "cli", "missing value after --timeout-ms");
+            };
+            match value.parse::<u64>() {
+                Ok(ms) if ms > 0 && ms <= MAX_RUN_TIMEOUT_MS => {
+                    run_timeout_ms = Some(Duration::from_millis(ms));
+                }
+                Ok(ms) if ms > MAX_RUN_TIMEOUT_MS => {
+                    return diagnostic(
+                        json,
+                        "cli",
+                        &format!(
+                            "--timeout-ms {ms} exceeds the {MAX_RUN_TIMEOUT_MS} ms ceiling \
+                             (the run budget bounds the guest's total wall clock and is never \
+                             silently clamped)"
+                        ),
+                    );
+                }
+                _ => {
+                    return diagnostic(json, "cli", "--timeout-ms expects a positive integer");
+                }
             }
         } else if argument == "--debug-map" || argument == "--debug-identity" {
             let map = argument == "--debug-map";
@@ -255,7 +292,7 @@ fn run() -> i32 {
         return diagnostic(
             json,
             "cli",
-            "usage: sico-runner [--watch] [--json] [--grant-ui] [--show-window] [--disable-motion] [--picker] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX]... [--high-integrity] [--trusted-host-tool ALIAS]... [--max-child-procs N] [--child-timeout-ms MS] PROGRAM.component.wasm [-- ARGS...]",
+            "usage: sico-runner [--watch] [--json] [--grant-ui] [--show-window] [--disable-motion] [--picker] [--debug-map PATH --debug-identity PATH] [--cancel-request-file PATH] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... [--allow-env KEY]... [--allow-exec ALIAS=PATH]... [--exec-sha256 ALIAS HEX]... [--high-integrity] [--trusted-host-tool ALIAS]... [--max-child-procs N] [--child-timeout-ms MS] [--timeout-ms MS] PROGRAM.component.wasm [-- ARGS...]",
         );
     };
     if !watch && watch_runs.is_some() {
@@ -450,6 +487,11 @@ fn run() -> i32 {
     let mut limits = RunnerLimits::default();
     if let Some(fuel) = fuel {
         limits.fuel = fuel;
+    }
+    if let Some(timeout) = run_timeout_ms {
+        // The default (`limits.timeout` = 10 s) is untouched when no
+        // `--timeout-ms` is given, so no existing caller changes behaviour.
+        limits.timeout = timeout;
     }
     if watch {
         if streams_component {

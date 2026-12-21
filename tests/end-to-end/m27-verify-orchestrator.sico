@@ -473,7 +473,10 @@ function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
   // Host-resolved keys. PATH lets verify.ps1 resolve `git`/`powershell`;
   // USERPROFILE lets Resolve-Cargo/Resolve-Rustup find the cargo/rustup
   // binaries; RUSTUP_TOOLCHAIN / CARGO_TARGET_DIR are the toolchain and
-  // target-dir overrides the docs/core scopes honour.
+  // target-dir overrides the docs/core scopes honour; LOCALAPPDATA is the
+  // default sico source-cache base (%LOCALAPPDATA%\sico\cache), which the
+  // `cargo test` step of `-Scope core` needs (the packages_resolve and
+  // tetris_vision_chain binaries resolve package components through it).
   let env = sico.list.append(sico.text.split_lines(""), "PATH")
   set env = sico.list.append(env, "USERPROFILE")
   set env = sico.list.append(env, "RUSTUP_TOOLCHAIN")
@@ -485,6 +488,7 @@ function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
   set env = sico.list.append(env, "PATHEXT")
   set env = sico.list.append(env, "COMSPEC")
   set env = sico.list.append(env, "SystemDrive")
+  set env = sico.list.append(env, "LOCALAPPDATA")
 
   // The per-child wall bound (hard ceiling); 0 would mean the
   // --child-timeout-ms default, which this driver replaces with an explicit
