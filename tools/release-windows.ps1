@@ -69,9 +69,9 @@ function Resolve-GateToolchain {
     $runExit = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
     $hostLine = @($runLines | Where-Object { $_ -match '^host:' } | Select-Object -First 1)
-    $host = if ($hostLine) { ($hostLine -replace '^host:\s*', '').Trim() } else { 'unknown' }
-    if ($runExit -ne 0 -or $host -cne $TargetTriple) {
-        throw "PREFLIGHT_TOOLCHAIN_HOST_MISMATCH toolchain=$toolchain expected=$TargetTriple actual=$host"
+    $hostTriple = if ($hostLine) { ($hostLine -replace '^host:\s*', '').Trim() } else { 'unknown' }
+    if ($runExit -ne 0 -or $hostTriple -cne $TargetTriple) {
+        throw "PREFLIGHT_TOOLCHAIN_HOST_MISMATCH toolchain=$toolchain expected=$TargetTriple actual=$hostTriple"
     }
     return $toolchain
 }
