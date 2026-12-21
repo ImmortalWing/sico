@@ -53,7 +53,7 @@ async fn greet(request: Request) -> Result<Response, ApiError>
     return error(ApiError.InvalidName)
   end
 
-  return ok(Response.json(200, GreetOutput(message: "Hello, " + name + "!")))
+  return ok(Response.json(200, GreetOutput(message: sico.text.concat(sico.text.concat("Hello, ", name), "!"))))
 end
 
 // 普通 match 作为路由候选基线，不先发明路由 DSL。
