@@ -152,16 +152,20 @@ PowerShell 5.1 宿主启动需要 `SystemRoot`（以及 `WINDIR`/`TEMP`/`TMP`/`P
   驱动——判决对等由可复现测试证明，非人工目测。
 - **`clean-room-consumer`**：D（bootstrap 登记）与 A–B（`sico check`/`build` 独立于对等测试）在 harness
   消费方验证驱动是合法脚本源、且被冻结语料边界接纳。
-- **红线核对**：`tools/verify.ps1` 未改（`git status` 确认仅 4 个交付文件变更：两个新增 + bootstrap
-  登记 + 本证据）；无 native 逃生门；无新宿主授权（`--allow-env` 只增白名单键，`--allow-exec` 只授权
-  `powershell` 别名）；条目数与燃料均有界；确定性（同输入同输出）。
+- **红线核对**：`tools/verify.ps1` 未改（`git status` 确认交付文件变更均为本次 port 文件：runner
+  `src/main.rs`（`--timeout-ms` 旋钮）、对等/旋钮测试、驱动 `.sico`、bootstrap 登记、本证据）；无 native
+  逃生门；新宿主授权仅为白名单键 `LOCALAPPDATA`（子进程源缓存所需，RFC-0061 显式键）+ `--allow-exec`
+  `powershell` 别名；条目数与燃料均有界；确定性（同输入同输出）。
 - **下层器约束全部如实记录**（§3.1）：6 条 script-v0 下层限制均绕开并记录，另记录 1 个已修复的编码 bug。
 
 ## 9. 未运行项 / 如实陈述
 
-- **`tools/verify.ps1 -Scope core`**：已运行并记录于 §10——oracle 侧 `VERIFY_OK`（退出 0、5 步全 PASS、
-  墙钟 1124s）；**driver 侧被 runner 的 10s guest 运行预算截断（报 `VERIFY_TIMEOUT`）**，故 core 判决对等
-  **未演示**。这是 runner 能力缺口（缺可配置的 `limits.timeout`），非驱动缺陷；本片不声称 core 对等。
+- **`tools/verify.ps1 -Scope core`**：round 1 曾因 runner 的 10s guest 运行预算截断而无法演示；**round 2 已
+  修复并演示**（详见 §10）：`sico-runner` 新增类型化运行预算旋钮 `--timeout-ms`（默认 10s 不变，上限
+  7200000ms 且记录理由，非法值类型化拒绝），且驱动把源缓存环境键 `LOCALAPPDATA` 加入子进程白名单
+  （runner `--allow-env` + 驱动内 process@1 `env` 列表两侧同步）后，oracle 与驱动两侧 **`VERIFY_OK`、
+  退出 0、5 步全 PASS、测试二进制 117/117**——core 判决对等已演示。本片据此更新 §10；docs 判决对等 +
+  类型化超时/启动失败路径不变（见 §7）。
 - **`cargo test --test bootstrap_bundle`（D）**：**已运行，EXIT 0，4/4**（含
   `frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle`——断言每个 `tests/end-to-end/**` 源都在
   冻结清单或 post-freeze 批次中；本片把 `m27-verify-orchestrator.sico` 登记进 post-freeze 批次清单后全绿，
@@ -170,50 +174,61 @@ PowerShell 5.1 宿主启动需要 `SystemRoot`（以及 `WINDIR`/`TEMP`/`TMP`/`P
   根 workspace 的 `cargo fmt`/`clippy` 对新增 `.sico` 不适用（非 Rust）。驱动经 `sico check`（A）与
   `sico build`（B）验证。
 
-## 10. `-Scope core` 记录（按计划，单独一次）
+## 10. `-Scope core` 记录（round 2，单独一次）
 
-**诚实性声明**：以下为真实运行记录，非推断或模拟。oracle 与驱动两侧都在同一 worktree 上跑同一个
-`tools/verify.ps1`（字节原样）；驱动经 `sico.process.run` 显式 argv 启动它（`-Scope core`），cwd = 被授权
-写根（worktree 根）。
+**诚实性声明**：以下为真实运行记录，非推断或模拟。oracle 与驱动两侧都在同一 worktree（round-2 代码提交 `c941494` 为测量 tip）上跑同一个 `tools/verify.ps1`（字节原样）；驱动经 `sico.process.run` 显式 argv
+启动它（`-Scope core`），cwd = 被授权写根（worktree 根）。
+
+**round-1 阻塞已修复（run 预算旋钮）**：`sico-runner` 新增类型化、有界的运行预算旋钮 `--timeout-ms`
+（`runner/sico-runner/src/main.rs`，常量 `MAX_RUN_TIMEOUT_MS = 7_200_000`（2 小时）——最长合法步为
+`-Scope core` 约 19 分钟，2 小时约 6 倍余量；**默认仍为 10 秒**，既有调用方行为不变；0/负数/非数字/超过
+上限均类型化拒绝（exit 121、稳定消息、**绝不静默钳制**）；出现在 `--help`；燃料与内存不受影响）。本驱动以
+`--timeout-ms 7200000` 运行，子进程不再被 10s 截断。
+
+**round-2 第二个阻塞已修复（源缓存 env 作用域）**：`-Scope core` 的 `cargo test` 步需要用户 sico 源缓存
+（`%LOCALAPPDATA%\sico\cache`，RFC-0029 内容寻址）。驱动按 RFC-0061 默认拒绝，子进程只继承白名单键；
+`LOCALAPPDATA` 既不在 runner 的 `--allow-env` 策略、也不在驱动 `.sico` 内 process@1 的 `env` 选择列表
+→ `SourceCache::open()` 返回 None → `sico: package components need the source cache` → 2 个测试二进制
+（`packages_resolve`、`tetris_vision_chain`）exit 101（117 中 115 通过）。**关键**：只加 runner 侧
+`--allow-env LOCALAPPDATA` 无效——驱动 `.sico` 内的 `env` 列表才决定子进程实际继承哪些键，两侧必须同步。
+v1（两侧都无）与 v2（仅 runner 侧）均 `VERIFY_FAIL` 115/117；v3（两侧都加）117/117。修复 = 驱动 `.sico`
+的 `env` 列表追加 `LOCALAPPDATA` + runner 侧 `--allow-env LOCALAPPDATA`（对等测试与旋钮测试的授权同步）。
 
 **oracle 侧**（`tools/verify.ps1 -Scope core`，Windows PowerShell 5.1，MSVC 1.100.0，
-`CARGO_TARGET_DIR=C:/sico-build/wt-106`）：
+`CARGO_TARGET_DIR=C:/sico-build/wt-106`，warm 构建）：
 
 | 步 | 结果 | 墙钟 |
 |---|---|---|
-| runner prerequisite (sico-runner debug binary) | PASS | 3.4s |
-| cargo fmt --check | PASS | 3.6s |
-| cargo clippy | PASS | 42.7s |
-| cargo test (workspace, per-binary bounded) | PASS | 1018.1s |
-| validate-module-boundaries | PASS | 4.3s |
+| runner prerequisite (sico-runner debug binary) | PASS | 0.1s |
+| cargo fmt --check | PASS | 16.8s |
+| cargo clippy | PASS | 12.6s |
+| cargo test (workspace, per-binary bounded) | PASS | 318.1s（117/117）|
+| validate-module-boundaries | PASS | 2.0s |
 
-**oracle 判决**：`VERIFY_OK scope=core`，进程退出码 **0**，总墙钟 **1124s**（约 18.7 分钟，含 6m02s 的
-`cargo test --no-run` 构建）。
+**oracle 判决**：`VERIFY_OK scope=core`，进程退出码 **0**，总墙钟 **357s**。
 
-**driver 侧**（同一驱动，`-Scope core`，`timeout_ms=7200000`，`--fuel 500000000`）：被 runner 的
-**guest 运行预算硬上限**截断。实测驱动输出：
+**driver 侧**（同一驱动，`--timeout-ms 7200000`，runner 白名单含 `LOCALAPPDATA`，驱动 `env` 列表含
+`LOCALAPPDATA`，`--fuel 500000000`）：
 
 ```
-{"schema":"sico.verify.orchestrator.v0","scope":"core","verdict":"VERIFY_TIMEOUT","exit_code":2,
- "child_exit_code":1,"steps":[],"wall_ms":10460,"child_wall_ms":10046}
+{"schema":"sico.verify.orchestrator.v0","scope":"core","verdict":"VERIFY_OK","exit_code":0,
+ "child_exit_code":0,"steps":[{"label":"runner prerequisite","status":"PASS","exit_code":0},
+ {"label":"cargo fmt --check","status":"PASS","exit_code":0},
+ {"label":"cargo clippy","status":"PASS","exit_code":0},
+ {"label":"cargo test","status":"PASS","exit_code":0},
+ {"label":"validate-module-boundaries","status":"PASS","exit_code":0}],
+ "wall_ms":117996,"child_wall_ms":117995}
 ```
 
-**原因（本片最重要的下层发现）**：`sico-runner` 的 `RunnerLimits::default().timeout` 为 **10 秒**，且
-**CLI 无任何参数可调**（`main.rs` 只解析 `--fuel` → `limits.fuel` 与 `--child-timeout-ms` →
-`process_config.default_timeout_ms`，从不设置 `limits.timeout`）。`process@1` 的子进程期限为
-`min(子进程 timeout_ms, 剩余运行预算)`（`process_host.rs::validate`），运行预算 = `limits.timeout` = 10s
-（`lib.rs` 两处 `with_run_budget(&process, limits.timeout.as_millis())`）。因此无论驱动传多大的
-`timeout_ms`（7200000），子进程都被 10s 运行预算截断 → 19 分钟的 `-Scope core` 子进程在 ~10s 被杀死
-→ 驱动报类型化 `VERIFY_TIMEOUT`（退出 2）。这不是驱动缺陷（驱动真实启动了 verify.ps1、真实转述了
-超时），而是 **runner 缺少可配置 guest 运行时限**。
+子进程自身的日志确认 `test result: 117 passed; 0 failed; 0 timed out; of 117 binaries`——与 oracle 完全一致。
 
-**诚实性结论（core）**：本片在 oracle 侧完整记录了 `-Scope core`（真实 19 分钟、VERIFY_OK、退出 0、
-5 步全 PASS、墙钟 1124s），但 **driver 侧未能复现该判决**——被 runner 的 10s guest 运行预算截断。因此
-**core 判决对等在本片**（以及任何使用现成 runner CLI 的调用方）**无法演示**：需要给 runner 增加一个可配置
-的 `limits.timeout`（`--timeout-ms` 类 CLI 旋钮），这属于 runner 源码改动、超出本片范围。**本片不声称
-core 判决对等**；docs 判决对等 + 类型化超时/启动失败路径是已证明的部分（见 §7）。
+**诚实性结论（core，round 2）**：oracle 与驱动两侧判决一致（都是 `VERIFY_OK`、退出 0、5 步全 PASS、
+子进程退出码原样浮现 0、测试二进制 117/117）。**core 判决对等已演示**。墙钟差异（oracle 总墙钟 357s vs
+驱动 child_wall_ms 117995）来自两次运行的构建热度与机器负载不同；**墙钟不在对等契约内**（契约 = 判决、
+退出码、逐步 label/status/exit_code、测试二进制汇总——两侧均一致）。驱动报告逐步只携带
+label/status/exit_code（与 oracle 一致），不暴露逐步墙钟，故逐步墙钟不可比、亦无需比。
 
-**附：docs 的 `timeout_ms=1200000` 同理被 10s 运行预算封顶**——docs 子进程实测 6.7s < 10s，故 docs
-对等不受影响；但在高并发负载下 docs 曾超过 10s 而偶发报 `VERIFY_TIMEOUT`（§5 已记录，用 `DOCS_MUTEX`
-串行化缓解）。这确认了 10s 运行预算是 `process@1` 子进程的普遍硬上界，任何 >10s 的子进程编排都受其
-约束。
+**round-2 中间失败（如实记录，非最终结果）**：v1（无 `LOCALAPPDATA`）与 v2（仅 runner 侧）均
+`VERIFY_FAIL`、退出 1、cargo test FAIL、115/117（`packages_resolve`、`tetris_vision_chain` exit 101
+`package components need the source cache`；wall_ms 263772 与 117079）。这确认修复前 core 对等确实未演示，
+且把阻塞定位为 env/源缓存作用域差异（两侧同步白名单后消失），非驱动或 runner 缺陷。
