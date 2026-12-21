@@ -10,7 +10,8 @@
 //! caller-supplied harness script through the real `sico run --profile
 //! harness` path (STEP-0747 / M84) in-process, with the caller's explicit
 //! grant declarations forwarded verbatim and default-deny when no grant
-//! declaration is present. MCP method support is exactly `initialize`,
+//! declaration — or an empty one — is present. MCP method support is exactly
+//! `initialize`,
 //! `ping`, `tools/list` and `tools/call`; `tools/call` maps 1:1 onto one
 //! operation whose response JSON is embedded verbatim.
 
@@ -112,7 +113,7 @@ struct HarnessCheckInput {
 }
 
 /// Strict `harness_run` input: inline source plus the explicit grant
-/// declarations (absent grants are a typed refusal) and bounded args.
+/// declarations (absent or empty grants are a typed refusal) and bounded args.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HarnessRunInput {
@@ -275,8 +276,8 @@ fn harness_check(input: &Value) -> Value {
 
 /// `harness_run`: executes an inline harness script under the harness
 /// profile with the caller's explicit grant declarations and passes the
-/// `sico.run.summary.v0` summary through. Default-deny: an absent grant
-/// declaration is a typed refusal and nothing is executed.
+/// `sico.run.summary.v0` summary through. Default-deny: an absent or empty
+/// grant declaration is a typed refusal and nothing is executed.
 fn harness_run(input: &Value) -> Value {
     let run: HarnessRunInput = match serde_json::from_value(input.clone()) {
         Ok(run) => run,
@@ -288,8 +289,9 @@ fn harness_run(input: &Value) -> Value {
             "harness source exceeds the one MiB limit",
         );
     }
-    let Some(grants) = run.grants else {
-        // Default-deny: an absent grant declaration never executes anything.
+    let Some(grants) = run.grants.as_deref().filter(|grants| !grants.is_empty()) else {
+        // Default-deny: an absent or empty grants declaration declares no
+        // authority, so nothing is executed and the run is a typed refusal.
         return harness_failure(
             "harness_grant_missing",
             "harness_run requires an explicit grants declaration; nothing was executed",
@@ -302,7 +304,7 @@ fn harness_run(input: &Value) -> Value {
         return harness_failure("invalid_args", "too many script arguments");
     }
     let mut argv: Vec<&str> = vec!["run", "--profile", "harness", "--json"];
-    for grant in &grants {
+    for grant in grants {
         let Some((kind, value)) = grant.declare() else {
             return harness_failure(
                 "invalid_grant",
@@ -331,14 +333,26 @@ fn harness_run(input: &Value) -> Value {
         argv.extend(run.args.iter().map(String::as_str));
     }
     let (exit, stdout, stderr) = cli(&argv);
-    let summary = serde_json::from_slice::<Value>(&stdout)
-        .ok()
-        .filter(|value| value["schema"] == json!("sico.run.summary.v0"));
+    // `sico run --json` emits either a `sico.run.summary.v0` on success or a
+    // `sico.diagnostics.v0` on a frontend failure. Keep the summary when it
+    // parses; otherwise surface the compiler diagnostics so a failed compile
+    // carries a reason instead of `{ok:false, summary:null, stderr:""}`.
+    let parsed = serde_json::from_slice::<Value>(&stdout).ok();
+    let summary = parsed
+        .as_ref()
+        .filter(|value| value["schema"] == json!("sico.run.summary.v0"))
+        .cloned();
+    let diagnostics = parsed
+        .as_ref()
+        .filter(|value| value["schema"] == json!("sico.diagnostics.v0"))
+        .and_then(|value| value["diagnostics"].as_array().cloned())
+        .unwrap_or_default();
     let response = json!({
         "schema": HARNESS_RUN_RESPONSE_SCHEMA,
         "ok": summary.as_ref().and_then(|summary| summary["exit_code"].as_i64()) == Some(0),
         "exit_code": exit,
         "summary": summary.unwrap_or(Value::Null),
+        "diagnostics": diagnostics,
         "stderr": bounded_text(&stderr),
     });
     let size = serde_json::to_vec(&response).map_or(usize::MAX, |bytes| bytes.len());
@@ -389,7 +403,8 @@ fn tool_schema(name: &str) -> Value {
                         },
                         "grants": {
                             "type": "array",
-                            "description": "Explicit grants for this run. Required: an absent grants declaration is refused and nothing is executed (default-deny). Each element declares exactly one authority.",
+                            "description": "Explicit grants for this run. Required: an absent or empty grants declaration is refused and nothing is executed (default-deny). Each element declares exactly one authority.",
+                            "minItems": 1,
                             "maxItems": MAX_HARNESS_GRANTS,
                             "items": {
                                 "type": "object",
@@ -452,7 +467,7 @@ fn tool_description(name: &str) -> &'static str {
             "Compile-check an inline Sico harness script (syntax plus static semantics) without executing it."
         }
         "harness_run" => {
-            "Execute an inline Sico harness script under the harness profile with explicit grants and return the sico.run.summary.v0 summary."
+            "Execute an inline Sico harness script under the harness profile with explicit grants and return the sico.run.summary.v0 summary; compiler diagnostics are returned when the script does not compile."
         }
         _ => "sico.ai-tool.v0 operation",
     }
@@ -609,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn initialize_negotiates_and_lists_the_four_frozen_tools() {
+    fn initialize_negotiates_and_lists_the_registered_tools() {
         let reply = handle_frame(&initialize()).expect("initialize replies");
         assert_eq!(reply["result"]["protocolVersion"], MCP_PROTOCOL_VERSION);
         assert_eq!(reply["result"]["serverInfo"]["name"], SERVER_NAME);

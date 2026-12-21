@@ -265,10 +265,13 @@ fn granted_harness_check_reports_clean_and_dirty_scripts() {
 fn granted_harness_run_passes_the_sico_run_summary_through() {
     let runner = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../runner/sico-runner/target/debug/sico-runner.exe");
-    if !runner.is_file() {
-        eprintln!("sico-runner is not built; skipping the granted run");
-        return;
-    }
+    assert!(
+        runner.is_file(),
+        "sico-runner is not built ({}); build it with `cargo build -p sico-runner` under \
+         runner/sico-runner (or `tools/verify.ps1 -Scope runner`) so this gate-4c test \
+         actually executes instead of passing vacuously",
+        runner.display()
+    );
     let work = temp_dir("run");
     fs::write(Path::new(&work).join("data.txt"), b"payload").expect("data.txt");
 
@@ -337,6 +340,62 @@ fn harness_run_without_a_grant_declaration_is_a_typed_refusal() {
     assert_eq!(response["ok"], json!(false));
     assert_eq!(response["error"]["code"], "harness_grant_missing");
     assert!(response.get("summary").is_none(), "{response}");
+}
+
+#[test]
+fn harness_run_with_an_empty_grant_declaration_is_a_typed_refusal() {
+    // Regression (review-m97-r1 P1): `grants: []` deserializes to
+    // `Some(vec![])`, which must not slip past the absent-grants guard and
+    // execute with no grant flag. It is the same default-deny typed refusal,
+    // and nothing is executed (no summary, no exit_code).
+    let mut server = spawn();
+    let reply = server.call(
+        "tools/call",
+        &json!({
+            "name": "harness_run",
+            "arguments": { "input": { "source": FS_READ_SOURCE, "grants": [] } }
+        }),
+    );
+    assert!(reply["error"].is_null(), "{reply}");
+    assert_eq!(reply["result"]["isError"], json!(true), "{reply}");
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text content");
+    let response: Value = serde_json::from_str(text).expect("refusal response");
+    assert_eq!(response["schema"], "sico.mcp.harness.response.v0");
+    assert_eq!(response["ok"], json!(false));
+    assert_eq!(response["error"]["code"], "harness_grant_missing");
+    assert!(response.get("summary").is_none(), "{response}");
+    assert!(response.get("exit_code").is_none(), "{response}");
+}
+
+#[test]
+fn harness_run_surfaces_compiler_diagnostics_without_a_summary() {
+    // A frontend failure (missing `end function`) emits sico.diagnostics.v0
+    // on stdout and exits non-zero with no summary; the run response must
+    // carry the diagnostics so the caller learns why instead of getting
+    // `{ok:false, summary:null, stderr:""}`. No runner is needed here: the
+    // compile fails before codegen.
+    let work = temp_dir("diag");
+    let mut server = spawn();
+    let broken = server.tool(
+        "harness_run",
+        &json!({
+            "source": BROKEN_SOURCE,
+            "grants": [ { "fs-read-root": work.as_str() } ],
+        }),
+    );
+    assert_eq!(broken["schema"], "sico.mcp.harness_run.response.v0");
+    assert_eq!(broken["ok"], json!(false), "{broken}");
+    assert!(
+        broken["exit_code"].as_i64().is_some_and(|code| code != 0),
+        "{broken}"
+    );
+    assert!(broken["summary"].is_null(), "{broken}");
+    let diagnostics = broken["diagnostics"].as_array().expect("diagnostics array");
+    assert!(!diagnostics.is_empty(), "{broken}");
+
+    cleanup(&work);
 }
 
 #[test]
