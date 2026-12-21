@@ -29,7 +29,7 @@
 | H3 | `sico run --profile harness` 与内容寻址编译缓存 / `sico-mcp-server` harness 工具集成 | **未实现** | `sico-cli` 暂无 `run --profile harness` 子命令；`sico-mcp-server` 仅暴露 `sico.ai-tool.v0` 的四个只读/校验工具。 |
 | H4 | 三类仓内脚本双跑对等替换（`validate-selfhost-comment-discipline.py`、`validate-step-0124.ps1` / `validate-v1-version-single-source.ps1`、`verify.ps1` 多工具编排） | **部分狗粮** | 已有 `m27-harness-clock-fs-smoke.sico` 与 `m27-dogfood-contract-check.sico`，三类全量双跑对等替换尚未完成。 |
 | H5 | 12–20 题离线 Harness-AI 对比评测套件与评分器 | **未实现** | 现有 `ai-eval/` 面向 A0/B/C 语法 96 题，不含 Harness-AI 子进程/目录树对比题库。 |
-| H5 | 真实大模型 Sico vs PowerShell vs Python 对比评测 | **外部阻塞（owner 凭据门）** | 须由 owner 提供模型凭据后运行，严禁伪造模型分数。 |
+| H5 | 真实大模型 Sico vs PowerShell vs Python 对比评测 | **`blocked-external-evidence`** | 离线确定性套件为验收基准；不记录/不估算模型分数，不使用外部凭据（2026-12-21 owner 委托 tower 裁决钉死，见 §4）。 |
 
 ## 3. M25 v1.0 发布阻塞记录（外部与干净主机门禁）
 
@@ -40,3 +40,11 @@ M25 当前裁决保持 **NO-GO**。五 scope 编排脚本、manifest 校验与 i
 3. **Windows Sandbox D1–D3**：本机 `WindowsSandbox.exe` 不存在，须在支持 Windows Sandbox 的独立干净主机上执行只读输入 install/run/upgrade/uninstall。
 4. **代码签名与公开发布裁决**：须由 owner 提供的签名凭据完成，并分别出具 `v1.0 release GO/NO-GO` 与 `project §13 completion GO/NO-GO` 裁决。
 5. **M22 解耦声明**：M22 自举当前为 NO-GO（549 站 / 136 组、0 pending / 0 陈旧），显式与 M25 v1.0 发布门解耦。
+
+## 4. 2026-12-21 owner 委托 tower 裁决（M90 决策记录）
+
+**Authority：** owner-delegated tower decision dated **2026-12-21**（「授权你来裁决」）：tower 被授权裁决此前三项 owner 门控决策。本审计按该裁决记录如下结果（本 mission 未安装系统工具链、未产出发布资产、未改任何产品代码）：
+
+1. **M27 gate 4（Stdlib & DX）：OPEN → CLOSED**。`<= 50 ms` 预算重谈为可测双口径：**in-CLI `wall_ms` 中位 ≤ 150 ms** 且 **进程墙钟中位 ≤ 400 ms**，均 cache hit。原 `<= 50 ms` 文本保留为已取代目标（见 M27 计划 §6 注记 + 2026-12-21 amendment）。实测 in-CLI 中位 **119 ms**（n=7，118–123）、进程级 **~200–300 ms**，双读数均在预算内；本机进程创建地板（`cmd /c exit 0` 中位 124 ms）使 `<= 50 ms` 无 keep-alive daemon 不可达，而该 daemon 是新 IPC/安全面、大于本里程碑收益——故重谈预算而非建 daemon。keep-alive runner 记录为**非阻塞后续项（需 RFC）**。本机读数不推广到其他主机/平台。
+2. **M25 v1.0：保持 NO-GO**。三项外部前置未闭合：(a) MinGW-w64 真 `gcc.exe` + 可用 `dlltool.exe`（rustup 自带 gcc 仅链接器、dlltool CreateProcess 失败；GNU 目标 core/runner scope 经 cc-rs 构建 `ring`/`wasmtime` 需要），(b) Windows Sandbox D1–D3，(c) Authenticode 签名。未安装 MinGW-w64（AGENTS.md 禁止未经显式请求的安装；委托裁决不是安装授权）；GNU 目标契约保留、目标未切换 MSVC；`PREFLIGHT_GNU_C_MISSING` 门（`tools/release-windows.ps1`）为具名拒绝点；owner 运行路径 = `SICO_MINGW_BIN` 或 PATH + 无跳过重跑。
+3. **M27 gate 6 live-model 臂：`blocked-external-evidence`**。不记录/不估算模型分数、不使用外部凭据；离线确定性套件为验收基准。
