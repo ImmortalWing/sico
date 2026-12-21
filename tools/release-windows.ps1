@@ -823,8 +823,8 @@ end function
             cleanWorktree = (-not $dirty)
             qualityGates = (-not $SkipQualityGates)
             gnuCToolchain = if ($gnuCError) { $gnuCError } else { 'present' }
-            sourceRuntimeSmoke = '3'
-            extractedSdkSmoke = '3'
+            sourceRuntimeSmoke = $true
+            extractedSdkSmoke = $true
         }
         assets = @(
             $compilerAsset,
