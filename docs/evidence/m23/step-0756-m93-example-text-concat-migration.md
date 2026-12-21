@@ -58,7 +58,7 @@ M88（STEP-0749）把 `+` 收紧为**仅 `Int` 可执行**（`crates/sico-semant
 | `examples/calculator/candidate-a.sico:78` | `"unknown operator: " + value` | `Text + Text` | **迁移** → `sico.text.concat("unknown operator: ", value)` |
 | `examples/http-service/candidate-a.sico:56` | `"Hello, " + name + "!"` | `Text + Text` | **迁移** → `sico.text.concat(sico.text.concat("Hello, ", name), "!")` |
 | `examples/calculator/candidate-a.sico:42` | `left + right` | `Number + Number` | **保留 + 显式说明**（§4.1）：无受支持构造（`checked_add` 仅限 I64/U64），故保留并记录 |
-| `examples/account-transfer/candidate-a.sico:38,39,67` | `balance + balance`、`balance + amount` | `Money + Money`（`Money = newtype Decimal`） | **保留 + 显式说明**（§4.2）：同上 |
+| `examples/account-transfer/candidate-a.sico:38,39,67` | `change.from.balance + change.to.balance`（:38）、`from.balance + to.balance`（:39）、`to.balance + amount`（:67） | `Money + Money`（`Money = newtype Decimal`） | **保留 + 显式说明**（§4.2）：同上 |
 
 ### 2.2 将被拒绝（M92 未合入本分支）：二元 `-`
 
@@ -73,18 +73,24 @@ expression` 拒绝）。对每个站点先运行编译器确认**没有受支持
 | `examples/calculator/candidate-a.sico:43` | `ok(left - right)` | `Number - Number` | **保留 + 显式说明**（§4.1） |
 | `examples/account-transfer/candidate-a.sico:63` | `balance = from.balance - amount` | `Money - Money`（`Money = newtype Decimal`） | **保留 + 显式说明**（§4.2） |
 
-### 2.3 已核实**不被拒绝**（仅 `Int`，无需动作）
+### 2.3 站点**未被到达**：`+` 的接受与否只能由等价构造探针核实（无动作）
 
-| 站点 | 表达式 | 类型 | 证据 |
+| 站点 | 表达式 | 分类 | 证据 |
 |---|---|---|---|
-| `examples/word-count/candidate-a.sico:28,33,34,35` | `bytes/characters/words/lines += …` | `Int` 计数器（`var … = 0` 起算） | `Int + Int` 探针 `sico check` 退出 0（§5.3） |
-| `examples/notes-ui/candidate-a.sico:108` | `model.revision + 1` | `Int + Int`（`revision: Int` 已声明，见 :22） | 同上 |
-| `examples/todo-store/candidate-a.sico:59,68` | `todo.revision + 1` | `Int + Int`（`revision: Int`，见 :9） | 同上 |
-| `examples/desktop/hello-desktop.sico:2` | `40 + 2` | `Int + Int` | `sico check` 退出 0、component-v0 `build` 退出 0 |
+| `examples/word-count/candidate-a.sico:28,33,34,35` | `bytes/characters/words/lines += …` | **候选 A `+=` 表面**：词法器无 `+=` token（`+` → Plus、`=` → Equal），**不是** `Int + Int` 表达式；文件在 `:3:1`（E1013）未到达 | `+=` 探针（§5.3 探针 15b/15c）：`sico check` 0 / `build --profile script-v0` 2 `unsupported core expression`（check/build 分歧类，M88/M92 意在关闭） |
+| `examples/notes-ui/candidate-a.sico:108` | `model.revision + 1` | `Int + Int`（`revision: Int` 已声明，见 :22）；文件未到达（E1013 :6:1） | 等价构造探针（§5.3 探针 15）：`sico check` 0 / `build` 0 |
+| `examples/todo-store/candidate-a.sico:59,68` | `todo.revision + 1` | `Int + Int`（`revision: Int`，见 :9）；文件未到达（E1013 :5:1） | 等价构造探针（§5.3 探针 15）：同上 |
+| `examples/desktop/hello-desktop.sico:2` | `40 + 2` | `Int + Int`（**文件实际可检查**） | `sico check` 退出 0、component-v0 `build` 退出 0 |
 
-> 区分要点：`Int` 的 `+` 受支持（§5.3 探针 15/16）；**非 `Int` 的 `+`（含 `Number`/`Decimal`/
-> `Money`）被类型化拒绝**（§2.1，§5.3 探针 14），故上面四个站点无需动作，calculator:42 与
-> account-transfer:38,39,67 则必须计入被拒绝类并保留+显式说明。
+> 三行候选 A 文件（word-count、notes-ui、todo-store）都因语法（E1013）在站点前**未被检查器到达**，
+> 故上表对它们的「探针」验证的是**等价受支持构造**（`Int` 字段 + `p.x + 1` / `bytes + 4`），
+> **而非站点原位**；站点分类以「等价构造是否受支持 + 站点拼写本身是否受支持」为准。word-count 的
+> `+=` 是候选 A 表面：站点拼写本身不受支持（无 `+=` token，`+` → Plus、`=` → Equal），故归为
+> 「未被到达的候选 A 表面」，**不是**已核实接受的 `Int` 站点——`Int` 的 `+` 受支持（§5.3 探针
+> 15/16），但那不是 `+=` 拼写，且 `+=` 给出 check 0 / build 2 的 check/build 分歧
+> （§5.3 探针 15b/15c）。`Int` 的 `+` 与**非 `Int` 的 `+`（含 `Number`/`Decimal`/`Money`，§2.1，
+> §5.3 探针 14）** 的区分不变；calculator:42 与 account-transfer:38,39,67 计入被拒绝类并保留+显式
+> 说明。三处「无动作」的处置仍成立（候选 A 样本，非本片可修），但分类已更正。
 
 ### 2.4 `sico.text.replace`
 
@@ -118,8 +124,9 @@ expression` 拒绝）。对每个站点先运行编译器确认**没有受支持
   I64/U64 标准库上）。
 - 因此两处算术表达式**都没有受支持拼写**：`left + right` 已被 M88 拒绝
   （`E2001 expected Int, found Number`，§5.3 探针 14），`left - right` 自 M92 起被拒绝。
-- 把 `Number` 改为 `Int` 会改变样本记录的设计意图（SPEC §3：`数字的精确语义尚未确定，候选程序
-  暂时使用 Number`），违反「保持样本意图不变」。故**保留这两个算术表达式**，并在样本头部
+- 把 `Number` 改为 `Int` 会改变样本记录的设计意图（SPEC §2「输入约定」：`数字的精确语义尚未确定，
+  候选程序暂时使用 Number`，见 `examples/calculator/SPEC.md:27`；§3 自 :31 起），违反「保持样本意图
+  不变」。故**保留这两个算术表达式**，并在样本头部
   （STEP-0756 注记）与本文显式说明：它们展示的是「被类型化拒绝构造」。
 - 文本拼接（`error_message` 内两处）已迁移为 `sico.text.concat`，与算术表达式处置相互独立。
 
@@ -153,16 +160,18 @@ D: 约 19 GB）。
 
 | # | 命令 | 退出码 | 输出 |
 |---|---|---|---|
-| 5 | `sico check examples/calculator/candidate-a.sico` | **2** | `UnexpectedCharacter('*') at bytes 2065..2066` |
+| 5 | `sico check examples/calculator/candidate-a.sico` | **2** | `UnexpectedCharacter('*') at bytes 2122..2123` |
 | 6 | `sico build examples/calculator/candidate-a.sico -o <tmp>.wasm` | **2** | 同上 |
 | 7 | `sico check examples/http-service/candidate-a.sico` | **2** | `UnexpectedCharacter('{') at bytes 1812..1813` |
 | 8 | `sico build examples/http-service/candidate-a.sico -o <tmp>.wasm` | **2** | 同上 |
 | 9 | `sico check examples/account-transfer/candidate-a.sico` | **1** | `E1013 …:14:1 top level accepts declarations only` |
 | 10 | `sico build examples/account-transfer/candidate-a.sico -o <tmp>.wasm` | **1** | 同上 |
 
-> 行/字节号的变化（1379→2065、1778→1812、:7→:14）全部由本片新增的头部注记或加长的拼接行
+> 行/字节号的变化（1379→2122、1778→1812、:7→:14）全部由本片新增的头部注记或加长的拼接行
 > 造成，**失败构造本身不变**（calculator 仍止步于 `*`、http-service 仍止步于 `{`、
-> account-transfer 仍止步于 E1013）。**本片没有、也不可能使任何样本变成可检查或可构建。**
+> account-transfer 仍止步于 E1013）。本表为返工 tip `427e74c` 实测；首轮 tip `3cbd042` 时
+> calculator 为 `2065..2066`（`1379→2065`），头部注记返工后文件再增 57 字节，故现为
+> `2122..2123`（`1379→2122`）。**本片没有、也不可能使任何样本变成可检查或可构建。**
 
 ### 5.3 隔离探针（有效 script-v0 语法，工作树内 `.tmp-m93-*.sico`，验证后已删除）
 
@@ -179,21 +188,36 @@ D: 约 19 GB）。
 | 14c | `newtype Money = Decimal`，`Money + Money` | `sico check .tmp-repro.sico` | **1**：`E2001 …:3:10 expected Int, found Money` |
 | 14d | `function add(l: Int, r: Int) returns Int: return l + r`（对照） | `sico check .tmp-repro.sico` | **0**（`check ok`） |
 | 14e | `Int - Int`、`Number - Number`、`Decimal - Decimal` | `sico check` | **0**（本分支未合入 M92，二元 `-` 尚未 check 拒绝；M92 合入后被拒绝） |
-| 15 | `Int + Int`、Int 计数器 `bytes + 4`、`rev + 1` | `sico check .tmp-m93-int.sico` | **0** |
+| 15 | `let bytes = 0; let s = bytes + 4`（`Int` 受支持的 `+`，**非**站点 `+=` 拼写） | `sico check` / `sico build --profile script-v0` | **0** / **0** |
+| 15b | `let bytes = 0; bytes += 4`（站点真实拼写） | `sico check` / `sico build --profile script-v0` | **0** / **2**（`unsupported core expression at bytes 474..477`） |
+| 15c | `var bytes = 0; bytes += 4`（`var` 亦非词法关键字） | `sico check` / `sico build --profile script-v0` | **0** / **2**（`unsupported core expression at bytes 451..464`） |
 | 16 | `I64.checked_add`/`I64.checked_sub`、`Int - Int` | `sico check .tmp-m93-types.sico` / `.tmp-m93-minus.sico` | **0**（checked_add/checked_sub 受支持；`Int - Int` 因 M92 未合入暂未拒绝） |
 | 17 | 最小 E2001 对照 | `sico check`（`let m = "invalid number: " + v`） | **1**：`E2001 <file>:6:11 expected Int, found Text` |
 
-> **评审返工更正（review-m93-r1 P2-1）**：本证据首版把 `Number + Number` 与 `Money + Money`
-> 记为「已核实不被拒绝」，**结论错误**，已由 14/14b/14c 更正为「被拒绝（exit 1，
-> `E2001 expected Int, found <T>`）」。首版探针 `.tmp-m93-arith.sico` 用的是
-> `let n1: Number = 0` + `n1 + n2`：字面量 `0` 是 `Int`，`: Number` 类型注解未把绑定定型为
-> `Number`，于是探针实际在测 `Int + Int`，故退出 0——探针测的不是它声称的构造。改用**类型化参数**
-> （`function add(l: Number, r: Number) returns Number: return l + r`）后真实诊断即现（14/14b/14c）。
-> 独立复核（review-m93-r1）用同一二进制与本二进制分别复现了同一 `E2001`，四路一致。
+> **评审返工更正（review-m93-r1 P2-1，round-2 复核修订 P2-2）**：本证据首版把 `Number + Number`
+> 与 `Money + Money` 记为「已核实不被拒绝」，**结论错误**，已由 14/14b/14c 更正为「被拒绝（exit 1，
+> `E2001 expected Int, found <T>`）」。首版探针 `.tmp-m93-arith.sico` 用的是 `let n1: Number = 0`
+> + `n1 + n2`。机制是：检查器对带注解的 `let` 从 `line.tokens[3..]` 推断 RHS
+> （`crates/sico-semantics/src/checker.rs:239-262`），`let n1: Number = 0` 的推断起点落在注解
+> token 上，绑定被记为 **`unknown`**；`+` 的拒绝被
+> `!left.ty.is_unknown() && !right.ty.is_unknown()` 守卫跳过（`checker.rs:2519-2521`），于是该
+> 探针实际在测 **`unknown + unknown`**，check 与 build 都通过（复现：同探针 `check` 0 / `build` 0）
+> ——不是 `Int + Int`，也不是 `Number + Number`。改用**类型化参数**
+> （`function add(l: Number, r: Number) returns Number: return l + r`）后真实诊断即现（14/14b/14c），
+> **14/14b/14c 的结论不受影响**。独立复核（review-m93-r1/r2）用同一二进制与本二进制分别复现了
+> 同一 `E2001`，多路一致。
 > 结论：**迁移目标拼写（`sico.text.concat`，含嵌套三段）是真实受支持构造**（11/12 双通道退出 0），
 > 旧拼写（`Text + Text`）在同语义程序上以 `E2001 expected Int, found Text` 类型化拒绝（13/17）；
 > **非 `Int` 的 `+`（含 `Number`/`Decimal`/`Money`）同样被类型化拒绝**（14/14b/14c）。这与
 > STEP-0749 §3 的记录一致。
+>
+> **带注解 `let` 的 check/build 分歧（范围外，review-m93-r2 已 filing，由 M101 关闭）**：上段
+> 机制有独立后果——注解 `let` 静默退化为 `unknown`，绕过 `+` 拒绝并可能产生 check/build 分歧：
+> `let m: Text = 0` + `sico.text.encode(m)` → `check` 0 / `build --profile script-v0` 2
+> `IR verifier rejected compiler output … TypeMismatch`；`function f() returns Text: let n1: Number = 0;
+> return n1` → check 0（返回 `unknown`），去注解后 → `E2001 expected Text, found Int`。该缺陷属
+> 编译器（`checker.rs:239-262`），不在本片范围（本片不触碰 `crates/**`）；review-m93-r2 已作为
+> tower.finding 上报，编译器任务 **M101** 负责关闭——本证据只记录并交叉引用，**不声明已修复**。
 
 ## 6. 引用或依赖这些样本的文档行
 
@@ -227,7 +251,10 @@ D: 约 19 GB）。
   而不可检查/构建，且本次改动不改变这一点。**不声称任何样本现在可构建。**
 - **文档改动最小化**：SPEC/README/PLAN/SEMANTICS-AUDIT 未改（§6），理由逐条给出。
 - **评审返工已复核**：P2-1（`Number`/`Money` 的 `+` 被拒绝）与 P2-2（§3 行数、§10 悬空引用）
-  均已按 review-m93-r1 更正，见 §5.3 更正说明与 §3/§10。
+  均已按 review-m93-r1 更正，见 §5.3 更正说明与 §3/§10。round-2 评审（review-m93-r2）的
+  P1-1（word-count `+=` 候选 A 表面重分类）、P2-1（calculator 偏移 2122..2123）、
+  P2-2（首版探针机制为 `unknown`，非 `Int`）与 P2-3（SPEC §2 引用、account-transfer 表达式简写）
+  也已更正，见 §2.3/§5.2/§5.3/§4.1。
 
 ## 9. 范围外 follow-up（如实陈述）
 
@@ -246,6 +273,10 @@ D: 约 19 GB）。
 - **M92 诊断措辞合并时复核**：样本头与 §4 对二元 `-` 引用的是「check 阶段类型化拒绝（E2001）」的
   **已发布行为**，未逐字引用 M92 的精确消息文本；M92 处于返工中（review-m92-r1），若其合并时
   更改了 `-` 的诊断码/措辞，这两处（calculator、account-transfer 注记）需在合并时复核一次。
+- **带注解 `let` 的 `unknown` 退化（范围外，review-m93-r2 已 filing）**：注解 `let` 的绑定被
+  记为 `unknown`（`checker.rs:239-262`），绕过 `+` 拒绝并可能产生 check/build 分歧
+  （`let m: Text = 0` → check 0 / build 2 `IR TypeMismatch`）。编译器任务 **M101** 负责关闭；
+  本片仅记录与交叉引用（§5.3），不声明已修复，也未触碰 `crates/**`。
 
 ## 10. `tools/verify.ps1 -Scope docs` 结果（证据内记录）
 
@@ -261,6 +292,8 @@ tip `3cbd042`；返工 diff 后在本分支重跑，见下）：
 | `git diff --check` | PASS |
 | `validate-release-gate-contract` | PASS（requirements=38 gates=11 decisions=10） |
 
-**VERIFY_OK**，退出码 0。日志：`target/verify-logs/verify-docs-20261221-201540.log`（首轮
-tip `3cbd042`）；返工 diff 后于 `verify-docs-20261221-203631.log` **重跑 VERIFY_OK（退出码 0，
-六项全部 PASS）**。
+**VERIFY_OK**，退出码 0，全部六项 PASS。日志（按轮次）：
+- 首轮 tip `3cbd042`：`target/verify-logs/verify-docs-20261221-201540.log`
+- round-2 返工 diff 后：`verify-docs-20261221-203631.log`
+- round-3 返工 diff 后（§2.3/§4.1/§5.2/§5.3/§8/§9/§10 定稿）：`verify-docs-20261221-211021.log`；
+  本清单定稿后于同树再跑一次：`verify-docs-20261221-211204.log`（两次均 VERIFY_OK、退出码 0、六项 PASS）
