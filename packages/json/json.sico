@@ -1,0 +1,1524 @@
+// RFC-0063: pure-Sico `sico:user/json@1.0.0` harness package.
+// Zero host authority, zero imports, bounded before allocation.
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function mul_u64(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function div_u64(a: U64, b: U64) returns U64:
+  match U64.checked_div(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function mod_u64(a: U64, b: U64) returns U64:
+  let q = div_u64(a, b)
+  return sub_u64(a, mul_u64(q, b))
+end function
+
+function max_json_bytes() returns U64:
+  return U64.literal(1048576)
+end function
+
+function max_json_depth() returns U64:
+  return U64.literal(256)
+end function
+
+function max_json_keys() returns U64:
+  return U64.literal(4096)
+end function
+
+function b_at(data: Bytes, idx: U64) returns U64:
+  let v = sico.bytes.at(data, idx, I64.literal(256))
+  if I64.less_than(v, I64.literal(0)):
+    return U64.literal(256)
+  end if
+  return sico.u64.from_i64(v)
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function invalid_at(offset: U64) returns Text:
+  return sico.text.concat("json.invalid-input:", sico.u64.to_text(offset))
+end function
+
+function resource_limit() returns Text:
+  return "json.resource-limit"
+end function
+
+function is_ws(c: U64) returns Bool:
+  if U64.equal(c, U64.literal(32)):
+    return true
+  end if
+  if U64.equal(c, U64.literal(9)):
+    return true
+  end if
+  if U64.equal(c, U64.literal(10)):
+    return true
+  end if
+  if U64.equal(c, U64.literal(13)):
+    return true
+  end if
+  return false
+end function
+
+function skip_ws(data: Bytes, start: U64) returns U64:
+  let n = sico.bytes.length(data)
+  let i = start
+  while U64.less_than(i, n):
+    let c = b_at(data, i)
+    if is_ws(c):
+      set i = add_u64(i, U64.literal(1))
+    else:
+      return i
+    end if
+  end while
+  return i
+end function
+
+function is_digit(c: U64) returns Bool:
+  if U64.less_than(c, U64.literal(48)):
+    return false
+  end if
+  if U64.less_than(U64.literal(57), c):
+    return false
+  end if
+  return true
+end function
+
+function hex_val(c: U64) returns U64:
+  if is_digit(c):
+    return sub_u64(c, U64.literal(48))
+  end if
+  if U64.less_than(c, U64.literal(65)):
+    return U64.literal(16)
+  end if
+  if U64.less_than(c, U64.literal(71)):
+    return add_u64(sub_u64(c, U64.literal(65)), U64.literal(10))
+  end if
+  if U64.less_than(c, U64.literal(97)):
+    return U64.literal(16)
+  end if
+  if U64.less_than(c, U64.literal(103)):
+    return add_u64(sub_u64(c, U64.literal(97)), U64.literal(10))
+  end if
+  return U64.literal(16)
+end function
+
+function hex_digit(v: U64) returns Text:
+  let table = sico.text.encode("0123456789abcdef")
+  let idx = U64.bit_and(v, U64.literal(15))
+  return sico.bytes.utf8_decode(b_slice(table, idx, U64.literal(1)))
+end function
+
+function hex2(v: U64) returns Text:
+  let hi = hex_digit(U64.shr(v, U64.literal(4)))
+  let lo = hex_digit(v)
+  return sico.text.concat(hi, lo)
+end function
+
+function hex4(v: U64) returns Text:
+  let h0 = hex_digit(U64.shr(v, U64.literal(12)))
+  let h1 = hex_digit(U64.shr(v, U64.literal(8)))
+  let h2 = hex_digit(U64.shr(v, U64.literal(4)))
+  let h3 = hex_digit(v)
+  return sico.text.concat(sico.text.concat(h0, h1), sico.text.concat(h2, h3))
+end function
+
+function ascii_char(cp: U64) returns Text:
+  let table = sico.text.encode(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~")
+  let idx = sub_u64(cp, U64.literal(32))
+  return sico.bytes.utf8_decode(b_slice(table, idx, U64.literal(1)))
+end function
+
+function quote_char() returns Text:
+  return "\""
+end function
+
+function bs_char() returns Text:
+  return "\\"
+end function
+
+function format_cp_canon(cp: U64) returns Text:
+  if U64.equal(cp, U64.literal(34)):
+    return "\\\""
+  end if
+  if U64.equal(cp, U64.literal(92)):
+    return "\\\\"
+  end if
+  if U64.equal(cp, U64.literal(8)):
+    return sico.text.concat(bs_char(), "b")
+  end if
+  if U64.equal(cp, U64.literal(12)):
+    return sico.text.concat(bs_char(), "f")
+  end if
+  if U64.equal(cp, U64.literal(10)):
+    return sico.text.concat(bs_char(), "n")
+  end if
+  if U64.equal(cp, U64.literal(13)):
+    return sico.text.concat(bs_char(), "r")
+  end if
+  if U64.equal(cp, U64.literal(9)):
+    return sico.text.concat(bs_char(), "t")
+  end if
+  if U64.less_than(cp, U64.literal(32)):
+    return sico.text.concat(sico.text.concat(bs_char(), "u00"), hex2(cp))
+  end if
+  if U64.less_than(cp, U64.literal(127)):
+    return ascii_char(cp)
+  end if
+  if U64.equal(cp, U64.literal(127)):
+    return sico.text.concat(sico.text.concat(bs_char(), "u00"), hex2(cp))
+  end if
+  if U64.less_than(cp, U64.literal(65536)):
+    return sico.text.concat(sico.text.concat(bs_char(), "u"), hex4(cp))
+  end if
+  let u = sub_u64(cp, U64.literal(65536))
+  let hi = add_u64(U64.literal(55296), U64.shr(u, U64.literal(10)))
+  let lo = add_u64(U64.literal(56320), U64.bit_and(u, U64.literal(1023)))
+  let p1 = sico.text.concat(sico.text.concat(bs_char(), "u"), hex4(hi))
+  let p2 = sico.text.concat(sico.text.concat(bs_char(), "u"), hex4(lo))
+  return sico.text.concat(p1, p2)
+end function
+
+function parse_hex4(data: Bytes, pos: U64) returns Result[U64, Text]:
+  let n = sico.bytes.length(data)
+  if U64.less_than(n, add_u64(pos, U64.literal(4))):
+    return error(invalid_at(pos))
+  end if
+  let d0 = hex_val(b_at(data, pos))
+  let d1 = hex_val(b_at(data, add_u64(pos, U64.literal(1))))
+  let d2 = hex_val(b_at(data, add_u64(pos, U64.literal(2))))
+  let d3 = hex_val(b_at(data, add_u64(pos, U64.literal(3))))
+  if U64.equal(d0, U64.literal(16)):
+    return error(invalid_at(pos))
+  end if
+  if U64.equal(d1, U64.literal(16)):
+    return error(invalid_at(add_u64(pos, U64.literal(1))))
+  end if
+  if U64.equal(d2, U64.literal(16)):
+    return error(invalid_at(add_u64(pos, U64.literal(2))))
+  end if
+  if U64.equal(d3, U64.literal(16)):
+    return error(invalid_at(add_u64(pos, U64.literal(3))))
+  end if
+  let v = add_u64(U64.shl(d0, U64.literal(12)), U64.shl(d1, U64.literal(8)))
+  set v = add_u64(v, add_u64(U64.shl(d2, U64.literal(4)), d3))
+  return ok(v)
+end function
+
+function is_high_surrogate(u: U64) returns Bool:
+  if U64.less_than(u, U64.literal(55296)):
+    return false
+  end if
+  if U64.less_than(U64.literal(56319), u):
+    return false
+  end if
+  return true
+end function
+
+function is_low_surrogate(u: U64) returns Bool:
+  if U64.less_than(u, U64.literal(56320)):
+    return false
+  end if
+  if U64.less_than(U64.literal(57343), u):
+    return false
+  end if
+  return true
+end function
+
+function utf8_seq_len(b0: U64) returns U64:
+  if U64.less_than(b0, U64.literal(128)):
+    return U64.literal(1)
+  end if
+  if U64.less_than(b0, U64.literal(224)):
+    return U64.literal(2)
+  end if
+  if U64.less_than(b0, U64.literal(240)):
+    return U64.literal(3)
+  end if
+  return U64.literal(4)
+end function
+
+function decode_utf8_cp(data: Bytes, pos: U64, seq_len: U64) returns U64:
+  let b0 = b_at(data, pos)
+  if U64.equal(seq_len, U64.literal(1)):
+    return b0
+  end if
+  let b1 = U64.bit_and(b_at(data, add_u64(pos, U64.literal(1))), U64.literal(63))
+  if U64.equal(seq_len, U64.literal(2)):
+    return add_u64(U64.shl(U64.bit_and(b0, U64.literal(31)), U64.literal(6)), b1)
+  end if
+  let b2 = U64.bit_and(b_at(data, add_u64(pos, U64.literal(2))), U64.literal(63))
+  if U64.equal(seq_len, U64.literal(3)):
+    let h = U64.shl(U64.bit_and(b0, U64.literal(15)), U64.literal(12))
+    return add_u64(h, add_u64(U64.shl(b1, U64.literal(6)), b2))
+  end if
+  let b3 = U64.bit_and(b_at(data, add_u64(pos, U64.literal(3))), U64.literal(63))
+  let h4 = U64.shl(U64.bit_and(b0, U64.literal(7)), U64.literal(18))
+  let m4 = add_u64(U64.shl(b1, U64.literal(12)), U64.shl(b2, U64.literal(6)))
+  return add_u64(h4, add_u64(m4, b3))
+end function
+
+function scan_string(data: Bytes, start: U64) returns Result[U64, Text]:
+  let n = sico.bytes.length(data)
+  if U64.equal(b_at(data, start), U64.literal(34)):
+    let i = add_u64(start, U64.literal(1))
+    while U64.less_than(i, n):
+      let c = b_at(data, i)
+      if U64.equal(c, U64.literal(34)):
+        return ok(add_u64(i, U64.literal(1)))
+      end if
+      if U64.less_than(c, U64.literal(32)):
+        return error(invalid_at(i))
+      end if
+      if U64.equal(c, U64.literal(92)):
+        let esc_pos = add_u64(i, U64.literal(1))
+        if U64.equal(esc_pos, n):
+          return error(invalid_at(i))
+        end if
+        let e = b_at(data, esc_pos)
+        let ok_esc = false
+        if U64.equal(e, U64.literal(34)):
+          set ok_esc = true
+        end if
+        if U64.equal(e, U64.literal(92)):
+          set ok_esc = true
+        end if
+        if U64.equal(e, U64.literal(47)):
+          set ok_esc = true
+        end if
+        if U64.equal(e, U64.literal(98)):
+          set ok_esc = true
+        end if
+        if U64.equal(e, U64.literal(102)):
+          set ok_esc = true
+        end if
+        if U64.equal(e, U64.literal(110)):
+          set ok_esc = true
+        end if
+        if U64.equal(e, U64.literal(114)):
+          set ok_esc = true
+        end if
+        if U64.equal(e, U64.literal(116)):
+          set ok_esc = true
+        end if
+        if ok_esc:
+          set i = add_u64(i, U64.literal(2))
+        else:
+          if U64.equal(e, U64.literal(117)):
+            match parse_hex4(data, add_u64(i, U64.literal(2))):
+              case ok(u1):
+                if is_low_surrogate(u1):
+                  return error(invalid_at(i))
+                end if
+                if is_high_surrogate(u1):
+                  let p2 = add_u64(i, U64.literal(6))
+                  if U64.less_than(n, add_u64(p2, U64.literal(6))):
+                    return error(invalid_at(i))
+                  end if
+                  if U64.equal(b_at(data, p2), U64.literal(92)):
+                    if U64.equal(b_at(data, add_u64(p2, U64.literal(1))), U64.literal(117)):
+                      match parse_hex4(data, add_u64(p2, U64.literal(2))):
+                        case ok(u2):
+                          if is_low_surrogate(u2):
+                            set i = add_u64(i, U64.literal(12))
+                          else:
+                            return error(invalid_at(p2))
+                          end if
+                        case error(err):
+                          return error(err)
+                      end match
+                    else:
+                      return error(invalid_at(p2))
+                    end if
+                  else:
+                    return error(invalid_at(p2))
+                  end if
+                else:
+                  set i = add_u64(i, U64.literal(6))
+                end if
+              case error(err):
+                return error(err)
+            end match
+          else:
+            return error(invalid_at(esc_pos))
+          end if
+        end if
+      else:
+        let sl = utf8_seq_len(c)
+        set i = add_u64(i, sl)
+      end if
+    end while
+    return error(invalid_at(n))
+  end if
+  return error(invalid_at(start))
+end function
+
+function scan_int(data: Bytes, start: U64) returns Result[U64, Text]:
+  let n = sico.bytes.length(data)
+  let i = start
+  let neg = false
+  if U64.less_than(i, n):
+    if U64.equal(b_at(data, i), U64.literal(45)):
+      set neg = true
+      set i = add_u64(i, U64.literal(1))
+    end if
+  end if
+  if U64.equal(i, n):
+    return error(invalid_at(start))
+  end if
+  let first = b_at(data, i)
+  if is_digit(first):
+    let limit = U64.literal(9223372036854775807)
+    if neg:
+      set limit = U64.literal(9223372036854775808)
+    end if
+    let acc = U64.literal(0)
+    if U64.equal(first, U64.literal(48)):
+      set i = add_u64(i, U64.literal(1))
+      if U64.less_than(i, n):
+        if is_digit(b_at(data, i)):
+          return error(invalid_at(i))
+        end if
+      end if
+    else:
+      let done = U64.literal(0)
+      while U64.equal(done, U64.literal(0)):
+        if U64.less_than(i, n):
+          let d = b_at(data, i)
+          if is_digit(d):
+            let digit = sub_u64(d, U64.literal(48))
+            match U64.checked_mul(acc, U64.literal(10)):
+              case ok(m):
+                match U64.checked_add(m, digit):
+                  case ok(next_acc):
+                    if U64.less_than(limit, next_acc):
+                      return error(invalid_at(start))
+                    end if
+                    set acc = next_acc
+                    set i = add_u64(i, U64.literal(1))
+                  case error(_):
+                    return error(invalid_at(start))
+                end match
+              case error(_):
+                return error(invalid_at(start))
+            end match
+          else:
+            set done = U64.literal(1)
+          end if
+        else:
+          set done = U64.literal(1)
+        end if
+      end while
+    end if
+    if U64.less_than(i, n):
+      let tail = b_at(data, i)
+      if U64.equal(tail, U64.literal(46)):
+        return error(invalid_at(i))
+      end if
+      if U64.equal(tail, U64.literal(101)):
+        return error(invalid_at(i))
+      end if
+      if U64.equal(tail, U64.literal(69)):
+        return error(invalid_at(i))
+      end if
+    end if
+    return ok(i)
+  end if
+  return error(invalid_at(i))
+end function
+
+function match_literal(data: Bytes, pos: U64, lit: Text) returns Bool:
+  let lb = sico.text.encode(lit)
+  let ll = sico.bytes.length(lb)
+  let n = sico.bytes.length(data)
+  if U64.less_than(n, add_u64(pos, ll)):
+    return false
+  end if
+  return sico.bytes.equal(b_slice(data, pos, ll), lb)
+end function
+
+function stack_push(stack: Bytes, state: Text) returns Bytes:
+  return sico.bytes.concat(stack, sico.text.encode(state))
+end function
+
+function stack_pop(stack: Bytes) returns Bytes:
+  let len = sico.bytes.length(stack)
+  if U64.equal(len, U64.literal(0)):
+    return stack
+  end if
+  return b_slice(stack, U64.literal(0), sub_u64(len, U64.literal(1)))
+end function
+
+function stack_set_top(stack: Bytes, state: Text) returns Bytes:
+  return stack_push(stack_pop(stack), state)
+end function
+
+function stack_top(stack: Bytes) returns U64:
+  let len = sico.bytes.length(stack)
+  if U64.equal(len, U64.literal(0)):
+    return U64.literal(256)
+  end if
+  return b_at(stack, sub_u64(len, U64.literal(1)))
+end function
+
+// Iterative Pass 1: enforces size, UTF-8, depth <= 256, keys <= 4096, grammar,
+// string escapes, surrogate pairs, integer-only I64 numbers, truncation, trailing bytes.
+// Stack codes: 'r' (114) root value, 'a' (97) array first/val or ],
+//              'A' (65) array after comma (value required),
+//              'c' (99) array after value (, or ]),
+//              'o' (111) object first key or },
+//              'K' (75) object after comma (key required),
+//              'v' (118) object after ':' (value required),
+//              'd' (100) object after value (, or }).
+function validate_json(data: Bytes) returns Result[U64, Text]:
+  let n = sico.bytes.length(data)
+  if U64.less_than(max_json_bytes(), n):
+    return error(resource_limit())
+  end if
+  if sico.bytes.is_utf8(data):
+    let i = skip_ws(data, U64.literal(0))
+    if U64.equal(i, n):
+      return error(invalid_at(U64.literal(0)))
+    end if
+    let first_start = i
+    let stack = sico.text.encode("r")
+    let depth = U64.literal(0)
+    let keys = U64.literal(0)
+    while U64.less_than(U64.literal(0), sico.bytes.length(stack)):
+      set i = skip_ws(data, i)
+      let st = stack_top(stack)
+      if U64.equal(st, U64.literal(99)):
+        if U64.equal(i, n):
+          return error(invalid_at(n))
+        end if
+        let ch = b_at(data, i)
+        if U64.equal(ch, U64.literal(44)):
+          set stack = stack_set_top(stack, "A")
+          set i = add_u64(i, U64.literal(1))
+        else:
+          if U64.equal(ch, U64.literal(93)):
+            set stack = stack_pop(stack)
+            set depth = sub_u64(depth, U64.literal(1))
+            set i = add_u64(i, U64.literal(1))
+          else:
+            return error(invalid_at(i))
+          end if
+        end if
+      else:
+        if U64.equal(st, U64.literal(100)):
+          if U64.equal(i, n):
+            return error(invalid_at(n))
+          end if
+          let ch_d = b_at(data, i)
+          if U64.equal(ch_d, U64.literal(44)):
+            set stack = stack_set_top(stack, "K")
+            set i = add_u64(i, U64.literal(1))
+          else:
+            if U64.equal(ch_d, U64.literal(125)):
+              set stack = stack_pop(stack)
+              set depth = sub_u64(depth, U64.literal(1))
+              set i = add_u64(i, U64.literal(1))
+            else:
+              return error(invalid_at(i))
+            end if
+          end if
+        else:
+          if U64.equal(st, U64.literal(111)):
+            if U64.equal(i, n):
+              return error(invalid_at(n))
+            end if
+            let ch_o = b_at(data, i)
+            if U64.equal(ch_o, U64.literal(125)):
+              set stack = stack_pop(stack)
+              set depth = sub_u64(depth, U64.literal(1))
+              set i = add_u64(i, U64.literal(1))
+            else:
+              if U64.equal(ch_o, U64.literal(34)):
+                set keys = add_u64(keys, U64.literal(1))
+                if U64.less_than(max_json_keys(), keys):
+                  return error(resource_limit())
+                end if
+                match scan_string(data, i):
+                  case ok(after_key):
+                    set i = skip_ws(data, after_key)
+                    if U64.equal(i, n):
+                      return error(invalid_at(n))
+                    end if
+                    if U64.equal(b_at(data, i), U64.literal(58)):
+                      set i = add_u64(i, U64.literal(1))
+                      set stack = stack_set_top(stack, "v")
+                    else:
+                      return error(invalid_at(i))
+                    end if
+                  case error(err):
+                    return error(err)
+                end match
+              else:
+                return error(invalid_at(i))
+              end if
+            end if
+          else:
+            if U64.equal(st, U64.literal(75)):
+              if U64.equal(i, n):
+                return error(invalid_at(n))
+              end if
+              if U64.equal(b_at(data, i), U64.literal(34)):
+                set keys = add_u64(keys, U64.literal(1))
+                if U64.less_than(max_json_keys(), keys):
+                  return error(resource_limit())
+                end if
+                match scan_string(data, i):
+                  case ok(after_key):
+                    set i = skip_ws(data, after_key)
+                    if U64.equal(i, n):
+                      return error(invalid_at(n))
+                    end if
+                    if U64.equal(b_at(data, i), U64.literal(58)):
+                      set i = add_u64(i, U64.literal(1))
+                      set stack = stack_set_top(stack, "v")
+                    else:
+                      return error(invalid_at(i))
+                    end if
+                  case error(err):
+                    return error(err)
+                end match
+              else:
+                return error(invalid_at(i))
+              end if
+            else:
+              // Expecting a value ('r', 'a', 'A', 'v')
+              if U64.equal(i, n):
+                return error(invalid_at(n))
+              end if
+              let ch_v = b_at(data, i)
+              if U64.equal(st, U64.literal(97)):
+                if U64.equal(ch_v, U64.literal(93)):
+                  set stack = stack_pop(stack)
+                  set depth = sub_u64(depth, U64.literal(1))
+                  set i = add_u64(i, U64.literal(1))
+                else:
+                  if U64.equal(ch_v, U64.literal(91)):
+                    set depth = add_u64(depth, U64.literal(1))
+                    if U64.less_than(max_json_depth(), depth):
+                      return error(resource_limit())
+                    end if
+                    set stack = stack_set_top(stack, "c")
+                    set stack = stack_push(stack, "a")
+                    set i = add_u64(i, U64.literal(1))
+                  else:
+                    if U64.equal(ch_v, U64.literal(123)):
+                      set depth = add_u64(depth, U64.literal(1))
+                      if U64.less_than(max_json_depth(), depth):
+                        return error(resource_limit())
+                      end if
+                      set stack = stack_set_top(stack, "c")
+                      set stack = stack_push(stack, "o")
+                      set i = add_u64(i, U64.literal(1))
+                    else:
+                      if U64.equal(ch_v, U64.literal(34)):
+                        match scan_string(data, i):
+                          case ok(end_pos):
+                            set i = end_pos
+                            set stack = stack_set_top(stack, "c")
+                          case error(err):
+                            return error(err)
+                        end match
+                      else:
+                        if match_literal(data, i, "true"):
+                          set i = add_u64(i, U64.literal(4))
+                          set stack = stack_set_top(stack, "c")
+                        else:
+                          if match_literal(data, i, "false"):
+                            set i = add_u64(i, U64.literal(5))
+                            set stack = stack_set_top(stack, "c")
+                          else:
+                            if match_literal(data, i, "null"):
+                              set i = add_u64(i, U64.literal(4))
+                              set stack = stack_set_top(stack, "c")
+                            else:
+                              match scan_int(data, i):
+                                case ok(end_pos):
+                                  set i = end_pos
+                                  set stack = stack_set_top(stack, "c")
+                                case error(err):
+                                  return error(err)
+                              end match
+                            end if
+                          end if
+                        end if
+                      end if
+                    end if
+                  end if
+                end if
+              else:
+                let next_parent = ""
+                if U64.equal(st, U64.literal(65)):
+                  set next_parent = "c"
+                end if
+                if U64.equal(st, U64.literal(118)):
+                  set next_parent = "d"
+                end if
+                if U64.equal(ch_v, U64.literal(91)):
+                  set depth = add_u64(depth, U64.literal(1))
+                  if U64.less_than(max_json_depth(), depth):
+                    return error(resource_limit())
+                  end if
+                  if U64.equal(st, U64.literal(114)):
+                    set stack = stack_pop(stack)
+                  else:
+                    set stack = stack_set_top(stack, next_parent)
+                  end if
+                  set stack = stack_push(stack, "a")
+                  set i = add_u64(i, U64.literal(1))
+                else:
+                  if U64.equal(ch_v, U64.literal(123)):
+                    set depth = add_u64(depth, U64.literal(1))
+                    if U64.less_than(max_json_depth(), depth):
+                      return error(resource_limit())
+                    end if
+                    if U64.equal(st, U64.literal(114)):
+                      set stack = stack_pop(stack)
+                    else:
+                      set stack = stack_set_top(stack, next_parent)
+                    end if
+                    set stack = stack_push(stack, "o")
+                    set i = add_u64(i, U64.literal(1))
+                  else:
+                    if U64.equal(ch_v, U64.literal(34)):
+                      match scan_string(data, i):
+                        case ok(end_pos):
+                          set i = end_pos
+                          if U64.equal(st, U64.literal(114)):
+                            set stack = stack_pop(stack)
+                          else:
+                            set stack = stack_set_top(stack, next_parent)
+                          end if
+                        case error(err):
+                          return error(err)
+                      end match
+                    else:
+                      if match_literal(data, i, "true"):
+                        set i = add_u64(i, U64.literal(4))
+                        if U64.equal(st, U64.literal(114)):
+                          set stack = stack_pop(stack)
+                        else:
+                          set stack = stack_set_top(stack, next_parent)
+                        end if
+                      else:
+                        if match_literal(data, i, "false"):
+                          set i = add_u64(i, U64.literal(5))
+                          if U64.equal(st, U64.literal(114)):
+                            set stack = stack_pop(stack)
+                          else:
+                            set stack = stack_set_top(stack, next_parent)
+                          end if
+                        else:
+                          if match_literal(data, i, "null"):
+                            set i = add_u64(i, U64.literal(4))
+                            if U64.equal(st, U64.literal(114)):
+                              set stack = stack_pop(stack)
+                            else:
+                              set stack = stack_set_top(stack, next_parent)
+                            end if
+                          else:
+                            match scan_int(data, i):
+                              case ok(end_pos):
+                                set i = end_pos
+                                if U64.equal(st, U64.literal(114)):
+                                  set stack = stack_pop(stack)
+                                else:
+                                  set stack = stack_set_top(stack, next_parent)
+                                end if
+                              case error(err):
+                                return error(err)
+                            end match
+                          end if
+                        end if
+                      end if
+                    end if
+                  end if
+                end if
+              end if
+            end if
+          end if
+        end if
+      end if
+    end while
+    set i = skip_ws(data, i)
+    if U64.equal(i, n):
+      return ok(first_start)
+    end if
+    return error(invalid_at(i))
+  end if
+  return error(invalid_at(U64.literal(0)))
+end function
+
+// Canonicalizes an already-validated JSON string starting at opening '"'.
+// Returns the unquoted canonical string content (control chars escaped,
+// non-ASCII emitted as lowercase \uxxxx / surrogate pair).
+function canon_string_content(data: Bytes, start: U64) returns Text:
+  let out = ""
+  let i = add_u64(start, U64.literal(1))
+  let n = sico.bytes.length(data)
+  while U64.less_than(i, n):
+    let c = b_at(data, i)
+    if U64.equal(c, U64.literal(34)):
+      return out
+    end if
+    if U64.equal(c, U64.literal(92)):
+      let e = b_at(data, add_u64(i, U64.literal(1)))
+      if U64.equal(e, U64.literal(34)):
+        set out = sico.text.concat(out, "\\\"")
+        set i = add_u64(i, U64.literal(2))
+      else:
+        if U64.equal(e, U64.literal(92)):
+          set out = sico.text.concat(out, "\\\\")
+          set i = add_u64(i, U64.literal(2))
+        else:
+          if U64.equal(e, U64.literal(47)):
+            set out = sico.text.concat(out, "/")
+            set i = add_u64(i, U64.literal(2))
+          else:
+            if U64.equal(e, U64.literal(98)):
+              set out = sico.text.concat(out, sico.text.concat(bs_char(), "b"))
+              set i = add_u64(i, U64.literal(2))
+            else:
+              if U64.equal(e, U64.literal(102)):
+                set out = sico.text.concat(out, sico.text.concat(bs_char(), "f"))
+                set i = add_u64(i, U64.literal(2))
+              else:
+                if U64.equal(e, U64.literal(110)):
+                  set out = sico.text.concat(out, sico.text.concat(bs_char(), "n"))
+                  set i = add_u64(i, U64.literal(2))
+                else:
+                  if U64.equal(e, U64.literal(114)):
+                    set out = sico.text.concat(out, sico.text.concat(bs_char(), "r"))
+                    set i = add_u64(i, U64.literal(2))
+                  else:
+                    if U64.equal(e, U64.literal(116)):
+                      set out = sico.text.concat(out, sico.text.concat(bs_char(), "t"))
+                      set i = add_u64(i, U64.literal(2))
+                    else:
+                      match parse_hex4(data, add_u64(i, U64.literal(2))):
+                        case ok(u1):
+                          if is_high_surrogate(u1):
+                            match parse_hex4(data, add_u64(i, U64.literal(8))):
+                              case ok(u2):
+                                let hi = U64.shl(sub_u64(u1, U64.literal(55296)), U64.literal(10))
+                                let lo = sub_u64(u2, U64.literal(56320))
+                                let cp = add_u64(U64.literal(65536), add_u64(hi, lo))
+                                set out = sico.text.concat(out, format_cp_canon(cp))
+                                set i = add_u64(i, U64.literal(12))
+                              case error(_):
+                                return out
+                            end match
+                          else:
+                            set out = sico.text.concat(out, format_cp_canon(u1))
+                            set i = add_u64(i, U64.literal(6))
+                          end if
+                        case error(_):
+                          return out
+                      end match
+                    end if
+                  end if
+                end if
+              end if
+            end if
+          end if
+        end if
+      end if
+    else:
+      let sl = utf8_seq_len(c)
+      let cp_utf8 = decode_utf8_cp(data, i, sl)
+      set out = sico.text.concat(out, format_cp_canon(cp_utf8))
+      set i = add_u64(i, sl)
+    end if
+  end while
+  return out
+end function
+
+function canon_string(data: Bytes, start: U64) returns Text:
+  let inner = canon_string_content(data, start)
+  return sico.text.concat(quote_char(), sico.text.concat(inner, quote_char()))
+end function
+
+// Fast offset skip over an already-validated JSON value (iterative).
+function skip_value(data: Bytes, start: U64) returns U64:
+  let i = skip_ws(data, start)
+  let c0 = b_at(data, i)
+  if U64.equal(c0, U64.literal(34)):
+    match scan_string(data, i):
+      case ok(end_pos):
+        return end_pos
+      case error(_):
+        return i
+    end match
+  end if
+  if U64.equal(c0, U64.literal(116)):
+    return add_u64(i, U64.literal(4))
+  end if
+  if U64.equal(c0, U64.literal(102)):
+    return add_u64(i, U64.literal(5))
+  end if
+  if U64.equal(c0, U64.literal(110)):
+    return add_u64(i, U64.literal(4))
+  end if
+  if U64.equal(c0, U64.literal(91)):
+    let depth = U64.literal(1)
+    set i = add_u64(i, U64.literal(1))
+    while U64.less_than(U64.literal(0), depth):
+      let c = b_at(data, i)
+      if U64.equal(c, U64.literal(34)):
+        match scan_string(data, i):
+          case ok(end_pos):
+            set i = end_pos
+          case error(_):
+            return i
+        end match
+      else:
+        if U64.equal(c, U64.literal(91)):
+          set depth = add_u64(depth, U64.literal(1))
+          set i = add_u64(i, U64.literal(1))
+        else:
+          if U64.equal(c, U64.literal(123)):
+            set depth = add_u64(depth, U64.literal(1))
+            set i = add_u64(i, U64.literal(1))
+          else:
+            if U64.equal(c, U64.literal(93)):
+              set depth = sub_u64(depth, U64.literal(1))
+              set i = add_u64(i, U64.literal(1))
+            else:
+              if U64.equal(c, U64.literal(125)):
+                set depth = sub_u64(depth, U64.literal(1))
+                set i = add_u64(i, U64.literal(1))
+              else:
+                set i = add_u64(i, U64.literal(1))
+              end if
+            end if
+          end if
+        end if
+      end if
+    end while
+    return i
+  end if
+  if U64.equal(c0, U64.literal(123)):
+    let depth_o = U64.literal(1)
+    set i = add_u64(i, U64.literal(1))
+    while U64.less_than(U64.literal(0), depth_o):
+      let c_o = b_at(data, i)
+      if U64.equal(c_o, U64.literal(34)):
+        match scan_string(data, i):
+          case ok(end_pos):
+            set i = end_pos
+          case error(_):
+            return i
+        end match
+      else:
+        if U64.equal(c_o, U64.literal(91)):
+          set depth_o = add_u64(depth_o, U64.literal(1))
+          set i = add_u64(i, U64.literal(1))
+        else:
+          if U64.equal(c_o, U64.literal(123)):
+            set depth_o = add_u64(depth_o, U64.literal(1))
+            set i = add_u64(i, U64.literal(1))
+          else:
+            if U64.equal(c_o, U64.literal(93)):
+              set depth_o = sub_u64(depth_o, U64.literal(1))
+              set i = add_u64(i, U64.literal(1))
+            else:
+              if U64.equal(c_o, U64.literal(125)):
+                set depth_o = sub_u64(depth_o, U64.literal(1))
+                set i = add_u64(i, U64.literal(1))
+              else:
+                set i = add_u64(i, U64.literal(1))
+              end if
+            end if
+          end if
+        end if
+      end if
+    end while
+    return i
+  end if
+  match scan_int(data, i):
+    case ok(end_pos):
+      return end_pos
+    case error(_):
+      return i
+  end match
+end function
+
+function canon_int(data: Bytes, start: U64, end_pos: U64) returns Text:
+  let raw = sico.bytes.utf8_decode(b_slice(data, start, sub_u64(end_pos, start)))
+  if sico.bytes.equal(sico.text.encode(raw), sico.text.encode("-0")):
+    return "0"
+  end if
+  return raw
+end function
+
+function list_find_text(items: List[Text], target: Text) returns U64:
+  let n = sico.list.length(items)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    match sico.list.get(items, i):
+      case ok(item):
+        if I64.equal(sico.text.compare(item, target), I64.literal(0)):
+          return i
+        end if
+      case error(_):
+        return n
+    end match
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return n
+end function
+
+function pack_end_val(end_pos: U64, val: Text) returns Text:
+  return sico.text.concat(sico.u64.to_text(end_pos), sico.text.concat(":", val))
+end function
+
+function find_first_colon(s: Bytes) returns U64:
+  let n = sico.bytes.length(s)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(b_at(s, i), U64.literal(58)):
+      return i
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return n
+end function
+
+function unpack_end(packed: Text) returns U64:
+  let b = sico.text.encode(packed)
+  let colon = find_first_colon(b)
+  let i = U64.literal(0)
+  let acc = U64.literal(0)
+  while U64.less_than(i, colon):
+    let d = sub_u64(b_at(b, i), U64.literal(48))
+    set acc = add_u64(mul_u64(acc, U64.literal(10)), d)
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return acc
+end function
+
+function unpack_val(packed: Text) returns Text:
+  let b = sico.text.encode(packed)
+  let colon = find_first_colon(b)
+  let start = add_u64(colon, U64.literal(1))
+  let len = sub_u64(sico.bytes.length(b), start)
+  return sico.bytes.utf8_decode(b_slice(b, start, len))
+end function
+
+// Canonicalizes an already-validated JSON value (depth <= 256) in O(n) time.
+// Returns "<end_pos>:<canonical_json>" so callers never re-scan nested values.
+// Sorts object keys in byte-wise UTF-8 order and rejects duplicate keys.
+function canon_value_at(data: Bytes, start: U64) returns Result[Text, Text]:
+  let i = skip_ws(data, start)
+  let c0 = b_at(data, i)
+  if U64.equal(c0, U64.literal(34)):
+    match scan_string(data, i):
+      case ok(end_pos):
+        return ok(pack_end_val(end_pos, canon_string(data, i)))
+      case error(err):
+        return error(err)
+    end match
+  end if
+  if U64.equal(c0, U64.literal(116)):
+    return ok(pack_end_val(add_u64(i, U64.literal(4)), "true"))
+  end if
+  if U64.equal(c0, U64.literal(102)):
+    return ok(pack_end_val(add_u64(i, U64.literal(5)), "false"))
+  end if
+  if U64.equal(c0, U64.literal(110)):
+    return ok(pack_end_val(add_u64(i, U64.literal(4)), "null"))
+  end if
+  if U64.equal(c0, U64.literal(91)):
+    let out = "["
+    let first = true
+    set i = skip_ws(data, add_u64(i, U64.literal(1)))
+    if U64.equal(b_at(data, i), U64.literal(93)):
+      return ok(pack_end_val(add_u64(i, U64.literal(1)), "[]"))
+    end if
+    let done = U64.literal(0)
+    while U64.equal(done, U64.literal(0)):
+      set i = skip_ws(data, i)
+      match canon_value_at(data, i):
+        case ok(packed_elem):
+          let elem = unpack_val(packed_elem)
+          let elem_end = unpack_end(packed_elem)
+          if first:
+            set first = false
+          else:
+            set out = sico.text.concat(out, ",")
+          end if
+          set out = sico.text.concat(out, elem)
+          set i = skip_ws(data, elem_end)
+          if U64.equal(b_at(data, i), U64.literal(44)):
+            set i = add_u64(i, U64.literal(1))
+          else:
+            set i = add_u64(i, U64.literal(1))
+            set done = U64.literal(1)
+          end if
+        case error(err):
+          return error(err)
+      end match
+    end while
+    return ok(pack_end_val(i, sico.text.concat(out, "]")))
+  end if
+  if U64.equal(c0, U64.literal(123)):
+    let obj_start = i
+    set i = skip_ws(data, add_u64(i, U64.literal(1)))
+    if U64.equal(b_at(data, i), U64.literal(125)):
+      return ok(pack_end_val(add_u64(i, U64.literal(1)), "{}"))
+    end if
+    let keys = sico.text.split_lines("")
+    let vals = sico.text.split_lines("")
+    let done_o = U64.literal(0)
+    while U64.equal(done_o, U64.literal(0)):
+      set i = skip_ws(data, i)
+      let k = canon_string_content(data, i)
+      match scan_string(data, i):
+        case ok(key_end):
+          let colon = skip_ws(data, key_end)
+          let val_start = skip_ws(data, add_u64(colon, U64.literal(1)))
+          match canon_value_at(data, val_start):
+            case ok(packed_val):
+              let cv = unpack_val(packed_val)
+              let val_end = unpack_end(packed_val)
+              set keys = sico.list.append(keys, k)
+              set vals = sico.list.append(vals, cv)
+              set i = skip_ws(data, val_end)
+              if U64.equal(b_at(data, i), U64.literal(44)):
+                set i = add_u64(i, U64.literal(1))
+              else:
+                set i = add_u64(i, U64.literal(1))
+                set done_o = U64.literal(1)
+              end if
+            case error(err):
+              return error(err)
+          end match
+        case error(err):
+          return error(err)
+      end match
+    end while
+    let sorted = sico.list.sort(keys)
+    let count = sico.list.length(sorted)
+    let idx = U64.literal(0)
+    let prev = ""
+    let out_o = "{"
+    while U64.less_than(idx, count):
+      match sico.list.get(sorted, idx):
+        case ok(sk):
+          if U64.less_than(U64.literal(0), idx):
+            if I64.equal(sico.text.compare(prev, sk), I64.literal(0)):
+              return error(invalid_at(obj_start))
+            end if
+            set out_o = sico.text.concat(out_o, ",")
+          end if
+          set prev = sk
+          let orig_idx = list_find_text(keys, sk)
+          match sico.list.get(vals, orig_idx):
+            case ok(sv):
+              let qk = sico.text.concat(quote_char(), sico.text.concat(sk, quote_char()))
+              set out_o = sico.text.concat(out_o, sico.text.concat(qk, sico.text.concat(":", sv)))
+            case error(_):
+              return error(invalid_at(obj_start))
+          end match
+        case error(_):
+          return error(invalid_at(obj_start))
+      end match
+      set idx = add_u64(idx, U64.literal(1))
+    end while
+    return ok(pack_end_val(i, sico.text.concat(out_o, "}")))
+  end if
+  match scan_int(data, i):
+    case ok(end_pos):
+      return ok(pack_end_val(end_pos, canon_int(data, i, end_pos)))
+    case error(err):
+      return error(err)
+  end match
+end function
+
+function canon_value(data: Bytes, start: U64) returns Result[Text, Text]:
+  match canon_value_at(data, start):
+    case ok(packed):
+      return ok(unpack_val(packed))
+    case error(err):
+      return error(err)
+  end match
+end function
+
+function has_magic(data: Bytes) returns Bool:
+  if U64.less_than(sico.bytes.length(data), U64.literal(4)):
+    return false
+  end if
+  return sico.bytes.equal(b_slice(data, U64.literal(0), U64.literal(4)), sico.text.encode("SJS1"))
+end function
+
+function pack_canon_text(canon: Text) returns Bytes:
+  return sico.bytes.concat(sico.text.encode("SJS1"), sico.text.encode(canon))
+end function
+
+// Zero-allocation linear check: returns true only when an already-validated
+// JSON value in data[start..end] is guaranteed canonical (no whitespace,
+// canonical string escapes, no -0, and no object with 2+ keys that would need
+// sort/duplicate checking). Objects with 2+ keys fall back to `canon_value_at`.
+function is_canonical_fast(data: Bytes, start: U64) returns Bool:
+  let n = sico.bytes.length(data)
+  if U64.less_than(U64.literal(0), start):
+    return false
+  end if
+  let i = U64.literal(0)
+  let in_obj_keys = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(data, i)
+    if is_ws(c):
+      return false
+    end if
+    if U64.equal(c, U64.literal(44)):
+      return false
+    end if
+    if U64.equal(c, U64.literal(34)):
+      match scan_string(data, i):
+        case ok(str_end):
+          let j = add_u64(i, U64.literal(1))
+          let limit = sub_u64(str_end, U64.literal(1))
+          while U64.less_than(j, limit):
+            let sc = b_at(data, j)
+            if U64.less_than(U64.literal(126), sc):
+              return false
+            end if
+            if U64.equal(sc, U64.literal(92)):
+              let e = b_at(data, add_u64(j, U64.literal(1)))
+              if U64.equal(e, U64.literal(47)):
+                return false
+              end if
+              if U64.equal(e, U64.literal(117)):
+                return false
+              end if
+              set j = add_u64(j, U64.literal(2))
+            else:
+              set j = add_u64(j, U64.literal(1))
+            end if
+          end while
+          set i = str_end
+        case error(_):
+          return false
+      end match
+    else:
+      if U64.equal(c, U64.literal(45)):
+        if U64.equal(b_at(data, add_u64(i, U64.literal(1))), U64.literal(48)):
+          return false
+        end if
+        set i = add_u64(i, U64.literal(1))
+      else:
+        if U64.equal(c, U64.literal(123)):
+          set in_obj_keys = add_u64(in_obj_keys, U64.literal(1))
+          set i = add_u64(i, U64.literal(1))
+        else:
+          set i = add_u64(i, U64.literal(1))
+        end if
+      end if
+    end if
+  end while
+  return true
+end function
+
+function parse(data: Bytes) returns Result[Bytes, Text]:
+  match validate_json(data):
+    case ok(first_start):
+      if is_canonical_fast(data, first_start):
+        return ok(sico.bytes.concat(sico.text.encode("SJS1"), data))
+      end if
+      match canon_value(data, first_start):
+        case ok(canon):
+          return ok(pack_canon_text(canon))
+        case error(err):
+          return error(err)
+      end match
+    case error(err):
+      return error(err)
+  end match
+end function
+
+function emit(value: Bytes) returns Result[Bytes, Text]:
+  let max_packed = add_u64(max_json_bytes(), U64.literal(4))
+  if U64.less_than(max_packed, sico.bytes.length(value)):
+    return error(resource_limit())
+  end if
+  if has_magic(value):
+    let body = b_slice(value, U64.literal(4), sub_u64(sico.bytes.length(value), U64.literal(4)))
+    match validate_json(body):
+      case ok(first_start):
+        if is_canonical_fast(body, first_start):
+          return ok(body)
+        end if
+        match canon_value(body, first_start):
+          case ok(canon):
+            let expected = sico.text.encode(canon)
+            if sico.bytes.equal(body, expected):
+              return ok(expected)
+            end if
+            return error(invalid_at(U64.literal(0)))
+          case error(err):
+            return error(err)
+        end match
+      case error(err):
+        return error(err)
+    end match
+  end if
+  return error(invalid_at(U64.literal(0)))
+end function
+
+// Decodes an RFC 6901 pointer segment (~1 -> /, ~0 -> ~) and encodes it in
+// the same canonical JSON-string-content form as object keys.
+function decode_pointer_segment(seg: Bytes) returns Result[Text, Text]:
+  let n = sico.bytes.length(seg)
+  let i = U64.literal(0)
+  let out = ""
+  while U64.less_than(i, n):
+    let c = b_at(seg, i)
+    if U64.equal(c, U64.literal(126)):
+      let next_pos = add_u64(i, U64.literal(1))
+      if U64.equal(next_pos, n):
+        return error("json.pointer-malformed")
+      end if
+      let e = b_at(seg, next_pos)
+      if U64.equal(e, U64.literal(48)):
+        set out = sico.text.concat(out, "~")
+        set i = add_u64(i, U64.literal(2))
+      else:
+        if U64.equal(e, U64.literal(49)):
+          set out = sico.text.concat(out, "/")
+          set i = add_u64(i, U64.literal(2))
+        else:
+          return error("json.pointer-malformed")
+        end if
+      end if
+    else:
+      let sl = utf8_seq_len(c)
+      let cp = decode_utf8_cp(seg, i, sl)
+      set out = sico.text.concat(out, format_cp_canon(cp))
+      set i = add_u64(i, sl)
+    end if
+  end while
+  return ok(out)
+end function
+
+// Parses a canonical non-negative RFC 6901 array index ("0" or [1-9][0-9]*).
+function parse_array_index(seg: Text) returns Result[U64, Text]:
+  let b = sico.text.encode(seg)
+  let n = sico.bytes.length(b)
+  if U64.equal(n, U64.literal(0)):
+    return error("json.pointer-missing")
+  end if
+  let first = b_at(b, U64.literal(0))
+  if U64.equal(first, U64.literal(48)):
+    if U64.equal(n, U64.literal(1)):
+      return ok(U64.literal(0))
+    end if
+    return error("json.pointer-missing")
+  end if
+  let i = U64.literal(0)
+  let acc = U64.literal(0)
+  while U64.less_than(i, n):
+    let d = b_at(b, i)
+    if is_digit(d):
+      match U64.checked_mul(acc, U64.literal(10)):
+        case ok(m):
+          match U64.checked_add(m, sub_u64(d, U64.literal(48))):
+            case ok(next_acc):
+              set acc = next_acc
+            case error(_):
+              return error("json.pointer-missing")
+          end match
+        case error(_):
+          return error("json.pointer-missing")
+      end match
+    else:
+      return error("json.pointer-missing")
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(acc)
+end function
+
+function parse_pointer_segments(pointer: Text) returns Result[List[Text], Text]:
+  let pb = sico.text.encode(pointer)
+  let n = sico.bytes.length(pb)
+  if U64.equal(n, U64.literal(0)):
+    return ok(sico.text.split_lines(""))
+  end if
+  if U64.equal(b_at(pb, U64.literal(0)), U64.literal(47)):
+    let segments = sico.text.split_lines("")
+    let seg_start = U64.literal(1)
+    let i = U64.literal(1)
+    while U64.less_than(i, n):
+      if U64.equal(b_at(pb, i), U64.literal(47)):
+        let raw_seg = b_slice(pb, seg_start, sub_u64(i, seg_start))
+        match decode_pointer_segment(raw_seg):
+          case ok(decoded):
+            set segments = sico.list.append(segments, decoded)
+            set seg_start = add_u64(i, U64.literal(1))
+          case error(err):
+            return error(err)
+        end match
+      end if
+      set i = add_u64(i, U64.literal(1))
+    end while
+    let last_seg = b_slice(pb, seg_start, sub_u64(n, seg_start))
+    match decode_pointer_segment(last_seg):
+      case ok(decoded):
+        set segments = sico.list.append(segments, decoded)
+        return ok(segments)
+      case error(err):
+        return error(err)
+    end match
+  end if
+  return error("json.pointer-malformed")
+end function
+
+function object_lookup(canon: Bytes, start: U64, key: Text) returns Result[U64, Text]:
+  let i = skip_ws(canon, add_u64(start, U64.literal(1)))
+  if U64.equal(b_at(canon, i), U64.literal(125)):
+    return error("json.pointer-missing")
+  end if
+  let done = U64.literal(0)
+  while U64.equal(done, U64.literal(0)):
+    let k = canon_string_content(canon, i)
+    let key_end = skip_value(canon, i)
+    let colon = skip_ws(canon, key_end)
+    let val_start = skip_ws(canon, add_u64(colon, U64.literal(1)))
+    if I64.equal(sico.text.compare(k, key), I64.literal(0)):
+      return ok(val_start)
+    end if
+    set i = skip_ws(canon, skip_value(canon, val_start))
+    if U64.equal(b_at(canon, i), U64.literal(44)):
+      set i = skip_ws(canon, add_u64(i, U64.literal(1)))
+    else:
+      set done = U64.literal(1)
+    end if
+  end while
+  return error("json.pointer-missing")
+end function
+
+function array_lookup(canon: Bytes, start: U64, target_idx: U64) returns Result[U64, Text]:
+  let i = skip_ws(canon, add_u64(start, U64.literal(1)))
+  if U64.equal(b_at(canon, i), U64.literal(93)):
+    return error("json.pointer-missing")
+  end if
+  let idx = U64.literal(0)
+  let done = U64.literal(0)
+  while U64.equal(done, U64.literal(0)):
+    if U64.equal(idx, target_idx):
+      return ok(i)
+    end if
+    set i = skip_ws(canon, skip_value(canon, i))
+    if U64.equal(b_at(canon, i), U64.literal(44)):
+      set i = skip_ws(canon, add_u64(i, U64.literal(1)))
+      set idx = add_u64(idx, U64.literal(1))
+    else:
+      set done = U64.literal(1)
+    end if
+  end while
+  return error("json.pointer-missing")
+end function
+
+function get(data: Bytes, pointer: Text) returns Result[Bytes, Text]:
+  let body = data
+  let is_packed = has_magic(data)
+  if is_packed:
+    match emit(data):
+      case ok(canonical):
+        set body = canonical
+      case error(err):
+        return error(err)
+    end match
+  else:
+    match parse(data):
+      case ok(packed):
+        set body = b_slice(packed, U64.literal(4), sub_u64(sico.bytes.length(packed), U64.literal(4)))
+      case error(err):
+        return error(err)
+    end match
+  end if
+  match parse_pointer_segments(pointer):
+    case ok(segments):
+      let cur = U64.literal(0)
+      let seg_count = sico.list.length(segments)
+      let s_idx = U64.literal(0)
+      while U64.less_than(s_idx, seg_count):
+        match sico.list.get(segments, s_idx):
+          case ok(seg):
+            let c0 = b_at(body, cur)
+            if U64.equal(c0, U64.literal(123)):
+              match object_lookup(body, cur, seg):
+                case ok(next_pos):
+                  set cur = next_pos
+                case error(err):
+                  return error(err)
+              end match
+            else:
+              if U64.equal(c0, U64.literal(91)):
+                match parse_array_index(seg):
+                  case ok(target_idx):
+                    match array_lookup(body, cur, target_idx):
+                      case ok(next_pos):
+                        set cur = next_pos
+                      case error(err):
+                        return error(err)
+                    end match
+                  case error(err):
+                    return error(err)
+                end match
+              else:
+                return error("json.pointer-missing")
+              end if
+            end if
+          case error(_):
+            return error("json.pointer-missing")
+        end match
+        set s_idx = add_u64(s_idx, U64.literal(1))
+      end while
+      let end_pos = skip_value(body, cur)
+      let sub = b_slice(body, cur, sub_u64(end_pos, cur))
+      return ok(sico.bytes.concat(sico.text.encode("SJS1"), sub))
+    case error(err):
+      return error(err)
+  end match
+end function

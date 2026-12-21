@@ -1,0 +1,1294 @@
+// RFC-0063: pure-Sico `sico:user/regex-lite@1.0.0` harness package.
+// Linear-time Thompson NFA (ADR-0021 D7); backtracking constructs refused at compile time.
+// Zero host authority, zero imports, bounded before allocation.
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function mul_u64(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function max_pattern_bytes() returns U64:
+  return U64.literal(4096)
+end function
+
+function max_repeat_count() returns U64:
+  return U64.literal(4096)
+end function
+
+function max_nfa_states() returns U64:
+  return U64.literal(8192)
+end function
+
+function max_group_depth() returns U64:
+  return U64.literal(64)
+end function
+
+function max_input_bytes() returns U64:
+  return U64.literal(1048576)
+end function
+
+function max_match_steps() returns U64:
+  return U64.literal(500)
+end function
+
+function b_at(data: Bytes, idx: U64) returns U64:
+  let v = sico.bytes.at(data, idx, I64.literal(256))
+  if I64.less_than(v, I64.literal(0)):
+    return U64.literal(256)
+  end if
+  return sico.u64.from_i64(v)
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function is_digit(c: U64) returns Bool:
+  if U64.less_than(c, U64.literal(48)):
+    return false
+  end if
+  if U64.less_than(U64.literal(57), c):
+    return false
+  end if
+  return true
+end function
+
+function hex_digit(v: U64) returns Text:
+  let table = sico.text.encode("0123456789abcdef")
+  return sico.bytes.utf8_decode(b_slice(table, U64.bit_and(v, U64.literal(15)), U64.literal(1)))
+end function
+
+function hex2(v: U64) returns Text:
+  return sico.text.concat(hex_digit(U64.shr(v, U64.literal(4))), hex_digit(v))
+end function
+
+function hex_val(c: U64) returns U64:
+  if is_digit(c):
+    return sub_u64(c, U64.literal(48))
+  end if
+  if U64.less_than(c, U64.literal(97)):
+    return U64.literal(16)
+  end if
+  if U64.less_than(c, U64.literal(103)):
+    return add_u64(sub_u64(c, U64.literal(97)), U64.literal(10))
+  end if
+  return U64.literal(16)
+end function
+
+function parse_hex2(b: Bytes, pos: U64) returns U64:
+  let hi = hex_val(b_at(b, pos))
+  let lo = hex_val(b_at(b, add_u64(pos, U64.literal(1))))
+  return add_u64(U64.shl(hi, U64.literal(4)), lo)
+end function
+
+function range_hex(lo: U64, hi: U64) returns Text:
+  return sico.text.concat(hex2(lo), hex2(hi))
+end function
+
+function parse_u64_text(t: Text) returns U64:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let i = U64.literal(0)
+  let acc = U64.literal(0)
+  while U64.less_than(i, n):
+    let d = sub_u64(b_at(b, i), U64.literal(48))
+    set acc = add_u64(mul_u64(acc, U64.literal(10)), d)
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return acc
+end function
+
+function list_get_or(items: List[Text], idx: U64, fallback: Text) returns Text:
+  match sico.list.get(items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return fallback
+  end match
+end function
+
+function list_pop_text(items: List[Text]) returns List[Text]:
+  let n = sico.list.length(items)
+  if U64.equal(n, U64.literal(0)):
+    return items
+  end if
+  let limit = sub_u64(n, U64.literal(1))
+  let out = sico.text.split_lines("")
+  let i = U64.literal(0)
+  while U64.less_than(i, limit):
+    set out = sico.list.append(out, list_get_or(items, i, ""))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return out
+end function
+
+function list_pop_u64(items: List[U64]) returns List[U64]:
+  let n = sico.list.length[U64](items)
+  if U64.equal(n, U64.literal(0)):
+    return items
+  end if
+  let limit = sub_u64(n, U64.literal(1))
+  let out = sico.list.empty[U64]()
+  let i = U64.literal(0)
+  while U64.less_than(i, limit):
+    match sico.list.get[U64](items, i):
+      case ok(v):
+        set out = sico.list.append[U64](out, v)
+      case error(_):
+        return out
+    end match
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return out
+end function
+
+function list_get_u64(items: List[U64], idx: U64) returns U64:
+  match sico.list.get[U64](items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function list_contains_u64(items: List[U64], target: U64) returns Bool:
+  let n = sico.list.length[U64](items)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(list_get_u64(items, i), target):
+      return true
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return false
+end function
+
+function class_digit_hex() returns Text:
+  return "3039"
+end function
+
+function class_word_hex() returns Text:
+  return "3039415a5f5f617a"
+end function
+
+function class_space_hex() returns Text:
+  return "090d2020"
+end function
+
+function unsupported(kind: Text) returns Text:
+  return sico.text.concat("regex-lite.unsupported-construct:", kind)
+end function
+
+// Reads a `{n}`, `{n,}`, or `{n,m}` quantifier starting at '{'.
+// Returns ok("<end_pos>:<min>:<max_or_dash>") where '-' means unbounded upper.
+function parse_repeat_brace(b: Bytes, start: U64) returns Result[Text, Text]:
+  let n = sico.bytes.length(b)
+  let i = add_u64(start, U64.literal(1))
+  if U64.equal(i, n):
+    return error("regex-lite.invalid-input")
+  end if
+  if is_digit(b_at(b, i)):
+    let min_val = U64.literal(0)
+    while U64.less_than(i, n):
+      let c1 = b_at(b, i)
+      if is_digit(c1):
+        set min_val = add_u64(mul_u64(min_val, U64.literal(10)), sub_u64(c1, U64.literal(48)))
+        if U64.less_than(max_repeat_count(), min_val):
+          return error("regex-lite.resource-limit")
+        end if
+        set i = add_u64(i, U64.literal(1))
+      else:
+        if U64.equal(c1, U64.literal(125)):
+          let end_pos = add_u64(i, U64.literal(1))
+          return ok(sico.text.concat(sico.u64.to_text(end_pos), sico.text.concat(":", sico.text.concat(sico.u64.to_text(min_val), sico.text.concat(":", sico.u64.to_text(min_val))))))
+        end if
+        if U64.equal(c1, U64.literal(44)):
+          set i = add_u64(i, U64.literal(1))
+          if U64.equal(i, n):
+            return error("regex-lite.invalid-input")
+          end if
+          if U64.equal(b_at(b, i), U64.literal(125)):
+            let end_open = add_u64(i, U64.literal(1))
+            return ok(sico.text.concat(sico.u64.to_text(end_open), sico.text.concat(":", sico.text.concat(sico.u64.to_text(min_val), ":-"))))
+          end if
+          if is_digit(b_at(b, i)):
+            let max_val = U64.literal(0)
+            while U64.less_than(i, n):
+              let c2 = b_at(b, i)
+              if is_digit(c2):
+                set max_val = add_u64(mul_u64(max_val, U64.literal(10)), sub_u64(c2, U64.literal(48)))
+                if U64.less_than(max_repeat_count(), max_val):
+                  return error("regex-lite.resource-limit")
+                end if
+                set i = add_u64(i, U64.literal(1))
+              else:
+                if U64.equal(c2, U64.literal(125)):
+                  if U64.less_than(max_val, min_val):
+                    return error("regex-lite.invalid-input")
+                  end if
+                  let end_rng = add_u64(i, U64.literal(1))
+                  return ok(sico.text.concat(sico.u64.to_text(end_rng), sico.text.concat(":", sico.text.concat(sico.u64.to_text(min_val), sico.text.concat(":", sico.u64.to_text(max_val))))))
+                end if
+                return error("regex-lite.invalid-input")
+              end if
+            end while
+            return error("regex-lite.invalid-input")
+          end if
+          return error("regex-lite.invalid-input")
+        end if
+        return error("regex-lite.invalid-input")
+      end if
+    end while
+    return error("regex-lite.invalid-input")
+  end if
+  return error("regex-lite.invalid-input")
+end function
+
+function split_colon_fields(t: Text) returns List[Text]:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let out = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, add_u64(n, U64.literal(1))):
+    let hit = U64.literal(0)
+    if U64.equal(i, n):
+      set hit = U64.literal(1)
+    else:
+      if U64.equal(b_at(b, i), U64.literal(58)):
+        set hit = U64.literal(1)
+      end if
+    end if
+    if U64.equal(hit, U64.literal(1)):
+      set out = sico.list.append(out, sico.bytes.utf8_decode(b_slice(b, start, sub_u64(i, start))))
+      set start = add_u64(i, U64.literal(1))
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return out
+end function
+
+function split_spaces(t: Text) returns List[Text]:
+  return sico.text.split_words(t)
+end function
+
+// Parses a character class `[...]` starting at '[' into "<end_pos>:<neg>:<hex_ranges>".
+function parse_char_class(b: Bytes, start: U64) returns Result[Text, Text]:
+  let n = sico.bytes.length(b)
+  let i = add_u64(start, U64.literal(1))
+  if U64.equal(i, n):
+    return error("regex-lite.invalid-input")
+  end if
+  let neg = "0"
+  if U64.equal(b_at(b, i), U64.literal(94)):
+    set neg = "1"
+    set i = add_u64(i, U64.literal(1))
+  end if
+  if U64.equal(i, n):
+    return error("regex-lite.invalid-input")
+  end if
+  if U64.equal(b_at(b, i), U64.literal(93)):
+    return error("regex-lite.invalid-input")
+  end if
+  let spec = ""
+  while U64.less_than(i, n):
+    let ch = b_at(b, i)
+    if U64.equal(ch, U64.literal(93)):
+      let end_pos = add_u64(i, U64.literal(1))
+      return ok(sico.text.concat(sico.u64.to_text(end_pos), sico.text.concat(":", sico.text.concat(neg, sico.text.concat(":", spec)))))
+    end if
+    if U64.equal(ch, U64.literal(92)):
+      let ep = add_u64(i, U64.literal(1))
+      if U64.equal(ep, n):
+        return error("regex-lite.invalid-input")
+      end if
+      let e = b_at(b, ep)
+      if U64.equal(e, U64.literal(100)):
+        set spec = sico.text.concat(spec, class_digit_hex())
+        set i = add_u64(i, U64.literal(2))
+      else:
+        if U64.equal(e, U64.literal(119)):
+          set spec = sico.text.concat(spec, class_word_hex())
+          set i = add_u64(i, U64.literal(2))
+        else:
+          if U64.equal(e, U64.literal(115)):
+            set spec = sico.text.concat(spec, class_space_hex())
+            set i = add_u64(i, U64.literal(2))
+          else:
+            let lit = e
+            if U64.equal(e, U64.literal(110)):
+              set lit = U64.literal(10)
+            end if
+            if U64.equal(e, U64.literal(114)):
+              set lit = U64.literal(13)
+            end if
+            if U64.equal(e, U64.literal(116)):
+              set lit = U64.literal(9)
+            end if
+            set spec = sico.text.concat(spec, range_hex(lit, lit))
+            set i = add_u64(i, U64.literal(2))
+          end if
+        end if
+      end if
+    else:
+      let next_p = add_u64(i, U64.literal(1))
+      let hi_p = add_u64(i, U64.literal(2))
+      let did_range = U64.literal(0)
+      if U64.less_than(hi_p, n):
+        if U64.equal(b_at(b, next_p), U64.literal(45)):
+          let hi = b_at(b, hi_p)
+          if U64.equal(hi, U64.literal(93)):
+            set did_range = U64.literal(0)
+          else:
+            if U64.less_than(hi, ch):
+              return error("regex-lite.invalid-input")
+            end if
+            set spec = sico.text.concat(spec, range_hex(ch, hi))
+            set i = add_u64(i, U64.literal(3))
+            set did_range = U64.literal(1)
+          end if
+        end if
+      end if
+      if U64.equal(did_range, U64.literal(0)):
+        set spec = sico.text.concat(spec, range_hex(ch, ch))
+        set i = add_u64(i, U64.literal(1))
+      end if
+    end if
+  end while
+  return error("regex-lite.invalid-input")
+end function
+
+// Handles backslash escapes outside character classes.
+// Returns ok("<next_pos>:<op_line>") or typed refusal.
+function parse_escape_atom(b: Bytes, pos: U64) returns Result[Text, Text]:
+  let n = sico.bytes.length(b)
+  let ep = add_u64(pos, U64.literal(1))
+  if U64.equal(ep, n):
+    return error("regex-lite.invalid-input")
+  end if
+  let e = b_at(b, ep)
+  // Backreferences \1..\9, \g<name>, \k<name>
+  if U64.less_than(U64.literal(48), e):
+    if U64.less_than(e, U64.literal(58)):
+      return error(unsupported("backreference"))
+    end if
+  end if
+  if U64.equal(e, U64.literal(103)):
+    return error(unsupported("backreference"))
+  end if
+  if U64.equal(e, U64.literal(107)):
+    return error(unsupported("backreference"))
+  end if
+  let np = add_u64(pos, U64.literal(2))
+  if U64.equal(e, U64.literal(100)):
+    return ok(sico.text.concat(sico.u64.to_text(np), sico.text.concat(":C 0 ", class_digit_hex())))
+  end if
+  if U64.equal(e, U64.literal(68)):
+    return ok(sico.text.concat(sico.u64.to_text(np), sico.text.concat(":C 1 ", class_digit_hex())))
+  end if
+  if U64.equal(e, U64.literal(119)):
+    return ok(sico.text.concat(sico.u64.to_text(np), sico.text.concat(":C 0 ", class_word_hex())))
+  end if
+  if U64.equal(e, U64.literal(87)):
+    return ok(sico.text.concat(sico.u64.to_text(np), sico.text.concat(":C 1 ", class_word_hex())))
+  end if
+  if U64.equal(e, U64.literal(115)):
+    return ok(sico.text.concat(sico.u64.to_text(np), sico.text.concat(":C 0 ", class_space_hex())))
+  end if
+  if U64.equal(e, U64.literal(83)):
+    return ok(sico.text.concat(sico.u64.to_text(np), sico.text.concat(":C 1 ", class_space_hex())))
+  end if
+  let lit = e
+  if U64.equal(e, U64.literal(110)):
+    set lit = U64.literal(10)
+  end if
+  if U64.equal(e, U64.literal(114)):
+    set lit = U64.literal(13)
+  end if
+  if U64.equal(e, U64.literal(116)):
+    set lit = U64.literal(9)
+  end if
+  return ok(sico.text.concat(sico.u64.to_text(np), sico.text.concat(":L ", sico.u64.to_text(lit))))
+end function
+
+// Validates pattern syntax and rejects all backtracking constructs (lookaround,
+// conditionals/recursion, possessive/atomic, backreferences, nested quantifiers).
+// Produces a flat sequence of NFA-ready postfix commands separated by '\n':
+//   ATOM <op...>
+//   CAT
+//   ALT
+//   QSTAR | QPLUS | QOPT
+//   QREP <min> <max_or_dash>
+//   EMPTY
+function parse_pattern_to_postfix(b: Bytes) returns Result[List[Text], Text]:
+  let n = sico.bytes.length(b)
+  if U64.less_than(max_pattern_bytes(), n):
+    return error("regex-lite.resource-limit")
+  end if
+  // Group frame stack (parallel lists, depth <= MAX_GROUP_DEPTH).
+  let frm_natom = sico.list.empty[U64]()
+  let frm_nalt = sico.list.empty[U64]()
+  let frm_hasq = sico.list.empty[U64]()
+  let frm_alt_q = sico.list.empty[U64]()
+  let natom = U64.literal(0)
+  let nalt = U64.literal(0)
+  let cur_has_q = U64.literal(0)
+  let grp_has_q = U64.literal(0)
+  let out = sico.text.split_lines("")
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(b, i)
+    if U64.equal(c, U64.literal(40)):
+      let next_i = add_u64(i, U64.literal(1))
+      let consume = U64.literal(1)
+      if U64.less_than(next_i, n):
+        if U64.equal(b_at(b, next_i), U64.literal(63)):
+          let t_pos = add_u64(i, U64.literal(2))
+          if U64.equal(t_pos, n):
+            return error("regex-lite.invalid-input")
+          end if
+          let tc = b_at(b, t_pos)
+          // (?: non-capturing group
+          if U64.equal(tc, U64.literal(58)):
+            set consume = U64.literal(3)
+          else:
+            // Lookaround (?=, (?!, (?<=, (?<!
+            if U64.equal(tc, U64.literal(61)):
+              return error(unsupported("lookaround"))
+            end if
+            if U64.equal(tc, U64.literal(33)):
+              return error(unsupported("lookaround"))
+            end if
+            if U64.equal(tc, U64.literal(60)):
+              return error(unsupported("lookaround"))
+            end if
+            // Atomic (?> or branch-reset (?|
+            if U64.equal(tc, U64.literal(62)):
+              return error(unsupported("possessive-or-atomic"))
+            end if
+            if U64.equal(tc, U64.literal(124)):
+              return error(unsupported("possessive-or-atomic"))
+            end if
+            // Conditionals (?(...) or recursion (?R) or subroutine (?1)
+            if U64.equal(tc, U64.literal(40)):
+              return error(unsupported("conditional-or-recursion"))
+            end if
+            if U64.equal(tc, U64.literal(82)):
+              return error(unsupported("conditional-or-recursion"))
+            end if
+            if is_digit(tc):
+              return error(unsupported("conditional-or-recursion"))
+            end if
+            return error("regex-lite.invalid-input")
+          end if
+        end if
+      end if
+      if U64.less_than(U64.literal(1), natom):
+        set natom = sub_u64(natom, U64.literal(1))
+        set out = sico.list.append(out, "CAT")
+      end if
+      if U64.less_than(max_group_depth(), add_u64(sico.list.length[U64](frm_natom), U64.literal(1))):
+        return error("regex-lite.resource-limit")
+      end if
+      set frm_natom = sico.list.append[U64](frm_natom, natom)
+      set frm_nalt = sico.list.append[U64](frm_nalt, nalt)
+      set frm_hasq = sico.list.append[U64](frm_hasq, cur_has_q)
+      set frm_alt_q = sico.list.append[U64](frm_alt_q, grp_has_q)
+      set natom = U64.literal(0)
+      set nalt = U64.literal(0)
+      set cur_has_q = U64.literal(0)
+      set grp_has_q = U64.literal(0)
+      set i = add_u64(i, consume)
+    else:
+      if U64.equal(c, U64.literal(124)):
+        if U64.equal(natom, U64.literal(0)):
+          set out = sico.list.append(out, "EMPTY")
+        else:
+          while U64.less_than(U64.literal(1), natom):
+            set natom = sub_u64(natom, U64.literal(1))
+            set out = sico.list.append(out, "CAT")
+          end while
+          set natom = U64.literal(0)
+        end if
+        if U64.equal(cur_has_q, U64.literal(1)):
+          set grp_has_q = U64.literal(1)
+        end if
+        set cur_has_q = U64.literal(0)
+        set nalt = add_u64(nalt, U64.literal(1))
+        set i = add_u64(i, U64.literal(1))
+      else:
+        if U64.equal(c, U64.literal(41)):
+          if U64.equal(sico.list.length[U64](frm_natom), U64.literal(0)):
+            return error("regex-lite.invalid-input")
+          end if
+          if U64.equal(natom, U64.literal(0)):
+            set out = sico.list.append(out, "EMPTY")
+          else:
+            while U64.less_than(U64.literal(1), natom):
+              set natom = sub_u64(natom, U64.literal(1))
+              set out = sico.list.append(out, "CAT")
+            end while
+          end if
+          while U64.less_than(U64.literal(0), nalt):
+            set nalt = sub_u64(nalt, U64.literal(1))
+            set out = sico.list.append(out, "ALT")
+          end while
+          let inner_q = grp_has_q
+          if U64.equal(cur_has_q, U64.literal(1)):
+            set inner_q = U64.literal(1)
+          end if
+          let top = sub_u64(sico.list.length[U64](frm_natom), U64.literal(1))
+          set natom = add_u64(list_get_u64(frm_natom, top), U64.literal(1))
+          set nalt = list_get_u64(frm_nalt, top)
+          let prev_q = list_get_u64(frm_hasq, top)
+          set grp_has_q = list_get_u64(frm_alt_q, top)
+          if U64.equal(prev_q, U64.literal(1)):
+            set grp_has_q = U64.literal(1)
+          end if
+          set cur_has_q = inner_q
+          set frm_natom = list_pop_u64(frm_natom)
+          set frm_nalt = list_pop_u64(frm_nalt)
+          set frm_hasq = list_pop_u64(frm_hasq)
+          set frm_alt_q = list_pop_u64(frm_alt_q)
+          set i = add_u64(i, U64.literal(1))
+        else:
+          let is_q = U64.literal(0)
+          if U64.equal(c, U64.literal(42)):
+            set is_q = U64.literal(1)
+          end if
+          if U64.equal(c, U64.literal(43)):
+            set is_q = U64.literal(1)
+          end if
+          if U64.equal(c, U64.literal(63)):
+            set is_q = U64.literal(1)
+          end if
+          if U64.equal(c, U64.literal(123)):
+            set is_q = U64.literal(1)
+          end if
+          if U64.equal(is_q, U64.literal(1)):
+            if U64.equal(natom, U64.literal(0)):
+              return error("regex-lite.invalid-input")
+            end if
+            if U64.equal(cur_has_q, U64.literal(1)):
+              return error(unsupported("nested-quantifier"))
+            end if
+            if U64.equal(c, U64.literal(123)):
+              match parse_repeat_brace(b, i):
+                case ok(rep_info):
+                  let rf = split_colon_fields(rep_info)
+                  let r_end = parse_u64_text(list_get_or(rf, U64.literal(0), "0"))
+                  let r_min = list_get_or(rf, U64.literal(1), "0")
+                  let r_max = list_get_or(rf, U64.literal(2), "-")
+                  // Check possessive '{n}+'
+                  if U64.less_than(r_end, n):
+                    if U64.equal(b_at(b, r_end), U64.literal(43)):
+                      return error(unsupported("possessive-or-atomic"))
+                    end if
+                  end if
+                  set out = sico.list.append(out, sico.text.concat("QREP ", sico.text.concat(r_min, sico.text.concat(" ", r_max))))
+                  set cur_has_q = U64.literal(1)
+                  set i = r_end
+                case error(err):
+                  return error(err)
+              end match
+            else:
+              let next_q = add_u64(i, U64.literal(1))
+              // Check possessive *+, ++, ?+
+              if U64.less_than(next_q, n):
+                if U64.equal(b_at(b, next_q), U64.literal(43)):
+                  return error(unsupported("possessive-or-atomic"))
+                end if
+              end if
+              if U64.equal(c, U64.literal(42)):
+                set out = sico.list.append(out, "QSTAR")
+              end if
+              if U64.equal(c, U64.literal(43)):
+                set out = sico.list.append(out, "QPLUS")
+              end if
+              if U64.equal(c, U64.literal(63)):
+                set out = sico.list.append(out, "QOPT")
+              end if
+              set cur_has_q = U64.literal(1)
+              set i = next_q
+            end if
+          else:
+            if U64.less_than(U64.literal(1), natom):
+              set natom = sub_u64(natom, U64.literal(1))
+              set out = sico.list.append(out, "CAT")
+            end if
+            if U64.equal(cur_has_q, U64.literal(1)):
+              set grp_has_q = U64.literal(1)
+            end if
+            set cur_has_q = U64.literal(0)
+            if U64.equal(c, U64.literal(92)):
+              match parse_escape_atom(b, i):
+                case ok(esc_info):
+                  let ef = split_colon_fields(esc_info)
+                  set i = parse_u64_text(list_get_or(ef, U64.literal(0), "0"))
+                  set out = sico.list.append(out, sico.text.concat("ATOM ", list_get_or(ef, U64.literal(1), "L 0")))
+                  set natom = add_u64(natom, U64.literal(1))
+                case error(err):
+                  return error(err)
+              end match
+            else:
+              if U64.equal(c, U64.literal(91)):
+                match parse_char_class(b, i):
+                  case ok(cc_info):
+                    let cf = split_colon_fields(cc_info)
+                    set i = parse_u64_text(list_get_or(cf, U64.literal(0), "0"))
+                    let neg_f = list_get_or(cf, U64.literal(1), "0")
+                    let hex_f = list_get_or(cf, U64.literal(2), "")
+                    set out = sico.list.append(out, sico.text.concat("ATOM C ", sico.text.concat(neg_f, sico.text.concat(" ", hex_f))))
+                    set natom = add_u64(natom, U64.literal(1))
+                  case error(err):
+                    return error(err)
+                end match
+              else:
+                if U64.equal(c, U64.literal(46)):
+                  set out = sico.list.append(out, "ATOM A")
+                else:
+                  if U64.equal(c, U64.literal(94)):
+                    set out = sico.list.append(out, "ATOM B")
+                  else:
+                    if U64.equal(c, U64.literal(36)):
+                      set out = sico.list.append(out, "ATOM E")
+                    else:
+                      set out = sico.list.append(out, sico.text.concat("ATOM L ", sico.u64.to_text(c)))
+                    end if
+                  end if
+                end if
+                set natom = add_u64(natom, U64.literal(1))
+                set i = add_u64(i, U64.literal(1))
+              end if
+            end if
+          end if
+        end if
+      end if
+    end if
+  end while
+  if U64.less_than(U64.literal(0), sico.list.length[U64](frm_natom)):
+    return error("regex-lite.invalid-input")
+  end if
+  if U64.equal(natom, U64.literal(0)):
+    set out = sico.list.append(out, "EMPTY")
+  else:
+    while U64.less_than(U64.literal(1), natom):
+      set natom = sub_u64(natom, U64.literal(1))
+      set out = sico.list.append(out, "CAT")
+    end while
+  end if
+  while U64.less_than(U64.literal(0), nalt):
+    set nalt = sub_u64(nalt, U64.literal(1))
+    set out = sico.list.append(out, "ALT")
+  end while
+  return ok(out)
+end function
+
+// Extracts the postfix command slice forming the top expression on `ops`
+// ending at `end_idx` (inclusive). Used to expand bounded `{n}`/`{n,}`/`{n,m}`.
+function find_expr_slice_start(ops: List[Text], end_idx: U64) returns U64:
+  let need = U64.literal(1)
+  let i = end_idx
+  while U64.less_than(U64.literal(0), need):
+    let op = list_get_or(ops, i, "EMPTY")
+    set need = sub_u64(need, U64.literal(1))
+    if sico.text.starts_with(op, "CAT"):
+      set need = add_u64(need, U64.literal(2))
+    else:
+      if sico.text.starts_with(op, "ALT"):
+        set need = add_u64(need, U64.literal(2))
+      else:
+        if sico.text.starts_with(op, "Q"):
+          set need = add_u64(need, U64.literal(1))
+        end if
+      end if
+    end if
+    if U64.less_than(U64.literal(0), need):
+      set i = sub_u64(i, U64.literal(1))
+    end if
+  end while
+  return i
+end function
+
+// Expands all `QREP min max` commands into plain postfix using fixed CAT/QOPT/QSTAR.
+function expand_repeats(postfix: List[Text]) returns Result[List[Text], Text]:
+  let out = sico.text.split_lines("")
+  let n = sico.list.length(postfix)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let op = list_get_or(postfix, i, "")
+    if sico.text.starts_with(op, "QREP "):
+      let parts = split_spaces(op)
+      let min_v = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+      let max_s = list_get_or(parts, U64.literal(2), "-")
+      let out_len = sico.list.length(out)
+      let atom_end = sub_u64(out_len, U64.literal(1))
+      let atom_start = find_expr_slice_start(out, atom_end)
+      let atom = sico.text.split_lines("")
+      let k = atom_start
+      while U64.less_than(k, out_len):
+        set atom = sico.list.append(atom, list_get_or(out, k, ""))
+        set k = add_u64(k, U64.literal(1))
+      end while
+      // Keep prefix before the repeated subexpression.
+      let prefix = sico.text.split_lines("")
+      let p = U64.literal(0)
+      while U64.less_than(p, atom_start):
+        set prefix = sico.list.append(prefix, list_get_or(out, p, ""))
+        set p = add_u64(p, U64.literal(1))
+      end while
+      set out = prefix
+      let emitted = U64.literal(0)
+      let r = U64.literal(0)
+      while U64.less_than(r, min_v):
+        let a1 = U64.literal(0)
+        while U64.less_than(a1, sico.list.length(atom)):
+          set out = sico.list.append(out, list_get_or(atom, a1, ""))
+          set a1 = add_u64(a1, U64.literal(1))
+        end while
+        if U64.less_than(max_nfa_states(), sico.list.length(out)):
+          return error("regex-lite.resource-limit")
+        end if
+        if U64.less_than(U64.literal(0), emitted):
+          set out = sico.list.append(out, "CAT")
+        end if
+        set emitted = add_u64(emitted, U64.literal(1))
+        set r = add_u64(r, U64.literal(1))
+      end while
+      if text_eq(max_s, "-"):
+        let a2 = U64.literal(0)
+        while U64.less_than(a2, sico.list.length(atom)):
+          set out = sico.list.append(out, list_get_or(atom, a2, ""))
+          set a2 = add_u64(a2, U64.literal(1))
+        end while
+        set out = sico.list.append(out, "QSTAR")
+        if U64.less_than(U64.literal(0), emitted):
+          set out = sico.list.append(out, "CAT")
+        end if
+        set emitted = add_u64(emitted, U64.literal(1))
+      else:
+        let max_v = parse_u64_text(max_s)
+        let extra = sub_u64(max_v, min_v)
+        let e_idx = U64.literal(0)
+        while U64.less_than(e_idx, extra):
+          let a3 = U64.literal(0)
+          while U64.less_than(a3, sico.list.length(atom)):
+            set out = sico.list.append(out, list_get_or(atom, a3, ""))
+            set a3 = add_u64(a3, U64.literal(1))
+          end while
+          set out = sico.list.append(out, "QOPT")
+          if U64.less_than(max_nfa_states(), sico.list.length(out)):
+            return error("regex-lite.resource-limit")
+          end if
+          if U64.less_than(U64.literal(0), emitted):
+            set out = sico.list.append(out, "CAT")
+          end if
+          set emitted = add_u64(emitted, U64.literal(1))
+          set e_idx = add_u64(e_idx, U64.literal(1))
+        end while
+      end if
+      if U64.equal(emitted, U64.literal(0)):
+        set out = sico.list.append(out, "EMPTY")
+      end if
+    else:
+      set out = sico.list.append(out, op)
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(out)
+end function
+
+function resolve_hole(patch_holes: List[U64], patch_targets: List[U64], hole_id: U64) returns U64:
+  let n = sico.list.length[U64](patch_holes)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(list_get_u64(patch_holes, i), hole_id):
+      return list_get_u64(patch_targets, i)
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return U64.literal(0)
+end function
+
+function resolve_token(tok: Text, patch_holes: List[U64], patch_targets: List[U64]) returns Text:
+  if sico.text.starts_with(tok, "@"):
+    let tb = sico.text.encode(tok)
+    let id_text = sico.bytes.utf8_decode(b_slice(tb, U64.literal(1), sub_u64(sico.bytes.length(tb), U64.literal(1))))
+    return sico.u64.to_text(resolve_hole(patch_holes, patch_targets, parse_u64_text(id_text)))
+  end if
+  return tok
+end function
+
+// Builds a deterministic SRX1 Thompson NFA from repeat-expanded postfix commands
+// using single-entry, single-exit fragments (start, exit_hole) and append-only states.
+function build_nfa_bytecode(postfix: List[Text]) returns Result[Text, Text]:
+  let states = sico.text.split_lines("")
+  let frag_s = sico.list.empty[U64]()
+  let frag_h = sico.list.empty[U64]()
+  let patch_holes = sico.list.empty[U64]()
+  let patch_targets = sico.list.empty[U64]()
+  let next_hole = U64.literal(0)
+  let n = sico.list.length(postfix)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.less_than(max_nfa_states(), sico.list.length(states)):
+      return error("regex-lite.resource-limit")
+    end if
+    let op = list_get_or(postfix, i, "EMPTY")
+    if sico.text.starts_with(op, "ATOM "):
+      let ob = sico.text.encode(op)
+      let body = sico.bytes.utf8_decode(b_slice(ob, U64.literal(5), sub_u64(sico.bytes.length(ob), U64.literal(5))))
+      let sid = sico.list.length(states)
+      let hid = next_hole
+      set next_hole = add_u64(next_hole, U64.literal(1))
+      set states = sico.list.append(states, sico.text.concat(body, sico.text.concat(" @", sico.u64.to_text(hid))))
+      set frag_s = sico.list.append[U64](frag_s, sid)
+      set frag_h = sico.list.append[U64](frag_h, hid)
+    else:
+      if text_eq(op, "EMPTY"):
+        let sid_e = sico.list.length(states)
+        let hid_e = next_hole
+        set next_hole = add_u64(next_hole, U64.literal(1))
+        set states = sico.list.append(states, sico.text.concat("J @", sico.u64.to_text(hid_e)))
+        set frag_s = sico.list.append[U64](frag_s, sid_e)
+        set frag_h = sico.list.append[U64](frag_h, hid_e)
+      else:
+        if text_eq(op, "CAT"):
+          let top_c = sub_u64(sico.list.length[U64](frag_s), U64.literal(1))
+          let bs = list_get_u64(frag_s, top_c)
+          let bh = list_get_u64(frag_h, top_c)
+          let a_idx = sub_u64(top_c, U64.literal(1))
+          let as_ = list_get_u64(frag_s, a_idx)
+          let ah = list_get_u64(frag_h, a_idx)
+          set patch_holes = sico.list.append[U64](patch_holes, ah)
+          set patch_targets = sico.list.append[U64](patch_targets, bs)
+          set frag_s = list_pop_u64(list_pop_u64(frag_s))
+          set frag_h = list_pop_u64(list_pop_u64(frag_h))
+          set frag_s = sico.list.append[U64](frag_s, as_)
+          set frag_h = sico.list.append[U64](frag_h, bh)
+        else:
+          if text_eq(op, "ALT"):
+            let top_a = sub_u64(sico.list.length[U64](frag_s), U64.literal(1))
+            let bs_a = list_get_u64(frag_s, top_a)
+            let bh_a = list_get_u64(frag_h, top_a)
+            let a_idx_a = sub_u64(top_a, U64.literal(1))
+            let as_a = list_get_u64(frag_s, a_idx_a)
+            let ah_a = list_get_u64(frag_h, a_idx_a)
+            let h_out_a = next_hole
+            set next_hole = add_u64(next_hole, U64.literal(1))
+            let j_id = sico.list.length(states)
+            set states = sico.list.append(states, sico.text.concat("J @", sico.u64.to_text(h_out_a)))
+            let s_id = sico.list.length(states)
+            set states = sico.list.append(states, sico.text.concat("S ", sico.text.concat(sico.u64.to_text(as_a), sico.text.concat(" ", sico.u64.to_text(bs_a)))))
+            set patch_holes = sico.list.append[U64](patch_holes, ah_a)
+            set patch_targets = sico.list.append[U64](patch_targets, j_id)
+            set patch_holes = sico.list.append[U64](patch_holes, bh_a)
+            set patch_targets = sico.list.append[U64](patch_targets, j_id)
+            set frag_s = list_pop_u64(list_pop_u64(frag_s))
+            set frag_h = list_pop_u64(list_pop_u64(frag_h))
+            set frag_s = sico.list.append[U64](frag_s, s_id)
+            set frag_h = sico.list.append[U64](frag_h, h_out_a)
+          else:
+            let top_q = sub_u64(sico.list.length[U64](frag_s), U64.literal(1))
+            let as_q = list_get_u64(frag_s, top_q)
+            let ah_q = list_get_u64(frag_h, top_q)
+            let h_out_q = next_hole
+            set next_hole = add_u64(next_hole, U64.literal(1))
+            if text_eq(op, "QOPT"):
+              let j_q = sico.list.length(states)
+              set states = sico.list.append(states, sico.text.concat("J @", sico.u64.to_text(h_out_q)))
+              let s_o = sico.list.length(states)
+              set states = sico.list.append(states, sico.text.concat("S ", sico.text.concat(sico.u64.to_text(as_q), sico.text.concat(" ", sico.u64.to_text(j_q)))))
+              set patch_holes = sico.list.append[U64](patch_holes, ah_q)
+              set patch_targets = sico.list.append[U64](patch_targets, j_q)
+              set frag_s = list_pop_u64(frag_s)
+              set frag_h = list_pop_u64(frag_h)
+              set frag_s = sico.list.append[U64](frag_s, s_o)
+              set frag_h = sico.list.append[U64](frag_h, h_out_q)
+            else:
+              let s_loop = sico.list.length(states)
+              set states = sico.list.append(states, sico.text.concat("S ", sico.text.concat(sico.u64.to_text(as_q), sico.text.concat(" @", sico.u64.to_text(h_out_q)))))
+              set patch_holes = sico.list.append[U64](patch_holes, ah_q)
+              set patch_targets = sico.list.append[U64](patch_targets, s_loop)
+              set frag_s = list_pop_u64(frag_s)
+              set frag_h = list_pop_u64(frag_h)
+              if text_eq(op, "QPLUS"):
+                set frag_s = sico.list.append[U64](frag_s, as_q)
+              else:
+                set frag_s = sico.list.append[U64](frag_s, s_loop)
+              end if
+              set frag_h = sico.list.append[U64](frag_h, h_out_q)
+            end if
+          end if
+        end if
+      end if
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  let match_id = sico.list.length(states)
+  set states = sico.list.append(states, "M")
+  let root_s = list_get_u64(frag_s, U64.literal(0))
+  let root_h = list_get_u64(frag_h, U64.literal(0))
+  set patch_holes = sico.list.append[U64](patch_holes, root_h)
+  set patch_targets = sico.list.append[U64](patch_targets, match_id)
+  let total = sico.list.length(states)
+  if U64.less_than(max_nfa_states(), total):
+    return error("regex-lite.resource-limit")
+  end if
+  let out = sico.text.concat("SRX1\n", sico.u64.to_text(root_s))
+  let idx = U64.literal(0)
+  while U64.less_than(idx, total):
+    let raw_line = list_get_or(states, idx, "M")
+    let parts = split_spaces(raw_line)
+    let resolved = ""
+    let p = U64.literal(0)
+    let pn = sico.list.length(parts)
+    while U64.less_than(p, pn):
+      if U64.less_than(U64.literal(0), p):
+        set resolved = sico.text.concat(resolved, " ")
+      end if
+      set resolved = sico.text.concat(resolved, resolve_token(list_get_or(parts, p, ""), patch_holes, patch_targets))
+      set p = add_u64(p, U64.literal(1))
+    end while
+    set out = sico.text.concat(out, sico.text.concat("\n", resolved))
+    set idx = add_u64(idx, U64.literal(1))
+  end while
+  return ok(out)
+end function
+
+function compile(pattern: Text) returns Result[Bytes, Text]:
+  let pb = sico.text.encode(pattern)
+  match parse_pattern_to_postfix(pb):
+    case ok(postfix):
+      match expand_repeats(postfix):
+        case ok(expanded):
+          match build_nfa_bytecode(expanded):
+            case ok(bytecode):
+              return ok(sico.text.encode(bytecode))
+            case error(err):
+              return error(err)
+          end match
+        case error(err):
+          return error(err)
+      end match
+    case error(err):
+      return error(err)
+  end match
+end function
+
+function match_class_hex(neg: U64, spec_hex: Text, ch: U64) returns Bool:
+  let sb = sico.text.encode(spec_hex)
+  let n = sico.bytes.length(sb)
+  let i = U64.literal(0)
+  let hit = U64.literal(0)
+  while U64.less_than(add_u64(i, U64.literal(3)), n):
+    let lo = parse_hex2(sb, i)
+    let hi = parse_hex2(sb, add_u64(i, U64.literal(2)))
+    if U64.less_than(ch, lo):
+      // below range
+    else:
+      if U64.less_than(hi, ch):
+        // above range
+      else:
+        set hit = U64.literal(1)
+      end if
+    end if
+    set i = add_u64(i, U64.literal(4))
+  end while
+  if U64.equal(neg, U64.literal(1)):
+    return U64.equal(hit, U64.literal(0))
+  end if
+  return U64.equal(hit, U64.literal(1))
+end function
+
+// Linear-time Thompson NFA simulation (O(n * m), zero backtracking).
+// State kinds: 0=M, 1=L, 2=A, 3=C, 4=B, 5=E, 6=S, 7=J.
+function matches(re: Bytes, input: Bytes) returns Result[Bool, Text]:
+  if U64.less_than(max_input_bytes(), sico.bytes.length(input)):
+    return error("regex-lite.resource-limit")
+  end if
+  if sico.bytes.is_utf8(re):
+    let re_text = sico.bytes.utf8_decode(re)
+    if sico.text.starts_with(re_text, "SRX1\n"):
+      let lines = sico.text.split_lines(re_text)
+      let line_count = sico.list.length(lines)
+      if U64.less_than(line_count, U64.literal(3)):
+        return error("regex-lite.invalid-input")
+      end if
+      let state_count = sub_u64(line_count, U64.literal(2))
+      if U64.less_than(max_nfa_states(), state_count):
+        return error("regex-lite.resource-limit")
+      end if
+      let start_state = parse_u64_text(list_get_or(lines, U64.literal(1), "0"))
+      if U64.less_than(state_count, add_u64(start_state, U64.literal(1))):
+        return error("regex-lite.invalid-input")
+      end if
+      // Pre-parse every NFA state once into parallel numeric arrays so the
+      // inner simulation loop does zero string allocation or splitting.
+      let st_kind = sico.list.empty[U64]()
+      let st_a1 = sico.list.empty[U64]()
+      let st_a2 = sico.list.empty[U64]()
+      let st_spec = sico.text.split_lines("")
+      let pi = U64.literal(0)
+      while U64.less_than(pi, state_count):
+        let raw = list_get_or(lines, add_u64(pi, U64.literal(2)), "")
+        let p_kind = U64.literal(8)
+        let p_a1 = U64.literal(0)
+        let p_a2 = U64.literal(0)
+        let p_spec = ""
+        if text_eq(raw, "M"):
+          set p_kind = U64.literal(0)
+        else:
+          let parts = split_spaces(raw)
+          let tag = list_get_or(parts, U64.literal(0), "")
+          if text_eq(tag, "L"):
+            set p_kind = U64.literal(1)
+            set p_a1 = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+            set p_a2 = parse_u64_text(list_get_or(parts, U64.literal(2), "0"))
+            if U64.less_than(state_count, add_u64(p_a2, U64.literal(1))):
+              return error("regex-lite.invalid-input")
+            end if
+          else:
+            if text_eq(tag, "A"):
+              set p_kind = U64.literal(2)
+              set p_a1 = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+              if U64.less_than(state_count, add_u64(p_a1, U64.literal(1))):
+                return error("regex-lite.invalid-input")
+              end if
+            else:
+              if text_eq(tag, "C"):
+                set p_kind = U64.literal(3)
+                set p_a1 = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+                set p_spec = list_get_or(parts, U64.literal(2), "")
+                set p_a2 = parse_u64_text(list_get_or(parts, U64.literal(3), "0"))
+                if U64.less_than(state_count, add_u64(p_a2, U64.literal(1))):
+                  return error("regex-lite.invalid-input")
+                end if
+              else:
+                if text_eq(tag, "B"):
+                  set p_kind = U64.literal(4)
+                  set p_a1 = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+                  if U64.less_than(state_count, add_u64(p_a1, U64.literal(1))):
+                    return error("regex-lite.invalid-input")
+                  end if
+                else:
+                  if text_eq(tag, "E"):
+                    set p_kind = U64.literal(5)
+                    set p_a1 = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+                    if U64.less_than(state_count, add_u64(p_a1, U64.literal(1))):
+                      return error("regex-lite.invalid-input")
+                    end if
+                  else:
+                    if text_eq(tag, "S"):
+                      set p_kind = U64.literal(6)
+                      set p_a1 = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+                      set p_a2 = parse_u64_text(list_get_or(parts, U64.literal(2), "0"))
+                      if U64.less_than(state_count, add_u64(p_a1, U64.literal(1))):
+                        return error("regex-lite.invalid-input")
+                      end if
+                      if U64.less_than(state_count, add_u64(p_a2, U64.literal(1))):
+                        return error("regex-lite.invalid-input")
+                      end if
+                    else:
+                      if text_eq(tag, "J"):
+                        set p_kind = U64.literal(7)
+                        set p_a1 = parse_u64_text(list_get_or(parts, U64.literal(1), "0"))
+                        if U64.less_than(state_count, add_u64(p_a1, U64.literal(1))):
+                          return error("regex-lite.invalid-input")
+                        end if
+                      else:
+                        return error("regex-lite.invalid-input")
+                      end if
+                    end if
+                  end if
+                end if
+              end if
+            end if
+          end if
+        end if
+        set st_kind = sico.list.append[U64](st_kind, p_kind)
+        set st_a1 = sico.list.append[U64](st_a1, p_a1)
+        set st_a2 = sico.list.append[U64](st_a2, p_a2)
+        set st_spec = sico.list.append(st_spec, p_spec)
+        set pi = add_u64(pi, U64.literal(1))
+      end while
+      let anchored_start = U64.equal(list_get_u64(st_kind, start_state), U64.literal(4))
+      let input_len = sico.bytes.length(input)
+      let steps = U64.literal(0)
+      let cur = sico.list.empty[U64]()
+      let pos = U64.literal(0)
+      while U64.less_than(pos, add_u64(input_len, U64.literal(1))):
+        let should_seed = U64.literal(0)
+        if U64.equal(pos, U64.literal(0)):
+          set should_seed = U64.literal(1)
+        else:
+          if anchored_start:
+            set should_seed = U64.literal(0)
+          else:
+            set should_seed = U64.literal(1)
+          end if
+        end if
+        if U64.equal(should_seed, U64.literal(1)):
+          if list_contains_u64(cur, start_state):
+            // already active
+          else:
+            set cur = sico.list.append[U64](cur, start_state)
+          end if
+        end if
+        // Expand epsilon closure (S, J, B, E) iteratively over `cur`.
+        let closed = sico.list.empty[U64]()
+        let work = cur
+        let wi = U64.literal(0)
+        while U64.less_than(wi, sico.list.length[U64](work)):
+          set steps = add_u64(steps, U64.literal(1))
+          if U64.less_than(max_match_steps(), steps):
+            return error("regex-lite.resource-limit")
+          end if
+          let sid = list_get_u64(work, wi)
+          set wi = add_u64(wi, U64.literal(1))
+          if list_contains_u64(closed, sid):
+            // visited
+          else:
+            set closed = sico.list.append[U64](closed, sid)
+            let kind = list_get_u64(st_kind, sid)
+            if U64.equal(kind, U64.literal(0)):
+              return ok(true)
+            end if
+            if U64.equal(kind, U64.literal(6)):
+              let o1 = list_get_u64(st_a1, sid)
+              let o2 = list_get_u64(st_a2, sid)
+              if list_contains_u64(closed, o1):
+                // skip
+              else:
+                set work = sico.list.append[U64](work, o1)
+              end if
+              if list_contains_u64(closed, o2):
+                // skip
+              else:
+                set work = sico.list.append[U64](work, o2)
+              end if
+            else:
+              if U64.equal(kind, U64.literal(7)):
+                let jo = list_get_u64(st_a1, sid)
+                if list_contains_u64(closed, jo):
+                  // skip
+                else:
+                  set work = sico.list.append[U64](work, jo)
+                end if
+              else:
+                if U64.equal(kind, U64.literal(4)):
+                  if U64.equal(pos, U64.literal(0)):
+                    let bo = list_get_u64(st_a1, sid)
+                    if list_contains_u64(closed, bo):
+                      // skip
+                    else:
+                      set work = sico.list.append[U64](work, bo)
+                    end if
+                  end if
+                else:
+                  if U64.equal(kind, U64.literal(5)):
+                    if U64.equal(pos, input_len):
+                      let eo = list_get_u64(st_a1, sid)
+                      if list_contains_u64(closed, eo):
+                        // skip
+                      else:
+                        set work = sico.list.append[U64](work, eo)
+                      end if
+                    end if
+                  end if
+                end if
+              end if
+            end if
+          end if
+        end while
+        if U64.equal(pos, input_len):
+          return ok(false)
+        end if
+        let ch = b_at(input, pos)
+        let next_states = sico.list.empty[U64]()
+        let ci = U64.literal(0)
+        while U64.less_than(ci, sico.list.length[U64](closed)):
+          set steps = add_u64(steps, U64.literal(1))
+          if U64.less_than(max_match_steps(), steps):
+            return error("regex-lite.resource-limit")
+          end if
+          let csid = list_get_u64(closed, ci)
+          set ci = add_u64(ci, U64.literal(1))
+          let ckind = list_get_u64(st_kind, csid)
+          if U64.equal(ckind, U64.literal(1)):
+            if U64.equal(ch, list_get_u64(st_a1, csid)):
+              let lnext = list_get_u64(st_a2, csid)
+              if list_contains_u64(next_states, lnext):
+                // dup
+              else:
+                set next_states = sico.list.append[U64](next_states, lnext)
+              end if
+            end if
+          else:
+            if U64.equal(ckind, U64.literal(2)):
+              if U64.equal(ch, U64.literal(10)):
+                // '.' excludes newline
+              else:
+                let anext = list_get_u64(st_a1, csid)
+                if list_contains_u64(next_states, anext):
+                  // dup
+                else:
+                  set next_states = sico.list.append[U64](next_states, anext)
+                end if
+              end if
+            else:
+              if U64.equal(ckind, U64.literal(3)):
+                let neg_v = list_get_u64(st_a1, csid)
+                let spec_v = list_get_or(st_spec, csid, "")
+                if match_class_hex(neg_v, spec_v, ch):
+                  let cnext = list_get_u64(st_a2, csid)
+                  if list_contains_u64(next_states, cnext):
+                    // dup
+                  else:
+                    set next_states = sico.list.append[U64](next_states, cnext)
+                  end if
+                end if
+              end if
+            end if
+          end if
+        end while
+        set cur = next_states
+        set pos = add_u64(pos, U64.literal(1))
+      end while
+      return ok(false)
+    end if
+    return error("regex-lite.invalid-input")
+  end if
+  return error("regex-lite.invalid-input")
+end function

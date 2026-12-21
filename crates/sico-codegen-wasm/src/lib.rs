@@ -123,3 +123,24 @@ pub fn compile_script_program_with_debug(
     let (core, component) = compile_script_program_parts(module)?;
     build_debug_artifact(&core, &component, "sico-script-core", input)
 }
+/// Compiles a pure, zero-authority IR module to a deterministic
+/// `sico:user/<interface>@<version>` package Component.
+///
+/// Exported functions are exposed under their kebab-case names (`_ -> -`) with
+/// signatures restricted to the frozen v0 user-WIT value set (RFC-0039 §2.4 A7,
+/// RFC-0063). Any declared effect, host intrinsic, or `sico:user/*` import
+/// anywhere in the module is refused as a typed [`CodegenError::Unsupported`].
+///
+/// # Errors
+///
+/// Returns verifier errors or a typed refusal if the module is impure, the
+/// export list is empty/duplicate/missing, or a signature leaves the frozen v0
+/// user-WIT value set.
+pub fn compile_package_component(
+    module: &IrModule,
+    interface: &str,
+    version: u32,
+    export_names: &[&str],
+) -> Result<Vec<u8>, CodegenError> {
+    script_emit::compile_package_component(module, interface, version, export_names)
+}

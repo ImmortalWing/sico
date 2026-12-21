@@ -1,0 +1,469 @@
+// RFC-0063: pure-Sico `sico:user/path-glob@1.0.0` harness package.
+// Zero host authority, zero imports, zero recursion, bounded before allocation.
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function max_path_bytes() returns U64:
+  return U64.literal(4096)
+end function
+
+function max_pattern_bytes() returns U64:
+  return U64.literal(4096)
+end function
+
+function max_segments() returns U64:
+  return U64.literal(256)
+end function
+
+function max_match_steps() returns U64:
+  return U64.literal(65536)
+end function
+
+function b_at(data: Bytes, idx: U64) returns U64:
+  let v = sico.bytes.at(data, idx, I64.literal(256))
+  if I64.less_than(v, I64.literal(0)):
+    return U64.literal(256)
+  end if
+  return sico.u64.from_i64(v)
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function list_pop_text(items: List[Text]) returns List[Text]:
+  let n = sico.list.length(items)
+  if U64.equal(n, U64.literal(0)):
+    return items
+  end if
+  let limit = sub_u64(n, U64.literal(1))
+  let out = sico.text.split_lines("")
+  let i = U64.literal(0)
+  while U64.less_than(i, limit):
+    match sico.list.get(items, i):
+      case ok(item):
+        set out = sico.list.append(out, item)
+      case error(_):
+        return out
+    end match
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return out
+end function
+
+function validate_raw_bytes(b: Bytes, max_len: U64) returns Result[U64, Text]:
+  let n = sico.bytes.length(b)
+  if U64.less_than(max_len, n):
+    return error("path-glob.resource-limit")
+  end if
+  if U64.equal(n, U64.literal(0)):
+    return error("path-glob.invalid-input")
+  end if
+  if U64.equal(b_at(b, U64.literal(0)), U64.literal(47)):
+    return error("path-glob.invalid-input")
+  end if
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(b, i)
+    if U64.equal(c, U64.literal(0)):
+      return error("path-glob.invalid-input")
+    end if
+    if U64.equal(c, U64.literal(92)):
+      return error("path-glob.invalid-input")
+    end if
+    if U64.equal(c, U64.literal(58)):
+      return error("path-glob.invalid-input")
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(n)
+end function
+
+function split_and_normalize(b: Bytes, max_len: U64) returns Result[List[Text], Text]:
+  match validate_raw_bytes(b, max_len):
+    case ok(n):
+      let segs = sico.text.split_lines("")
+      let seg_start = U64.literal(0)
+      let i = U64.literal(0)
+      while U64.less_than(i, add_u64(n, U64.literal(1))):
+        let at_sep = U64.literal(0)
+        if U64.equal(i, n):
+          set at_sep = U64.literal(1)
+        else:
+          if U64.equal(b_at(b, i), U64.literal(47)):
+            set at_sep = U64.literal(1)
+          end if
+        end if
+        if U64.equal(at_sep, U64.literal(1)):
+          let seg_len = sub_u64(i, seg_start)
+          if U64.less_than(U64.literal(0), seg_len):
+            let seg = sico.bytes.utf8_decode(b_slice(b, seg_start, seg_len))
+            if text_eq(seg, "."):
+              // drop '.'
+            else:
+              if text_eq(seg, ".."):
+                if U64.equal(sico.list.length(segs), U64.literal(0)):
+                  return error("path-glob.invalid-input")
+                end if
+                set segs = list_pop_text(segs)
+              else:
+                set segs = sico.list.append(segs, seg)
+                if U64.less_than(max_segments(), sico.list.length(segs)):
+                  return error("path-glob.resource-limit")
+                end if
+              end if
+            end if
+          end if
+          set seg_start = add_u64(i, U64.literal(1))
+        end if
+        set i = add_u64(i, U64.literal(1))
+      end while
+      return ok(segs)
+    case error(err):
+      return error(err)
+  end match
+end function
+
+function normalize(path: Text) returns Result[Text, Text]:
+  let b = sico.text.encode(path)
+  match split_and_normalize(b, max_path_bytes()):
+    case ok(segs):
+      if U64.equal(sico.list.length(segs), U64.literal(0)):
+        return ok(".")
+      end if
+      return ok(sico.text.join(segs, "/"))
+    case error(err):
+      return error(err)
+  end match
+end function
+
+// Validates every bracket expression `[...]` in one pattern segment.
+function validate_pattern_segment(seg: Bytes) returns Result[U64, Text]:
+  let n = sico.bytes.length(seg)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(seg, i)
+    if U64.equal(c, U64.literal(91)):
+      let j = add_u64(i, U64.literal(1))
+      if U64.equal(j, n):
+        return error("path-glob.invalid-input")
+      end if
+      let first = b_at(seg, j)
+      if U64.equal(first, U64.literal(33)):
+        set j = add_u64(j, U64.literal(1))
+      else:
+        if U64.equal(first, U64.literal(94)):
+          set j = add_u64(j, U64.literal(1))
+        end if
+      end if
+      if U64.equal(j, n):
+        return error("path-glob.invalid-input")
+      end if
+      if U64.equal(b_at(seg, j), U64.literal(93)):
+        return error("path-glob.invalid-input")
+      end if
+      let closed = U64.literal(0)
+      while U64.less_than(j, n):
+        let ch = b_at(seg, j)
+        if U64.equal(ch, U64.literal(93)):
+          set closed = U64.literal(1)
+          set i = add_u64(j, U64.literal(1))
+          set j = n
+        else:
+          let next_idx = add_u64(j, U64.literal(1))
+          if U64.less_than(next_idx, n):
+            if U64.equal(b_at(seg, next_idx), U64.literal(45)):
+              let hi_idx = add_u64(j, U64.literal(2))
+              if U64.equal(hi_idx, n):
+                return error("path-glob.invalid-input")
+              end if
+              let hi = b_at(seg, hi_idx)
+              if U64.equal(hi, U64.literal(93)):
+                // trailing literal '-'
+                set j = add_u64(j, U64.literal(1))
+              else:
+                if U64.less_than(hi, ch):
+                  return error("path-glob.invalid-input")
+                end if
+                set j = add_u64(j, U64.literal(3))
+              end if
+            else:
+              set j = add_u64(j, U64.literal(1))
+            end if
+          else:
+            set j = add_u64(j, U64.literal(1))
+          end if
+        end if
+      end while
+      if U64.equal(closed, U64.literal(0)):
+        return error("path-glob.invalid-input")
+      end if
+    else:
+      set i = add_u64(i, U64.literal(1))
+    end if
+  end while
+  return ok(U64.literal(0))
+end function
+
+// Evaluates a pre-validated bracket expression `[...]` starting at '[' against byte `target`.
+// Returns ok(index_after_close_bracket) when matched, or error("nomatch").
+function match_bracket(pat: Bytes, start: U64, target: U64) returns Result[U64, Text]:
+  let n = sico.bytes.length(pat)
+  let j = add_u64(start, U64.literal(1))
+  let negated = U64.literal(0)
+  let first = b_at(pat, j)
+  if U64.equal(first, U64.literal(33)):
+    set negated = U64.literal(1)
+    set j = add_u64(j, U64.literal(1))
+  else:
+    if U64.equal(first, U64.literal(94)):
+      set negated = U64.literal(1)
+      set j = add_u64(j, U64.literal(1))
+    end if
+  end if
+  let hit = U64.literal(0)
+  let end_pos = n
+  while U64.less_than(j, n):
+    let ch = b_at(pat, j)
+    if U64.equal(ch, U64.literal(93)):
+      set end_pos = add_u64(j, U64.literal(1))
+      set j = n
+    else:
+      let next_idx = add_u64(j, U64.literal(1))
+      let is_range = U64.literal(0)
+      if U64.less_than(next_idx, n):
+        if U64.equal(b_at(pat, next_idx), U64.literal(45)):
+          let hi_idx = add_u64(j, U64.literal(2))
+          if U64.less_than(hi_idx, n):
+            if U64.equal(b_at(pat, hi_idx), U64.literal(93)):
+              set is_range = U64.literal(0)
+            else:
+              set is_range = U64.literal(1)
+            end if
+          end if
+        end if
+      end if
+      if U64.equal(is_range, U64.literal(1)):
+        let hi = b_at(pat, add_u64(j, U64.literal(2)))
+        if U64.less_than(target, ch):
+          // below range
+        else:
+          if U64.less_than(hi, target):
+            // above range
+          else:
+            set hit = U64.literal(1)
+          end if
+        end if
+        set j = add_u64(j, U64.literal(3))
+      else:
+        if U64.equal(target, ch):
+          set hit = U64.literal(1)
+        end if
+        set j = add_u64(j, U64.literal(1))
+      end if
+    end if
+  end while
+  if U64.equal(negated, U64.literal(1)):
+    if U64.equal(hit, U64.literal(0)):
+      return ok(end_pos)
+    end if
+    return error("nomatch")
+  end if
+  if U64.equal(hit, U64.literal(1)):
+    return ok(end_pos)
+  end if
+  return error("nomatch")
+end function
+
+// Iterative two-pointer wildcard matcher for a single path segment (*, ?, [...]).
+function match_segment(pat: Bytes, text: Bytes, steps_in: U64) returns Result[U64, Text]:
+  let pn = sico.bytes.length(pat)
+  let tn = sico.bytes.length(text)
+  let pi = U64.literal(0)
+  let ti = U64.literal(0)
+  let star_pi = add_u64(pn, U64.literal(1))
+  let star_ti = U64.literal(0)
+  let steps = steps_in
+  while U64.less_than(ti, tn):
+    set steps = add_u64(steps, U64.literal(1))
+    if U64.less_than(max_match_steps(), steps):
+      return error("path-glob.resource-limit")
+    end if
+    let advanced = U64.literal(0)
+    if U64.less_than(pi, pn):
+      let pc = b_at(pat, pi)
+      if U64.equal(pc, U64.literal(42)):
+        set star_pi = pi
+        set star_ti = ti
+        set pi = add_u64(pi, U64.literal(1))
+        set advanced = U64.literal(1)
+      else:
+        if U64.equal(pc, U64.literal(63)):
+          set pi = add_u64(pi, U64.literal(1))
+          set ti = add_u64(ti, U64.literal(1))
+          set advanced = U64.literal(1)
+        else:
+          if U64.equal(pc, U64.literal(91)):
+            match match_bracket(pat, pi, b_at(text, ti)):
+              case ok(next_pi):
+                set pi = next_pi
+                set ti = add_u64(ti, U64.literal(1))
+                set advanced = U64.literal(1)
+              case error(_):
+                set advanced = U64.literal(0)
+            end match
+          else:
+            if U64.equal(pc, b_at(text, ti)):
+              set pi = add_u64(pi, U64.literal(1))
+              set ti = add_u64(ti, U64.literal(1))
+              set advanced = U64.literal(1)
+            end if
+          end if
+        end if
+      end if
+    end if
+    if U64.equal(advanced, U64.literal(0)):
+      if U64.less_than(star_pi, pn):
+        set star_ti = add_u64(star_ti, U64.literal(1))
+        set ti = star_ti
+        set pi = add_u64(star_pi, U64.literal(1))
+      else:
+        return error("nomatch")
+      end if
+    end if
+  end while
+  while U64.less_than(pi, pn):
+    set steps = add_u64(steps, U64.literal(1))
+    if U64.less_than(max_match_steps(), steps):
+      return error("path-glob.resource-limit")
+    end if
+    if U64.equal(b_at(pat, pi), U64.literal(42)):
+      set pi = add_u64(pi, U64.literal(1))
+    else:
+      return error("nomatch")
+    end if
+  end while
+  return ok(steps)
+end function
+
+function matches(pattern: Text, path: Text) returns Result[Bool, Text]:
+  let pat_bytes = sico.text.encode(pattern)
+  let path_bytes = sico.text.encode(path)
+  match split_and_normalize(pat_bytes, max_pattern_bytes()):
+    case ok(pat_segs):
+      // Pre-validate every pattern segment before matching so malformed
+      // brackets fail closed even when an earlier segment mismatches.
+      let v_idx = U64.literal(0)
+      let p_len = sico.list.length(pat_segs)
+      while U64.less_than(v_idx, p_len):
+        match sico.list.get(pat_segs, v_idx):
+          case ok(ps):
+            match validate_pattern_segment(sico.text.encode(ps)):
+              case ok(_):
+                set v_idx = add_u64(v_idx, U64.literal(1))
+              case error(err):
+                return error(err)
+            end match
+          case error(_):
+            return error("path-glob.invalid-input")
+        end match
+      end while
+      match split_and_normalize(path_bytes, max_path_bytes()):
+        case ok(path_segs):
+          let t_len = sico.list.length(path_segs)
+          let pi = U64.literal(0)
+          let ti = U64.literal(0)
+          let star_pi = add_u64(p_len, U64.literal(1))
+          let star_ti = U64.literal(0)
+          let steps = U64.literal(0)
+          while U64.less_than(ti, t_len):
+            set steps = add_u64(steps, U64.literal(1))
+            if U64.less_than(max_match_steps(), steps):
+              return error("path-glob.resource-limit")
+            end if
+            let advanced = U64.literal(0)
+            if U64.less_than(pi, p_len):
+              match sico.list.get(pat_segs, pi):
+                case ok(p_seg):
+                  if text_eq(p_seg, "**"):
+                    set star_pi = pi
+                    set star_ti = ti
+                    set pi = add_u64(pi, U64.literal(1))
+                    set advanced = U64.literal(1)
+                  else:
+                    match sico.list.get(path_segs, ti):
+                      case ok(t_seg):
+                        match match_segment(sico.text.encode(p_seg), sico.text.encode(t_seg), steps):
+                          case ok(next_steps):
+                            set steps = next_steps
+                            set pi = add_u64(pi, U64.literal(1))
+                            set ti = add_u64(ti, U64.literal(1))
+                            set advanced = U64.literal(1)
+                          case error(err):
+                            if text_eq(err, "path-glob.resource-limit"):
+                              return error(err)
+                            end if
+                        end match
+                      case error(_):
+                        return error("path-glob.invalid-input")
+                    end match
+                  end if
+                case error(_):
+                  return error("path-glob.invalid-input")
+              end match
+            end if
+            if U64.equal(advanced, U64.literal(0)):
+              if U64.less_than(star_pi, p_len):
+                set star_ti = add_u64(star_ti, U64.literal(1))
+                set ti = star_ti
+                set pi = add_u64(star_pi, U64.literal(1))
+              else:
+                return ok(false)
+              end if
+            end if
+          end while
+          while U64.less_than(pi, p_len):
+            match sico.list.get(pat_segs, pi):
+              case ok(p_seg):
+                if text_eq(p_seg, "**"):
+                  set pi = add_u64(pi, U64.literal(1))
+                else:
+                  return ok(false)
+                end if
+              case error(_):
+                return ok(false)
+            end match
+          end while
+          return ok(true)
+        case error(err):
+          return error(err)
+      end match
+    case error(err):
+      return error(err)
+  end match
+end function

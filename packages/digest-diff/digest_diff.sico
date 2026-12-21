@@ -1,0 +1,876 @@
+// RFC-0063: pure-Sico `sico:user/digest-diff@1.0.0` harness package.
+// FIPS 180-4 SHA-256 and deterministic bounded line diff (`SDD1`).
+// Zero host authority, zero imports, zero recursion, bounded before allocation.
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function mul_u64(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function max_sha256_bytes() returns U64:
+  return U64.literal(1048576)
+end function
+
+function max_diff_bytes() returns U64:
+  return U64.literal(1048576)
+end function
+
+function max_diff_lines() returns U64:
+  return U64.literal(8192)
+end function
+
+function max_lcs_side() returns U64:
+  return U64.literal(128)
+end function
+
+function lookahead_window() returns U64:
+  return U64.literal(16)
+end function
+
+function mask32(x: U64) returns U64:
+  return U64.bit_and(x, U64.literal(4294967295))
+end function
+
+function add32(a: U64, b: U64) returns U64:
+  return mask32(add_u64(mask32(a), mask32(b)))
+end function
+
+function bit_not32(x: U64) returns U64:
+  return U64.bit_xor(mask32(x), U64.literal(4294967295))
+end function
+
+function rotr32(x: U64, n: U64) returns U64:
+  let v = mask32(x)
+  return mask32(U64.bit_or(U64.shr(v, n), U64.shl(v, sub_u64(U64.literal(32), n))))
+end function
+
+function sha_ch(x: U64, y: U64, z: U64) returns U64:
+  return U64.bit_xor(U64.bit_and(x, y), U64.bit_and(bit_not32(x), z))
+end function
+
+function sha_maj(x: U64, y: U64, z: U64) returns U64:
+  let xy = U64.bit_and(x, y)
+  let xz = U64.bit_and(x, z)
+  let yz = U64.bit_and(y, z)
+  return U64.bit_xor(U64.bit_xor(xy, xz), yz)
+end function
+
+function sha_bsig0(x: U64) returns U64:
+  return U64.bit_xor(U64.bit_xor(rotr32(x, U64.literal(2)), rotr32(x, U64.literal(13))), rotr32(x, U64.literal(22)))
+end function
+
+function sha_bsig1(x: U64) returns U64:
+  return U64.bit_xor(U64.bit_xor(rotr32(x, U64.literal(6)), rotr32(x, U64.literal(11))), rotr32(x, U64.literal(25)))
+end function
+
+function sha_ssig0(x: U64) returns U64:
+  return U64.bit_xor(U64.bit_xor(rotr32(x, U64.literal(7)), rotr32(x, U64.literal(18))), U64.shr(mask32(x), U64.literal(3)))
+end function
+
+function sha_ssig1(x: U64) returns U64:
+  return U64.bit_xor(U64.bit_xor(rotr32(x, U64.literal(17)), rotr32(x, U64.literal(19))), U64.shr(mask32(x), U64.literal(10)))
+end function
+
+function b_at(data: Bytes, idx: U64) returns U64:
+  let v = sico.bytes.at(data, idx, I64.literal(0))
+  if I64.less_than(v, I64.literal(0)):
+    return U64.literal(0)
+  end if
+  return sico.u64.from_i64(v)
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function hex_digit(v: U64) returns Text:
+  let table = sico.text.encode("0123456789abcdef")
+  return sico.bytes.utf8_decode(b_slice(table, U64.bit_and(v, U64.literal(15)), U64.literal(1)))
+end function
+
+function hex32(v: U64) returns Text:
+  let out = ""
+  let i = U64.literal(0)
+  while U64.less_than(i, U64.literal(8)):
+    let shift = mul_u64(sub_u64(U64.literal(7), i), U64.literal(4))
+    set out = sico.text.concat(out, hex_digit(U64.shr(v, shift)))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return out
+end function
+
+function sha256_k() returns List[U64]:
+  let k = sico.list.empty[U64]()
+  set k = sico.list.append[U64](k, U64.literal(1116352408))
+  set k = sico.list.append[U64](k, U64.literal(1899447441))
+  set k = sico.list.append[U64](k, U64.literal(3049323471))
+  set k = sico.list.append[U64](k, U64.literal(3921009573))
+  set k = sico.list.append[U64](k, U64.literal(961987163))
+  set k = sico.list.append[U64](k, U64.literal(1508970993))
+  set k = sico.list.append[U64](k, U64.literal(2453635748))
+  set k = sico.list.append[U64](k, U64.literal(2870763221))
+  set k = sico.list.append[U64](k, U64.literal(3624381080))
+  set k = sico.list.append[U64](k, U64.literal(310598401))
+  set k = sico.list.append[U64](k, U64.literal(607225278))
+  set k = sico.list.append[U64](k, U64.literal(1426881987))
+  set k = sico.list.append[U64](k, U64.literal(1925078388))
+  set k = sico.list.append[U64](k, U64.literal(2162078206))
+  set k = sico.list.append[U64](k, U64.literal(2614888103))
+  set k = sico.list.append[U64](k, U64.literal(3248222580))
+  set k = sico.list.append[U64](k, U64.literal(3835390401))
+  set k = sico.list.append[U64](k, U64.literal(4022224774))
+  set k = sico.list.append[U64](k, U64.literal(264347078))
+  set k = sico.list.append[U64](k, U64.literal(604807628))
+  set k = sico.list.append[U64](k, U64.literal(770255983))
+  set k = sico.list.append[U64](k, U64.literal(1249150122))
+  set k = sico.list.append[U64](k, U64.literal(1555081692))
+  set k = sico.list.append[U64](k, U64.literal(1996064986))
+  set k = sico.list.append[U64](k, U64.literal(2554220882))
+  set k = sico.list.append[U64](k, U64.literal(2821834349))
+  set k = sico.list.append[U64](k, U64.literal(2952996808))
+  set k = sico.list.append[U64](k, U64.literal(3210313671))
+  set k = sico.list.append[U64](k, U64.literal(3336571891))
+  set k = sico.list.append[U64](k, U64.literal(3584528711))
+  set k = sico.list.append[U64](k, U64.literal(113926993))
+  set k = sico.list.append[U64](k, U64.literal(338241895))
+  set k = sico.list.append[U64](k, U64.literal(666307205))
+  set k = sico.list.append[U64](k, U64.literal(773529912))
+  set k = sico.list.append[U64](k, U64.literal(1294757372))
+  set k = sico.list.append[U64](k, U64.literal(1396182291))
+  set k = sico.list.append[U64](k, U64.literal(1695183700))
+  set k = sico.list.append[U64](k, U64.literal(1986661051))
+  set k = sico.list.append[U64](k, U64.literal(2177026350))
+  set k = sico.list.append[U64](k, U64.literal(2456956037))
+  set k = sico.list.append[U64](k, U64.literal(2730485921))
+  set k = sico.list.append[U64](k, U64.literal(2820302411))
+  set k = sico.list.append[U64](k, U64.literal(3259730800))
+  set k = sico.list.append[U64](k, U64.literal(3345764771))
+  set k = sico.list.append[U64](k, U64.literal(3516065817))
+  set k = sico.list.append[U64](k, U64.literal(3600352804))
+  set k = sico.list.append[U64](k, U64.literal(4094571909))
+  set k = sico.list.append[U64](k, U64.literal(275423344))
+  set k = sico.list.append[U64](k, U64.literal(430227734))
+  set k = sico.list.append[U64](k, U64.literal(506948616))
+  set k = sico.list.append[U64](k, U64.literal(659060556))
+  set k = sico.list.append[U64](k, U64.literal(883997877))
+  set k = sico.list.append[U64](k, U64.literal(958139571))
+  set k = sico.list.append[U64](k, U64.literal(1322822218))
+  set k = sico.list.append[U64](k, U64.literal(1537002063))
+  set k = sico.list.append[U64](k, U64.literal(1747873779))
+  set k = sico.list.append[U64](k, U64.literal(1955562222))
+  set k = sico.list.append[U64](k, U64.literal(2024104815))
+  set k = sico.list.append[U64](k, U64.literal(2227730452))
+  set k = sico.list.append[U64](k, U64.literal(2361852424))
+  set k = sico.list.append[U64](k, U64.literal(2428436474))
+  set k = sico.list.append[U64](k, U64.literal(2756734187))
+  set k = sico.list.append[U64](k, U64.literal(3204031479))
+  set k = sico.list.append[U64](k, U64.literal(3329325298))
+  return k
+end function
+
+function list_get_u64(items: List[U64], idx: U64) returns U64:
+  match sico.list.get[U64](items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function list_get_text(items: List[Text], idx: U64) returns Text:
+  match sico.list.get(items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return ""
+  end match
+end function
+
+function padded_byte(data: Bytes, n: U64, padded_len: U64, pos: U64) returns U64:
+  if U64.less_than(pos, n):
+    return b_at(data, pos)
+  end if
+  if U64.equal(pos, n):
+    return U64.literal(128)
+  end if
+  let len_start = sub_u64(padded_len, U64.literal(4))
+  if U64.less_than(pos, len_start):
+    return U64.literal(0)
+  end if
+  let bit_len = mul_u64(n, U64.literal(8))
+  let shift = mul_u64(sub_u64(sub_u64(padded_len, U64.literal(1)), pos), U64.literal(8))
+  return U64.bit_and(U64.shr(bit_len, shift), U64.literal(255))
+end function
+
+function load_be32_padded(data: Bytes, n: U64, padded_len: U64, off: U64) returns U64:
+  let b0 = padded_byte(data, n, padded_len, off)
+  let b1 = padded_byte(data, n, padded_len, add_u64(off, U64.literal(1)))
+  let b2 = padded_byte(data, n, padded_len, add_u64(off, U64.literal(2)))
+  let b3 = padded_byte(data, n, padded_len, add_u64(off, U64.literal(3)))
+  let hi = U64.bit_or(U64.shl(b0, U64.literal(24)), U64.shl(b1, U64.literal(16)))
+  let lo = U64.bit_or(U64.shl(b2, U64.literal(8)), b3)
+  return U64.bit_or(hi, lo)
+end function
+
+function sha256(data: Bytes) returns Result[Text, Text]:
+  let n = sico.bytes.length(data)
+  if U64.less_than(max_sha256_bytes(), n):
+    return error("digest-diff.resource-limit")
+  end if
+
+  let padded_len = U64.bit_and(add_u64(n, U64.literal(72)), U64.literal(18446744073709551552))
+  let k = sha256_k()
+
+  let h0 = U64.literal(1779033703)
+  let h1 = U64.literal(3144134277)
+  let h2 = U64.literal(1013904242)
+  let h3 = U64.literal(2773480762)
+  let h4 = U64.literal(1359893119)
+  let h5 = U64.literal(2600822924)
+  let h6 = U64.literal(528734635)
+  let h7 = U64.literal(1541459225)
+
+  let block_off = U64.literal(0)
+  while U64.less_than(block_off, padded_len):
+    let w0 = U64.literal(0)
+    let w1 = U64.literal(0)
+    let w2 = U64.literal(0)
+    let w3 = U64.literal(0)
+    let w4 = U64.literal(0)
+    let w5 = U64.literal(0)
+    let w6 = U64.literal(0)
+    let w7 = U64.literal(0)
+    let w8 = U64.literal(0)
+    let w9 = U64.literal(0)
+    let w10 = U64.literal(0)
+    let w11 = U64.literal(0)
+    let w12 = U64.literal(0)
+    let w13 = U64.literal(0)
+    let w14 = U64.literal(0)
+    let w15 = U64.literal(0)
+
+    let a = h0
+    let b = h1
+    let c = h2
+    let d = h3
+    let e = h4
+    let f = h5
+    let g = h6
+    let h = h7
+
+    let r = U64.literal(0)
+    while U64.less_than(r, U64.literal(64)):
+      let wi = U64.literal(0)
+      if U64.less_than(r, U64.literal(16)):
+        set wi = load_be32_padded(data, n, padded_len, add_u64(block_off, mul_u64(r, U64.literal(4))))
+      else:
+        let s1 = sha_ssig1(w14)
+        let s0 = sha_ssig0(w1)
+        set wi = add32(add32(add32(s1, w9), s0), w0)
+      end if
+
+      set w0 = w1
+      set w1 = w2
+      set w2 = w3
+      set w3 = w4
+      set w4 = w5
+      set w5 = w6
+      set w6 = w7
+      set w7 = w8
+      set w8 = w9
+      set w9 = w10
+      set w10 = w11
+      set w11 = w12
+      set w12 = w13
+      set w13 = w14
+      set w14 = w15
+      set w15 = wi
+
+      let kr = list_get_u64(k, r)
+      let t1 = add32(add32(add32(add32(h, sha_bsig1(e)), sha_ch(e, f, g)), kr), wi)
+      let t2 = add32(sha_bsig0(a), sha_maj(a, b, c))
+
+      set h = g
+      set g = f
+      set f = e
+      set e = add32(d, t1)
+      set d = c
+      set c = b
+      set b = a
+      set a = add32(t1, t2)
+
+      set r = add_u64(r, U64.literal(1))
+    end while
+
+    set h0 = add32(h0, a)
+    set h1 = add32(h1, b)
+    set h2 = add32(h2, c)
+    set h3 = add32(h3, d)
+    set h4 = add32(h4, e)
+    set h5 = add32(h5, f)
+    set h6 = add32(h6, g)
+    set h7 = add32(h7, h)
+
+    set block_off = add_u64(block_off, U64.literal(64))
+  end while
+
+  let hex = hex32(h0)
+  set hex = sico.text.concat(hex, hex32(h1))
+  set hex = sico.text.concat(hex, hex32(h2))
+  set hex = sico.text.concat(hex, hex32(h3))
+  set hex = sico.text.concat(hex, hex32(h4))
+  set hex = sico.text.concat(hex, hex32(h5))
+  set hex = sico.text.concat(hex, hex32(h6))
+  set hex = sico.text.concat(hex, hex32(h7))
+  return ok(hex)
+end function
+
+// O(bytes) UTF-8-boundary-aligned chunked line count check matching
+// `sico.text.split_lines`. Must be called after `sico.bytes.is_utf8` succeeds.
+// Returns `ok(lines)` iff `data` has at most `limit` lines, else `digest-diff.resource-limit`.
+function count_lines_bounded(data: Bytes, limit: U64) returns Result[U64, Text]:
+  let n = sico.bytes.length(data)
+  if U64.equal(n, U64.literal(0)):
+    return ok(U64.literal(0))
+  end if
+  if U64.less_than(limit, n):
+    // needs chunked scan (more bytes than line limit)
+  else:
+    let small_lines = sico.text.split_lines(sico.bytes.utf8_decode(data))
+    let small_cnt = sico.list.length(small_lines)
+    if U64.less_than(limit, small_cnt):
+      return error("digest-diff.resource-limit")
+    end if
+    return ok(small_cnt)
+  end if
+  let pos = U64.literal(0)
+  let total_nl = U64.literal(0)
+  let chunk_size = U64.literal(4096)
+  while U64.less_than(pos, n):
+    let chunk_end = add_u64(pos, chunk_size)
+    if U64.less_than(n, chunk_end):
+      set chunk_end = n
+    end if
+    if U64.less_than(chunk_end, n):
+      let backing = U64.literal(1)
+      while U64.equal(backing, U64.literal(1)):
+        if U64.less_than(pos, chunk_end):
+          let lead_mask = U64.bit_and(b_at(data, chunk_end), U64.literal(192))
+          if U64.equal(lead_mask, U64.literal(128)):
+            set chunk_end = sub_u64(chunk_end, U64.literal(1))
+          else:
+            set backing = U64.literal(0)
+          end if
+        else:
+          set backing = U64.literal(0)
+        end if
+      end while
+    end if
+    let slice_len = sub_u64(chunk_end, pos)
+    let slice = b_slice(data, pos, slice_len)
+    let chunk_lines = sico.text.split_lines(sico.bytes.utf8_decode(slice))
+    let chunk_cnt = sico.list.length(chunk_lines)
+    let last_byte = b_at(data, sub_u64(chunk_end, U64.literal(1)))
+    let chunk_nl = U64.literal(0)
+    if U64.equal(last_byte, U64.literal(10)):
+      set chunk_nl = chunk_cnt
+    else:
+      set chunk_nl = sub_u64(chunk_cnt, U64.literal(1))
+    end if
+    set total_nl = add_u64(total_nl, chunk_nl)
+    if U64.less_than(limit, total_nl):
+      return error("digest-diff.resource-limit")
+    end if
+    set pos = chunk_end
+  end while
+  let final_byte = b_at(data, sub_u64(n, U64.literal(1)))
+  let total_lines = total_nl
+  if U64.equal(final_byte, U64.literal(10)):
+    set total_lines = total_nl
+  else:
+    set total_lines = add_u64(total_nl, U64.literal(1))
+  end if
+  if U64.less_than(limit, total_lines):
+    return error("digest-diff.resource-limit")
+  end if
+  return ok(total_lines)
+end function
+
+function make_hunk_header(a_start: U64, a_count: U64, b_start: U64, b_count: U64) returns Text:
+  let out = "@@ -"
+  set out = sico.text.concat(out, sico.u64.to_text(a_start))
+  set out = sico.text.concat(out, ",")
+  set out = sico.text.concat(out, sico.u64.to_text(a_count))
+  set out = sico.text.concat(out, " +")
+  set out = sico.text.concat(out, sico.u64.to_text(b_start))
+  set out = sico.text.concat(out, ",")
+  set out = sico.text.concat(out, sico.u64.to_text(b_count))
+  set out = sico.text.concat(out, " @@")
+  return out
+end function
+
+function flush_hunk(out_lines: List[Text], a_start: U64, a_count: U64, b_start: U64, b_count: U64, hunk_body: List[Text]) returns List[Text]:
+  let res = sico.list.append(out_lines, make_hunk_header(a_start, a_count, b_start, b_count))
+  let k = U64.literal(0)
+  let m = sico.list.length(hunk_body)
+  while U64.less_than(k, m):
+    set res = sico.list.append(res, list_get_text(hunk_body, k))
+    set k = add_u64(k, U64.literal(1))
+  end while
+  return res
+end function
+
+function format_sdd1(added: U64, removed: U64, common: U64, hunks: U64, body_lines: List[Text]) returns Bytes:
+  let out = sico.text.split_lines("")
+  set out = sico.list.append(out, "SDD1")
+  set out = sico.list.append(out, sico.text.concat("added=", sico.u64.to_text(added)))
+  set out = sico.list.append(out, sico.text.concat("removed=", sico.u64.to_text(removed)))
+  set out = sico.list.append(out, sico.text.concat("common=", sico.u64.to_text(common)))
+  set out = sico.list.append(out, sico.text.concat("hunks=", sico.u64.to_text(hunks)))
+  let i = U64.literal(0)
+  let n = sico.list.length(body_lines)
+  while U64.less_than(i, n):
+    set out = sico.list.append(out, list_get_text(body_lines, i))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return sico.text.encode(sico.text.concat(sico.text.join(out, "\n"), "\n"))
+end function
+
+// Build reversed LCS direction rows for a[prefix..prefix+ma] vs b[prefix..prefix+mb].
+// Bounded to ma <= 128 && mb <= 128 so DP rows never cause quadratic heap growth.
+function build_lcs_dirs_rev(a_lines: List[Text], b_lines: List[Text], prefix: U64, ma: U64, mb: U64) returns List[Text]:
+  let prev_rev = sico.list.empty[U64]()
+  let z = U64.literal(0)
+  let cols = add_u64(mb, U64.literal(1))
+  while U64.less_than(z, cols):
+    set prev_rev = sico.list.append[U64](prev_rev, U64.literal(0))
+    set z = add_u64(z, U64.literal(1))
+  end while
+
+  let dir_rows_rev = sico.text.split_lines("")
+  let ri = U64.literal(0)
+  while U64.less_than(ri, ma):
+    let ai = sub_u64(sub_u64(ma, U64.literal(1)), ri)
+    let a_line = list_get_text(a_lines, add_u64(prefix, ai))
+
+    let cur_rev = sico.list.empty[U64]()
+    set cur_rev = sico.list.append[U64](cur_rev, U64.literal(0))
+    let right_val = U64.literal(0)
+    let dir_rev = ""
+
+    let rj = U64.literal(0)
+    while U64.less_than(rj, mb):
+      let bj = sub_u64(sub_u64(mb, U64.literal(1)), rj)
+      let b_line = list_get_text(b_lines, add_u64(prefix, bj))
+
+      let diag = list_get_u64(prev_rev, rj)
+      let down = list_get_u64(prev_rev, add_u64(rj, U64.literal(1)))
+      let cell = U64.literal(0)
+      let dch = "A"
+      if text_eq(a_line, b_line):
+        set cell = add_u64(diag, U64.literal(1))
+        set dch = "D"
+      else:
+        if U64.less_than(down, right_val):
+          set cell = right_val
+          set dch = "B"
+        else:
+          set cell = down
+          set dch = "A"
+        end if
+      end if
+      set cur_rev = sico.list.append[U64](cur_rev, cell)
+      set right_val = cell
+      set dir_rev = sico.text.concat(dir_rev, dch)
+      set rj = add_u64(rj, U64.literal(1))
+    end while
+
+    set prev_rev = cur_rev
+    set dir_rows_rev = sico.list.append(dir_rows_rev, dir_rev)
+    set ri = add_u64(ri, U64.literal(1))
+  end while
+  return dir_rows_rev
+end function
+
+function diff_middle_lcs(a_lines: List[Text], b_lines: List[Text], prefix: U64, suffix: U64, ma: U64, mb: U64) returns Bytes:
+  let dir_rows_rev = build_lcs_dirs_rev(a_lines, b_lines, prefix, ma, mb)
+  let body = sico.text.split_lines("")
+  let hunk_body = sico.text.split_lines("")
+  let in_hunk = U64.literal(0)
+  let h_a_start = U64.literal(0)
+  let h_a_count = U64.literal(0)
+  let h_b_start = U64.literal(0)
+  let h_b_count = U64.literal(0)
+
+  let added = U64.literal(0)
+  let removed = U64.literal(0)
+  let common = add_u64(prefix, suffix)
+  let hunks = U64.literal(0)
+
+  let ai = U64.literal(0)
+  let bj = U64.literal(0)
+  while U64.less_than(ai, ma):
+    if U64.less_than(bj, mb):
+      let row_idx = sub_u64(sub_u64(ma, U64.literal(1)), ai)
+      let row_bytes = sico.text.encode(list_get_text(dir_rows_rev, row_idx))
+      let col_idx = sub_u64(sub_u64(mb, U64.literal(1)), bj)
+      let d = b_at(row_bytes, col_idx)
+      if U64.equal(d, U64.literal(68)):
+        if U64.equal(in_hunk, U64.literal(1)):
+          set body = flush_hunk(body, h_a_start, h_a_count, h_b_start, h_b_count, hunk_body)
+          set hunk_body = sico.text.split_lines("")
+          set hunks = add_u64(hunks, U64.literal(1))
+          set in_hunk = U64.literal(0)
+          set h_a_count = U64.literal(0)
+          set h_b_count = U64.literal(0)
+        end if
+        set common = add_u64(common, U64.literal(1))
+        set ai = add_u64(ai, U64.literal(1))
+        set bj = add_u64(bj, U64.literal(1))
+      else:
+        if U64.equal(in_hunk, U64.literal(0)):
+          set in_hunk = U64.literal(1)
+          set h_a_start = add_u64(add_u64(prefix, ai), U64.literal(1))
+          set h_b_start = add_u64(add_u64(prefix, bj), U64.literal(1))
+          set h_a_count = U64.literal(0)
+          set h_b_count = U64.literal(0)
+        end if
+        if U64.equal(d, U64.literal(65)):
+          let rem_line = list_get_text(a_lines, add_u64(prefix, ai))
+          set hunk_body = sico.list.append(hunk_body, sico.text.concat("-", rem_line))
+          set h_a_count = add_u64(h_a_count, U64.literal(1))
+          set removed = add_u64(removed, U64.literal(1))
+          set ai = add_u64(ai, U64.literal(1))
+        else:
+          let add_line = list_get_text(b_lines, add_u64(prefix, bj))
+          set hunk_body = sico.list.append(hunk_body, sico.text.concat("+", add_line))
+          set h_b_count = add_u64(h_b_count, U64.literal(1))
+          set added = add_u64(added, U64.literal(1))
+          set bj = add_u64(bj, U64.literal(1))
+        end if
+      end if
+    else:
+      if U64.equal(in_hunk, U64.literal(0)):
+        set in_hunk = U64.literal(1)
+        set h_a_start = add_u64(add_u64(prefix, ai), U64.literal(1))
+        set h_b_start = add_u64(add_u64(prefix, bj), U64.literal(1))
+        set h_a_count = U64.literal(0)
+        set h_b_count = U64.literal(0)
+      end if
+      let tail_rem = list_get_text(a_lines, add_u64(prefix, ai))
+      set hunk_body = sico.list.append(hunk_body, sico.text.concat("-", tail_rem))
+      set h_a_count = add_u64(h_a_count, U64.literal(1))
+      set removed = add_u64(removed, U64.literal(1))
+      set ai = add_u64(ai, U64.literal(1))
+    end if
+  end while
+
+  while U64.less_than(bj, mb):
+    if U64.equal(in_hunk, U64.literal(0)):
+      set in_hunk = U64.literal(1)
+      set h_a_start = add_u64(add_u64(prefix, ai), U64.literal(1))
+      set h_b_start = add_u64(add_u64(prefix, bj), U64.literal(1))
+      set h_a_count = U64.literal(0)
+      set h_b_count = U64.literal(0)
+    end if
+    let tail_add = list_get_text(b_lines, add_u64(prefix, bj))
+    set hunk_body = sico.list.append(hunk_body, sico.text.concat("+", tail_add))
+    set h_b_count = add_u64(h_b_count, U64.literal(1))
+    set added = add_u64(added, U64.literal(1))
+    set bj = add_u64(bj, U64.literal(1))
+  end while
+
+  if U64.equal(in_hunk, U64.literal(1)):
+    set body = flush_hunk(body, h_a_start, h_a_count, h_b_start, h_b_count, hunk_body)
+    set hunks = add_u64(hunks, U64.literal(1))
+  end if
+
+  return format_sdd1(added, removed, common, hunks, body)
+end function
+
+// Deterministic bounded lookahead matcher (W = 16) for large middle windows.
+function diff_middle_lookahead(a_lines: List[Text], b_lines: List[Text], prefix: U64, suffix: U64, ma: U64, mb: U64) returns Bytes:
+  let body = sico.text.split_lines("")
+  let hunk_body = sico.text.split_lines("")
+  let in_hunk = U64.literal(0)
+  let h_a_start = U64.literal(0)
+  let h_a_count = U64.literal(0)
+  let h_b_start = U64.literal(0)
+  let h_b_count = U64.literal(0)
+
+  let added = U64.literal(0)
+  let removed = U64.literal(0)
+  let common = add_u64(prefix, suffix)
+  let hunks = U64.literal(0)
+  let win = lookahead_window()
+
+  let ai = U64.literal(0)
+  let bj = U64.literal(0)
+  while U64.less_than(ai, ma):
+    if U64.less_than(bj, mb):
+      let la = list_get_text(a_lines, add_u64(prefix, ai))
+      let lb = list_get_text(b_lines, add_u64(prefix, bj))
+      if text_eq(la, lb):
+        if U64.equal(in_hunk, U64.literal(1)):
+          set body = flush_hunk(body, h_a_start, h_a_count, h_b_start, h_b_count, hunk_body)
+          set hunk_body = sico.text.split_lines("")
+          set hunks = add_u64(hunks, U64.literal(1))
+          set in_hunk = U64.literal(0)
+          set h_a_count = U64.literal(0)
+          set h_b_count = U64.literal(0)
+        end if
+        set common = add_u64(common, U64.literal(1))
+        set ai = add_u64(ai, U64.literal(1))
+        set bj = add_u64(bj, U64.literal(1))
+      else:
+        if U64.equal(in_hunk, U64.literal(0)):
+          set in_hunk = U64.literal(1)
+          set h_a_start = add_u64(add_u64(prefix, ai), U64.literal(1))
+          set h_b_start = add_u64(add_u64(prefix, bj), U64.literal(1))
+          set h_a_count = U64.literal(0)
+          set h_b_count = U64.literal(0)
+        end if
+        let found = U64.literal(0)
+        let best_da = U64.literal(0)
+        let best_db = U64.literal(0)
+        let sum = U64.literal(1)
+        let sum_limit = add_u64(win, U64.literal(1))
+        while U64.less_than(sum, sum_limit):
+          if U64.equal(found, U64.literal(0)):
+            let da = U64.literal(0)
+            let da_limit = add_u64(sum, U64.literal(1))
+            while U64.less_than(da, da_limit):
+              if U64.equal(found, U64.literal(0)):
+                let db = sub_u64(sum, da)
+                let cand_a = add_u64(ai, da)
+                let cand_b = add_u64(bj, db)
+                if U64.less_than(cand_a, ma):
+                  if U64.less_than(cand_b, mb):
+                    let ca = list_get_text(a_lines, add_u64(prefix, cand_a))
+                    let cb = list_get_text(b_lines, add_u64(prefix, cand_b))
+                    if text_eq(ca, cb):
+                      set found = U64.literal(1)
+                      set best_da = da
+                      set best_db = db
+                    end if
+                  end if
+                end if
+              end if
+              set da = add_u64(da, U64.literal(1))
+            end while
+          end if
+          set sum = add_u64(sum, U64.literal(1))
+        end while
+        if U64.equal(found, U64.literal(0)):
+          set best_da = U64.literal(1)
+          set best_db = U64.literal(1)
+        end if
+        let er = U64.literal(0)
+        while U64.less_than(er, best_da):
+          let rl = list_get_text(a_lines, add_u64(prefix, add_u64(ai, er)))
+          set hunk_body = sico.list.append(hunk_body, sico.text.concat("-", rl))
+          set h_a_count = add_u64(h_a_count, U64.literal(1))
+          set removed = add_u64(removed, U64.literal(1))
+          set er = add_u64(er, U64.literal(1))
+        end while
+        let ea = U64.literal(0)
+        while U64.less_than(ea, best_db):
+          let al = list_get_text(b_lines, add_u64(prefix, add_u64(bj, ea)))
+          set hunk_body = sico.list.append(hunk_body, sico.text.concat("+", al))
+          set h_b_count = add_u64(h_b_count, U64.literal(1))
+          set added = add_u64(added, U64.literal(1))
+          set ea = add_u64(ea, U64.literal(1))
+        end while
+        set ai = add_u64(ai, best_da)
+        set bj = add_u64(bj, best_db)
+      end if
+    else:
+      if U64.equal(in_hunk, U64.literal(0)):
+        set in_hunk = U64.literal(1)
+        set h_a_start = add_u64(add_u64(prefix, ai), U64.literal(1))
+        set h_b_start = add_u64(add_u64(prefix, bj), U64.literal(1))
+        set h_a_count = U64.literal(0)
+        set h_b_count = U64.literal(0)
+      end if
+      let tail_r = list_get_text(a_lines, add_u64(prefix, ai))
+      set hunk_body = sico.list.append(hunk_body, sico.text.concat("-", tail_r))
+      set h_a_count = add_u64(h_a_count, U64.literal(1))
+      set removed = add_u64(removed, U64.literal(1))
+      set ai = add_u64(ai, U64.literal(1))
+    end if
+  end while
+
+  while U64.less_than(bj, mb):
+    if U64.equal(in_hunk, U64.literal(0)):
+      set in_hunk = U64.literal(1)
+      set h_a_start = add_u64(add_u64(prefix, ai), U64.literal(1))
+      set h_b_start = add_u64(add_u64(prefix, bj), U64.literal(1))
+      set h_a_count = U64.literal(0)
+      set h_b_count = U64.literal(0)
+    end if
+    let tail_a = list_get_text(b_lines, add_u64(prefix, bj))
+    set hunk_body = sico.list.append(hunk_body, sico.text.concat("+", tail_a))
+    set h_b_count = add_u64(h_b_count, U64.literal(1))
+    set added = add_u64(added, U64.literal(1))
+    set bj = add_u64(bj, U64.literal(1))
+  end while
+
+  if U64.equal(in_hunk, U64.literal(1)):
+    set body = flush_hunk(body, h_a_start, h_a_count, h_b_start, h_b_count, hunk_body)
+    set hunks = add_u64(hunks, U64.literal(1))
+  end if
+
+  return format_sdd1(added, removed, common, hunks, body)
+end function
+
+function diff(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  let a_len = sico.bytes.length(a)
+  let b_len = sico.bytes.length(b)
+  if U64.less_than(max_diff_bytes(), a_len):
+    return error("digest-diff.resource-limit")
+  end if
+  if U64.less_than(max_diff_bytes(), b_len):
+    return error("digest-diff.resource-limit")
+  end if
+  if sico.bytes.is_utf8(a):
+    // valid UTF-8
+  else:
+    return error("digest-diff.invalid-input")
+  end if
+  if sico.bytes.is_utf8(b):
+    // valid UTF-8
+  else:
+    return error("digest-diff.invalid-input")
+  end if
+
+  let limit = max_diff_lines()
+  if sico.bytes.equal(a, b):
+    match count_lines_bounded(a, limit):
+      case ok(same_count):
+        let same_body = sico.text.split_lines("")
+        return ok(format_sdd1(U64.literal(0), U64.literal(0), same_count, U64.literal(0), same_body))
+      case error(same_err):
+        return error(same_err)
+    end match
+  end if
+  match count_lines_bounded(a, limit):
+    case ok(_):
+      // within line limit
+    case error(err_a):
+      return error(err_a)
+  end match
+  match count_lines_bounded(b, limit):
+    case ok(_):
+      // within line limit
+    case error(err_b):
+      return error(err_b)
+  end match
+
+  let a_lines = sico.text.split_lines(sico.bytes.utf8_decode(a))
+  let b_lines = sico.text.split_lines(sico.bytes.utf8_decode(b))
+  let na = sico.list.length(a_lines)
+  let nb = sico.list.length(b_lines)
+  if U64.less_than(limit, na):
+    return error("digest-diff.resource-limit")
+  end if
+  if U64.less_than(limit, nb):
+    return error("digest-diff.resource-limit")
+  end if
+
+  // Trim common prefix.
+  let prefix = U64.literal(0)
+  let min_n = na
+  if U64.less_than(nb, min_n):
+    set min_n = nb
+  end if
+  let pre_stop = U64.literal(0)
+  while U64.less_than(prefix, min_n):
+    if U64.equal(pre_stop, U64.literal(0)):
+      let pa = list_get_text(a_lines, prefix)
+      let pb = list_get_text(b_lines, prefix)
+      if text_eq(pa, pb):
+        set prefix = add_u64(prefix, U64.literal(1))
+      else:
+        set pre_stop = U64.literal(1)
+      end if
+    else:
+      set min_n = prefix
+    end if
+  end while
+
+  // Trim common suffix.
+  let rem_a = sub_u64(na, prefix)
+  let rem_b = sub_u64(nb, prefix)
+  let max_suf = rem_a
+  if U64.less_than(rem_b, max_suf):
+    set max_suf = rem_b
+  end if
+  let suffix = U64.literal(0)
+  let suf_stop = U64.literal(0)
+  while U64.less_than(suffix, max_suf):
+    if U64.equal(suf_stop, U64.literal(0)):
+      let sa = list_get_text(a_lines, sub_u64(sub_u64(na, U64.literal(1)), suffix))
+      let sb = list_get_text(b_lines, sub_u64(sub_u64(nb, U64.literal(1)), suffix))
+      if text_eq(sa, sb):
+        set suffix = add_u64(suffix, U64.literal(1))
+      else:
+        set suf_stop = U64.literal(1)
+      end if
+    else:
+      set max_suf = suffix
+    end if
+  end while
+
+  let ma = sub_u64(rem_a, suffix)
+  let mb = sub_u64(rem_b, suffix)
+
+  if U64.equal(ma, U64.literal(0)):
+    if U64.equal(mb, U64.literal(0)):
+      let empty_body = sico.text.split_lines("")
+      return ok(format_sdd1(U64.literal(0), U64.literal(0), add_u64(prefix, suffix), U64.literal(0), empty_body))
+    end if
+  end if
+
+  let side = max_lcs_side()
+  let use_lcs = U64.literal(0)
+  if U64.less_than(ma, add_u64(side, U64.literal(1))):
+    if U64.less_than(mb, add_u64(side, U64.literal(1))):
+      set use_lcs = U64.literal(1)
+    end if
+  end if
+  if U64.equal(use_lcs, U64.literal(1)):
+    return ok(diff_middle_lcs(a_lines, b_lines, prefix, suffix, ma, mb))
+  end if
+  return ok(diff_middle_lookahead(a_lines, b_lines, prefix, suffix, ma, mb))
+end function

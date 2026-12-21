@@ -6554,3 +6554,555 @@ fn emit_numeric_error(body: &mut Function, result: &[u32], overflow: i32) {
     body.instruction(&Instruction::I32Const(overflow));
     body.instruction(&Instruction::LocalSet(*error_tag));
 }
+
+fn is_package_param_type(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Bool | Type::I64 | Type::U64 | Type::String | Type::Bytes
+    ) || matches!(ty, Type::List(inner) if matches!(inner.as_ref(), Type::String))
+}
+
+fn is_package_ok_type(ty: &Type) -> bool {
+    matches!(ty, Type::Unit) || is_package_param_type(ty)
+}
+
+fn is_package_error_type(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Bool | Type::I64 | Type::U64 | Type::String | Type::Bytes
+    )
+}
+
+fn is_package_result_type(ty: &Type) -> bool {
+    is_package_ok_type(ty)
+        || matches!(
+            ty,
+            Type::Result { ok, error } if is_package_ok_type(ok) && is_package_error_type(error)
+        )
+}
+
+fn is_disallowed_package_intrinsic(name: &str) -> bool {
+    name.starts_with("sico.fs.")
+        || name.starts_with("sico.stream.")
+        || name.starts_with("sico.http.")
+        || name.starts_with("sico.http2.")
+        || name.starts_with("sico.picker.")
+        || name.starts_with("sico.ui.")
+        || name.starts_with("sico.env.")
+        || name.starts_with("sico.fs_dir.")
+        || name.starts_with("sico.process.")
+        || name.starts_with("sico:user/")
+}
+
+fn package_abi_flat(ty: &Type) -> Vec<ValType> {
+    match ty {
+        Type::Unit => Vec::new(),
+        Type::Bool => vec![ValType::I32],
+        Type::I64 | Type::U64 => vec![ValType::I64],
+        Type::String | Type::Bytes | Type::List(_) => vec![ValType::I32, ValType::I32],
+        other => unreachable!("validated package v0 type: {other:?}"),
+    }
+}
+
+fn package_abi_size_align(ty: &Type) -> (u64, u64) {
+    match ty {
+        Type::Unit => (0, 1),
+        Type::Bool => (1, 1),
+        Type::String | Type::Bytes | Type::List(_) => (8, 4),
+        Type::I64 | Type::U64 => (8, 8),
+        other => unreachable!("validated package v0 type: {other:?}"),
+    }
+}
+
+fn package_wrapper_result(ty: &Type) -> Vec<ValType> {
+    match ty {
+        Type::Unit => Vec::new(),
+        Type::I64 | Type::U64 => vec![ValType::I64],
+        Type::Bool | Type::String | Type::Bytes | Type::List(_) | Type::Result { .. } => {
+            vec![ValType::I32]
+        }
+        other => unreachable!("validated package v0 result: {other:?}"),
+    }
+}
+
+fn emit_store_package_value(
+    body: &mut Function,
+    retptr_local: u32,
+    offset: u64,
+    ty: &Type,
+    value_locals: &[u32],
+) {
+    match ty {
+        Type::Unit => {}
+        Type::Bool => {
+            body.instruction(&Instruction::LocalGet(retptr_local));
+            body.instruction(&Instruction::LocalGet(value_locals[0]));
+            body.instruction(&Instruction::I32Store8(MemArg {
+                offset,
+                align: 0,
+                memory_index: 0,
+            }));
+        }
+        Type::I64 | Type::U64 => {
+            body.instruction(&Instruction::LocalGet(retptr_local));
+            body.instruction(&Instruction::LocalGet(value_locals[0]));
+            body.instruction(&Instruction::I64Store(MemArg {
+                offset,
+                align: 3,
+                memory_index: 0,
+            }));
+        }
+        Type::String | Type::Bytes | Type::List(_) => {
+            body.instruction(&Instruction::LocalGet(retptr_local));
+            body.instruction(&Instruction::LocalGet(value_locals[0]));
+            body.instruction(&Instruction::I32Store(MemArg {
+                offset,
+                align: 2,
+                memory_index: 0,
+            }));
+            body.instruction(&Instruction::LocalGet(retptr_local));
+            body.instruction(&Instruction::LocalGet(value_locals[1]));
+            body.instruction(&Instruction::I32Store(MemArg {
+                offset: offset + 4,
+                align: 2,
+                memory_index: 0,
+            }));
+        }
+        other => unreachable!("validated package v0 value: {other:?}"),
+    }
+}
+
+fn build_package_wrapper(function: &IrFunction, internal_index: u32, alloc_index: u32) -> Function {
+    let mut param_count = 0_u32;
+    for parameter in &function.parameters {
+        let width = u32::try_from(package_abi_flat(&parameter.ty).len()).unwrap_or(0);
+        param_count += width;
+    }
+
+    match &function.return_type {
+        Type::Unit | Type::Bool | Type::I64 | Type::U64 => {
+            let mut body = Function::new(Vec::new());
+            for local in 0..param_count {
+                body.instruction(&Instruction::LocalGet(local));
+            }
+            body.instruction(&Instruction::Call(internal_index));
+            body.instruction(&Instruction::End);
+            body
+        }
+        Type::String | Type::Bytes | Type::List(_) => {
+            // Locals after params: ptr (i32), len (i32), retptr (i32).
+            let ptr_local = param_count;
+            let len_local = param_count + 1;
+            let retptr_local = param_count + 2;
+            let mut body = Function::new(vec![(3, ValType::I32)]);
+            for local in 0..param_count {
+                body.instruction(&Instruction::LocalGet(local));
+            }
+            body.instruction(&Instruction::Call(internal_index));
+            body.instruction(&Instruction::LocalSet(len_local));
+            body.instruction(&Instruction::LocalSet(ptr_local));
+            body.instruction(&Instruction::I32Const(8));
+            body.instruction(&Instruction::Call(alloc_index));
+            body.instruction(&Instruction::LocalSet(retptr_local));
+            emit_store_package_value(
+                &mut body,
+                retptr_local,
+                0,
+                &function.return_type,
+                &[ptr_local, len_local],
+            );
+            body.instruction(&Instruction::LocalGet(retptr_local));
+            body.instruction(&Instruction::End);
+            body
+        }
+        Type::Result { ok, error } => {
+            let ok_flat = package_abi_flat(ok);
+            let err_flat = package_abi_flat(error);
+            let (ok_size, ok_align) = package_abi_size_align(ok);
+            let (err_size, err_align) = package_abi_size_align(error);
+            let payload_offset = ok_align.max(err_align);
+            let total_size = payload_offset + ok_size.max(err_size);
+            let total_size_i32 = i32::try_from(total_size).expect("package result fits i32");
+
+            let mut locals = vec![(1, ValType::I32)]; // tag
+            let tag_local = param_count;
+            let mut next_local = param_count + 1;
+            let mut ok_locals = Vec::with_capacity(ok_flat.len());
+            for ty in &ok_flat {
+                locals.push((1, *ty));
+                ok_locals.push(next_local);
+                next_local += 1;
+            }
+            let mut err_locals = Vec::with_capacity(err_flat.len());
+            for ty in &err_flat {
+                locals.push((1, *ty));
+                err_locals.push(next_local);
+                next_local += 1;
+            }
+            let retptr_local = next_local;
+            locals.push((1, ValType::I32));
+
+            let mut body = Function::new(locals);
+            for local in 0..param_count {
+                body.instruction(&Instruction::LocalGet(local));
+            }
+            body.instruction(&Instruction::Call(internal_index));
+            // Internal return stack order (bottom -> top): [tag, ok..., err...].
+            for local in err_locals.iter().rev() {
+                body.instruction(&Instruction::LocalSet(*local));
+            }
+            for local in ok_locals.iter().rev() {
+                body.instruction(&Instruction::LocalSet(*local));
+            }
+            body.instruction(&Instruction::LocalSet(tag_local));
+
+            body.instruction(&Instruction::I32Const(total_size_i32));
+            body.instruction(&Instruction::Call(alloc_index));
+            body.instruction(&Instruction::LocalSet(retptr_local));
+            body.instruction(&Instruction::LocalGet(retptr_local));
+            body.instruction(&Instruction::LocalGet(tag_local));
+            body.instruction(&Instruction::I32Store8(MemArg {
+                offset: 0,
+                align: 0,
+                memory_index: 0,
+            }));
+
+            body.instruction(&Instruction::LocalGet(tag_local));
+            body.instruction(&Instruction::If(BlockType::Empty));
+            emit_store_package_value(&mut body, retptr_local, payload_offset, error, &err_locals);
+            body.instruction(&Instruction::Else);
+            emit_store_package_value(&mut body, retptr_local, payload_offset, ok, &ok_locals);
+            body.instruction(&Instruction::End);
+
+            body.instruction(&Instruction::LocalGet(retptr_local));
+            body.instruction(&Instruction::End);
+            body
+        }
+        other => unreachable!("validated package v0 result: {other:?}"),
+    }
+}
+
+/// Validates and compiles a pure, zero-authority IR module into a
+/// `sico:user/<interface>@<version>` package Component.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn compile_package_component(
+    module: &IrModule,
+    interface: &str,
+    version: u32,
+    export_names: &[&str],
+) -> Result<Vec<u8>, CodegenError> {
+    let errors = verify(module);
+    if !errors.is_empty() {
+        return Err(CodegenError::InvalidIr(errors));
+    }
+    if export_names.is_empty() {
+        return Err(unsupported(
+            interface,
+            "package must export at least one function",
+        ));
+    }
+    for function in &module.functions {
+        if !function.effects.is_empty() {
+            return Err(unsupported(
+                &function.name,
+                "pure package cannot declare effects",
+            ));
+        }
+        for block in &function.blocks {
+            for instruction in &block.instructions {
+                if let Operation::Intrinsic { name, .. } = &instruction.operation
+                    && is_disallowed_package_intrinsic(name)
+                {
+                    return Err(unsupported(
+                        &function.name,
+                        &format!("pure package cannot invoke host/user import {name}"),
+                    ));
+                }
+            }
+        }
+    }
+
+    let mut ordered_exports: BTreeMap<String, &IrFunction> = BTreeMap::new();
+    for &export_name in export_names {
+        let Some(function) = module
+            .functions
+            .iter()
+            .find(|function| function.name == export_name)
+        else {
+            return Err(unsupported(export_name, "missing package export function"));
+        };
+        let kebab = export_name.replace('_', "-");
+        if ordered_exports.insert(kebab.clone(), function).is_some() {
+            return Err(unsupported(
+                &kebab,
+                "duplicate package export function name",
+            ));
+        }
+        for parameter in &function.parameters {
+            if !is_package_param_type(&parameter.ty) {
+                return Err(unsupported(
+                    &function.name,
+                    "package export parameter outside frozen v0 value set",
+                ));
+            }
+        }
+        if !is_package_result_type(&function.return_type) {
+            return Err(unsupported(
+                &function.name,
+                "package export result outside frozen v0 value set",
+            ));
+        }
+    }
+
+    let (data_offsets, data_bytes) = script_data(module)?;
+    // Match package_builder::LOWERED_ARGS_RESERVE (64 KiB) so heap allocations
+    // never overwrite lowered Canonical ABI arguments in low memory.
+    let data_end = (u32::try_from(data_bytes.len())
+        .map_err(|_| unsupported(interface, "static data exceeds arena"))?
+        + 7)
+        & !7;
+    let arena_base = data_end.max(64 * 1024);
+
+    let function_indices = module
+        .functions
+        .iter()
+        .enumerate()
+        .map(|(index, function)| {
+            u32::try_from(index)
+                .map(|index| (function.id, index))
+                .map_err(|_| CodegenError::ModuleTooLarge {
+                    functions: module.functions.len(),
+                })
+        })
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
+    let helper_count =
+        u32::try_from(module.functions.len()).map_err(|_| CodegenError::ModuleTooLarge {
+            functions: module.functions.len(),
+        })?;
+    let mut used_helpers = std::collections::BTreeSet::new();
+    for function in &module.functions {
+        for block in &function.blocks {
+            for instruction in &block.instructions {
+                if let Operation::Intrinsic { name, .. } = &instruction.operation {
+                    for helper in helper_dependencies(name) {
+                        used_helpers.insert(helper);
+                    }
+                }
+            }
+        }
+    }
+    let helpers = used_helpers
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            u32::try_from(index)
+                .map(|index| (*name, helper_count + 3 + index))
+                .map_err(|_| CodegenError::ModuleTooLarge {
+                    functions: module.functions.len(),
+                })
+        })
+        .collect::<Result<BTreeMap<&'static str, u32>, _>>()?;
+
+    let mut emit = ScriptEmit {
+        abi: ScriptAbi::load(),
+        data_offsets,
+        data_bytes,
+        arena_base,
+        alloc_index: helper_count,
+        realloc_index: helper_count + 1,
+        post_return_index: helper_count + 2,
+        helpers,
+        fs: canonical::FsUse::default(),
+        fs_indices: BTreeMap::new(),
+        streams: canonical::StreamUse::default(),
+        stream_indices: BTreeMap::new(),
+        http: false,
+        http_index: None,
+        http2: false,
+        http2_index: None,
+        http2_error_table: None,
+        picker: false,
+        picker_indices: BTreeMap::new(),
+        picker_error_table: None,
+        ui: false,
+        ui_version: canonical::UiVersion::V1_0,
+        ui_indices: BTreeMap::new(),
+        ui_error_table: None,
+        env: false,
+        env_indices: BTreeMap::new(),
+        fs_dir: false,
+        fs_dir_indices: BTreeMap::new(),
+        process: false,
+        process_indices: BTreeMap::new(),
+        user_imports: Vec::new(),
+        user_indices: BTreeMap::new(),
+    };
+    emit.abi.register_user_enums(&module.enums);
+    emit.abi.register_user_records(&module.records);
+    let variant_tags = VariantTags::new(module, Some(&emit.abi))?;
+
+    let mut types = TypeSection::new();
+    let mut functions = FunctionSection::new();
+    let mut code = CodeSection::new();
+
+    for (index, function) in module.functions.iter().enumerate() {
+        let function_index = u32::try_from(index).map_err(|_| CodegenError::ModuleTooLarge {
+            functions: module.functions.len(),
+        })?;
+        let params = function
+            .parameters
+            .iter()
+            .map(|parameter| {
+                if let Some(flat) = emit.abi.flat_ir_types(&parameter.ty) {
+                    Ok(flat
+                        .iter()
+                        .map(|flat| match flat {
+                            Flat::I32 => ValType::I32,
+                            Flat::I64 => ValType::I64,
+                        })
+                        .collect::<Vec<_>>())
+                } else {
+                    lower_parameter_type(&function.name, &parameter.ty).map(|ty| vec![ty])
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .concat();
+        let results = match emit.abi.flat_ir_types(&function.return_type) {
+            Some(flat) => flat
+                .iter()
+                .map(|flat| match flat {
+                    Flat::I32 => ValType::I32,
+                    Flat::I64 => ValType::I64,
+                })
+                .collect(),
+            None => lower_result_type(&function.name, &function.return_type, CoreAbi::Direct)?,
+        };
+        types.ty().function(params, results);
+        functions.function(function_index);
+        let compiled = compile_function(
+            function,
+            CoreAbi::Direct,
+            &function_indices,
+            &variant_tags,
+            Some(&emit),
+        )?;
+        code.function(&compiled.body);
+    }
+
+    types.ty().function([ValType::I32], [ValType::I32]);
+    types.ty().function(
+        [ValType::I32, ValType::I32, ValType::I32, ValType::I32],
+        [ValType::I32],
+    );
+    types.ty().function([ValType::I32], []);
+    functions.function(emit.alloc_index);
+    functions.function(emit.realloc_index);
+    functions.function(emit.post_return_index);
+    code.function(&emit_alloc());
+    code.function(&emit_realloc());
+    code.function(&emit_post_return(emit.arena_base));
+
+    for name in emit.helpers.keys() {
+        let (params, results) = stdlib::helper_signature(name, Some(&emit.abi));
+        types.ty().function(params, results);
+        functions.function(emit.helpers[name]);
+        let helper = stdlib::emit_helper(name, emit.alloc_index, &emit.helpers, Some(&emit.abi));
+        code.function(&helper);
+    }
+
+    let wrapper_base = helper_count + 3 + u32::try_from(emit.helpers.len()).unwrap_or(u32::MAX);
+    let mut exports = ExportSection::new();
+    exports.export("memory", ExportKind::Memory, 0);
+    exports.export("realloc", ExportKind::Func, emit.realloc_index);
+
+    let mut specs = Vec::with_capacity(ordered_exports.len());
+    for (offset, (kebab, function)) in ordered_exports.iter().enumerate() {
+        let wrapper_index = wrapper_base
+            + u32::try_from(offset).map_err(|_| CodegenError::ModuleTooLarge {
+                functions: module.functions.len(),
+            })?;
+        let mut params = Vec::new();
+        for parameter in &function.parameters {
+            params.extend(package_abi_flat(&parameter.ty));
+        }
+        let results = package_wrapper_result(&function.return_type);
+        types.ty().function(params, results);
+        functions.function(wrapper_index);
+        let internal_index = function_indices[&function.id];
+        code.function(&build_package_wrapper(
+            function,
+            internal_index,
+            emit.alloc_index,
+        ));
+        exports.export(kebab, ExportKind::Func, wrapper_index);
+        specs.push(crate::package_builder::PackageFunctionSpec {
+            name: kebab.clone(),
+            parameters: function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.ty.clone())
+                .collect(),
+            result: function.return_type.clone(),
+        });
+    }
+
+    let mut memories = MemorySection::new();
+    memories.memory(MemoryType {
+        minimum: u64::from(canonical::INITIAL_MEMORY_PAGES),
+        maximum: Some(u64::from(canonical::MEMORY_PAGES)),
+        memory64: false,
+        shared: false,
+        page_size_log2: None,
+    });
+    let mut globals = GlobalSection::new();
+    globals.global(
+        GlobalType {
+            val_type: ValType::I32,
+            mutable: true,
+            shared: false,
+        },
+        &ConstExpr::i32_const(i32::try_from(emit.arena_base).unwrap_or(i32::MAX)),
+    );
+    globals.global(
+        GlobalType {
+            val_type: ValType::I32,
+            mutable: true,
+            shared: false,
+        },
+        &ConstExpr::i32_const(i32::try_from(canonical::ARENA_LIMIT).unwrap_or(i32::MAX)),
+    );
+    globals.global(
+        GlobalType {
+            val_type: ValType::I32,
+            mutable: true,
+            shared: false,
+        },
+        &ConstExpr::i32_const(0),
+    );
+
+    let mut core_module = Module::new();
+    core_module.section(&types);
+    core_module.section(&functions);
+    core_module.section(&memories);
+    core_module.section(&globals);
+    core_module.section(&exports);
+    core_module.section(&code);
+    if !emit.data_bytes.is_empty() {
+        let mut data = DataSection::new();
+        data.segment(DataSegment {
+            mode: DataSegmentMode::Active {
+                memory_index: 0,
+                offset: &ConstExpr::i32_const(0),
+            },
+            data: emit.data_bytes.clone(),
+        });
+        core_module.section(&data);
+    }
+    let core_bytes = core_module.finish();
+    Ok(crate::package_builder::build_package_component(
+        interface,
+        version,
+        &specs,
+        &core_bytes,
+    ))
+}
