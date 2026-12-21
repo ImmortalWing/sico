@@ -34,6 +34,9 @@ pub const EXIT_RESOURCE_LIMIT: i32 = 125;
 pub const EXIT_RUNNER_INCOMPATIBLE: i32 = 127;
 
 const MAX_GUEST_STDIN: usize = 8 * 1024 * 1024;
+/// How much guest output content a `--json` summary retains per stream. The
+/// summary always reports the true byte count even when the content is capped.
+const SUMMARY_CAPTURE_LIMIT: usize = 1024 * 1024;
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
 static WATCH_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -50,8 +53,15 @@ pub fn run_command() -> Command {
         .arg(
             Arg::new("json")
                 .long("json")
-                .help("Emit JSON tool diagnostics on stderr")
+                .help("Emit JSON tool diagnostics on stderr and the execution summary on stdout")
                 .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("profile")
+                .long("profile")
+                .value_name("PROFILE")
+                .help("Run profile: script-v0 (default) or harness (frozen preset over script-v0)")
+                .default_value("script-v0"),
         )
         .arg(
             Arg::new("fs-read-root")
@@ -162,7 +172,17 @@ pub fn run_run(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> i32 {
+    let started = Instant::now();
     let json = matches.get_flag("json");
+    let profile = matches.get_one::<String>("profile").unwrap();
+    if profile != "script-v0" && profile != "harness" {
+        return tool_failure(
+            stderr,
+            json,
+            "cli",
+            &format!("sico: unknown run profile {profile}"),
+        );
+    }
     let input = matches.get_one::<String>("input").unwrap();
     let arguments: Vec<String> = matches
         .get_many::<String>("args")
@@ -194,11 +214,11 @@ pub fn run_run(
         Ok(identity) => identity,
         Err(message) => return tool_failure(stderr, json, "cli", &message),
     };
-    let component_path = match identity.cached_component_assembled(&assembled, json, stdout, stderr)
-    {
-        Ok(path) => path,
-        Err(exit) => return exit,
-    };
+    let (component_path, cache_hit) =
+        match identity.cached_component_assembled(&assembled, json, stdout, stderr) {
+            Ok(found) => found,
+            Err(exit) => return exit,
+        };
     let package_args = match package_runner_args(&assembled, stderr) {
         Ok(args) => args,
         Err(exit) => return exit,
@@ -207,33 +227,13 @@ pub fn run_run(
     // interface, the CLI never buffers stdin — the runner inherits it so
     // backpressure reaches the producer; the 8 MiB bound does not apply.
     let streams_component = component_imports_streams(&component_path);
-    let guest_stdin = if streams_component || input == "-" {
-        Vec::new()
-    } else {
-        let mut bytes = Vec::new();
-        if let Err(error) = stdin
-            .take((MAX_GUEST_STDIN + 1) as u64)
-            .read_to_end(&mut bytes)
-        {
-            return tool_failure(
-                stderr,
-                json,
-                "cli",
-                &format!("sico: cannot read stdin: {error}"),
-            );
-        }
-        if bytes.len() > MAX_GUEST_STDIN {
-            return tool_failure(
-                stderr,
-                json,
-                "resource-limit.input",
-                "sico: stdin exceeds the 8 MiB Script v0 bound",
-            );
-        }
-        bytes
+    let guest_stdin = match read_guest_stdin(stdin, input, streams_component, json, stderr) {
+        Ok(bytes) => bytes,
+        Err(exit) => return exit,
     };
     let provider_flags = collect_provider_flags(matches);
-    execute_runner(
+    let grants = collect_grants(matches);
+    let outcome = match execute_runner(
         &component_path,
         &provider_flags,
         &package_args,
@@ -241,9 +241,59 @@ pub fn run_run(
         &guest_stdin,
         streams_component,
         json,
+        json,
         stdout,
         stderr,
-    )
+    ) {
+        Ok(outcome) => outcome,
+        Err(exit) => return exit,
+    };
+    if json {
+        emit_run_summary(
+            stdout,
+            profile,
+            &outcome,
+            cache_hit,
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            &grants,
+        );
+    }
+    outcome.exit_code
+}
+
+/// Reads the bounded guest stdin buffer for a buffered Script run. A streams
+/// component or a `-` stdin source never buffers: the runner inherits stdin.
+fn read_guest_stdin(
+    stdin: &mut dyn Read,
+    input: &str,
+    streams_component: bool,
+    json: bool,
+    stderr: &mut dyn Write,
+) -> Result<Vec<u8>, i32> {
+    if streams_component || input == "-" {
+        return Ok(Vec::new());
+    }
+    let mut bytes = Vec::new();
+    if let Err(error) = stdin
+        .take((MAX_GUEST_STDIN + 1) as u64)
+        .read_to_end(&mut bytes)
+    {
+        return Err(tool_failure(
+            stderr,
+            json,
+            "cli",
+            &format!("sico: cannot read stdin: {error}"),
+        ));
+    }
+    if bytes.len() > MAX_GUEST_STDIN {
+        return Err(tool_failure(
+            stderr,
+            json,
+            "resource-limit.input",
+            "sico: stdin exceeds the 8 MiB Script v0 bound",
+        ));
+    }
+    Ok(bytes)
 }
 
 pub fn run_watch(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {
@@ -424,6 +474,63 @@ fn collect_provider_flags(matches: &ArgMatches) -> Vec<String> {
     flags
 }
 
+/// The explicit grant set the run forwarded to the runner, reported by kind and
+/// value. Grant values are the caller's own explicit choices; no ambient
+/// authority, script argument, or environment value is reported.
+fn collect_grants(matches: &ArgMatches) -> Vec<(String, String)> {
+    let mut grants = Vec::new();
+    for name in ["fs-read-root", "fs-write-root", "allow-net"] {
+        if let Some(values) = matches.get_many::<String>(name) {
+            for value in values {
+                grants.push((name.to_owned(), value.clone()));
+            }
+        }
+    }
+    grants
+}
+
+/// `sico.run.summary.v0` (M27 H3, STEP-0747): the machine-readable execution
+/// summary for AI agents. It reports the guest exit code, the wall time, the
+/// RFC-0029 cache verdict, the guest output byte counts, the guest output
+/// content (capped, see [`SUMMARY_CAPTURE_LIMIT`]) and the explicit grant
+/// list. It never carries script arguments or environment values, so the
+/// summary is safe for an agent to record.
+fn emit_run_summary(
+    stdout: &mut dyn Write,
+    profile: &str,
+    outcome: &ExecutionOutcome,
+    cache_hit: bool,
+    wall_ms: u64,
+    grants: &[(String, String)],
+) {
+    let grants_json: Vec<serde_json::Map<String, serde_json::Value>> = grants
+        .iter()
+        .map(|(kind, value)| {
+            let mut map = serde_json::Map::new();
+            map.insert(kind.clone(), json!(value));
+            map
+        })
+        .collect();
+    let _ = writeln!(
+        stdout,
+        "{}",
+        json!({
+            "schema": "sico.run.summary.v0",
+            "profile": profile,
+            "exit_code": outcome.exit_code,
+            "wall_ms": wall_ms,
+            "cache": if cache_hit { "hit" } else { "miss" },
+            "stdout_bytes": outcome.stdout_bytes,
+            "stderr_bytes": outcome.stderr_bytes,
+            "stdout": String::from_utf8_lossy(&outcome.captured_stdout),
+            "stderr": String::from_utf8_lossy(&outcome.captured_stderr),
+            "stdout_truncated": outcome.stdout_truncated,
+            "stderr_truncated": outcome.stderr_truncated,
+            "grants": grants_json,
+        })
+    );
+}
+
 fn read_watch_source(path: &Path) -> Result<Vec<u8>, String> {
     let file =
         fs::File::open(path).map_err(|error| format!("sico: cannot open watch source: {error}"))?;
@@ -530,7 +637,7 @@ pub fn run_eval(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn W
         Ok(path) => path,
         Err(exit) => return exit,
     };
-    execute_runner(
+    match execute_runner(
         &component_path,
         &[],
         &[],
@@ -538,9 +645,13 @@ pub fn run_eval(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn W
         &[],
         false,
         json,
+        false,
         stdout,
         stderr,
-    )
+    ) {
+        Ok(outcome) => outcome.exit_code,
+        Err(exit) => exit,
+    }
 }
 
 /// Evaluates a compile-time constant `Int` expression through the scalar
@@ -631,17 +742,19 @@ impl CacheIdentity {
         json: bool,
         stdout: &mut dyn Write,
         stderr: &mut dyn Write,
-    ) -> Result<PathBuf, i32> {
+    ) -> Result<(PathBuf, bool), i32> {
         let Some(cache) = SourceCache::open() else {
             return compile_and_cache(None, &self.key, || {
                 compile_assembled(assembled, "script-v0", stdout, stderr)
-            });
+            })
+            .map(|path| (path, false));
         };
         match cache.get(&self.key) {
-            Ok(Some(_)) => Ok(cache.entry_for(&self.key)),
+            Ok(Some(_)) => Ok((cache.entry_for(&self.key), true)),
             Ok(None) => compile_and_cache(Some(&cache), &self.key, || {
                 compile_assembled(assembled, "script-v0", stdout, stderr)
-            }),
+            })
+            .map(|path| (path, false)),
             Err(error) => Err(cache_failure(stderr, json, &error)),
         }
     }
@@ -837,16 +950,17 @@ fn execute_runner(
     guest_stdin: &[u8],
     streams_component: bool,
     json: bool,
+    capture: bool,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
-) -> i32 {
+) -> Result<ExecutionOutcome, i32> {
     let Some(runner) = find_runner() else {
-        return tool_failure(
+        return Err(tool_failure(
             stderr,
             json,
             "incompatible",
             "sico: sico-runner executable not found (SICO_RUNNER, sibling, or PATH)",
-        );
+        ));
     };
     let mut command = ProcessCommand::new(runner);
     command.args(provider_flags);
@@ -865,16 +979,22 @@ fn execute_runner(
     } else {
         command.stdin(Stdio::piped());
     }
-    command.stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    // `--json` runs capture both guest streams so the summary can count them;
+    // every other run keeps inheriting the terminal streams.
+    if capture {
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    } else {
+        command.stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
-            return tool_failure(
+            return Err(tool_failure(
                 stderr,
                 json,
                 "incompatible",
                 &format!("sico: cannot launch sico-runner: {error}"),
-            );
+            ));
         }
     };
     if !streams_component
@@ -884,15 +1004,95 @@ fn execute_runner(
         let _ = child.kill();
     }
     let _ = stdout.flush();
+    if capture {
+        let stdout_handle = child.stdout.take().expect("piped runner stdout");
+        let stderr_handle = child.stderr.take().expect("piped runner stderr");
+        let stdout_reader = capture_stream(stdout_handle);
+        let stderr_reader = capture_stream(stderr_handle);
+        let status = match child.wait() {
+            Ok(status) => status,
+            Err(error) => {
+                return Err(tool_failure(
+                    stderr,
+                    json,
+                    "cli",
+                    &format!("sico: runner wait failed: {error}"),
+                ));
+            }
+        };
+        let (stdout_bytes, captured_stdout) =
+            stdout_reader.join().unwrap_or_else(|_| (0, Vec::new()));
+        let (stderr_bytes, captured_stderr) =
+            stderr_reader.join().unwrap_or_else(|_| (0, Vec::new()));
+        return Ok(ExecutionOutcome {
+            exit_code: status.code().unwrap_or(EXIT_RUNNER_INCOMPATIBLE),
+            stdout_bytes,
+            stderr_bytes,
+            stdout_truncated: (captured_stdout.len() as u64) < stdout_bytes,
+            stderr_truncated: (captured_stderr.len() as u64) < stderr_bytes,
+            captured_stdout,
+            captured_stderr,
+        });
+    }
     match child.wait() {
-        Ok(status) => status.code().unwrap_or(EXIT_RUNNER_INCOMPATIBLE),
-        Err(error) => tool_failure(
+        Ok(status) => Ok(ExecutionOutcome {
+            exit_code: status.code().unwrap_or(EXIT_RUNNER_INCOMPATIBLE),
+            stdout_bytes: 0,
+            stderr_bytes: 0,
+            stdout_truncated: false,
+            stderr_truncated: false,
+            captured_stdout: Vec::new(),
+            captured_stderr: Vec::new(),
+        }),
+        Err(error) => Err(tool_failure(
             stderr,
             json,
             "cli",
             &format!("sico: runner wait failed: {error}"),
-        ),
+        )),
     }
+}
+
+/// Guest output measured across the `sico` to `sico-runner` hand-off.
+struct ExecutionOutcome {
+    exit_code: i32,
+    stdout_bytes: u64,
+    stderr_bytes: u64,
+    captured_stdout: Vec<u8>,
+    captured_stderr: Vec<u8>,
+    stdout_truncated: bool,
+    stderr_truncated: bool,
+}
+
+/// Reads a guest stream to end on a side thread, counting every byte produced
+/// while retaining at most [`SUMMARY_CAPTURE_LIMIT`] bytes for the summary.
+fn capture_stream<R>(reader: R) -> std::thread::JoinHandle<(u64, Vec<u8>)>
+where
+    R: Read + Send + 'static,
+{
+    std::thread::spawn(move || read_capped(reader, SUMMARY_CAPTURE_LIMIT))
+}
+
+fn read_capped<R>(mut reader: R, limit: usize) -> (u64, Vec<u8>)
+where
+    R: Read,
+{
+    let mut total = 0u64;
+    let mut kept = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                total += count as u64;
+                if kept.len() < limit {
+                    let take = (limit - kept.len()).min(count);
+                    kept.extend_from_slice(&buffer[..take]);
+                }
+            }
+        }
+    }
+    (total, kept)
 }
 
 pub(crate) fn find_runner() -> Option<PathBuf> {

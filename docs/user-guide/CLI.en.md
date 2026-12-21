@@ -39,11 +39,13 @@ Compiles the source into a WebAssembly Component. `--profile` defaults to `compo
 ## `sico run` and `sico watch`
 
 ```text
-sico run [--json] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... <FILE|-> [-- [ARG]...]
+sico run [--json] [--profile script-v0|harness] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... <FILE|-> [-- [ARG]...]
 sico watch [--json] [--poll-ms 25] [--max-runs COUNT] [same provider grants] <FILE> [-- [ARG]...]
 ```
 
-`run` compiles a Script Profile and executes it through the standalone `sico-runner`. `watch` keeps a single runner process and only re-runs after new source compiles successfully and has been stable for 100 ms; invalid source does not replace the previous healthy generation. Each re-run has a fresh Store and resource table, and provider grants cannot be widened after process start.
+`run` compiles a Script Profile and executes it through the standalone `sico-runner`. `--profile` defaults to `script-v0`; `harness` is a **frozen preset** over that path (M27 H3): the compile path and the content-addressed compile cache (RFC-0029) are identical to `script-v0`, and authority stays explicit and default-deny (only `--fs-read-root`/`--fs-write-root`/`--allow-net` are forwarded, with no implicit or ambient grant) — suited to harness scripts orchestrated by AI agents. `watch` keeps a single runner process and only re-runs after new source compiles successfully and has been stable for 100 ms; invalid source does not replace the previous healthy generation. Each re-run has a fresh Store and resource table, and provider grants cannot be widened after process start.
+
+With `--json`, after a successful compile and execution `sico run` prints a machine-readable `sico.run.summary.v0` execution summary on stdout: `exit_code`, `wall_ms`, `cache` (`hit`/`miss`), `stdout_bytes`/`stderr_bytes`, `stdout`/`stderr` content (capped at 1 MiB per stream, flagged by `stdout_truncated`/`stderr_truncated`, while the byte counts always reflect the true total), and `grants` (the explicit grant set). The summary carries **no** script arguments and **no** environment values; in `--json` mode guest stdout/stderr are captured into the summary instead of streaming to the terminal. Compile-time diagnostics still follow the existing rule as JSON on stderr.
 
 Watch v0 monitors a single file using polling; it accepts no stdin source and also refuses streaming-stdin Components. `--max-runs` is primarily for automated verification and runs continuously by default.
 
