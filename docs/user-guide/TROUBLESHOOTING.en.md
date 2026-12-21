@@ -57,6 +57,10 @@ end function
 
 `sico check` covers a wider language surface than the current codegen. records/enum, Result and general function calls are now executable; representative gaps still typed-refused: `sico.text.replace` (refused at check, E2031, registered by STEP-0203 and moved to check by STEP-0749), the checked-result ABI seam (script-profile build refused when a user function returns `Result` directly — do the checked match at the call site first), first-class Task/Future/Stream values, `try` expressions (check phase only), `List[record]` (E2031). For the item-by-item list see [language support boundaries](./LANGUAGE-BASICS.md) and `tests/language-matrix/application-profile-v0.json`.
 
+## The `-` operator is refused
+
+Binary `-` and unary `-` on anything but an integer literal are typed-refused at check (E2001 `TYPE_MISMATCH`, STEP-0752); the build channel refuses with the same diagnostic, so the construct no longer passes check and fails build. `return 5 - 3` reports `expected I64.checked_sub or U64.checked_sub, found the - operator`; same-width I64/U64 keep the RFC-0003 wording `expected I64.checked_sub, found unchecked -` / `expected U64.checked_sub, found unchecked -`. Use `I64.checked_sub` / `U64.checked_sub` instead; negative integer literals (`return -5`) still check and build.
+
 ## Package requires `--trusted-key`
 
 ```powershell

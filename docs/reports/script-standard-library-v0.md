@@ -50,7 +50,14 @@ Deviation from the step-0083 draft architecture: two interfaces (`fs-read`/`fs-w
 - Multiple read roots resolve in grant order (first containing root); writes go to the first write root. No `sico.fs.list`, no streaming file IO (M9).
 - `case ok(x)` binding requires the match subject to be a function parameter; nested match statements inside one arm and multi-statement arms stay refused (helpers flatten the control flow, as the pilots show).
 - STEP-0203 correction: `sico.text.replace` is registered in semantics/IR
-  but absent from backend emission and is therefore check-accepted,
+  but absent from backend emission and was therefore check-accepted,
   build-refused (`unsupported stdlib intrinsic`). The STEP-0083 pilots did
   not exercise it; the previous implemented-boundary list overstated its
   support.
+  - Correction (2026-12-21, M88/STEP-0749): `sico.text.replace` is now a
+    typed refusal at check — E2031 `UNRESOLVED_CALL_TARGET` — matching the
+    build channel, so the check-pass/build-refuse divergence above is closed.
+    The wording above describes the STEP-0203 correction state, not today;
+    the shipped behaviour is verified by
+    `crates/sico-codegen-wasm/tests/check_build_parity.rs`
+    (`text_replace_is_refused_at_check_and_build_agrees`).
