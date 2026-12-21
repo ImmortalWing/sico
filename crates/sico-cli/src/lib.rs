@@ -28,7 +28,7 @@ use sico_diagnostics::{action_hint, render_syntax_json, render_syntax_text, synt
 use sico_format::format as canonical_format;
 use sico_ir::{CoreLowerError, Module, Type, lower_core, lower_core_modules};
 use sico_parser::{DeclarationKind, Parse, parse};
-use sico_semantics::{Analysis, DiagnosticArgument, analyze};
+use sico_semantics::{Analysis, DiagnosticArgument, SemanticDiagnostic, analyze};
 use sico_source::{SourceFile, SourceId, TextRange};
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -448,7 +448,7 @@ fn compile_assembled(
                 stderr,
                 "sico: cannot lower {}: {}",
                 assembled.entry.name(),
-                lower_error(&error)
+                lower_error(&error, &assembled.entry)
             );
             return Err(EXIT_TOOL_ERROR);
         }
@@ -523,7 +523,7 @@ fn prepare_source_bytes(
                 stderr,
                 "sico: cannot lower {}: {}",
                 source.name(),
-                lower_error(&error)
+                lower_error(&error, &source)
             );
             return Err(EXIT_TOOL_ERROR);
         }
@@ -821,17 +821,25 @@ fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-pub(crate) fn lower_error(error: &CoreLowerError) -> String {
+pub(crate) fn lower_error(error: &CoreLowerError, source: &SourceFile) -> String {
     match error {
         CoreLowerError::Unsupported { feature, range } => format!(
             "unsupported {feature} at bytes {}..{}",
             range.start, range.end
         ),
         CoreLowerError::Frontend(_) => "frontend gate failed unexpectedly".to_owned(),
-        CoreLowerError::Semantic(diagnostics) => format!(
-            "semantic gate failed unexpectedly with {} diagnostic(s)",
-            diagnostics.len()
-        ),
+        // A typed semantic refusal carries its diagnostic(s); render them
+        // (stable code, message, span) instead of hiding the reason behind a
+        // gate fallback (review-m92-r1 P2-4). Only a gate that refuses with
+        // no diagnostic at all is genuinely unexpected.
+        CoreLowerError::Semantic(diagnostics) if diagnostics.is_empty() => {
+            "semantic gate failed unexpectedly".to_owned()
+        }
+        CoreLowerError::Semantic(diagnostics) => diagnostics
+            .iter()
+            .map(|diagnostic| render_semantic_diagnostic(source, diagnostic))
+            .collect::<Vec<_>>()
+            .join("; "),
         CoreLowerError::InvalidIr(errors) => {
             // Compiler-defect visibility: every verifier rejection names its
             // function and stable error kind so the defect is debuggable.
@@ -845,6 +853,34 @@ pub(crate) fn lower_error(error: &CoreLowerError) -> String {
                 errors.len()
             )
         }
+    }
+}
+
+/// Renders one semantic diagnostic in the same `code file:line:col message`
+/// shape the check channel prints, so a typed refusal the CLI surfaces stays
+/// readable: stable code, message, and span. Falls back to the byte range
+/// when the position cannot be resolved rather than discarding the
+/// diagnostic.
+fn render_semantic_diagnostic(source: &SourceFile, diagnostic: &SemanticDiagnostic) -> String {
+    let position = source
+        .line_index()
+        .line_col(source.text(), diagnostic.range.start());
+    match position {
+        Some(position) => format!(
+            "{} {}:{}:{} {}",
+            diagnostic.code,
+            source.name(),
+            position.line,
+            position.column,
+            diagnostic.message
+        ),
+        None => format!(
+            "{} {} at bytes {}..{}",
+            diagnostic.code,
+            diagnostic.message,
+            u32::from(diagnostic.range.start()),
+            u32::from(diagnostic.range.end())
+        ),
     }
 }
 

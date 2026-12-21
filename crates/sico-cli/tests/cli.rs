@@ -552,6 +552,31 @@ fn repl_replays_resets_and_exports_bounded_cells() {
 }
 
 #[test]
+fn eval_renders_semantic_gate_diagnostic_instead_of_fallback() {
+    // review-m92-r1 P2-4: the Semantic branch of lower_error printed
+    // "semantic gate failed unexpectedly with N diagnostic(s)" and threw the
+    // diagnostic away, so a typed refusal was unreadable — no code, no
+    // message, no span. `"hello"` in a function returning Int is a
+    // semantic-gate type mismatch and must render as such.
+    let output = run(["eval", "\"hello\""], None);
+    assert_eq!(output.status.code(), Some(120), "{}", stderr(&output));
+    let rendered = stderr(&output);
+    assert!(
+        rendered.contains("eval expression is not valid"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("E2001"), "{rendered}");
+    assert!(rendered.contains("expected Int, found Text"), "{rendered}");
+    assert!(rendered.contains("eval.sico:2:10"), "{rendered}");
+    assert!(!rendered.contains("gate failed unexpectedly"), "{rendered}");
+
+    // Control: a clean constant clears the semantic gate. The runner may be
+    // absent, but the compile must not report a refusal.
+    let output = run(["eval", "40 + 2"], None);
+    assert!(!stderr(&output).contains("eval expression is not valid"));
+}
+
+#[test]
 fn explain_reports_action_hints_for_stable_codes() {
     // M21 §3.3: `sico explain <code>` surfaces the action-oriented hint
     // for a stable diagnostic code; unknown codes are a typed diagnostic.
