@@ -19,10 +19,13 @@ RFC-0029 内容寻址缓存 + `--json` 摘要（`docs/evidence/m27/step-0747-run
 - 脚本：`tests/end-to-end/script-args-echo.sico`（参数回显，无授权、无 I/O），隔离
   `SICO_CACHE_DIR` 于系统临时目录；`SICO_RUNNER` 指向 worktree runner
   （解析：`crates/sico-cli/src/run.rs:1098-1113`）。
-- 外部墙钟：单个 PowerShell 进程用 `[Diagnostics.Stopwatch]` 环绕 `&`，min/median（7 次），
-  避免每次调用再付 PowerShell/bash 启动成本。in-CLI `wall_ms` 取自
-  `sico.run.summary.v0` 单调字段（`crates/sico-cli/src/run.rs:257`），跨度从 `run_run`
-  起点（`run.rs:175`）到 runner 退出。
+- 外部墙钟：**单一 PowerShell 进程**用 `[Diagnostics.Stopwatch]` 环绕 `&`，min/median（7 次），
+  避免每次调用再付 PowerShell/bash 启动成本。**A–D 四行均用该 harness**；`sico run` 的进程级读数
+  不由本表给出（见 §2.1，理由见表中 G/I 两行）。
+- in-CLI `wall_ms` 取自 `sico.run.summary.v0` 单调字段（`crates/sico-cli/src/run.rs:257`），
+  跨度从 `run_run` 起点（`run.rs:175`）到 runner 退出（F 行）。
+- **方法学限制（诚实记录）**：M85 表把 I 行标为 bash `time`，与其 §1 声明的单一 PS `Stopwatch`
+  harness 冲突，故 I 行的**实际命令不可回溯**；本证据不引用该行，进程级读数改按 §2.1。
 
 ## 2. 测量分解（本机，release）
 
@@ -34,11 +37,26 @@ RFC-0029 内容寻址缓存 + `--json` 摘要（`docs/evidence/m27/step-0747-run
 | D | runner 全 warm | `sico-runner <cached component>` | 105 | **111** | 114 ms | PS Stopwatch ×7 |
 | E | **Wasmtime 块** = D − C（`Engine::new` + `Component::new` JIT + Linker + Store + instantiate + guest run） | 派生 | — | **16** | — | 派生 |
 | F | **in-CLI warm rerun** | `sico run --profile harness --json <script>` | 118 | **119** | 123 ms | `--json` `wall_ms`，`cache:hit`，n=7 |
-| G | in-CLI 冷跑（全新缓存） | `sico run --profile harness --json <script>` | 118 | — | — | `--json` `wall_ms`，`cache:miss` |
+| G | in-CLI 冷跑（全新缓存） | `sico run --profile harness --json <script>` | **不引用** | — | — | M85 未记录 n/median/max；单点 118 ms 等于暖跑 min、低于暖跑中位 119 ms，与 STEP-0747 已提交的冷跑 **135 ms** / 暖跑中位 **104 ms**（缓存跳过 ≈31 ms 编译）不自洽 |
 | H | CLI warm 路径 = F − D（读源 + assemble + 缓存身份 hash + RFC-0029 查找 + spawn 装配） | 派生 | — | **8** | — | 派生 |
-| I | 全 `sico run` 外部墙钟（bash `time`） | `sico run --profile harness --json <script>` | — | **~167–190** | — | bash `time` |
+| I | 全 `sico run` 外部墙钟 | M85 表标注 bash `time` | **不引用** | — | — | M85 表标注与 §1 方法学（单一 PS `Stopwatch` harness）冲突 → 实际命令不可回溯；且 167–190 ms 低于本表分量下界 B+D+H≈**224 ms** |
 
 交叉核对：F（119）≈ H（8）+ D（111），分解自洽。
+
+### 2.1 进程级读数（本证据采用的口径）
+
+M85 表中 G（冷跑）与 I（外部墙钟）两行**本证据不引用**（理由见表内）；进程级读数改按下列
+三条相互一致的记录：
+
+| 来源 | 读数 | 口径 |
+|---|---|---|
+| 分量下界（本表） | **≥ ~224 ms** | B（CLI 启动 105）+ D（runner 全 warm 111）+ H（CLI warm 路径 8），尚未含 shell/调用方开销 |
+| M85 survey-summary §4「Companion」 | **~200–300 ms**（~5–6× 目标） | 原文表述 |
+| STEP-0747 已提交证据 §4 | **289–319 ms**（median ≈ 303）；冷跑 **337 ms**；runner 单独执行已缓存组件 210–220 ms（median ≈ 216） | bash `time` real（该证据自带标注，非本表） |
+
+**采用口径**：进程级 warm rerun ≈ **200–300 ms**（取 M85 §4 范围；分量下界 ~224 ms 与
+STEP-0747 的 289–319 ms 均落在该区间或紧邻其上缘）。进程级读数比 in-CLI `wall_ms` 至少多付
+一次 CLI 进程创建/启动（B ≈ 105 ms），即进程级 − in-CLI ≈ **80–180 ms**。
 
 ## 3. 分解结论：spawn 地板主导，非 Wasmtime
 
@@ -53,8 +71,10 @@ RFC-0029 内容寻址缓存 + `--json` 摘要（`docs/evidence/m27/step-0747-run
 - **无跨进程 JIT 缓存**：`compile_cached` 是每 Runner 进程内 LRU（容量 16，`lib.rs:2182`），
   引擎配置（`lib.rs:1484-1498`）不设持久编译缓存，故 `Component::new`（Cranelift JIT）在
   **每次进程启动、每次 run** 都执行——但很小（~10 ms，属 E）。
-- **冷/暖几乎无差**（G ≈ F ≈ 118–119 ms）：STEP-0747 实测的 ~30 ms 源→wasm 编译在
-  ~95 ms spawn 地板面前很小，且本机当前为暖态。
+- **冷/暖差**：本证据**不给出**冷/暖差结论——M85 未在只读 survey 中记录可回溯的冷跑读数
+  （见 §2 表 G 行「不引用」的理由）。可回溯的已提交证据为 STEP-0747 §4：冷跑 **135 ms** vs
+  暖跑 min 102 / 中位 **104** / max 120 ms（in-CLI `wall_ms`），即 RFC-0029 缓存跳过 ≈31 ms
+  源→wasm 编译。~30 ms 相对 ~95 ms spawn 地板偏小，但不构成「冷/暖几乎无差」的结论依据。
 
 ## 4. 选项对比（对 <= 50 ms 目标）
 
@@ -78,8 +98,9 @@ owner/RFC 决策**——不在本路由切片内静默降阈值或新建 daemon�
 1. **阈值不改**：gate 4 的 `<= 50 ms` 数值本证据**不修改**。无 owner 决策不得降低；
    如实重谈须走计划/ADR 路由（对应 M85 第 4 节「companion (c)」）。
 2. **测量歧义钉死**：gate 文本（计划 Phase H3 与 gate 4）未区分 **in-CLI `wall_ms`**
-   （进程内单调钟）与**进程墙钟**（用户/AI 代理实际等待）。本机二者差 ~50–70 ms
-   （CLI spawn ~105 ms），两个读数指向不同结论（(b) vs (c)）；歧义已记录，**未裁决**。
+   （进程内单调钟）与**进程墙钟**（用户/AI 代理实际等待）。本机进程级读数至少比 in-CLI 多付
+   一次 CLI 进程创建/启动（B ≈ 105 ms），采用口径 ~200–300 ms（§2.1），两个读数指向不同结论
+   （(b) vs (c)）；歧义已记录，**未裁决**。
 3. **keep-alive runner：延迟项**。(b) 是唯一能达 in-CLI `<= 50 ms` 的路线（派生上界
    ~10–25 ms），但是**新 IPC/daemon 面**——设计变更，需**已接受 RFC/威胁模型修订**——
    且不解决进程级读数（CLI spawn ~105 ms 仍在）。本切片**不实现**，待 owner/RFC 决策。
@@ -89,13 +110,16 @@ owner/RFC 决策**——不在本路由切片内静默降阈值或新建 daemon�
 
 ## 6. 证据标签与诚实性核对
 
-- **`internal-fixture`**：全部数值来自 M85 在本机对真实 release 二进制与真实 runner 的
-  实测（PS `Stopwatch` / `--json` `wall_ms` / bash `time`），可复现。
-- **`clean-room-consumer`**：F/G 在消费侧（`sico run`）验证，独立于测试套件。
+- **`internal-fixture`**：本表 A–H 数值来自 M85 在本机对真实 release 二进制与真实 runner 的
+  实测（PS `Stopwatch` / `--json` `wall_ms`），可复现；§2.1 的进程级读数引用 M85 §4 表述与
+  STEP-0747 已提交证据（bash `time` real 为该证据自带标注）。
+- **`clean-room-consumer`**：F 在消费侧（`sico run`）验证，独立于测试套件；G/I 两行不引用。
 - **红线核对**：未改代码（`git status` 干净，M85 0 提交只读纪律）；未改阈值；未新增
   daemon/IPC；未夸大——目标未达如实记录；`wall_ms` 为进程内单调钟，排除外部计时抖动。
 - **诚实性**：本文件**复述 M85 的实测与派生值**，未重新测量；M85 已作废的 watch 单代
-  测量（文件锁伪影）与外部 Stopwatch 抖动读数不作为证据引用。
+  测量（文件锁伪影）与外部 Stopwatch 抖动读数不作为证据引用；**G/I 两行不引用**——G 无
+  n/median/max 且与 STEP-0747 冷/暖差（135 vs 104 ms）不自洽，I 标注 bash `time` 与 §1 方法学
+  冲突且 167–190 ms 低于本表分量下界 ~224 ms，进程级读数改按 §2.1。
 
 ## 7. 未运行项 / 如实陈述
 

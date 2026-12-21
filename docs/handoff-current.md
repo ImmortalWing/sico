@@ -18,7 +18,7 @@
 
 **H3 profile harness 已落地**：`sico run --profile harness`（冻结预设、共享 RFC-0029 内容寻址缓存、`--json` 摘要 `sico.run.summary.v0`，STEP-0747 / M84）已合并；授权仍显式且默认拒绝。
 
-**exit gate 4 open（测量未达，阈值未改）**：warm rerun `<= 50 ms` 目标本机未达——in-CLI `wall_ms` 中位 **119 ms**（n=7，118–123，`cache:hit`）、进程级 **~167–190 ms**；主导成本为进程创建 / runner spawn 地板（`cmd /c exit 0` 中位 124 ms、`sico --version` 中位 105 ms、runner spawn+init 中位 95 ms），非 Wasmtime 块（中位 **16 ms**）。测量歧义（in-CLI `wall_ms` vs 进程墙钟）与实测地板已钉入计划 gate 4 注记与 `docs/evidence/m27/step-0747-warm-path-survey.md`。
+**exit gate 4 open（测量未达，阈值未改）**：warm rerun `<= 50 ms` 目标本机未达——in-CLI `wall_ms` 中位 **119 ms**（n=7，118–123，`cache:hit`）、进程级 **~200–300 ms**（M85 §4 口径；分量下界 ≈224 ms、STEP-0747 已提交 289–319 ms / 中位 ≈303）；主导成本为进程创建 / runner spawn 地板（`cmd /c exit 0` 中位 124 ms、`sico --version` 中位 105 ms、runner spawn+init 中位 95 ms），非 Wasmtime 块（中位 **16 ms**）。测量歧义（in-CLI `wall_ms` vs 进程墙钟）与实测地板已钉入计划 gate 4 注记与 `docs/evidence/m27/step-0747-warm-path-survey.md`。
 
 **待 owner 裁决**：(1) 钉死 gate 测量定义（in-CLI `wall_ms` vs 进程墙钟）；(2) 确认目标主机（本机 ~90–190 ms 进程创建地板为宿主特性）；(3) 是否立项 keep-alive runner（复用 `PreparedProgram`，新 IPC/daemon 面，需 RFC/威胁模型修订，**未落地**；现有 `sico watch` 每代重 prepare `runner/sico-runner/src/main.rs:640`，非就绪路径），或重谈诚实预算（in-CLI ~120 ms）。
 

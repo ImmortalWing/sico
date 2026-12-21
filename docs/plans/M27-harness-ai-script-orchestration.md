@@ -146,17 +146,21 @@ Rust 1.100.0, release binaries, isolated `SICO_CACHE_DIR`,
 
 - **in-CLI `wall_ms`** (`sico.run.summary.v0`, process-internal monotonic clock): warm rerun
   median **119 ms** (n=7, 118–123, `cache:hit`).
-- **Process wall clock** (what a user/AI agent actually waits on): full `sico run`
-  external **~167–190 ms**.
+- **Process wall clock** (what a user/AI agent actually waits on): **~200–300 ms** — the M85
+  survey's §4 figure for this host, cross-checked by the component lower bound of ≈ 224 ms
+  (CLI startup 105 + runner full-warm 111 + CLI warm path 8; evidence §2.1) and by the committed
+  STEP-0747 measurement of warm rerun 289–319 ms (median ≈ 303).
 - **Measured floor, spawn-dominated:** OS process creation `cmd /c exit 0` median **124 ms**;
   `sico --version` median **105 ms**; runner spawn+init only (nonexistent argument) median
   **95 ms**. The Wasmtime block (Engine + `Component::new` JIT + Linker + Store + instantiate +
   guest run) is only median **16 ms**.
 
 This note **pins the measurement ambiguity**: gate 4's `<= 50 ms` text does not say whether it is
-the in-CLI `wall_ms` or the process wall clock. On this host they differ by ~50–70 ms (CLI spawn
-≈ 105 ms), and the two readings imply different follow-ups (option (b) vs (c) below). The ambiguity
-is **recorded, not resolved** — resolving it is an owner decision.
+the in-CLI `wall_ms` or the process wall clock. On this host the process-level reading pays at
+least one extra CLI process creation and startup (≈ 105 ms, the `sico --version` median), so it
+lands ≈ 200–300 ms against the 119 ms in-CLI span — and the two readings imply different follow-ups
+(option (b) vs (c) below). The ambiguity is **recorded, not resolved** — resolving it is an owner
+decision.
 
 - **Threshold unchanged.** The `<= 50 ms` value is **not** altered by this note. Lowering it
   without an owner decision is forbidden here; an evidence-based renegotiation must go through the
