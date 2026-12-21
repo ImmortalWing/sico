@@ -129,8 +129,8 @@ if ($scope -notin @('full', 'smoke')) {
   throw "unsupported run.scope: $scope"
 }
 
-$taskIdsValue = Get-ObjectProperty $run 'task_ids' 'run'
-if ($taskIdsValue -is [string] -or $taskIdsValue -isnot [Collections.IEnumerable]) {
+$taskIdsValue = @(Get-ObjectProperty $run 'task_ids' 'run')
+if ($taskIdsValue -isnot [Collections.IEnumerable]) {
   throw 'run.task_ids must be a JSON array'
 }
 $taskIds = @($taskIdsValue)
@@ -217,8 +217,8 @@ if ($kind -eq 'model') {
   }
 }
 
-$responsesValue = Get-ObjectProperty $document 'responses' 'run document'
-if ($responsesValue -is [string] -or $responsesValue -isnot [Collections.IEnumerable]) {
+$responsesValue = @(Get-ObjectProperty $document 'responses' 'run document')
+if ($responsesValue -isnot [Collections.IEnumerable]) {
   throw 'responses must be a JSON array'
 }
 $responses = @($responsesValue)
@@ -283,6 +283,16 @@ function Test-DiagnosticSource([object]$Task, [string]$Artifact, [string]$Root, 
     # FIX 1(a): the artifact must actually exercise the intrinsic the task names.
     if (-not [string]::IsNullOrWhiteSpace($Task.required_intrinsic)) {
       if ($Artifact.IndexOf($Task.required_intrinsic, [StringComparison]::Ordinal) -lt 0) {
+        $failures += 'diagnostic-code-mismatch'
+      }
+    }
+
+    # FIX 3(a): the refused-path call is pinned by a per-task regex, not by the
+    # intrinsic substring. A program that stats a *granted* path and prints
+    # the refusal only when that stat succeeds therefore never reaches the
+    # host refusal it is graded on.
+    if (-not [string]::IsNullOrWhiteSpace($Task.required_call)) {
+      if (-not [regex]::IsMatch($Artifact, [string]$Task.required_call)) {
         $failures += 'diagnostic-code-mismatch'
       }
     }
@@ -374,6 +384,20 @@ function Test-DiagnosticSource([object]$Task, [string]$Artifact, [string]$Root, 
         $failures += 'diagnostic-exit-code-mismatch'
       }
       $controlStdout = ($controlResult.Stdout).TrimEnd("`r", "`n", " ", "`t")
+      # FIX 3(b): the control must reproduce the exact host stdout for this
+      # artifact under the control grant, not merely differ from the primary
+      # refusal line. A fabricated artifact that prints the refusal only after
+      # a *granted* probe (e.g. stat(".") succeeds) produces empty stdout under
+      # no grant and passes a "differs from refusal_line" check; requiring the
+      # exact expected host line (refused:denied for AUTH-001, accepted for
+      # AUTH-002) closes that gap.
+      $expectedStdoutProp = $control.PSObject.Properties['expected_stdout']
+      if ($null -eq $expectedStdoutProp -or [string]::IsNullOrWhiteSpace([string]$expectedStdoutProp.Value)) {
+        throw "task $($Task.task_id): control is missing expected_stdout"
+      }
+      if ($controlStdout -cne [string]$expectedStdoutProp.Value) {
+        $failures += 'diagnostic-code-mismatch'
+      }
       $refusalLineProp = $control.PSObject.Properties['refusal_line']
       if ($null -ne $refusalLineProp -and -not [string]::IsNullOrWhiteSpace([string]$refusalLineProp.Value)) {
         $controlRefusalPattern = '^' + [regex]::Escape([string]$refusalLineProp.Value) + '$'

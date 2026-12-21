@@ -241,9 +241,6 @@ record ScriptError:
 end record
 
 function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
-  if sico.list.length(input.arguments) == 0:
-    return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: "missing-argument"))
-  end if
   match sico.list.get(input.arguments, U64.literal(0)):
     case ok(first):
       return ok(ScriptOutput(stdout: sico.text.encode(first), stderr: sico.text.encode(""), exit_code: I64.literal(0)))

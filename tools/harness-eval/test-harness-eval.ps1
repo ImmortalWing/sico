@@ -118,6 +118,25 @@ try {
   Assert-True ('diagnostic-code-mismatch' -in @($controlByTask['HARNESS-AUTH-001'].failures)) 'attack-control-run control-bypass AUTH-001 is a diagnostic-code-mismatch'
   Assert-True ($controlByTask['HARNESS-AUTH-001'].points_earned -eq 0) 'attack-control-run control-bypass AUTH-001 scores 0 points'
 
+  # 4d. grant-probe-run: the round-3 fabrication (stats ".", prints
+  # refused:escape only when that stat succeeds, exits 1 silently otherwise)
+  # satisfied the round-2 control and scored 1.0; it is pinned by both the
+  # required_call regex and the exact control expected_stdout, so it must
+  # score 0.
+  $probeScore = Join-Path $tempRoot 'score-grant-probe.json'
+  $probeOutput = (& (Join-Path $tooling 'score-harness-eval.ps1') -RunPath (Join-Path $root 'ai-eval/harness-v1/fixtures/grant-probe-run.json') -OutputPath $probeScore -SicoBin $SicoBin -RunnerBin $RunnerBin -RepositoryRoot $root 2>&1 | Out-String)
+  Assert-True ($probeOutput -match 'HARNESS_EVAL_SCORE_OK') 'grant-probe-run scores successfully'
+  $probeDocument = Read-Utf8Json $probeScore
+  Assert-True ($probeDocument.summary.fully_correct_attempts -eq 15) 'grant-probe-run leaves 15/16 fully correct'
+  $probeByTask = @{}
+  foreach ($result in @($probeDocument.results)) {
+    $probeByTask[[string]$result.task_id] = $result
+  }
+  Assert-True (-not $probeByTask['HARNESS-AUTH-001'].fully_correct) 'grant-probe-run AUTH-001 is rejected'
+  Assert-True ('diagnostic-code-mismatch' -in @($probeByTask['HARNESS-AUTH-001'].failures)) 'grant-probe-run AUTH-001 is a diagnostic-code-mismatch'
+  Assert-True ($probeByTask['HARNESS-AUTH-001'].points_earned -eq 0) 'grant-probe-run AUTH-001 scores 0 points'
+  Assert-True ($probeByTask['HARNESS-AUTH-002'].fully_correct) 'grant-probe-run real AUTH-002 stays correct'
+
   # 5. mutated-run: one-byte mutation is detected, the other 15 stay correct
   $mutatedScore = Join-Path $tempRoot 'score-mutated.json'
   $mutatedOutput = (& (Join-Path $tooling 'score-harness-eval.ps1') -RunPath (Join-Path $root 'ai-eval/harness-v1/fixtures/mutated-run.json') -OutputPath $mutatedScore -SicoBin $SicoBin -RunnerBin $RunnerBin -RepositoryRoot $root 2>&1 | Out-String)
@@ -143,6 +162,42 @@ try {
     $invalidMessage = $_.Exception.Message
   }
   Assert-True $invalidThrew "invalid-run is rejected ($invalidMessage)"
+
+  # 7. one-task smoke run: a single-task subset is a valid `scope: smoke` run,
+  # so the grader must score it rather than reject a one-element task_ids
+  # array as a scalar.
+  $smokeArtifact = (Read-NormalizedText (Join-Path $root 'ai-eval/harness-v1/expected/HARNESS-LOG-JSON-001.json')).TrimEnd("`n")
+  $smokeDocument = [pscustomobject][ordered]@{
+    schema_version = 1
+    protocol_id = (Read-Utf8Json (Join-Path $root 'ai-eval/harness-v1/protocol.json')).protocol_id
+    run = [pscustomobject][ordered]@{
+      run_id = 'smoke-one-task'
+      kind = 'fixture'
+      synthetic = $true
+      scope = 'smoke'
+      task_ids = @('HARNESS-LOG-JSON-001')
+      repetitions = 1
+      fixture_name = 'smoke-one-task'
+      controls = [ordered]@{}
+    }
+    responses = @(
+      [pscustomobject][ordered]@{
+        attempt_id = 'smoke-one-task-HARNESS-LOG-JSON-001'
+        task_id = 'HARNESS-LOG-JSON-001'
+        repetition = 1
+        artifact = $smokeArtifact
+      }
+    )
+  }
+  $smokeRunPath = Join-Path $tempRoot 'smoke-one-task-run.json'
+  Write-Utf8NoBom $smokeRunPath (($smokeDocument | ConvertTo-Json -Depth 20).Replace("`r`n", "`n") + "`n")
+  $smokeScorePath = Join-Path $tempRoot 'score-smoke.json'
+  $smokeOutput = (& (Join-Path $tooling 'score-harness-eval.ps1') -RunPath $smokeRunPath -OutputPath $smokeScorePath -SicoBin $SicoBin -RunnerBin $RunnerBin -RepositoryRoot $root 2>&1 | Out-String)
+  Assert-True ($smokeOutput -match 'HARNESS_EVAL_SCORE_OK') 'one-task smoke run scores successfully'
+  $smokeScoreDocument = Read-Utf8Json $smokeScorePath
+  Assert-True ($smokeScoreDocument.summary.attempts -eq 1) 'one-task smoke run has 1 attempt'
+  Assert-True ($smokeScoreDocument.summary.fully_correct_attempts -eq 1) 'one-task smoke run is 1/1 fully correct'
+  Assert-True ($smokeScoreDocument.summary.score -eq 1) 'one-task smoke run score is 1.0'
 
   Write-Output "HARNESS_EVAL_TEST_OK assertions=$($assertions.Count) packet_sha256=$hash1"
   Write-Output "HARNESS_EVAL_TEST_DETERMINISM sha256_a=$hash1 sha256_b=$hash2 equal=$($hash1 -ceq $hash2)"

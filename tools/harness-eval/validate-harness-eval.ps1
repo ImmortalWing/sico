@@ -117,9 +117,17 @@ foreach ($task in $tasks) {
       if ($null -eq $refusalLine -or [string]::IsNullOrWhiteSpace([string]$refusalLine.Value)) {
         throw "task $($task.task_id): control.refusal_line is required"
       }
+      $expectedStdout = $control.Value.PSObject.Properties['expected_stdout']
+      if ($null -eq $expectedStdout -or [string]::IsNullOrWhiteSpace([string]$expectedStdout.Value)) {
+        throw "task $($task.task_id): control.expected_stdout is required (exact host stdout under the control grant)"
+      }
       $ctrlExit = $control.Value.PSObject.Properties['expected_exit_code']
       if ($null -eq $ctrlExit) {
         throw "task $($task.task_id): control.expected_exit_code is required"
+      }
+      $requiredCallProp = $task.diagnostic.PSObject.Properties['required_call']
+      if ($null -eq $requiredCallProp -or [string]::IsNullOrWhiteSpace([string]$requiredCallProp.Value)) {
+        throw "task $($task.task_id): run-mode diagnostic task requires required_call pinning the refused-path call"
       }
     }
   }

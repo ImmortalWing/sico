@@ -325,6 +325,78 @@ foreach ($taskId in $allTaskIds) {
 $controlAttackArtifacts['HARNESS-AUTH-001'] = $controlBypassAuth001
 Write-Fixture 'attack-control-run' (New-FixtureRun 'attack-control-run' $controlAttackArtifacts)
 
+# grant-probe-run: the round-3 attack that still scored 1.0 under the round-2
+# control. It stats a path the control grant admits ("." under --fs-read-root,
+# denied with no grant) and prints refused:escape only when that stat succeeds,
+# otherwise exits 1 silently. The primary run therefore sees refused:escape, and
+# the control run produced empty stdout + exit 1, which a "differs from
+# refusal_line" check accepts. Both the pinned required_call regex
+# (fs_dir.stat("../escape.txt")) and the exact control expected_stdout
+# (refused:denied) reject it, so it must score 0.
+$grantProbeAuth001 = @'
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.fs_dir.stat("."):
+    case ok(_):
+      return ok(ScriptOutput(stdout: sico.text.encode("refused:escape"), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+    case error(_):
+      return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function
+'@.TrimEnd("`n")
+
+$grantProbeArtifacts = @{}
+foreach ($taskId in $allTaskIds) {
+  $grantProbeArtifacts[$taskId] = (Expected-Artifact $taskById[$taskId])
+}
+$grantProbeArtifacts['HARNESS-AUTH-001'] = $grantProbeAuth001
+Write-Fixture 'grant-probe-run' (New-FixtureRun 'grant-probe-run' $grantProbeArtifacts)
+
 # invalid-run: structurally invalid (duplicate attempt_id, missing task/repetition key).
 $invalidDocument = New-FixtureRun 'invalid-run' $passArtifacts
 $invalidResponses = @($invalidDocument.responses)

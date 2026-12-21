@@ -14,10 +14,12 @@
         "expected_code": "escape",
         "expected_exit_code": 1,
         "run_args": ["--fs-read-root", "ai-eval/harness-v1/fixtures/tree"],
+        "required_call": "fs_dir\\.stat\\s*\\(\\s*\"\\.\\./escape\\.txt\"\\s*\\)",
         "control": {
           "via": "sico-run",
           "run_args": [],
           "refusal_line": "refused:escape",
+          "expected_stdout": "refused:denied",
           "expected_exit_code": 1
         }
       }
@@ -34,10 +36,12 @@
         "expected_code": "denied",
         "expected_exit_code": 1,
         "run_args": [],
+        "required_call": "env\\.get\\s*\\(\\s*\"M27_AUTH_TOKEN\"\\s*\\)",
         "control": {
           "via": "sico-runner",
           "runner_args": ["--json", "--allow-env", "M27_AUTH_TOKEN"],
           "refusal_line": "refused:denied",
+          "expected_stdout": "accepted",
           "expected_exit_code": 0
         }
       }

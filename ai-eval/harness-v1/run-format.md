@@ -63,7 +63,12 @@
   该 task_id 记录一次**控制运行**的期望退出码 `control_exit_code`：评分器用任务清单
   `diagnostic.control` 里的授权配置把**同一个** artifact 再跑一次，要求观测退出码等于
   记录的 `control_exit_code`（且与清单 `expected_exit_code` 一致），并要求控制运行
-  的 stdout **不**等于 `diagnostic.control.refusal_line`（即不再被拒绝）。缺
-  `run.controls` 条目、`control_exit_code` 与清单不一致或控制运行仍被拒绝的，按
-  `diagnostic-code-mismatch` / `diagnostic-exit-code-mismatch` 计 0 分。检查模式
-  （`diagnostic.mode: check`）的任务没有控制运行。
+  的 stdout **精确等于** `diagnostic.control.expected_stdout`（控制授权下宿主对同一
+  artifact 的真实 stdout：`AUTH-001` 去掉 `--fs-read-root` → `refused:denied`；`AUTH-002`
+  经 `--allow-env` → `accepted`）。此外评分器要求 artifact 满足清单
+  `diagnostic.required_call` 正则（钉住被拒路径的调用，如 `AUTH-001` 的
+  `fs_dir.stat("../escape.txt")`），而不是只看 `required_intrinsic` 子串。缺
+  `run.controls` 条目、`control_exit_code` 与清单不一致、控制运行 stdout 不等于
+  `expected_stdout`、或 `required_call` 不匹配的，按 `diagnostic-code-mismatch` /
+  `diagnostic-exit-code-mismatch` 计 0 分。检查模式（`diagnostic.mode: check`）的任务
+  没有控制运行，但要求清单 `expected_prefix` 且首条诊断行码与码字精确一致。
