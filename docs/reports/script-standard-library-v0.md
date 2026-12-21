@@ -57,7 +57,7 @@ Deviation from the step-0083 draft architecture: two interfaces (`fs-read`/`fs-w
   - Correction (2026-12-21, M88/STEP-0749): `sico.text.replace` is now a
     typed refusal at check — E2031 `UNRESOLVED_CALL_TARGET` — matching the
     build channel, so the check-pass/build-refuse divergence above is closed.
-    The wording above describes the STEP-0083 state, not today; the shipped
-    behaviour is verified by
+    The wording above describes the STEP-0203 correction state, not today;
+    the shipped behaviour is verified by
     `crates/sico-codegen-wasm/tests/check_build_parity.rs`
     (`text_replace_is_refused_at_check_and_build_agrees`).

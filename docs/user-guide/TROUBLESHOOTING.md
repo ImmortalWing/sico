@@ -59,7 +59,7 @@ end function
 
 ## `-` 运算符被拒绝
 
-二元 `-` 与一元 `-`（非字面量操作数）在 check 阶段被 typed 拒绝（E2001 `TYPE_MISMATCH`，STEP-0752），build 通道以同一诊断拒绝，不再出现「check 通过、build 失败」的分歧。`return 5 - 3` 报 `expected I64.checked_sub or U64.checked_sub, found the - operator`；同宽 I64/U64 保留 RFC-0003 措辞 `expected I64.checked_sub, found unchecked -` / `expected U64.checked_sub, found unchecked -`。请改用 `I64.checked_sub` / `U64.checked_sub`；整数负字面量（`return -5`）仍可执行。
+二元 `-` 与一元 `-`（整数负字面量除外）在 check 阶段被 typed 拒绝（E2001 `TYPE_MISMATCH`，STEP-0752），build 通道以同一诊断拒绝，不再出现「check 通过、build 失败」的分歧。`return 5 - 3` 报 `expected I64.checked_sub or U64.checked_sub, found the - operator`；同宽 I64/U64 保留 RFC-0003 措辞 `expected I64.checked_sub, found unchecked -` / `expected U64.checked_sub, found unchecked -`。请改用 `I64.checked_sub` / `U64.checked_sub`；整数负字面量（`return -5`）仍可 check 与 build。
 
 ## package 要求 `--trusted-key`
 

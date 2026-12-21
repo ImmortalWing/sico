@@ -13,8 +13,10 @@
 3. `docs/reports/script-standard-library-v0.md` 仍在为早已交付的表面写
    “check-accepted, build-refused”。
 
-范围：`docs/user-guide/**`、`docs/reports/**`、`tools/release-windows.ps1`、
-`docs/evidence/m27/`（本证据）。`crates/**`、`docs/STATUS.md`、gate 文本**未触碰**。
+范围：`docs/user-guide/**`、`docs/reports/**`、`docs/development/**`、
+`tools/release-windows.ps1`、`docs/evidence/m27/`（本证据）。`docs/development/**` 是
+round-1 审查后由 tower 扩入（为修 `RELEASING.md` 门禁 6/7 的一致性），见 §9。
+`crates/**`、`docs/STATUS.md`、gate 文本**未触碰**。
 
 ---
 
@@ -199,7 +201,8 @@ booleans OK, gnuCToolchain = present
   - Correction (2026-12-21, M88/STEP-0749): `sico.text.replace` is now a
     typed refusal at check — E2031 `UNRESOLVED_CALL_TARGET` — matching the
     build channel, so the check-pass/build-refuse divergence above is closed.
-    The wording above describes the STEP-0083 state, not today; the shipped
+    The wording above describes the STEP-0203 correction state, not today;
+    the shipped
     behaviour is verified by
     `crates/sico-codegen-wasm/tests/check_build_parity.rs`
     (`text_replace_is_refused_at_check_and_build_agrees`).
@@ -232,7 +235,7 @@ py -3 -c "import json; …"                              # 断言两字段为 bo
 powershell … [Parser]::ParseFile('tools/release-windows.ps1')   # PARSE OK
 
 # 文档验证入口
-py -3 tools/verify.ps1 -Scope docs        # 见下节结果
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope docs   # 见下节结果
 ```
 
 `tools/verify.ps1 -Scope docs` 结果：全部子步通过——`validate-step-0124`、
@@ -241,11 +244,6 @@ py -3 tools/verify.ps1 -Scope docs        # 见下节结果
 
 ## 7. 刻意未改项（含理由）
 
-- **`docs/development/RELEASING.md` 第 45-46 行的门禁 6/7**（“源码 `1 + 2` → … 结果必须为
-  `3`”、“SDK ZIP 解压后再次运行同一源码，结果必须为 `3`”）与当前脚本实际不符：现在这两条
-  冒烟（app-host scalar 与解压后 SDK）验证的都是 `'true'`，`3` 来自第三条脚本冒烟。已用
-  `tower.finding` 登记，**不在本步范围**（`docs/development/**` 不属于本任务的
-  `docs/user-guide/**`、`docs/reports/**`、`tools/release-windows.ps1` 范围），故只记录不修改。
 - **`sico eval` 的回退输出**：M100（未合入）才会让 eval 渲染语义诊断。本步**没有**把 eval
   当前的回退写法文档化为预期行为，排错条目只描述 check/build 打印的内容。
 - **`crates/**`**：零改动（`git diff --stat` 不含任何 crate）。本步不改语义、不改诊断文案、
@@ -264,4 +262,69 @@ py -3 tools/verify.ps1 -Scope docs        # 见下节结果
 | `docs/user-guide/TROUBLESHOOTING.en.md` | 修改 | 同节的英文对应节 `## The `-` operator is refused`，结构与中文版一一对应 |
 | `tools/release-windows.ps1` | 修改 | `checks.sourceRuntimeSmoke` / `checks.extractedSdkSmoke` 由 `'3'` 改为 `$true`（826-827） |
 | `docs/reports/script-standard-library-v0.md` | 修改 | `sico.text.replace` 一句改过去时并追加 2026-12-21 日期订正条目（E2031 check 拒绝） |
+| `docs/development/RELEASING.md` | 修改（round 1） | 门禁 6/7 由「结果必须为 `3`」改为脚本实际断言的 `true`，并说明 `1 + 2` → `3` 属于哪条冒烟（见 §9） |
 | `docs/evidence/m27/step-0755-docs-residuals.md` | 新增 | 本证据 |
+
+---
+
+## 9. Round-1 审查修正（RELEASING.md 门禁 6/7 + 四个单行 nit + scope 扩入）
+
+round-1 审查（`review-feat-docsresidual-clear-the-three-recorded-lo-review-m98-r1-r1.md`，
+verdict `p2-1items` / `merge`，reviewed `9ab468e`）确认三条残留全部交付且诊断引文逐字命中，
+但给出 1 条 P2-1 与 4 条单行 nit。tower 判 P2-1 的矛盾足够操作化，**把本任务 scope 扩到
+`docs/development/**`**，要求在本任务内一并修正后再合入。
+
+### 9.1 RELEASING.md 门禁 6/7（原 P2-1，本步修）
+
+改动前 `docs/development/RELEASING.md:45-46`：
+
+```text
+6. 源码 `1 + 2` → Component → `.sapp` → Wasmtime，结果必须为 `3`；
+7. SDK ZIP 解压后再次运行同一源码，结果必须为 `3`；
+```
+
+与实际脚本不符：门禁 6 对应的 app-host 标量冒烟
+（`tools/release-windows.ps1:517-535`，断言 571-577）运行
+`main() returns Bool: return I64.equal(I64.literal(1), I64.literal(1))`，要求
+`-cne 'true'`；门禁 7 对应的解压后 SDK 冒烟（707-713）同样要求 `'true'`。`3` 来自
+**第三条**脚本路径冒烟（593-602，`sico run` 执行 `I64.checked_add(1,2)`，标准输出 `3`，
+无对应 manifest 字段）。按清单操作的发布工程师会看到脚本输出 `true`、预期 `3`，误判发布损坏。
+
+改动后（保持文档结构与语言，只作一致性修正）：
+
+```text
+6. 源码 Bool 标量冒烟（`main() returns Bool`，`I64.equal(1,1)`）→ Component → `.sapp` → Wasmtime，结果必须为 `true`；
+7. SDK ZIP 解压后再次运行同一源码，结果必须为 `true`；
+```
+
+并在列表下加一句说明 `1 + 2` → `3` 属于哪条冒烟：
+
+```text
+另有一条脚本路径冒烟不在上表编号内：`sico run` 执行 `I64.checked_add(1,2)` 的
+script-v0 源，标准输出必须为 `3`（无对应 manifest 字段）。上表 6/7 旧文本的
+「源码 `1 + 2` → … 结果必须为 `3`」即指这条冒烟。
+```
+
+### 9.2 四个单行 nit
+
+| nit | 文件 | 改动 |
+|---|---|---|
+| 一元 `-` 集合不完整 | `docs/user-guide/TROUBLESHOOTING.md` / `.en.md` | 「非字面量操作数」→「整数负字面量除外」/「on anything but an integer literal」（`-"a"`、`-true`、`-I64.literal(3)` 同样被拒，与 M92 测试一致） |
+| 「still check and run」 | `docs/user-guide/TROUBLESHOOTING.en.md` | →「still check and build」（与 M92 测试名 `negative_int_literal_still_checks_and_builds` 一致；裸 `main() returns Int: return -5` 需 record ScriptInput 声明才能 run，故只 claim check+build） |
+| verify 调用记录 | `docs/evidence/m27/step-0755-docs-residuals.md` | `py -3 tools/verify.ps1 -Scope docs` → `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope docs`（verify.ps1 是 PowerShell） |
+| STEP 引用 | `docs/reports/script-standard-library-v0.md` | 「describes the STEP-0083 state」→「describes the STEP-0203 correction state」 |
+
+为保持双语一致，`TROUBLESHOOTING.md` 的「仍可执行」一并改为「仍可 check 与 build」
+（与英文版对齐）；该中文措辞是英文 nit 的同构对应，非新增声称。
+
+### 9.3 与既有 finding 的关系
+
+原 §7 以 `tower.finding` 登记的 RELEASING.md 不一致（finding
+`20261221-docsresidual-builder-improve-releasing-md-gates-6-7-record-the-wrong-smoke-result-out-of`）
+已被本步落地修正，成为历史记录；该条目已从 §7「刻意未改项」移除，scope 说明与交付表相应更新。
+
+### 9.4 复验
+
+`tools/verify.ps1 -Scope docs` 在 round-1 修正后的 tip 重跑 → `VERIFY_OK`（六子步全过；
+日志 `target/verify-logs/verify-docs-20261221-223024.log`）。`dev` 仍停在本任务 base
+`5b683e9`，无需 rebase；工作树 tip 提交见 `git log --oneline -1`。

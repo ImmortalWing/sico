@@ -59,7 +59,7 @@ end function
 
 ## The `-` operator is refused
 
-Binary `-` and unary `-` on a non-literal operand are typed-refused at check (E2001 `TYPE_MISMATCH`, STEP-0752); the build channel refuses with the same diagnostic, so the construct no longer passes check and fails build. `return 5 - 3` reports `expected I64.checked_sub or U64.checked_sub, found the - operator`; same-width I64/U64 keep the RFC-0003 wording `expected I64.checked_sub, found unchecked -` / `expected U64.checked_sub, found unchecked -`. Use `I64.checked_sub` / `U64.checked_sub` instead; negative integer literals (`return -5`) still check and run.
+Binary `-` and unary `-` on anything but an integer literal are typed-refused at check (E2001 `TYPE_MISMATCH`, STEP-0752); the build channel refuses with the same diagnostic, so the construct no longer passes check and fails build. `return 5 - 3` reports `expected I64.checked_sub or U64.checked_sub, found the - operator`; same-width I64/U64 keep the RFC-0003 wording `expected I64.checked_sub, found unchecked -` / `expected U64.checked_sub, found unchecked -`. Use `I64.checked_sub` / `U64.checked_sub` instead; negative integer literals (`return -5`) still check and build.
 
 ## Package requires `--trusted-key`
 

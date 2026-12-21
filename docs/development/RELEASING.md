@@ -42,10 +42,12 @@ git status --short
 3. 实际 rustc/cargo 身份写入 manifest `toolchain`，缺 scope 或非零退出不得形成候选；
 4. release binary 构建；
 5. 安装器执行 install → version/run → upgrade-over-existing → version/run → uninstall；
-6. 源码 `1 + 2` → Component → `.sapp` → Wasmtime，结果必须为 `3`；
-7. SDK ZIP 解压后再次运行同一源码，结果必须为 `3`；
+6. 源码 Bool 标量冒烟（`main() returns Bool`，`I64.equal(1,1)`）→ Component → `.sapp` → Wasmtime，结果必须为 `true`；
+7. SDK ZIP 解压后再次运行同一源码，结果必须为 `true`；
 8. 生成并自检 registry origin operator bundle；
 9. 生成 SHA-256、SPDX SBOM、机器 manifest 和发布说明。
+
+另有一条脚本路径冒烟不在上表编号内：`sico run` 执行 `I64.checked_add(1,2)` 的 script-v0 源，标准输出必须为 `3`（无对应 manifest 字段）。上表 6/7 旧文本的「源码 `1 + 2` → … 结果必须为 `3`」即指这条冒烟。
 
 默认输出目录：
 
