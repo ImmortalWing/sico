@@ -120,3 +120,56 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-windows.ps1 `
 - 未运行 `-Scope runner`/`ui`/`match`（gate 中止于 core，本任务未单独跑）；`-Scope docs` 单独跑过且 PASS。
 - 未产出任何发布资产（无 asset hash 表可写）；未做两次构建比较。
 - 零 Rust/脚本源码改动；`tools/release-windows.ps1` 与 `tools/validate-release-manifest.ps1` 逐字节未动（本任务仅新增证据文档）。
+
+---
+
+## 10. M83 跟进（2026-12-21）：门具名工具链、冷启动前置与 GNU C 前置检查
+
+日期：2026-12-21。任务：M83 gatefix release gate toolchain and cold-tree prerequisites（分支 `feat/gatefix-release-gate-toolchain-and-cold`，worktree `wt-83`）。承接 M81 §8 的接手路径。**本轮结论：门已改为「单工具链显式透传 + 逐 scope 主机断言 + GNU C 类型化前置检查 + 冷启动 runner 构建」；本机仍无法产出 GNU 候选，因主机缺 MinGW-w64 的 `gcc.exe` 与可用 `dlltool.exe`，门在首个长构建前以类型化 `PREFLIGHT_GNU_C_MISSING` 拒绝。GNU 目标契约未放宽、目标未切换、MSVC 证据仍须另行具名（strategy-review-replan-v1 §9）。**
+
+### 10.1 门修复内容（源码级）
+
+`tools/release-windows.ps1`：
+
+1. **单工具链解析**：`Get-ToolchainChannel` 读 `rust-toolchain.toml` channel（`1.100.0`）；`Resolve-GateToolchain` 解析为 `1.100.0-x86_64-pc-windows-gnu`（经 `rustup which --toolchain` + `rustup run <tc> rustc -vV` 校验 host），并把 `$env:RUSTUP_TOOLCHAIN` 钉在门进程上。缺工具链或 host 非 GNU 为类型化拒绝（`PREFLIGHT_TOOLCHAIN_MISSING` / `PREFLIGHT_TOOLCHAIN_HOST_MISMATCH`）。
+2. **逐 scope 透传 + 主机断言**：`Invoke-VerificationScope` 对每个 scope 显式传 `-Toolchain $gateToolchain`（修复 M81 §3.1 的「verify.ps1 core 删除 `RUSTUP_TOOLCHAIN` → 门按 MSVC 构建、manifest 声明 GNU」）；scope 结束后用 `rustc -vV` 探测实际 host 记入 `verification[].toolchainHost`，任一 scope host ≠ GNU 即 `VERIFICATION_TOOLCHAIN_MISMATCH` 拒绝。manifest 增 `toolchain.name`。
+3. **GNU C 类型化前置**：`Test-GnuCCompiler` 在首个长构建（runner 构建 / core 验证）之前运行——`gcc.exe` 必须真正 `-c` 编译一个 C 源（rustup 自带 self-contained gcc 只能当链接器，不能编译 C），`dlltool.exe` 必须用 `.def` 实际生成导入库（rustup 自带 self-contained dlltool 在 rustc 调用时报 CreateProcess）。缺/坏为 `PREFLIGHT_GNU_C_MISSING` / `PREFLIGHT_GNU_C_BROKEN`，逐字具名并给出修复建议；`-SkipQualityGates` 时降级为警告（发布包不编译 C，M81 §3.6）。
+4. **冷启动 runner 构建**：验证循环前 `cargo build --locked --offline --manifest-path runner/sico-runner/Cargo.toml` 构建 debug 二进制并导出 `SICO_RUNNER`，修复 M81 §2.2 的「core scope 里 sico-cli 集成测试因冷工作树无 runner 二进制而失败」；产物缺失为 `PREFLIGHT_SICO_RUNNER_MISSING`。
+
+`tools/validate-release-manifest.ps1`：新增 `TOOLCHAIN_IDENTITY_INVALID`（`toolchain.name` 必须以 GNU 结尾）、`VERIFICATION_TOOLCHAIN_HOST_MISSING`、`VERIFICATION_TOOLCHAIN_MISMATCH`（逐 scope `toolchainHost` 必须为 `x86_64-pc-windows-gnu`），即「manifest 永不声明未构建的目标」。
+
+`tools/test-release-manifest.ps1`：新增 revert-red——MSVC host、缺 host、非 GNU 工具链名；以及 `release-windows.ps1` 的源码契约断言（`-Toolchain` 透传、`PREFLIGHT_GNU_C_*`、`PREFLIGHT_SICO_RUNNER_MISSING`、`VERIFICATION_TOOLCHAIN_MISMATCH`）。
+
+### 10.2 回归证明（旧行为接受，新行为拒绝）
+
+- 旧 `validate-release-manifest.ps1`（`git show HEAD:tools/validate-release-manifest.ps1`，即 M81 版本）对 `target/tmp/release-manifest-test/msvc-host.json`（core 记 `toolchainHost=x86_64-pc-windows-msvc`）：**exit 0，`RELEASE_MANIFEST_OK`**——正是 M81 §3.1 的洞（接受 MSVC 证据）。
+- 新 `validate-release-manifest.ps1` 对同一 manifest：**拒绝 `VERIFICATION_TOOLCHAIN_MISMATCH scope=core host=x86_64-pc-windows-msvc`**。
+- `powershell -File tools/test-release-manifest.ps1` → `RELEASE_MANIFEST_TESTS_OK valid=1 revert_red=missing-runner,msvc-host,no-host,bad-toolchain-name source_contract=release-windows`（exit 0）。
+
+### 10.3 干净 SHA 门运行（本机实测，诚实拒绝）
+
+命令（worktree 内，`git status` 空，无 `-AllowDirty` / `-SkipQualityGates`）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/release-windows.ps1 `
+  -OutputRoot target/release-outputs/build-1 `
+  -RuntimePath "D:\SorftWare\sico\target\tooling\wasmtime-v46.0.1-x86_64-mingw\wasmtime.exe"
+```
+
+- 干净已提交 SHA：`42c5288`（门运行时的分支 tip）。
+- 结果：**exit 1，约 4.4s**（无任何长构建启动；此前 M81 首失败在 ~21 分钟的 core scope 测试阶段）。类型化拒绝逐字：
+  `PREFLIGHT_GNU_C_MISSING tool=gcc.exe fix='install MinGW-w64 (gcc), add its bin to PATH, or set SICO_MINGW_BIN'`
+- 前置检查分支实测（AST 提取 `Test-GnuCCompiler` 驱动，脚本 `.tmp/probe-preflight-branches.ps1`，未提交）：
+  - 无 gcc（PATH 无 + 无 `SICO_MINGW_BIN`）→ `PREFLIGHT_GNU_C_MISSING tool=gcc.exe ...`（实测）；
+  - 假 gcc（不能编译 C）→ `PREFLIGHT_GNU_C_BROKEN tool=gcc.exe detail='cc-rs needs a real C compiler; rustup self-contained gcc is a linker only' gcc=<path>`（实测）；
+  - `dlltool.exe` 分支（`PREFLIGHT_GNU_C_MISSING tool=dlltool.exe` / `..._BROKEN tool=dlltool.exe`）为代码审查级——本机 gcc 检查先触发，dlltool 分支未实测；`-SkipQualityGates` 警告分支同为代码审查级（未跑长构建，避免触发完整发布链）。
+- 主机前置逐字：`gcc.exe` 不在 PATH；`dlltool.exe` 不在 PATH；已装工具链仅 `1.100.0-x86_64-pc-windows-gnu` 与 `1.100.0-x86_64-pc-windows-msvc`（默认 active = MSVC）。
+- 门日志：`.tmp/gatefix-build1.log`（未提交，gitignored；530 B / 8 行，SHA-256 `fa9a1d17e8eca8219c8bdeda42d1813a1b50d4980892e6804c95be92475fd5ef`）。
+
+### 10.4 诚实裁决
+
+- **GNU 候选仍未产出**：本机缺 MinGW-w64 `gcc.exe` 与可用 `dlltool.exe`，门以类型化拒绝中止——这是修复后的正确行为，不是放松。
+- **`v1.0` release GO：保持 NO-GO**。具名阻塞更新为：主机缺 GNU C 编译工具链（MinGW-w64 `gcc` + 可用 `dlltool`，供 core/runner 验证 scope 的 cc-rs：`ring`/`wasmtime`）。既有 Windows Sandbox D1–D3 与 Authenticode 签名阻塞原样保留。
+- **GNU 目标契约未放宽**：`release-windows.ps1` 的 host 检查与 `validate-release-manifest.ps1` 的 target 检查原样保留（并新增逐 scope host 断言与工具链名检查）；目标未切换 MSVC；未 tag、未 publish、未签名、未 bump 版本。
+- **未跑**：`-Scope core/runner/ui/match`（门在 GNU C 前置处拒绝，未进入任何 scope）；`-SkipQualityGates` 全链（未跑长构建）。
+- **后续接手路径**（更精确）：在主机提供 MinGW-w64（`gcc.exe` + 可用 `dlltool.exe` 入 PATH，或设 `SICO_MINGW_BIN`），重跑本 §10.3 命令（无跳过）；再完成 M81 §8.2/§8.3（双次 clean build 全资产比较、Sandbox D1–D3）。

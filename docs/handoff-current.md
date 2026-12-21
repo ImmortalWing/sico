@@ -4,9 +4,9 @@
 
 ## WP1：M25 RC
 
-**已实现**：发布脚本执行 `core/runner/ui/docs/match`，manifest 记录工具链和日志摘要；安装器覆盖 install/upgrade/uninstall；manifest 校验含反向测试。
+**已实现**：发布脚本执行 `core/runner/ui/docs/match`；门解析唯一 GNU 工具链并逐 scope 显式透传 `-Toolchain`（不再依赖 verify.ps1 的删除分支），逐 scope 记录实际 rustc host 并断言为 GNU；GNU C 前置检查（`gcc` 能编译 C + `dlltool` 能生成导入库）在首个长构建前类型化拒绝；冷启动先构建 `sico-runner` debug 二进制并导出 `SICO_RUNNER`；manifest 记录 `toolchain.name` 与逐 scope `toolchainHost`，校验拒绝非 GNU host（含 MSVC-mismatch 反向测试）。
 
-**实测**：dirty/skip-gates 调试候选已完成 scalar/script smoke、payload 链接、SDK smoke、install/upgrade/uninstall，且 `publishable=false`。**待完成**：干净已提交 SHA 的完整候选、双次 clean build、Sandbox D1–D3（本机 `WindowsSandbox.exe Exists=false`）、签名和双裁决。调试产物不是正式发布 GO。
+**实测**：干净 SHA `42c5288` 无跳过运行在约 4.4s 内以类型化 `PREFLIGHT_GNU_C_MISSING tool=gcc.exe` 拒绝——本机缺 MinGW-w64 `gcc.exe` 与可用 `dlltool.exe`（具名阻塞，见 `docs/evidence/m25/2026-12-21-clean-sha-release-candidate.md` §10）；GNU 目标契约未放宽。dirty/skip-gates 调试候选此前已完成 scalar/script smoke、payload 链接、SDK smoke、install/upgrade/uninstall，且 `publishable=false`。**待完成**：主机 MinGW-w64 前置 → 干净已提交 SHA 的完整候选、双次 clean build、Sandbox D1–D3（本机 `WindowsSandbox.exe Exists=false`）、签名和双裁决。调试产物不是正式发布 GO。
 
 ## WP2：ui@1.1 + Prism
 
