@@ -429,5 +429,6 @@ evidence-precision 问题，均已按审查逐条修正：
 
 **复验**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1 -Scope docs`
 在 round-4 改动落盘后重跑 → `VERIFY_OK`（六子步全过；日志
-`target/verify-logs/verify-docs-20261221-232334.log`）。`git diff --stat e71d909..HEAD`
-仍只含本证据文件。
+`target/verify-logs/verify-docs-20261221-232334.log`）。在 round-4 tip `39804df` 上
+`git diff --stat e71d909..39804df` 只含本证据文件（1 file，71+/13-）；rebase 后 `e71d909`
+不再在 HEAD 祖先链上，同一命令会带上 `dev` 的新提交。
