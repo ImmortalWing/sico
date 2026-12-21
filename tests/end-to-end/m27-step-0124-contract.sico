@@ -1,0 +1,834 @@
+// M27 H4 slice 3: pure-Sico port of tools/validate-step-0124.ps1 (STEP-0748),
+// the M14-M28 application-roadmap contract guard (STEP-0124 milestone contract).
+//
+// The reference asserts:
+//   1. every M14-M28 plan file exists, carries the three gate sections
+//      ("Entry gate", "Non-goals", "Exit gates") and reserves no STEP numbers;
+//   2. the accepted M22 bootstrap ADR-0015 exists and records the bootstrap
+//      contract, and the M22 plan closes the ADR-0015 entry condition;
+//   3. ROADMAP.md lists the M14-M28 milestones in order plus nine invariant
+//      needles, and both plan indexes link every plan;
+//   4. DIRECTION/DEVELOPMENT/AGENT_GOAL record the owner routing decision and
+//      the three milestone rows;
+//   5. Assert-CurrentRoute: ADR-0017 Option A, the WP4/M22 freeze, M23 dual
+//      route sequencing, M24 gate-2 deferral, M25 release-vs-completion split,
+//      the external-project boundary, and the M27/M28 non-blocking pair.
+//   6. -SelfTest: ten in-memory route-text mutations must each be rejected.
+//
+// The port reproduces every assertion and both verdicts (exit 0 + OK line(s),
+// exit 1 + FAIL diagnostic on stderr). It takes the root as an optional
+// argument (default `.` = the granted read root) and `--self-test` as an
+// optional flag, matching the runner's `--fs-read-root` grant model.
+//
+// The reference uses the .NET regex engine for eight shapes. Each is
+// reproduced with a dedicated scanner here (the harness stdlib exposes no
+// regex, and the patterns are fixed and known):
+//   * `(?m)^\| 5 \| Bootstrap architecture ADR accepted[^\r\n]*\*\*satisfied\*\*[^\r\n]*ADR-0015`
+//     -> `m22_bootstrap_line` (a line starting with the prefix, with
+//        `**satisfied**` before `ADR-0015` on that line).
+//   * `(?m)^> - status: accepted \(Option A`      -> `line_starts_with_ci`.
+//   * `(?s)## 9\. Sequencing and dependency map.*` -> `index_of` + `substring`.
+//   * `gate 2\s+remains NO-GO/deferred`, `M25 reruns\s+M0–M24`,
+//     `v1\.0 release\s+GO/NO-GO`, `is not\s+a release gate` -> `contains_ws_plus`
+//     (left literal, one-or-more whitespace, right literal).
+//   * every other needle is a plain substring (`-like` / `-match` without
+//     metacharacters) -> `contains_ci`.
+//   * `IndexOf(..., Ordinal)` for the ROADMAP headings and M27/M28 section
+//     split -> `index_of` (case-sensitive, as `Ordinal`).
+//   * `.Replace(...)` -> `text_replace` (all non-overlapping, ordinal).
+//
+// PowerShell `-like`/`-match`/`-notmatch` are case-insensitive; the
+// corresponding scans here (`contains_ci`, `starts_with_ci`,
+// `contains_ws_plus`) fold ASCII case exactly as .NET does. `IndexOf(Ordinal)`
+// and `.Replace` are case-sensitive, as here. No assertion is relaxed:
+// case-insensitive checks accept exactly the strings the reference accepts.
+//
+// Documented divergences (scoped; recorded in the STEP-0748 evidence):
+//   * A user function returning a record cannot have its fields projected and
+//     a user function returning `Result` cannot be matched at its call site
+//     (both rejected by the lowerer), so `assert_current_route` takes the
+//     eight route texts as separate parameters and signals success with `""`
+//     (and the self-test passes one field's replacement as a plain argument).
+//   * `sico.text.replace` is type-checked but not emitted by the script-v0
+//     codegen, so `.Replace` is the byte-level `text_replace` here.
+//   * The reference reads UTF-8 text; this port reads bytes and fails closed
+//     (exit 1, empty stdout) on a non-UTF-8 source, as the reference's
+//     uncaught reader does.
+//   * On failure the reference writes a PowerShell error record to stderr;
+//     this port writes one `STEP_0124_FAIL: <message>` line. The message is
+//     the reference's throw text; parity compares exit code and stdout lines
+//     and asserts the message text is present in both stderr streams.
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+function u64_max() returns U64:
+  return U64.literal(18446744073709551615)
+end function
+
+function add(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return u64_max()
+  end match
+end function
+
+function sub(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function neg(b: Bool) returns Bool:
+  if b:
+    return false
+  end if
+  return true
+end function
+
+function byte_len(t: Text) returns U64:
+  return sico.bytes.length(sico.text.encode(t))
+end function
+
+// .NET `\s` = [\f\n\r\t\v ] = {9, 10, 11, 12, 13, 32}.
+function is_ws_byte(b: I64) returns Bool:
+  if I64.equal(b, I64.literal(9)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(10)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(11)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(12)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(13)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(32)):
+    return true
+  end if
+  return false
+end function
+
+// ASCII lower-case fold of a byte value; bytes outside [A-Z] are unchanged.
+function fold_ci(b: I64) returns I64:
+  if neg(I64.less_than(b, I64.literal(65))):
+    if I64.less_than(b, I64.literal(91)):
+      match I64.checked_add(b, I64.literal(32)):
+        case ok(v):
+          return v
+        case error(_):
+          return b
+      end match
+    end if
+  end if
+  return b
+end function
+
+function byte_eq_ci(a: I64, b: I64) returns Bool:
+  return I64.equal(fold_ci(a), fold_ci(b))
+end function
+
+// Byte offset of the first case-insensitive occurrence of `needle` at or
+// after `start_at`, or u64_max when absent (ASCII-case fold, matching the
+// reference's case-insensitive `-match` / `-like`).
+function find_from_ci(b: Bytes, n: U64, start_at: U64, needle: Bytes) returns U64:
+  let m = sico.bytes.length(needle)
+  if U64.equal(m, U64.literal(0)):
+    return start_at
+  end if
+  if U64.less_than(n, m):
+    return u64_max()
+  end if
+  if U64.less_than(n, add(start_at, m)):
+    return u64_max()
+  end if
+  let last = sub(n, m)
+  let i = start_at
+  while U64.less_than(i, add(last, U64.literal(1))):
+    let j = U64.literal(0)
+    let hit = true
+    while U64.less_than(j, m):
+      if byte_eq_ci(sico.bytes.at(b, add(i, j), I64.literal(-1)), sico.bytes.at(needle, j, I64.literal(-1))):
+        set j = add(j, U64.literal(1))
+      else:
+        set hit = false
+        set j = m
+      end if
+    end while
+    if hit:
+      return i
+    end if
+    set i = add(i, U64.literal(1))
+  end while
+  return u64_max()
+end function
+
+// Case-insensitive substring test (PowerShell `-like "*x*"` / `-match "x"`).
+function contains_ci(t: Text, needle: Text) returns Bool:
+  let p = find_from_ci(sico.text.encode(t), byte_len(t), U64.literal(0), sico.text.encode(needle))
+  return neg(U64.equal(p, u64_max()))
+end function
+
+function starts_with_ci(t: Text, prefix: Text) returns Bool:
+  let tb = sico.text.encode(t)
+  let pb = sico.text.encode(prefix)
+  let tl = sico.bytes.length(tb)
+  let pl = sico.bytes.length(pb)
+  if U64.less_than(tl, pl):
+    return false
+  end if
+  let j = U64.literal(0)
+  while U64.less_than(j, pl):
+    if byte_eq_ci(sico.bytes.at(tb, j, I64.literal(-1)), sico.bytes.at(pb, j, I64.literal(-1))):
+      set j = add(j, U64.literal(1))
+    else:
+      return false
+    end if
+  end while
+  return true
+end function
+
+// `(?m)^prefix` (multiline): any line starts with `prefix`, case-insensitive.
+function line_starts_with_ci(t: Text, prefix: Text) returns Bool:
+  let lines = sico.text.split_lines(t)
+  let n = sico.list.length(lines)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    match sico.list.get(lines, i):
+      case ok(line):
+        if starts_with_ci(line, prefix):
+          return true
+        end if
+      case error(_):
+        set i = n
+    end match
+    set i = add(i, U64.literal(1))
+  end while
+  return false
+end function
+
+// Byte offset of the first (case-sensitive) occurrence of `needle` at or
+// after `start_at`, or u64_max when absent. Used for `IndexOf(..., Ordinal)`.
+function find_from(b: Bytes, n: U64, start_at: U64, needle: Bytes) returns U64:
+  let m = sico.bytes.length(needle)
+  if U64.equal(m, U64.literal(0)):
+    return start_at
+  end if
+  if U64.less_than(n, m):
+    return u64_max()
+  end if
+  if U64.less_than(n, add(start_at, m)):
+    return u64_max()
+  end if
+  let last = sub(n, m)
+  let i = start_at
+  while U64.less_than(i, add(last, U64.literal(1))):
+    let j = U64.literal(0)
+    let hit = true
+    while U64.less_than(j, m):
+      if I64.equal(sico.bytes.at(b, add(i, j), I64.literal(-1)), sico.bytes.at(needle, j, I64.literal(-1))):
+        set j = add(j, U64.literal(1))
+      else:
+        set hit = false
+        set j = m
+      end if
+    end while
+    if hit:
+      return i
+    end if
+    set i = add(i, U64.literal(1))
+  end while
+  return u64_max()
+end function
+
+function index_of(hay: Text, needle: Text) returns U64:
+  return find_from(sico.text.encode(hay), byte_len(hay), U64.literal(0), sico.text.encode(needle))
+end function
+
+function substring(t: Text, start: U64, len: U64) returns Text:
+  match sico.bytes.slice(sico.text.encode(t), start, len):
+    case ok(b):
+      return sico.bytes.utf8_decode(b)
+    case error(_):
+      return ""
+  end match
+end function
+
+// Byte-level `String.Replace` (all non-overlapping occurrences, ordinal).
+function text_replace(hay: Text, before: Text, after: Text) returns Text:
+  let b = sico.text.encode(hay)
+  let n = sico.bytes.length(b)
+  let bd = sico.text.encode(before)
+  let bl = sico.bytes.length(bd)
+  if U64.equal(bl, U64.literal(0)):
+    return hay
+  end if
+  let out = ""
+  let pos = U64.literal(0)
+  while U64.less_than(pos, add(n, U64.literal(1))):
+    let off = find_from(b, n, pos, bd)
+    if U64.equal(off, u64_max()):
+      set out = sico.text.concat(out, substring(hay, pos, sub(n, pos)))
+      set pos = add(n, U64.literal(1))
+    else:
+      set out = sico.text.concat(out, substring(hay, pos, sub(off, pos)))
+      set out = sico.text.concat(out, after)
+      set pos = add(off, bl)
+    end if
+  end while
+  return out
+end function
+
+// Case-insensitive byte match of `ad` at offset `k` (caller guarantees
+// `k + len(ad) <= n`). Single-level while + if/else: the script-v0 codegen
+// rejects an `if/else` nested inside another `if/else` branch, so the bounds
+// check lives in the caller rather than inside the loop.
+function match_bytes_ci_at(b: Bytes, k: U64, ad: Bytes, al: U64) returns Bool:
+  let j = U64.literal(0)
+  let diff = false
+  while U64.less_than(j, al):
+    if byte_eq_ci(sico.bytes.at(b, add(k, j), I64.literal(-1)), sico.bytes.at(ad, j, I64.literal(-1))):
+      set j = add(j, U64.literal(1))
+    else:
+      set diff = true
+      set j = al
+    end if
+  end while
+  return neg(diff)
+end function
+
+// `<left>\s+<right>` with the whitespace run matched by `\s` (ASCII ws only).
+// Scans every occurrence of `left` (case-insensitive); the first one followed
+// by one-or-more whitespace bytes and then `right` wins.
+function contains_ws_plus(t: Text, left: Text, right: Text) returns Bool:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let bd = sico.text.encode(left)
+  let bl = sico.bytes.length(bd)
+  let ad = sico.text.encode(right)
+  let al = sico.bytes.length(ad)
+  let pos = U64.literal(0)
+  let p = u64_max()
+  let k = U64.literal(0)
+  let k2 = U64.literal(0)
+  let bound = U64.literal(0)
+  while U64.less_than(pos, n):
+    set p = find_from_ci(b, n, pos, bd)
+    if U64.equal(p, u64_max()):
+      return false
+    end if
+    set k = add(p, bl)
+    set k2 = k
+    set bound = n
+    while U64.less_than(k2, bound):
+      if is_ws_byte(sico.bytes.at(b, k2, I64.literal(-1))):
+        set k2 = add(k2, U64.literal(1))
+      else:
+        set bound = k2
+      end if
+    end while
+    set pos = add(p, U64.literal(1))
+    if neg(U64.equal(k2, k)):
+      if U64.less_than(add(k2, al), add(n, U64.literal(1))):
+        if match_bytes_ci_at(b, k2, ad, al):
+          return true
+        end if
+      end if
+    end if
+  end while
+  return false
+end function
+
+// Does the source file exist as a leaf under `root`? Mirrors `Test-Path -PathType Leaf`.
+function source_exists(root: Text, relative: Text) returns Bool:
+  let p = sico.text.concat(root, sico.text.concat("/", relative))
+  match sico.fs_dir.stat(p):
+    case ok(_):
+      return true
+    case error(_):
+      return false
+  end match
+end function
+
+// Read a source file relative to `root`; "" on read failure or non-UTF-8.
+function read_source(root: Text, relative: Text) returns Text:
+  let p = sico.text.concat(root, sico.text.concat("/", relative))
+  match sico.fs.read(p):
+    case ok(raw):
+      if sico.bytes.is_utf8(raw):
+        return sico.bytes.utf8_decode(raw)
+      end if
+      return ""
+    case error(_):
+      return ""
+  end match
+end function
+
+// `(?m)^\| 5 \| Bootstrap architecture ADR accepted[^\r\n]*\*\*satisfied\*\*[^\r\n]*ADR-0015`:
+// a line starts with the prefix and carries `**satisfied**` before `ADR-0015`.
+function m22_bootstrap_line(t: Text) returns Bool:
+  let lines = sico.text.split_lines(t)
+  let n = sico.list.length(lines)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    match sico.list.get(lines, i):
+      case ok(line):
+        if starts_with_ci(line, "| 5 | Bootstrap architecture ADR accepted"):
+          let p1 = find_from_ci(sico.text.encode(line), byte_len(line), U64.literal(0), sico.text.encode("**satisfied**"))
+          if neg(U64.equal(p1, u64_max())):
+            let p2 = find_from_ci(sico.text.encode(line), byte_len(line), add(p1, byte_len("**satisfied**")), sico.text.encode("ADR-0015"))
+            if neg(U64.equal(p2, u64_max())):
+              return true
+            end if
+          end if
+        end if
+      case error(_):
+        set i = n
+    end match
+    set i = add(i, U64.literal(1))
+  end while
+  return false
+end function
+
+// The eight current-route texts (the reference's `$routeTexts` hashtable).
+// Returns "" when every route assertion holds, else the reference's throw text.
+function assert_current_route(m22: Text, route: Text, m23: Text, m24: Text, m25: Text, adr17: Text, roadmap: Text, direction: Text) returns Text:
+  if neg(line_starts_with_ci(adr17, "> - status: accepted (Option A")):
+    return "ADR-0017 must record the accepted R0 Option A direction"
+  end if
+  if neg(contains_ci(route, "立即冻结新的 SOA 功能扩张")):
+    return "M22 must follow current WP4 records rebaseline and freeze new SOA expansion"
+  end if
+  if neg(contains_ci(route, "WP4：M22 records 重基线与自举闭环")):
+    return "M22 must follow current WP4 records rebaseline and freeze new SOA expansion"
+  end if
+  if neg(contains_ci(m22, "现行 WP4 路线")):
+    return "M22 must follow current WP4 records rebaseline and freeze new SOA expansion"
+  end if
+  let seq_idx = index_of(m23, "## 9. Sequencing and dependency map")
+  let seq = ""
+  if neg(U64.equal(seq_idx, u64_max())):
+    set seq = substring(m23, seq_idx, sub(byte_len(m23), seq_idx))
+  end if
+  if neg(contains_ci(m23, "Route A after M22 S7 GO or Route B after an M22 R3")):
+    return "M23 entry and sequencing must retain both implementation routes"
+  end if
+  if neg(contains_ci(seq, "Route A")):
+    return "M23 entry and sequencing must retain both implementation routes"
+  end if
+  if neg(contains_ci(seq, "Route B")):
+    return "M23 entry and sequencing must retain both implementation routes"
+  end if
+  if neg(contains_ws_plus(m24, "gate 2", "remains NO-GO/deferred")):
+    return "M24 must defer accelerator gate 2 without real comparison and allow parallel closure"
+  end if
+  if neg(contains_ws_plus(m24, "M25 reruns", "M0–M24")):
+    return "M24 must defer accelerator gate 2 without real comparison and allow parallel closure"
+  end if
+  if neg(contains_ws_plus(m25, "v1.0 release", "GO/NO-GO")):
+    return "M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter"
+  end if
+  if neg(contains_ci(m25, "project §13 completion GO/NO-GO")):
+    return "M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter"
+  end if
+  if neg(contains_ci(m25, "M23 batch 3 is GO")):
+    return "M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter"
+  end if
+  if neg(contains_ci(m25, "M24 native UI library mechanism is GO")):
+    return "M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter"
+  end if
+  if neg(contains_ci(m25, "GUI format converter is an external")):
+    return "M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter"
+  end if
+  if neg(contains_ws_plus(m25, "is not", "a release gate")):
+    return "M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter"
+  end if
+  if contains_ci(m25, "M24 native GUI converter is GO"):
+    return "M25 must separate release from project completion, gate release on the native UI mechanism, and externalize the GUI converter"
+  end if
+  if neg(contains_ci(roadmap, "GUI 格式转换器已外移为外部项目，非发布门")):
+    return "ROADMAP and DIRECTION must retain the 2026-11-19 external-project boundary"
+  end if
+  if neg(contains_ci(direction, "M25 v1.0 发布门只依赖语言核心")):
+    return "ROADMAP and DIRECTION must retain the 2026-11-19 external-project boundary"
+  end if
+  if neg(contains_ci(direction, "GUI 格式转换器（STEP-0258 重定名）")):
+    return "ROADMAP and DIRECTION must retain the 2026-11-19 external-project boundary"
+  end if
+  if neg(contains_ci(direction, "PRJ-xxxx")):
+    return "ROADMAP and DIRECTION must retain the 2026-11-19 external-project boundary"
+  end if
+  let m27s = index_of(roadmap, "## M27: Harness-AI script and orchestration profile")
+  let m28s = index_of(roadmap, "## M28: Native UI interaction, motion engine and extended controls")
+  if U64.equal(m27s, u64_max()):
+    return "M27 and M28 must both be registered in ROADMAP, in order"
+  end if
+  if U64.equal(m28s, u64_max()):
+    return "M27 and M28 must both be registered in ROADMAP, in order"
+  end if
+  if U64.less_than(m28s, add(m27s, U64.literal(1))):
+    return "M27 and M28 must both be registered in ROADMAP, in order"
+  end if
+  let m27sec = substring(roadmap, m27s, sub(m28s, m27s))
+  let m28sec = substring(roadmap, m28s, sub(byte_len(roadmap), m28s))
+  if neg(contains_ci(m27sec, "不阻塞 M25 v1.0 发布门")):
+    return "M27 must remain non-blocking to the M25 v1.0 release gate"
+  end if
+  if neg(contains_ci(m28sec, "不阻塞 M25 v1.0 发布门")):
+    return "M28 must remain non-blocking to the M25 v1.0 release gate"
+  end if
+  return ""
+end function
+
+// The ten `-SelfTest` mutations, each applied to one field of the route texts
+// and re-asserted. Returns "" when every forbidden mutation is rejected,
+// else a diagnostic.
+function run_self_test(m22: Text, route: Text, m23: Text, m24: Text, m25: Text, adr17: Text, roadmap: Text, direction: Text) returns Text:
+  let x1 = text_replace(m23, "Route B after an M22 R3 stop-loss declaration", "implementation waits for M22 S7 only")
+  if text_eq(x1, m23):
+    return "self-test mutation did not apply: M23-single-route"
+  end if
+  let v1 = assert_current_route(m22, route, x1, m24, m25, adr17, roadmap, direction)
+  if text_eq(v1, ""):
+    return "route validator accepted forbidden mutation: M23-single-route"
+  end if
+  let x2 = text_replace(route, "立即冻结新的 SOA 功能扩张", "立即继续新的 SOA 功能扩张")
+  if text_eq(x2, route):
+    return "self-test mutation did not apply: M22-SOA-expansion"
+  end if
+  let v2 = assert_current_route(m22, x2, m23, m24, m25, adr17, roadmap, direction)
+  if text_eq(v2, ""):
+    return "route validator accepted forbidden mutation: M22-SOA-expansion"
+  end if
+  let x3 = text_replace(m24, "gate 2 remains NO-GO/deferred", "gate 2 remains GO")
+  if text_eq(x3, m24):
+    return "self-test mutation did not apply: M24-reference-only-GO"
+  end if
+  let v3 = assert_current_route(m22, route, m23, x3, m25, adr17, roadmap, direction)
+  if text_eq(v3, ""):
+    return "route validator accepted forbidden mutation: M24-reference-only-GO"
+  end if
+  let x4 = text_replace(m25, "project §13 completion GO/NO-GO", "complete-with-deferrals")
+  if text_eq(x4, m25):
+    return "self-test mutation did not apply: M25-conflated-verdict"
+  end if
+  let v4 = assert_current_route(m22, route, m23, m24, x4, adr17, roadmap, direction)
+  if text_eq(v4, ""):
+    return "route validator accepted forbidden mutation: M25-conflated-verdict"
+  end if
+  let x5 = text_replace(m25, "M24 native UI library mechanism is GO", "M24 native GUI converter is GO")
+  if text_eq(x5, m25):
+    return "self-test mutation did not apply: M25-converter-gate"
+  end if
+  let v5 = assert_current_route(m22, route, m23, m24, x5, adr17, roadmap, direction)
+  if text_eq(v5, ""):
+    return "route validator accepted forbidden mutation: M25-converter-gate"
+  end if
+  let x6 = text_replace(m25, "The GUI format converter is an external", "The GUI format converter is a required")
+  if text_eq(x6, m25):
+    return "self-test mutation did not apply: M25-converter-not-external"
+  end if
+  let v6 = assert_current_route(m22, route, m23, m24, x6, adr17, roadmap, direction)
+  if text_eq(v6, ""):
+    return "route validator accepted forbidden mutation: M25-converter-not-external"
+  end if
+  let x7 = text_replace(roadmap, "GUI 格式转换器已外移为外部项目，非发布门", "GUI 格式转换器必须 GO 才能发布")
+  if text_eq(x7, roadmap):
+    return "self-test mutation did not apply: M25-roadmap-converter-gate"
+  end if
+  let v7 = assert_current_route(m22, route, m23, m24, m25, adr17, x7, direction)
+  if text_eq(v7, ""):
+    return "route validator accepted forbidden mutation: M25-roadmap-converter-gate"
+  end if
+  let x8 = text_replace(direction, "M25 v1.0 发布门只依赖语言核心", "M25 v1.0 发布门依赖外部 GUI 转换器")
+  if text_eq(x8, direction):
+    return "self-test mutation did not apply: M25-direction-converter-gate"
+  end if
+  let v8 = assert_current_route(m22, route, m23, m24, m25, adr17, roadmap, x8)
+  if text_eq(v8, ""):
+    return "route validator accepted forbidden mutation: M25-direction-converter-gate"
+  end if
+  let x9 = text_replace(roadmap, "核心语言/Runtime/Host 能力轨（不阻塞 M25 v1.0 发布门）", "核心语言/Runtime/Host 能力轨（阻塞 M25 v1.0 发布门）")
+  if text_eq(x9, roadmap):
+    return "self-test mutation did not apply: M27-blocks-v1"
+  end if
+  let v9 = assert_current_route(m22, route, m23, m24, m25, adr17, x9, direction)
+  if text_eq(v9, ""):
+    return "route validator accepted forbidden mutation: M27-blocks-v1"
+  end if
+  let x10 = text_replace(roadmap, "核心原生 UI 机制演进轨（不阻塞 M25 v1.0 发布门", "核心原生 UI 机制演进轨（阻塞 M25 v1.0 发布门")
+  if text_eq(x10, roadmap):
+    return "self-test mutation did not apply: M28-blocks-v1"
+  end if
+  let v10 = assert_current_route(m22, route, m23, m24, m25, adr17, x10, direction)
+  if text_eq(v10, ""):
+    return "route validator accepted forbidden mutation: M28-blocks-v1"
+  end if
+  return ""
+end function
+
+// The M14-M28 application-roadmap contract. Returns "" on success, else the
+// reference's throw text for the first failing assertion.
+function validate(root: Text, self_test: Bool) returns Text:
+  let plans = sico.text.split_lines("M14-application-ready-language.md\nM15-web-ui-platform.md\nM16-native-automation-host.md\nM17-vision-ml-ecosystem.md\nM18-ai-application-pilots.md\nM19-production-engineering.md\nM20-platform-breadth-language-v1.md\nM21-developer-experience-and-stdlib.md\nM22-compiler-self-host.md\nM23-language-v1-batch-3.md\nM24-vision-closure-gui-application-pilot.md\nM25-release-v1-completion.md\nM26-pdf-document-processing.md\nM27-harness-ai-script-orchestration.md\nM28-native-ui-interaction-motion-controls.md")
+  let nplans = sico.list.length(plans)
+  let pi = U64.literal(0)
+  while U64.less_than(pi, nplans):
+    match sico.list.get(plans, pi):
+      case ok(plan):
+        if neg(source_exists(root, sico.text.concat("docs/plans/", plan))):
+          return sico.text.concat("missing application roadmap plan: ", plan)
+        end if
+        let ptext = read_source(root, sico.text.concat("docs/plans/", plan))
+        let sections = sico.text.split_lines("Entry gate\nNon-goals\nExit gates")
+        let si = U64.literal(0)
+        let sn = sico.list.length(sections)
+        while U64.less_than(si, sn):
+          match sico.list.get(sections, si):
+            case ok(sec):
+              if neg(contains_ci(ptext, sec)):
+                return sico.text.concat(sico.text.concat(plan, " is missing section: "), sec)
+              end if
+            case error(_):
+              set si = sn
+          end match
+          set si = add(si, U64.literal(1))
+        end while
+        if neg(contains_ci(ptext, "no STEP numbers reserved")):
+          return sico.text.concat(plan, " must keep implementation STEP numbers unreserved")
+        end if
+      case error(_):
+        set pi = nplans
+    end match
+    set pi = add(pi, U64.literal(1))
+  end while
+
+  // ADR-0015: the accepted M22 bootstrap contract.
+  let adr15_path = "docs/adr/ADR-0015-compiler-bootstrap-closure-v0.md"
+  if neg(source_exists(root, adr15_path)):
+    return "missing accepted M22 bootstrap ADR-0015"
+  end if
+  let adr15 = read_source(root, adr15_path)
+  let adr15_needles = sico.text.split_lines("status: accepted\nA == B == C\nRust compiler remains\nRFC-0015 canonical\ncold and warm wall time")
+  let n15 = sico.list.length(adr15_needles)
+  let n15i = U64.literal(0)
+  while U64.less_than(n15i, n15):
+    match sico.list.get(adr15_needles, n15i):
+      case ok(needle):
+        if neg(contains_ci(adr15, needle)):
+          return sico.text.concat("ADR-0015 missing bootstrap contract: ", needle)
+        end if
+      case error(_):
+        set n15i = n15
+    end match
+    set n15i = add(n15i, U64.literal(1))
+  end while
+
+  // M22 plan records the ADR-0015 entry-condition closure.
+  let m22 = read_source(root, "docs/plans/M22-compiler-self-host.md")
+  if neg(m22_bootstrap_line(m22)):
+    return "M22 plan must record bootstrap ADR-0015 entry condition closure"
+  end if
+
+  // ROADMAP: milestone headings in order, then the nine invariant needles.
+  let roadmap = read_source(root, "docs/ROADMAP.md")
+  let headings = sico.text.split_lines("## M14: Application-ready language baseline\n## M15: Web platform and UI controls\n## M16: Native Automation Host\n## M17: Vision and model package ecosystem\n## M18: Representative AI applications and external pilots\n## M19: Production engineering and release readiness\n## M20: Cross-platform runtime, language v1 and completion audit\n## M21: Developer experience, standard-library batch 2 and ecosystem activation\n## M22: Compiler self-host track\n## M23: Language v1 batch 3 — expression ergonomics\n## M24: Vision closure and GUI application pilot\n## M25: Release v1.0 — platform breadth, completion audit and product exit\n## M26: PDF document processing\n## M27: Harness-AI script and orchestration profile（planned; 2026-12-14）\n## M28: Native UI interaction, motion engine and extended controls（planned; 2026-12-14）")
+  let nhead = sico.list.length(headings)
+  let hprev = u64_max()
+  let hfirst = true
+  let hi = U64.literal(0)
+  while U64.less_than(hi, nhead):
+    match sico.list.get(headings, hi):
+      case ok(heading):
+        let hidx = index_of(roadmap, heading)
+        if U64.equal(hidx, u64_max()):
+          return sico.text.concat("roadmap milestone missing or out of order: ", heading)
+        end if
+        if neg(hfirst):
+          if U64.less_than(hidx, add(hprev, U64.literal(1))):
+            return sico.text.concat("roadmap milestone missing or out of order: ", heading)
+          end if
+        end if
+        set hprev = hidx
+        set hfirst = false
+      case error(_):
+        set hi = nhead
+    end match
+    set hi = add(hi, U64.literal(1))
+  end while
+  let roadmap_needles = sico.text.split_lines("M12 full GO + M13 closure\nM14 application-ready language\nM16 Native Automation\nM17 vision packages\n非玩具搜索算法\nM23 language v1 batch 3\nM24 native UI library mechanism\nM25 v1.0 release verdict\nM26 PDF tools")
+  let nrn = sico.list.length(roadmap_needles)
+  let rni = U64.literal(0)
+  while U64.less_than(rni, nrn):
+    match sico.list.get(roadmap_needles, rni):
+      case ok(needle):
+        if neg(contains_ci(roadmap, needle)):
+          return sico.text.concat("roadmap invariant missing: ", needle)
+        end if
+      case error(_):
+        set rni = nrn
+    end match
+    set rni = add(rni, U64.literal(1))
+  end while
+
+  // Every plan is linked from both plan indexes.
+  let plan_index = read_source(root, "docs/plans/README.md")
+  let docs_index = read_source(root, "docs/README.md")
+  let p2i = U64.literal(0)
+  while U64.less_than(p2i, nplans):
+    match sico.list.get(plans, p2i):
+      case ok(plan):
+        if neg(contains_ci(plan_index, plan)):
+          return sico.text.concat("plan is not linked from both indexes: ", plan)
+        end if
+        if neg(contains_ci(docs_index, plan)):
+          return sico.text.concat("plan is not linked from both indexes: ", plan)
+        end if
+      case error(_):
+        set p2i = nplans
+    end match
+    set p2i = add(p2i, U64.literal(1))
+  end while
+
+  // DIRECTION, DEVELOPMENT, AGENT_GOAL routing rows.
+  let direction = read_source(root, "DIRECTION.md")
+  if neg(contains_ci(direction, "所有者于 2026-09-04 进一步确认应用层节奏")):
+    return "owner roadmap decision is missing from DIRECTION.md"
+  end if
+  let development = read_source(root, "DEVELOPMENT.md")
+  let dev_heads = sico.text.split_lines("M14：Application-ready Language Baseline\nM16：Native Automation Host\nM18：Representative AI Applications")
+  let ndh = sico.list.length(dev_heads)
+  let dhi = U64.literal(0)
+  while U64.less_than(dhi, ndh):
+    match sico.list.get(dev_heads, dhi):
+      case ok(heading):
+        if neg(contains_ci(development, heading)):
+          return sico.text.concat("DEVELOPMENT milestone missing: ", heading)
+        end if
+      case error(_):
+        set dhi = ndh
+    end match
+    set dhi = add(dhi, U64.literal(1))
+  end while
+  let goal = read_source(root, "AGENT_GOAL.md")
+  let goal_heads = sico.text.split_lines("M14：应用就绪语言基线\nM16：Native Automation Host\nM18：代表性 AI 应用与外部试点")
+  let ngh = sico.list.length(goal_heads)
+  let ghi = U64.literal(0)
+  while U64.less_than(ghi, ngh):
+    match sico.list.get(goal_heads, ghi):
+      case ok(heading):
+        if neg(contains_ci(goal, heading)):
+          return sico.text.concat("AGENT_GOAL milestone missing: ", heading)
+        end if
+      case error(_):
+        set ghi = ngh
+    end match
+    set ghi = add(ghi, U64.literal(1))
+  end while
+
+  // Current route.
+  let route = read_source(root, "docs/plans/strategy-review-replan-v1.md")
+  let m23 = read_source(root, "docs/plans/M23-language-v1-batch-3.md")
+  let m24 = read_source(root, "docs/plans/M24-vision-closure-gui-application-pilot.md")
+  let m25 = read_source(root, "docs/plans/M25-release-v1-completion.md")
+  let adr17 = read_source(root, "docs/adr/ADR-0017-selfhost-data-model-architecture-v0.md")
+  let verdict = assert_current_route(m22, route, m23, m24, m25, adr17, roadmap, direction)
+  if neg(text_eq(verdict, "")):
+    return verdict
+  end if
+  if self_test:
+    let serr = run_self_test(m22, route, m23, m24, m25, adr17, roadmap, direction)
+    if neg(text_eq(serr, "")):
+      return serr
+    end if
+  end if
+  return ""
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let root = "."
+  let self_test = false
+  let ai = U64.literal(0)
+  let an = sico.list.length(input.arguments)
+  while U64.less_than(ai, an):
+    match sico.list.get(input.arguments, ai):
+      case ok(a):
+        if text_eq(a, "--self-test"):
+          set self_test = true
+        else:
+          set root = a
+        end if
+      case error(_):
+        set ai = an
+    end match
+    set ai = add(ai, U64.literal(1))
+  end while
+  let message = validate(root, self_test)
+  if neg(text_eq(message, "")):
+    let stderr = sico.text.concat(sico.text.concat("STEP_0124_FAIL: ", message), "\n")
+    return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(stderr), exit_code: I64.literal(1)))
+  end if
+  let ok_line = "STEP_0124_OK milestones=M14-M28 steps=unreserved layers=language,web-ui,native-automation,external-vision-model,external-applications,production-engineering,platform-breadth-language-v1,compiler-self-host,language-v1-batch-3,native-ui-mechanism,release-v1-completion,external-pdf-document-processing,harness-ai-script-orchestration,native-ui-interaction-motion-controls"
+  if self_test:
+    let neg_line = "STEP_0124_NEGATIVE_OK cases=M23-single-route,M22-SOA-expansion,M24-reference-only-GO,M25-conflated-verdict,M25-converter-gate,M25-converter-not-external,M25-roadmap-converter-gate,M25-direction-converter-gate,M27-blocks-v1,M28-blocks-v1"
+    let out = sico.text.concat(sico.text.concat(neg_line, "\n"), sico.text.concat(ok_line, "\n"))
+    return ok(ScriptOutput(stdout: sico.text.encode(out), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+  end if
+  return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(ok_line, "\n")), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
