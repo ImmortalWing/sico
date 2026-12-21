@@ -307,6 +307,12 @@ fn granted_harness_run_passes_the_sico_run_summary_through() {
     let grants = summary["grants"].as_array().expect("grants");
     assert_eq!(grants.len(), 1, "{summary}");
     assert_eq!(grants[0]["fs-read-root"], work.as_str(), "{summary}");
+    // The diagnostics field is present and empty on a successful run.
+    assert_eq!(
+        response["diagnostics"].as_array().map(Vec::len),
+        Some(0),
+        "{response}"
+    );
     let echo = server.tool(
         "harness_run",
         &json!({
@@ -340,6 +346,17 @@ fn harness_run_without_a_grant_declaration_is_a_typed_refusal() {
     assert_eq!(response["ok"], json!(false));
     assert_eq!(response["error"]["code"], "harness_grant_missing");
     assert!(response.get("summary").is_none(), "{response}");
+
+    // A dry-run request is refused the same way: absent grants never compile,
+    // let alone execute.
+    let dry = server.tool(
+        "harness_run",
+        &json!({ "source": FS_READ_SOURCE, "dry_run": true }),
+    );
+    assert_eq!(dry["schema"], "sico.mcp.harness.response.v0");
+    assert_eq!(dry["ok"], json!(false));
+    assert_eq!(dry["error"]["code"], "harness_grant_missing");
+    assert!(dry.get("summary").is_none(), "{dry}");
 }
 
 #[test]
@@ -367,6 +384,16 @@ fn harness_run_with_an_empty_grant_declaration_is_a_typed_refusal() {
     assert_eq!(response["error"]["code"], "harness_grant_missing");
     assert!(response.get("summary").is_none(), "{response}");
     assert!(response.get("exit_code").is_none(), "{response}");
+
+    // An empty declaration is equally refused with dry_run: nothing compiles.
+    let dry = server.tool(
+        "harness_run",
+        &json!({ "source": FS_READ_SOURCE, "grants": [], "dry_run": true }),
+    );
+    assert_eq!(dry["schema"], "sico.mcp.harness.response.v0");
+    assert_eq!(dry["ok"], json!(false));
+    assert_eq!(dry["error"]["code"], "harness_grant_missing");
+    assert!(dry.get("summary").is_none(), "{dry}");
 }
 
 #[test]
@@ -396,6 +423,60 @@ fn harness_run_surfaces_compiler_diagnostics_without_a_summary() {
     assert!(!diagnostics.is_empty(), "{broken}");
 
     cleanup(&work);
+}
+
+#[test]
+fn harness_dry_run_compiles_a_valid_script_without_executing() {
+    // `FS_READ_SOURCE` reads data.txt, which this work dir does not provide: a
+    // real run would fail closed with read-denied. A dry-run compiles the
+    // script under the harness profile and reports no execution at all.
+    let work = temp_dir("dry-run");
+    let mut server = spawn();
+    let dry = server.tool(
+        "harness_run",
+        &json!({
+            "source": FS_READ_SOURCE,
+            "grants": [ { "fs-read-root": work.as_str() } ],
+            "dry_run": true,
+        }),
+    );
+    assert_eq!(dry["schema"], "sico.mcp.harness_dry_run.response.v0");
+    assert_eq!(dry["ok"], json!(true), "{dry}");
+    assert_eq!(dry["executed"], json!(false), "{dry}");
+    assert_eq!(dry["compiled"], json!(true), "{dry}");
+    assert_eq!(
+        dry["diagnostics"].as_array().expect("diagnostics").len(),
+        0,
+        "{dry}"
+    );
+    assert!(dry.get("summary").is_none(), "{dry}");
+    assert!(dry.get("exit_code").is_none(), "{dry}");
+
+    cleanup(&work);
+}
+
+#[test]
+fn harness_dry_run_fails_the_profile_gate_for_a_script_with_no_records() {
+    // An empty source is clean under `harness_check` (syntax + static
+    // semantics only) but fails the script-profile ABI gate, so `compiled`
+    // must be false and the profile message must carry the reason.
+    let mut server = spawn();
+    let dry = server.tool(
+        "harness_run",
+        &json!({
+            "source": "",
+            "grants": [ { "fs-read-root": "C:/" } ],
+            "dry_run": true,
+        }),
+    );
+    assert_eq!(dry["schema"], "sico.mcp.harness_dry_run.response.v0");
+    assert_eq!(dry["ok"], json!(false), "{dry}");
+    assert_eq!(dry["executed"], json!(false), "{dry}");
+    assert_eq!(dry["compiled"], json!(false), "{dry}");
+    let stderr = dry["stderr"].as_str().unwrap_or("");
+    assert!(stderr.contains("ScriptInput"), "{dry}");
+    assert!(dry.get("summary").is_none(), "{dry}");
+    assert!(dry.get("exit_code").is_none(), "{dry}");
 }
 
 #[test]
@@ -434,4 +515,25 @@ fn harness_inputs_refuse_unknown_fields_and_overflow() {
         &json!({ "source": FS_READ_SOURCE, "name": "..\\..\\win.ini" }),
     );
     assert_eq!(traversal["error"]["code"], "invalid_input", "{traversal}");
+
+    // Windows reserved device names would make the staging write target the
+    // device instead of a file (NUL discards the source, so `sico check`
+    // reads an empty file and reports a false `clean: true`). Refused as
+    // typed `invalid_input`; a name with a dot but no reserved base is fine.
+    for reserved in ["NUL", "nul", "NUL.", "com1", "LPT9.txt"] {
+        let device = server.tool(
+            "harness_check",
+            &json!({ "source": BROKEN_SOURCE, "name": reserved }),
+        );
+        assert_eq!(device["ok"], json!(false), "{device}");
+        assert_eq!(
+            device["error"]["code"], "invalid_input",
+            "{reserved}: {device}"
+        );
+    }
+    let named = server.tool(
+        "harness_check",
+        &json!({ "source": FS_READ_SOURCE, "name": "check.sico" }),
+    );
+    assert_eq!(named["ok"], json!(true), "{named}");
 }

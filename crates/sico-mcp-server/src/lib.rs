@@ -10,8 +10,10 @@
 //! caller-supplied harness script through the real `sico run --profile
 //! harness` path (STEP-0747 / M84) in-process, with the caller's explicit
 //! grant declarations forwarded verbatim and default-deny when no grant
-//! declaration — or an empty one — is present. MCP method support is exactly
-//! `initialize`,
+//! declaration — or an empty one — is present. `harness_run` also supports
+//! `dry_run`, which compiles under the harness profile (script-v0) without
+//! executing anything (grants are validated but never forwarded). MCP method
+//! support is exactly `initialize`,
 //! `ping`, `tools/list` and `tools/call`; `tools/call` maps 1:1 onto one
 //! operation whose response JSON is embedded verbatim.
 
@@ -42,6 +44,8 @@ pub const TOOL_NAMES: [&str; 6] = [
 pub const HARNESS_CHECK_RESPONSE_SCHEMA: &str = "sico.mcp.harness_check.response.v0";
 /// Response schema for a `harness_run` result (the run itself ran).
 pub const HARNESS_RUN_RESPONSE_SCHEMA: &str = "sico.mcp.harness_run.response.v0";
+/// Response schema for a `harness_run` dry-run result (compiled, nothing ran).
+pub const HARNESS_DRY_RUN_RESPONSE_SCHEMA: &str = "sico.mcp.harness_dry_run.response.v0";
 /// Response schema for a typed harness refusal (the tool did not run).
 pub const HARNESS_ERROR_RESPONSE_SCHEMA: &str = "sico.mcp.harness.response.v0";
 
@@ -114,6 +118,7 @@ struct HarnessCheckInput {
 
 /// Strict `harness_run` input: inline source plus the explicit grant
 /// declarations (absent or empty grants are a typed refusal) and bounded args.
+/// `dry_run` compiles under the harness profile and returns without executing.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HarnessRunInput {
@@ -124,6 +129,8 @@ struct HarnessRunInput {
     grants: Option<Vec<Grant>>,
     #[serde(default)]
     args: Vec<String>,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 /// The staging directory the server writes the inline source into. Dropping
@@ -174,7 +181,41 @@ fn staging_file_name(name: Option<&str>) -> Option<String> {
     let safe = name
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
-    safe.then(|| name.to_owned())
+    if !safe || is_windows_reserved_device_name(name) {
+        return None;
+    }
+    Some(name.to_owned())
+}
+
+/// Windows reserves a fixed set of device names; a staging file named after
+/// one targets the device instead of a regular file — `fs::write(dir\\NUL,
+/// source)` discards the source and `sico check` reads an empty file, so a
+/// broken script can report a false `clean: true`. Windows matches the base
+/// name before the first dot, so `NUL`, `nul`, `NUL.` and `NUL.txt` are all
+/// the NUL device. Refused as typed `invalid_input` (untrusted input).
+fn is_windows_reserved_device_name(name: &str) -> bool {
+    const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    if DEVICES.contains(&base.as_str()) {
+        return true;
+    }
+    if let Some(digit) = base
+        .strip_prefix("COM")
+        .and_then(|rest| rest.parse::<u8>().ok())
+    {
+        return (1..=9).contains(&digit);
+    }
+    if let Some(digit) = base
+        .strip_prefix("LPT")
+        .and_then(|rest| rest.parse::<u8>().ok())
+    {
+        return (1..=9).contains(&digit);
+    }
+    false
 }
 
 /// Stages the inline harness source into a private temp directory and
@@ -237,10 +278,12 @@ fn bounded_text(bytes: &[u8]) -> String {
 }
 
 /// `harness_check`: compile-checks an inline harness script (syntax +
-/// static semantics) without executing it. The frontend gate is exactly the
-/// one `sico run --profile harness` runs before codegen, so a clean check is
-/// a dry-run: the script is executable under the harness profile. No grant
-/// is needed and no grant is accepted — a static check grants nothing.
+/// static semantics) without executing it. No grant is needed and no grant
+/// is accepted — a static check grants nothing. A clean check does NOT imply
+/// the script is executable under the harness profile: `sico check` runs
+/// neither the script-profile ABI gate (`validate_script_declarations`) nor
+/// codegen, so it can pass on scripts `harness_run` rejects. Use
+/// `harness_run` with `dry_run: true` for the harness-profile gate.
 fn harness_check(input: &Value) -> Value {
     let check: HarnessCheckInput = match serde_json::from_value(input.clone()) {
         Ok(check) => check,
@@ -277,7 +320,9 @@ fn harness_check(input: &Value) -> Value {
 /// `harness_run`: executes an inline harness script under the harness
 /// profile with the caller's explicit grant declarations and passes the
 /// `sico.run.summary.v0` summary through. Default-deny: an absent or empty
-/// grant declaration is a typed refusal and nothing is executed.
+/// grant declaration is a typed refusal and nothing is executed. With
+/// `dry_run: true` it compiles under the harness profile (script-v0) and
+/// returns `executed: false` with no summary — nothing executes.
 fn harness_run(input: &Value) -> Value {
     let run: HarnessRunInput = match serde_json::from_value(input.clone()) {
         Ok(run) => run,
@@ -314,8 +359,13 @@ fn harness_run(input: &Value) -> Value {
         if value.len() > MAX_HARNESS_VALUE_BYTES {
             return harness_failure("invalid_grant", "a grant value exceeds the 4 KiB bound");
         }
-        argv.push(kind);
-        argv.push(value);
+        // A dry-run declares the authority but must not forward it: `build`
+        // takes no grant flags and nothing executes, so the declaration is
+        // validated for policy consistency and then left out of the argv.
+        if !run.dry_run {
+            argv.push(kind);
+            argv.push(value);
+        }
     }
     for arg in &run.args {
         if arg.len() > MAX_HARNESS_VALUE_BYTES {
@@ -327,6 +377,9 @@ fn harness_run(input: &Value) -> Value {
         Err((code, message)) => return harness_failure(code, message),
     };
     let script = stage.script.to_str().unwrap_or("harness.sico");
+    if run.dry_run {
+        return harness_dry_run(script);
+    }
     argv.push(script);
     if !run.args.is_empty() {
         argv.push("--");
@@ -365,6 +418,42 @@ fn harness_run(input: &Value) -> Value {
     response
 }
 
+/// Compiles the staged source under the harness profile without executing
+/// anything. `sico build --profile script-v0` runs the script-profile ABI
+/// gate (`validate_script_declarations`) that `sico check` alone does not,
+/// so `compiled` reflects the real harness-profile gate; `sico check --json`
+/// supplies the structured diagnostics that `build` reports only as text.
+/// The response is deliberately distinct from a run: `executed: false`, no
+/// summary and no execution `exit_code`, so a caller cannot mistake it for
+/// one. Same source/response bounds and default-deny as a run.
+fn harness_dry_run(script: &str) -> Value {
+    let (build_exit, _build_stdout, build_stderr) =
+        cli(&["build", "--profile", "script-v0", script]);
+    let (check_exit, check_stdout, _check_stderr) = cli(&["check", "--json", script]);
+    let diagnostics = serde_json::from_slice::<Value>(&check_stdout)
+        .ok()
+        .filter(|value| value["schema"] == json!("sico.diagnostics.v0"))
+        .and_then(|value| value["diagnostics"].as_array().cloned())
+        .unwrap_or_default();
+    let compiled = build_exit == 0 && check_exit == 0;
+    let response = json!({
+        "schema": HARNESS_DRY_RUN_RESPONSE_SCHEMA,
+        "ok": compiled,
+        "executed": false,
+        "compiled": compiled,
+        "diagnostics": diagnostics,
+        "stderr": bounded_text(&build_stderr),
+    });
+    let size = serde_json::to_vec(&response).map_or(usize::MAX, |bytes| bytes.len());
+    if size > MAX_HARNESS_RESPONSE_BYTES {
+        return harness_failure(
+            "response_too_large",
+            "harness dry run response exceeds the 2 MiB bound",
+        );
+    }
+    response
+}
+
 fn tool_schema(name: &str) -> Value {
     match name {
         "harness_check" => json!({
@@ -372,7 +461,7 @@ fn tool_schema(name: &str) -> Value {
             "properties": {
                 "input": {
                     "type": "object",
-                    "description": "Inline harness script to compile-check (syntax plus static semantics); nothing is executed and no grant is needed",
+                    "description": "Inline harness script to syntax + static-semantics check; nothing is executed and no grant is needed. A clean check does not imply the script is executable under the harness profile — use harness_run with dry_run for that gate",
                     "properties": {
                         "source": { "type": "string", "maxLength": MAX_HARNESS_SOURCE_BYTES },
                         "name": {
@@ -393,7 +482,7 @@ fn tool_schema(name: &str) -> Value {
             "properties": {
                 "input": {
                     "type": "object",
-                    "description": "Inline harness script plus the explicit grant declarations the run is allowed to use; the summary is sico.run.summary.v0",
+                    "description": "Inline harness script plus the explicit grant declarations the run is allowed to use; the summary is sico.run.summary.v0. With dry_run, compiles under the harness profile and returns without executing",
                     "properties": {
                         "source": { "type": "string", "maxLength": MAX_HARNESS_SOURCE_BYTES },
                         "name": {
@@ -423,6 +512,11 @@ fn tool_schema(name: &str) -> Value {
                             "description": "Script arguments, passed after --",
                             "maxItems": MAX_HARNESS_ARGS,
                             "items": { "type": "string", "maxLength": MAX_HARNESS_VALUE_BYTES },
+                        },
+                        "dry_run": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "Compile under the harness profile (script-v0) without executing: returns executed:false and compiled, and never a run summary"
                         },
                     },
                     "required": ["source", "grants"],
@@ -464,10 +558,10 @@ fn tool_description(name: &str) -> &'static str {
         "plan_execution" => "Derive a bounded, redacted execution plan description.",
         "summarize_execution" => "Summarize recorded execution events into a bounded report.",
         "harness_check" => {
-            "Compile-check an inline Sico harness script (syntax plus static semantics) without executing it."
+            "Syntax + static-semantics check of an inline Sico harness script; nothing is executed. A clean check does not imply the script is executable under the harness profile — use harness_run with dry_run for that gate."
         }
         "harness_run" => {
-            "Execute an inline Sico harness script under the harness profile with explicit grants and return the sico.run.summary.v0 summary; compiler diagnostics are returned when the script does not compile."
+            "Execute an inline Sico harness script under the harness profile with explicit grants and return the sico.run.summary.v0 summary; compiler diagnostics are returned when the script does not compile. With dry_run, compiles under the harness profile and returns without executing."
         }
         _ => "sico.ai-tool.v0 operation",
     }

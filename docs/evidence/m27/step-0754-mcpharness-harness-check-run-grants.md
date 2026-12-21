@@ -22,15 +22,19 @@ STEP-0747 / M84 已落地的 `sico run --profile harness` 冻结预设与 `sico.
 | 文件 | 类型 | 说明 |
 |---|---|---|
 | `crates/sico-mcp-server/Cargo.toml` | 修改 | 增加 `sico-cli`（同 `tooling` 层，边界内合法）库依赖，用于进程内调用 `sico_cli::run` |
-| `crates/sico-mcp-server/src/lib.rs` | 修改 | `TOOL_NAMES` 扩为 6；新增 `harness_check`/`harness_run` 工具、严格输入契约（deny-unknown-fields + 显式界）、显式授权默认拒绝（含空数组，见 §3b）、`--json` 摘要透传与编译诊断透传；既有四个工具与 schema 不变 |
-| `crates/sico-mcp-server/tests/harness_mcp.rs` | 新增 | 7 个端到端集成测试：schema 授权声明、授予的 check（干净/脏）、授予的 run 摘要透传、缺授权/空授权的类型化拒绝、编译失败诊断透传、未知字段/溢出/歧义授权拒绝 |
+| `crates/sico-mcp-server/src/lib.rs` | 修改 | `TOOL_NAMES` 扩为 6；新增 `harness_check`/`harness_run` 工具、严格输入契约（deny-unknown-fields + 显式界）、显式授权默认拒绝（含空数组，见 §3b）、`--json` 摘要透传与编译诊断透传、`harness_run` 的 `dry_run`（编译不执行，见 §3c）、Windows 保留设备名拒绝；既有四个工具与 schema 不变 |
+| `crates/sico-mcp-server/tests/harness_mcp.rs` | 新增 | 9 个端到端集成测试：schema 授权声明、授予的 check（干净/脏）、授予的 run 摘要透传、缺授权/空授权的类型化拒绝、编译失败诊断透传、dry-run（编译不执行 / profile 门失败）、未知字段/溢出/歧义授权/保留设备名拒绝 |
 | `docs/evidence/m27/step-0754-*.md` | 新增 | 本证据 |
 
 ## 2. 设计要点
 
-- **两个工具，四个动词**：`harness_check`（author 后的 check/dry-run：解析 + 静态语义，
-  零执行、零授权、零运行时代价）与 `harness_run`（execute：真实执行并透传摘要）。
-  计划里的「author」由代理自身完成——脚本以内联 `source` 文本随调用传入，无需磁盘握手。
+- **两个工具，四个动词**：`harness_check`（author 后的 check：解析 + 静态语义，零执行、
+  零授权、零运行时代价——**注意：`sico check` 不运行 script-profile ABI 门
+  `validate_script_declarations` 也不 codegen，因此 `clean:true` 不代表脚本在 harness
+  profile 下可执行**，详见 §3c 修复）、`harness_run`（execute：真实执行并透传摘要）与
+  `harness_run` 的 `dry_run`（真正的 harness-profile dry-run：经 `sico build --profile
+  script-v0` 编译并在 script-profile 门下判定 `compiled`，不执行任何东西）。计划里的
+  「author」由代理自身完成——脚本以内联 `source` 文本随调用传入，无需磁盘握手。
 - **显式授权、默认拒绝**：`harness_run` 的 `input` 要求显式 `grants` 声明（schema 中
   `required: ["source","grants"]`，且 `grants` 带 `minItems: 1`、`maxItems: 16`）。
   `grants` 字段**缺席或为空数组** → 同一类型化拒绝
@@ -45,7 +49,10 @@ STEP-0747 / M84 已落地的 `sico run --profile harness` 冻结预设与 `sico.
   经 `sico_cli::run` 调用 `check --json`，取 `sico.diagnostics.v0`。argv 全部由有界、
   调用方提供的字符串构成——从不经过 shell，从不拼接命令串。
 - **边界纪律**：`source` ≤ 1 MiB（协议上限）；staging 文件名是单个有界路径组件
-  （拒绝 `..`/分隔符/超长）；`grants` ≤ 16、每值 ≤ 4 KiB；`args` ≤ 64、每参 ≤ 4 KiB。
+  （拒绝 `..`/分隔符/超长，**以及 Windows 保留设备名** `CON`/`PRN`/`AUX`/`NUL`/`COM1-9`/
+  `LPT1-9`——含尾点与点后缀基名，大小写不敏感；否则 `dir\\NUL` 写入丢弃源、`sico check`
+  读到空文件导致假 `clean:true`，见 §3c）；`grants` ≤ 16、每值 ≤ 4 KiB；`args` ≤ 64、
+  每参 ≤ 4 KiB。
   **`harness_run`** 的响应有显式 2 MiB 上限（两条被捕获 guest 流各 ≤ 1 MiB 加上信封），
   超限返回 `response_too_large`；**`harness_check`** 无独立 2 MiB 守卫，其响应由 CLI 的
   100-诊断上限（实测约 40 KB）加 64 KiB stderr 截断间接有界（review round 1 note）。
@@ -100,29 +107,68 @@ STEP-0747 / M84 已落地的 `sico run --profile harness` 冻结预设与 `sico.
 - **note：2 MiB 响应界的准确化**：仅 `harness_run` 有显式 2 MiB 守卫；`harness_check`
   由 CLI 100-诊断上限（约 40 KB）+ 64 KiB stderr 截断间接有界（见 §2 边界纪律）。
 
+## 3c. 评审回合 2 修复（review-m97-r2：p2-2items / fix-then-merge）
+
+评审于提交 36a5ccd 完成，确认回合 1 的 P1 真正闭合（含回退回归测试证明非空跑）、
+`-Scope core` 在本机 tip 上 116/116 全绿。两处 P2（本片范围内）与一处 minor 处置：
+
+- **P2（tower 决策）`harness_check` 非 harness-profile dry-run**：`sico check` 只做
+  语法 + 静态语义，`validate_script_declarations`（script-profile ABI 门）只在 build/run
+  路径运行，`check` 无 `--profile`；故 `clean:true` 不代表脚本在 harness profile 下可执行。
+  修复（按 tower 决策落地真实 dry-run，而非仅改措辞）：`harness_run` 新增 `dry_run`
+  （布尔、可选、默认 false）；为真时经 `sico build --profile script-v0`（该门确实运行）编译
+  **不执行任何东西**，返回独立 schema `sico.mcp.harness_dry_run.response.v0` 的
+  `{ executed:false, compiled, diagnostics, stderr }`——**无 run summary、无执行
+  exit_code**，调用方不会误认为 run。授权仍 required（缺席/空 → 同一 `harness_grant_missing`
+  类型化拒绝），grant 对象仍全量校验但**不转发**（`build` 无 grant 标志且不执行）。
+  **注：`sico build` 无 `--json` 标志**（tower 建议的 `build --profile script-v0 --json`
+  实际不存在，会触发 clap 拒绝）；故 `compiled` 来自 build 的退出码 + 其 stderr 文本
+  （profile 门信息如 `script profile requires an explicit record ScriptInput
+  declaration`），结构化 `diagnostics` 另由 `sico check --json` 提供。响应仍在 1 MiB 源 /
+  2 MiB 响应界内。**响应字段变化**：`harness_run` 响应新增 `diagnostics` 字段（回合 1
+  已加，成功时为空数组）；`harness_run` 的既有字段（`schema`/`ok`/`exit_code`/`summary`/
+  `stderr`）含义不变；dry-run 走**独立 schema**，不改变 run 响应的任何既有字段。
+  测试：`harness_dry_run_compiles_a_valid_script_without_executing`（`compiled:true`、
+  `executed:false`、无 summary/exit_code——脚本读取缺失的 `data.txt`，真实 run 会
+  read-denied，故证明未执行）、`harness_dry_run_fails_the_profile_gate_for_a_script_with_no_records`
+  （空源：`compiled:false`、stderr 含 `ScriptInput`）、缺授权/空授权的 dry_run 仍为
+  `harness_grant_missing`（并入两个拒绝测试）。
+- **P2 Windows 保留设备名**：`staging_file_name` 此前接受字母数字/`.`/`_`/`-`，`NUL`/
+  `nul`/`NUL.` 通过 → `fs::write(dir\\NUL, source)` 写入 NUL 设备、源被丢弃、`sico check`
+  读到空文件 → 假 `clean:true`。修复：按 Windows 匹配规则（首个 `.` 前的基名，大小写不
+  敏感）拒绝 `CON`/`PRN`/`AUX`/`NUL`/`COM1-9`/`LPT1-9`（含尾点与点后缀），类型化
+  `invalid_input`（不可信输入，AGENTS.md §3 默认类型化拒绝）。测试：`NUL`/`nul`/`NUL.`/
+  `com1`/`LPT9.txt` 均拒绝；同名合法的 `check.sico` 仍接受（不误伤）。
+- **minor 空-on-success 断言**：`granted_harness_run_...` 现断言成功响应的 `diagnostics`
+  为空数组（此前无测试覆盖）。
+
 ## 4. 验证命令与结果
 
 | # | 命令 | 结果 |
 |---|---|---|
-| A | `cargo test -p sico-mcp-server`（全量：单测 + 集成） | **14 通过 / 0 失败**：既有 7 个单测（含 512-变异语料、真实 stdio 往返）全绿；新 7 个集成测试全绿 |
-| B | `cargo clippy -p sico-mcp-server --all-targets` | **无警告**（修复 `needless_pass_by_value`、`similar_names`、`or-patterns`、`len-zero`、underscore binding 共 5 处） |
+| A | `cargo test -p sico-mcp-server`（全量：单测 + 集成） | **16 通过 / 0 失败**：既有 7 个单测（含 512-变异语料、真实 stdio 往返）全绿；新 9 个集成测试全绿 |
+| B | `cargo clippy -p sico-mcp-server --all-targets` | **无警告**（回合 1 修复 `needless_pass_by_value`、`similar_names`、`or-patterns`、`len-zero`、underscore binding 共 5 处；回合 3 修复 `items_after_statements`、`needless_borrow` 共 2 处） |
 | C | `cargo fmt -p sico-mcp-server --check` | **通过** |
 | D | `tools/validate-module-boundaries.ps1` | **MODULE_BOUNDARIES_OK** model=openjdk-style packages=31 exceptions=4 |
 | E | `tools/verify.ps1 -Scope docs` | **VERIFY_OK**：`validate-step-0124` → `STEP_0124_OK steps=unreserved`（既有语料未覆盖本次新增 STEP-0754，无预留冲突）、`validate-v1-version-single-source`、user-guide switcher、`check-status-truth`、`git diff --check`、`validate-release-gate-contract` 全部通过 |
 | F | `tools/verify.ps1 -Scope core`（`CARGO_TARGET_DIR=C:/sico-build/wt97-core`） | **VERIFY_OK scope=core**（回合 1 修复后的 tip 上自行运行）：fmt PASS（2.9s）、clippy PASS（3.6s）、`cargo test --workspace` **116 passed / 0 failed / 0 timed out of 116 binaries**、`validate-module-boundaries` OK |
+| G | `tools/verify.ps1 -Scope core`（`CARGO_TARGET_DIR=C:/sico-build/wt97-core-r3`） | **VERIFY_OK scope=core**（回合 2 修复后的 tip 上自行运行）：fmt PASS（3.1s）、clippy PASS（36.1s）、`cargo test --workspace` **116 passed / 0 failed / 0 timed out of 116 binaries**、`validate-module-boundaries` OK |
 
-- A 的 7 个新集成测试：`harness_tools_are_listed_with_explicit_grant_declarations`、
+- A 的 9 个新集成测试：`harness_tools_are_listed_with_explicit_grant_declarations`、
   `granted_harness_check_reports_clean_and_dirty_scripts`、
   `granted_harness_run_passes_the_sico_run_summary_through`、
   `harness_run_without_a_grant_declaration_is_a_typed_refusal`、
   `harness_run_with_an_empty_grant_declaration_is_a_typed_refusal`（review round 1 回归）、
   `harness_run_surfaces_compiler_diagnostics_without_a_summary`（review round 1）、
+  `harness_dry_run_compiles_a_valid_script_without_executing`（review round 2）、
+  `harness_dry_run_fails_the_profile_gate_for_a_script_with_no_records`（review round 2）、
   `harness_inputs_refuse_unknown_fields_and_overflow`。每个测试将 server 作为真实 MCP
   stdio 子进程（`CARGO_BIN_EXE_sico-mcp-server`）驱动，`SICO_CACHE_DIR` 隔离、
   `SICO_RUNNER` 指向 worktree 内新建的 `runner/sico-runner/target/debug/sico-runner.exe`
   （同 commit 05d48fc 构建），脚本源随调用内联，不依赖外部夹具。其中仅
   `granted_harness_run_passes_the_sico_run_summary_through` 需要 runner 二进制（缺失即
-  断言失败并提示构建）；check、缺授权拒绝、空授权拒绝、编译诊断与溢出拒绝均无需 runner。
+  断言失败并提示构建）；check、缺授权拒绝、空授权拒绝、dry-run（编译不执行与
+  profile 门失败）、编译诊断与溢出/保留设备名拒绝均无需 runner。
 - 运行环境：Windows 主机，`rust-toolchain.toml` 1.100.0（MSVC），debug profile。
 
 ## 5. 未运行项 / 如实陈述
@@ -135,10 +181,20 @@ STEP-0747 / M84 已落地的 `sico run --profile harness` 冻结预设与 `sico.
   运行 `-Scope core` → `VERIFY_OK`**（fmt PASS、clippy PASS 37s、116/116 binaries passed /
   0 failed / 0 timed out、module boundaries OK）。
   **回合 1 修复后，本片在释放磁盘后以同一 `CARGO_TARGET_DIR` 自行重跑 `-Scope core` →
-  `VERIFY_OK scope=core`**（§4 F：116 passed / 0 failed / 0 timed out），即当前 tip 的
-  全量根 workspace 检查已绿。注意：回合 1 修复后 `-Scope core` 要求 runner 二进制已构建
-  （授予的 run 测试在缺失时断言失败而非空跑）。
+  `VERIFY_OK scope=core`**（§4 F：116 passed / 0 failed / 0 timed out）。
+  **回合 2 修复后再次以 `CARGO_TARGET_DIR=C:/sico-build/wt97-core-r3` 自行重跑
+  `-Scope core` → `VERIFY_OK scope=core`**（§4 G：fmt PASS、clippy PASS 36.1s、
+  116 passed / 0 failed / 0 timed out），即当前 tip 的全量根 workspace 检查已绿。
+  注意：回合 1 修复后 `-Scope core` 要求 runner 二进制已构建（授予的 run 测试在缺失时
+  断言失败而非空跑）。
 - **`tools/verify.ps1 -Scope runner`**：未运行（runner 独立 workspace，本片未改 runner）。
+- **`dry_run` 设计决策（如实）**：`sico build` **没有** `--json` 标志（tower 建议的
+  `build --profile script-v0 --json` 实际不存在，会触发 clap 未知参数拒绝），因此 dry-run 的
+  `compiled` 由 build 退出码判定、profile 门信息取自其 stderr 文本，结构化 `diagnostics`
+  另由 `sico check --json` 提供。这是 crates/sico-mcp-server 范围内可行的真实
+  harness-profile dry-run，未弱化声称：`harness_check` 的注释与 schema/tool 描述已改为
+  「语法 + 静态语义，clean 不代表 harness-profile 可执行」（§3c）。dry-run 响应为独立
+  schema，`harness_run` 既有字段含义不变。
 - **gate 4c 状态**：本片不自行关闭；由 tower 依据本证据与测试结果裁决。
 - **runner 侧优化**：未做（超出范围）；warm-cache 预算（4b）与本片无关。
 - **release 构建**：未做；调试构建仅用于测试，产物不入库。
@@ -149,5 +205,7 @@ STEP-0747 / M84 已落地的 `sico run --profile harness` 冻结预设与 `sico.
   测试内联脚本，判决可复现。
 - **诚实性**：首次提交时未自行运行 `-Scope core`（磁盘不足），如实记录并以 crate 级检查
   替代、未粉饰为「全绿」；reviewer 随后实际运行 `-Scope core` → `VERIFY_OK`；回合 1 修复后
-  本片在磁盘释放后自行重跑 `-Scope core` → `VERIFY_OK`（§4 F），两段均如实归因。
-  `-Scope docs` 运行结果见 §4 E；未宣称 gate 4c 关闭。
+  本片在磁盘释放后自行重跑 `-Scope core` → `VERIFY_OK`（§4 F）；回合 2 修复后再次自行重跑
+  → `VERIFY_OK`（§4 G），均如实归因。
+  `-Scope docs` 运行结果见 §4 E；回合 2 的两处 P2（check 非 dry-run、NUL 假 clean）与
+  minor（诊断空-on-success）已按 §3c 处置；未宣称 gate 4c 关闭。
