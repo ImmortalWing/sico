@@ -48,8 +48,11 @@ Directory for full verification logs. Defaults to <repo>/target/verify-logs.
 .PARAMETER Toolchain
 Optional rustup toolchain name (e.g. 1.100.0-x86_64-pc-windows-msvc) to use for
 the core scope. When omitted, the ambient toolchain declared by rust-toolchain.toml
-is used. A named toolchain that rustup does not have installed fails with one typed
-line naming it instead of a bare cargo exit code.
+is used. For the core scope's runner prerequisite a named toolchain is resolved to
+its real host with `rustup which --toolchain <name> rustc`, so a partial channel
+such as 1.100.0 resolves to the installed MSVC triple and is accepted; only a GNU
+host is refused (ring needs MSVC cl.exe, not GNU gcc.exe). A name rustup cannot
+resolve fails with one typed line naming it instead of a bare cargo exit code.
 
 .PARAMETER VerboseOutput
 Stream raw command output directly to stdout in addition to the log file.
@@ -165,6 +168,32 @@ function Resolve-Rustup {
     throw "rustup executable not found at '$preferred' or in PATH."
 }
 
+function Resolve-RunnerToolchainHost {
+    <#
+    Returns @{ Host = msvc|gnu|unknown|unresolvable; Name = <toolchain name> } for a
+    named rustup toolchain. The host is read off the rustc path returned by
+    `rustup which --toolchain <name> rustc`, which also resolves partial channels
+    (e.g. 1.100.0 -> 1.100.0-x86_64-pc-windows-msvc on this host) to the installed
+    full triple, so a valid MSVC alias is never misread as GNU. When rustup cannot
+    resolve the name (not installed), Host is 'unresolvable'.
+    #>
+    param([Parameter(Mandatory = $true)][string]$Toolchain)
+    $rustup = Resolve-Rustup
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $rustcPath = (& $rustup which --toolchain $Toolchain rustc 2>&1 | Out-String).Trim()
+    $exit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($exit -eq 0 -and -not [string]::IsNullOrWhiteSpace($rustcPath) -and
+            $rustcPath -match 'toolchains\\([^\\]+)\\bin\\rustc\.exe') {
+        $name = $Matches[1]
+        if ($name -match '-pc-windows-gnu') { return @{ Host = 'gnu'; Name = $name } }
+        if ($name -match '-pc-windows-msvc') { return @{ Host = 'msvc'; Name = $name } }
+        return @{ Host = 'unknown'; Name = $name }
+    }
+    return @{ Host = 'unresolvable'; Name = $Toolchain }
+}
+
 function Resolve-RunnerToolchain {
     <#
     Returns the MSVC toolchain name the sico-runner prerequisite build must use.
@@ -173,15 +202,24 @@ function Resolve-RunnerToolchain {
     MSVC it is cl.exe. The pinned M99 design builds the runner under MSVC
     because on this host it cannot build under GNU, so -Scope core must never
     hand the runner build to a GNU toolchain even when -Toolchain names one.
-    Resolution: an explicit -Toolchain that is MSVC wins; otherwise the
-    installed MSVC toolchain matching the root rust-toolchain.toml channel;
-    otherwise the first installed MSVC toolchain; otherwise an actionable
-    refusal naming the exact fix.
+    Resolution: an explicit -Toolchain is resolved to its real host by rustup and
+    only a GNU host is refused (with a message naming the resolved toolchain and
+    the reason); an unresolvable name is refused as such. Otherwise the installed
+    MSVC toolchain matching the root rust-toolchain.toml channel; otherwise the
+    first installed MSVC toolchain; otherwise an actionable refusal naming the
+    exact fix.
     #>
     if (-not [string]::IsNullOrWhiteSpace($Toolchain)) {
-        if ($Toolchain -match 'msvc') { return $Toolchain }
-        throw ("ERROR: the runner prerequisite cannot build under toolchain '{0}' (ring needs MSVC cl.exe, not GNU gcc.exe); " +
-            "pass an MSVC toolchain via -Toolchain, e.g. -Toolchain 1.100.0-x86_64-pc-windows-msvc") -f $Toolchain
+        $resolved = Resolve-RunnerToolchainHost -Toolchain $Toolchain
+        if ($resolved.Host -eq 'gnu') {
+            throw ("ERROR: the runner prerequisite cannot build under toolchain '{0}': rustup resolves it to the GNU host, but ring (pulled in by sico-http-provider and wasmtime) needs MSVC cl.exe, not GNU gcc.exe; " +
+                "pass an MSVC toolchain via -Toolchain, e.g. -Toolchain 1.100.0-x86_64-pc-windows-msvc") -f $resolved.Name
+        }
+        if ($resolved.Host -eq 'unresolvable' -or $resolved.Host -eq 'unknown') {
+            throw ("ERROR: toolchain '{0}' could not be resolved to an MSVC host by rustup ('rustup which --toolchain {1} rustc' found no installed toolchain); " +
+                "install it with 'rustup toolchain install {0}' or pass an installed MSVC toolchain, e.g. -Toolchain 1.100.0-x86_64-pc-windows-msvc") -f $resolved.Name, $Toolchain
+        }
+        return $resolved.Name
     }
     $rustup = Resolve-Rustup
     $prevEap = $ErrorActionPreference
@@ -713,6 +751,7 @@ try {
                     $hadToolchain = Test-Path -LiteralPath Env:RUSTUP_TOOLCHAIN
                     $savedToolchain = if ($hadToolchain) { $env:RUSTUP_TOOLCHAIN } else { $null }
                     $buildResult = $null
+                    $launchFailed = $false
                     try {
                         $env:RUSTUP_TOOLCHAIN = $runnerToolchain
                         $buildResult = Invoke-BoundedProcess -FilePath $cargo `
@@ -722,33 +761,41 @@ try {
                             -StderrFile (Join-Path $LogDir 'runner-prereq-build.stderr') `
                             -TimeoutSec $RunnerBuildTimeoutSec
                     }
+                    catch {
+                        # Invoke-BoundedProcess throws when the child cannot be
+                        # started; Invoke-LoggedStep would turn that into a
+                        # generic [FAIL] line, so catch it here and emit the
+                        # typed RUNNER_BUILD_LAUNCH_FAILED token with the exact
+                        # command and the underlying error.
+                        $launchFailed = $true
+                        Write-Output ("ERROR: RUNNER_BUILD_LAUNCH_FAILED scope=core: could not start 'cargo build --locked --offline --manifest-path {0}' under toolchain {1}: {2}" -f $runnerManifest, $runnerToolchain, $_.Exception.Message)
+                        $global:LASTEXITCODE = 1
+                    }
                     finally {
                         if ($hadToolchain) { $env:RUSTUP_TOOLCHAIN = $savedToolchain }
                         else { Remove-Item -LiteralPath Env:RUSTUP_TOOLCHAIN -ErrorAction SilentlyContinue }
                     }
-                    if ($null -eq $buildResult) {
-                        Write-Output "ERROR: RUNNER_BUILD_LAUNCH_FAILED scope=core: could not start cargo for the runner prerequisite build"
-                        $global:LASTEXITCODE = 1
-                    }
-                    elseif ($buildResult.TimedOut) {
-                        Write-Output ("ERROR: RUNNER_BUILD_TIMEOUT scope=core limit={0}s: the sico-runner prerequisite build did not finish in time" -f $RunnerBuildTimeoutSec)
-                        $global:LASTEXITCODE = 1
-                    }
-                    elseif ($buildResult.ExitCode -ne 0) {
-                        Write-Output ("ERROR: RUNNER_BUILD_FAILED scope=core exit={0}: sico-runner did not build; re-run 'cargo build --locked --offline --manifest-path {1}' under an MSVC toolchain" -f $buildResult.ExitCode, $runnerManifest)
-                        Get-Content -LiteralPath (Join-Path $LogDir 'runner-prereq-build.stderr') -ErrorAction SilentlyContinue |
-                            Select-Object -Last 30 | ForEach-Object { Write-Output $_ }
-                        $global:LASTEXITCODE = 1
-                    }
-                    elseif (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) {
-                        Write-Output ("ERROR: PREFLIGHT_SICO_RUNNER_MISSING scope=core: sico-runner debug binary was not produced at {0}" -f $builtExe)
-                        Write-Output ("  build it with: cargo build --locked --offline --manifest-path {0} (under an MSVC toolchain)" -f $runnerManifest)
-                        $global:LASTEXITCODE = 1
-                    }
-                    elseif ($builtExe -ne $canonicalExe) {
-                        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $canonicalExe) | Out-Null
-                        Copy-Item -LiteralPath $builtExe -Destination $canonicalExe -Force
-                        Write-Output ("copied runner exe to canonical path: {0}" -f $canonicalExe)
+                    if (-not $launchFailed) {
+                        if ($buildResult.TimedOut) {
+                            Write-Output ("ERROR: RUNNER_BUILD_TIMEOUT scope=core limit={0}s: the sico-runner prerequisite build did not finish in time" -f $RunnerBuildTimeoutSec)
+                            $global:LASTEXITCODE = 1
+                        }
+                        elseif ($buildResult.ExitCode -ne 0) {
+                            Write-Output ("ERROR: RUNNER_BUILD_FAILED scope=core exit={0}: sico-runner did not build; re-run 'cargo build --locked --offline --manifest-path {1}' under an MSVC toolchain" -f $buildResult.ExitCode, $runnerManifest)
+                            Get-Content -LiteralPath (Join-Path $LogDir 'runner-prereq-build.stderr') -ErrorAction SilentlyContinue |
+                                Select-Object -Last 30 | ForEach-Object { Write-Output $_ }
+                            $global:LASTEXITCODE = 1
+                        }
+                        elseif (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) {
+                            Write-Output ("ERROR: PREFLIGHT_SICO_RUNNER_MISSING scope=core: sico-runner debug binary was not produced at {0}" -f $builtExe)
+                            Write-Output ("  build it with: cargo build --locked --offline --manifest-path {0} (under an MSVC toolchain)" -f $runnerManifest)
+                            $global:LASTEXITCODE = 1
+                        }
+                        elseif ($builtExe -ne $canonicalExe) {
+                            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $canonicalExe) | Out-Null
+                            Copy-Item -LiteralPath $builtExe -Destination $canonicalExe -Force
+                            Write-Output ("copied runner exe to canonical path: {0}" -f $canonicalExe)
+                        }
                     }
                 }
                 if ($global:LASTEXITCODE -ne 0) { return }

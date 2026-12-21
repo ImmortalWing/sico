@@ -1,7 +1,7 @@
 # STEP-0757 — 证据：`tools/verify.ps1 -Scope core` 自满足 sico-runner 前置（M99）
 
-日期：2026-12-21。任务：M99（worktree `wt-99`，分支
-`feat/verifycore-build-the-runner-prerequisite`，base `dev`）。
+日期：2026-12-21（返工：2026-12-22，review round 1 的两个 P2 已修）。任务：M99
+（worktree `wt-99`，分支 `feat/verifycore-build-the-runner-prerequisite`，base `dev`）。
 
 背景：M97（STEP-0754）让授予的 `harness_run` 集成测试在
 `runner/sico-runner/target/debug/sico-runner.exe` 缺失时**大声失败**（原先静默早退，
@@ -20,7 +20,7 @@ gate 4c 空跑通过）。这是诚实行为，但 `tools/verify.ps1 -Scope core
 
 | 文件 | 类型 | 说明 |
 |---|---|---|
-| `tools/verify.ps1` | 修改 | `-Scope core` 新增「runner 前置」步骤：runner 二进制缺失时以 MSVC 工具链构建 `runner/sico-runner` 并导出 `SICO_RUNNER`；新增 `Resolve-RunnerToolchain` 助手与 `-RunnerBuildTimeoutSec` 参数；帮助文本明示 core scope 的 runner 前置 |
+| `tools/verify.ps1` | 修改 | `-Scope core` 新增「runner 前置」步骤：runner 二进制缺失时以 MSVC 工具链构建 `runner/sico-runner` 并导出 `SICO_RUNNER`；新增 `Resolve-RunnerToolchain`/`Resolve-RunnerToolchainHost` 助手与 `-RunnerBuildTimeoutSec` 参数；帮助文本明示 core scope 的 runner 前置与 `-Toolchain` 的主机解析语义（返工后：`rustup which` 解析真实主机，仅拒 `-gnu`） |
 | `docs/evidence/m27/step-0757-*.md` | 新增 | 本证据 |
 
 ## 2. 设计要点
@@ -42,10 +42,16 @@ gate 4c 空跑通过）。这是诚实行为，但 `tools/verify.ps1 -Scope core
   4. 成功 → `$env:SICO_RUNNER = <产物路径>`，测试环境继承该值。
 - **为何 MSVC**：runner 依赖 `ring`（经 `sico-http-provider`/`wasmtime`），其 cc-rs 构建需要
   真实 C 工具链：GNU 目标要 `gcc.exe`，MSVC 目标要 `cl.exe`。tower 钉死：本机 runner
-  无法在 GNU 下构建，故 `-Scope core` **绝不**把 runner 构建交给 GNU 工具链——即使
-  `-Toolchain` 指名 GNU，runner 前置仍解析到已装 MSVC 工具链（`-Toolchain` 为 MSVC 时
-  沿用之；否则取与 `rust-toolchain.toml` channel 匹配的已装 MSVC 工具链；无则可行动
-  拒绝）。
+  无法在 GNU 下构建，故 `-Scope core` **绝不**把 runner 构建交给 GNU 工具链。返工后
+  （review round 1 的 P2-1）不再以 `$Toolchain -match 'msvc'` 子串判定：`Resolve-RunnerToolchainHost`
+  用 `rustup which --toolchain <名> rustc` 解析**真实主机**（返回的 rustc 路径含
+  `-pc-windows-msvc`/`-pc-windows-gnu`），因此 rustup 有效的**部分 channel**（如
+  `-Toolchain 1.100.0`，本机解析为 `1.100.0-x86_64-pc-windows-msvc`）不再被误诊为 GNU；
+  仅当解析主机为 `-gnu` 时以「具名解析结果 + 原因」拒绝（`stable-x86_64-pc-windows-gnu`
+  与本机已装的 `1.100.0-x86_64-pc-windows-gnu` 均如此），rustup 无法解析的名字以「未安装/
+  不可解析」拒绝（`rustup toolchain install <名>` 提示）。省略 `-Toolchain` 时仍取与
+  `rust-toolchain.toml` channel 匹配的已装 MSVC 工具链，否则首个已装 MSVC，否则可行动
+  拒绝。
 - **为何导出 SICO_RUNNER**：pinned 设计是「MCP 测试先解析 `SICO_RUNNER`（断言文件存在），
   回退到 `runner/sico-runner/target/debug/sico-runner.exe`」。verify.ps1 导出 `SICO_RUNNER`
   到刚构建的产物，使 core 保持 hermetic、gate 4c 非空跑。**注**：本机当前测试代码只
@@ -61,6 +67,12 @@ gate 4c 空跑通过）。这是诚实行为，但 `tools/verify.ps1 -Scope core
 - **不静默跳过**：M97 的 `granted_harness_run...` 断言保持（构建后 runner 存在 → 测试真
   执行）；若构建失败或产物缺失，core scope 以类型化 `PREFLIGHT_SICO_RUNNER_MISSING` /
   `RUNNER_BUILD_FAILED` / `RUNNER_BUILD_TIMEOUT` 失败，绝不静默通过。
+- **类型化失败（四个，全部可达）**：返工后（review round 1 的 P2-2）
+  `RUNNER_BUILD_LAUNCH_FAILED` 由 `try/catch` 捕获 `Invoke-BoundedProcess` 的启动异常并
+  具名确切命令与底层错误（`Invoke-LoggedStep` 不再把它吞成泛型 `[FAIL]`）——四个类型化
+  失败 `RUNNER_BUILD_LAUNCH_FAILED` / `RUNNER_BUILD_TIMEOUT` / `RUNNER_BUILD_FAILED` /
+  `PREFLIGHT_SICO_RUNNER_MISSING` **均可达**，无一为死代码；`$null` 结果分支已删除
+  （`Invoke-BoundedProcess` 成功时恒返回对象）。
 - **可行动错误命名确切命令**：`PREFLIGHT_SICO_RUNNER_MISSING` 消息给出
   `cargo build --locked --offline --manifest-path runner\sico-runner\Cargo.toml` 与 MSVC
   工具链要求。
@@ -78,6 +90,10 @@ gate 4c 空跑通过）。这是诚实行为，但 `tools/verify.ps1 -Scope core
 | C | (b) runner 在场 | `tools/verify.ps1 -Scope core`（runner 二进制在场，gate-4c 测试确执行） | `exit=0`；`[PASS] runner prerequisite (0s)`（复用既有规范路径产物，未重建）；`fmt` 3s / `clippy` 2.4s / `test` 107.9s：`116 passed; 0 failed; of 116`；`MODULE_BOUNDARIES_OK`；`VERIFY_OK`。授予的 `granted_harness_run_passes_the_sico_run_summary_through` 真执行（`sico-mcp-server-harness_mcp.log`：`test result: ok. 9 passed; 0 failed`） |
 | D | (c) 端到端 | `tools/verify.ps1 -Scope core`（fmt+clippy+test+模块边界全绿） | 与 B/C 同一绿色结果（B/C 两轮均跑完 fmt+clippy+test+模块边界，D 即其组合） |
 | E | 文档合同 | `tools/verify.ps1 -Scope docs` | `exit=0`；`validate-step-0124` `STEP_0124_OK` / `validate-v1-version-single-source` `V1_VERSION_SINGLE_SOURCE_OK version=0.1.0` / user-guide switcher `OK: 28 files across 14 pairs` / status-truth guard `STATUS_TRUTH_OK` / `git diff --check` / `validate-release-gate-contract` `VALIDATE_RELEASE_GATE_CONTRACT_OK requirements=38 gates=11 decisions=10` 全 PASS；`VERIFY_OK scope=docs` |
+| I | 文档合同（返工后复跑） | `tools/verify.ps1 -Scope docs` | `exit=0`；同上六项全 PASS（`STEP_0124_OK`、`0.1.0`、`28 files across 14 pairs`、`STATUS_TRUTH_OK`、`git diff --check`、`VALIDATE_RELEASE_GATE_CONTRACT_OK requirements=38 gates=11 decisions=10`）；`VERIFY_OK scope=docs` |
+| F | `-Toolchain *-gnu` 拒绝（返工后） | `tools/verify.ps1 -Scope core -Toolchain <gnu>`（runner 缺席） | `exit=1`（0.1s，**构建前**拒绝）：`ERROR: the runner prerequisite cannot build under toolchain '1.100.0-x86_64-pc-windows-gnu': rustup resolves it to the GNU host, but ring (pulled in by sico-http-provider and wasmtime) needs MSVC cl.exe, not GNU gcc.exe; pass an MSVC toolchain via -Toolchain, e.g. -Toolchain 1.100.0-x86_64-pc-windows-msvc`；`stable-x86_64-pc-windows-gnu` 同样。绝不触发 GNU 构建 |
+| G | `-Toolchain 1.100.0` 部分 channel（返工后） | `tools/verify.ps1 -Scope core -Toolchain 1.100.0`（runner 缺席） | `exit=0`；`[PASS] runner prerequisite (2.6s)`：`rustup which` 解析真实主机 → `building runner workspace (toolchain 1.100.0-x86_64-pc-windows-msvc) ...`（**不再被误诊为 GNU**）→ 复制到规范路径 → `SICO_RUNNER` 导出；`fmt` 3.2s / `clippy` 2.9s / `test` 118.7s：`116 passed; 0 failed; 0 timed out; of 116 binaries`；`MODULE_BOUNDARIES_OK packages=31`；`VERIFY_OK scope=core` |
+| H | 默认调用（复用，返工后） | `tools/verify.ps1 -Scope core`（runner 在场） | `exit=0`；`[PASS] runner prerequisite (0s)`：`runner already present: ...`（复用，未重建）；`fmt` 3.2s / `clippy` 2.5s / `test` 107.6s：`116 passed; 0 failed; of 116`；`MODULE_BOUNDARIES_OK packages=31`；`VERIFY_OK scope=core` |
 
 运行环境：Windows 主机，根 workspace `rust-toolchain.toml` channel `1.100.0`，debug
 profile，工具链 `1.100.0-x86_64-pc-windows-msvc`。
@@ -105,6 +121,11 @@ profile，工具链 `1.100.0-x86_64-pc-windows-msvc`。
   已改为保留原前缀并追加 runner 前置说明，复跑 `-Scope docs` GREEN（见 E）。
 - **未运行**：无独立 `-Scope runner` 运行（本片只让 core scope 构建 runner 产物，runner
   workspace 自身测试由其既有 scope/CI 覆盖）；未运行 release-windows.ps1 发布门。
+- **reviewer 实测（review-m99-r1，与本片差异如实记录）**：干净树（空 `CARGO_TARGET_DIR`）
+  `[PASS] runner prerequisite (320s)`，而本片上报表 B 为 2.4s（依赖已由复现/预热缓存）与
+  隔离直接构建 4m47s——320s 为无缓存冷树的真实成本，仍在默认 1800s 内。reviewer 另验证：
+  exe 移走 + `SICO_RUNNER` 清空时 `harness_mcp` exit 101（panic 于 `harness_mcp.rs:268`）、
+  `test_command` exit 101（panic 于 `test_command.rs:83`），证明本步承重而非装饰。
 
 ## 6. 后续（本片范围外，tower 开单）
 
@@ -124,3 +145,22 @@ tower-pinned 设计要求 MCP 测试**先解析 `SICO_RUNNER`（断言文件存�
 
 verify.ps1 半边（本片）把 runner 构建到**回退路径**并导出 `SICO_RUNNER`，故上述改动落地
 前，现有测试已因回退路径存在而变绿；改动落地后则 `SICO_RUNNER`-优先解析生效，两者一致。
+
+## 7. 返工（review round 1 → round 2）
+
+review-m99-r1（2026-12-22）判定 `p2-2items`，merge 建议 merge。两项均为「声明 vs 现实」
+不符，本仓库不发布此类，tower 要求一轮返工：
+
+- **P2-1（tools/verify.ps1:181-185）**：`-Toolchain 1.100.0`（rustup 有效部分 channel，
+  core 块本身解析为 `1.100.0-x86_64-pc-windows-msvc`）被 `$Toolchain -match 'msvc'` 误判为
+  「GNU 需要 gcc.exe」而拒绝，诊断错误。修复：新增 `Resolve-RunnerToolchainHost`，以
+  `rustup which --toolchain <名> rustc` 解析**真实主机**，仅拒 `-gnu`（消息具名解析结果与
+  原因）；`-gnu` 请求仍快速大声失败。同时更新 `.PARAMETER Toolchain` 帮助文本（原称「任意
+  已装 rustup 工具链可用于 core scope」，现明示主机解析、仅拒 `-gnu`、不可解析即拒绝）。
+- **P2-2（tools/verify.ps1:729-732）**：`RUNNER_BUILD_LAUNCH_FAILED` 分支不可达
+  （`Invoke-BoundedProcess` 启动失败时 `throw`，`Invoke-LoggedStep` 吞为泛型 `[FAIL]`）。
+  修复：`try/catch` 捕获并具名 `RUNNER_BUILD_LAUNCH_FAILED`（确切命令 + 底层错误），删除
+  `$null` 死分支；四个类型化失败全部可达（见 §3）。
+- 未移动冻结定位符 `- core   : root workspace fmt --check`（release-gate 验证器按子串
+  解析，本片此前已因此踩过一次 `LOCATOR_UNRESOLVED`）。
+- 未运行 release-windows.ps1 发布门；无测试侧改动；未 push。
