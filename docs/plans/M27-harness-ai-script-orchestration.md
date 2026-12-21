@@ -132,10 +132,51 @@ M27 may be declared **GO** only when every gate below has recorded, reproducible
 1. **Contract gate**: Threat model ADR and `fs-dir@1` / `process@1` / `env@1` / harness-stdlib RFCs accepted and frozen.
 2. **Filesystem & streaming gate**: `fs-dir@1` positive + hostile security corpus (path escape, symlink escape, `limit+1`, > 8 MiB streaming RSS) passing on real `sico-runner`.
 3. **Subprocess & containment gate**: `process@1` and `env@1` passing positive + hostile security corpus (ungranted binary, shell metacharacters as literal argv, secret non-leak, Windows Job Object / child-tree cleanup on timeout & cancel).
-4. **Stdlib & DX gate**: `sico/json`, `sico/path-glob`, `sico/regex-lite` (ReDoS-safe), `sico/digest-diff` published/consumed cleanly; `sico run --profile harness` warm-cache budget met; `sico-mcp-server` integration verified.
+4. **Stdlib & DX gate**: `sico/json`, `sico/path-glob`, `sico/regex-lite` (ReDoS-safe), `sico/digest-diff` published/consumed cleanly; `sico run --profile harness` warm-cache budget met; `sico-mcp-server` integration verified. **Status: OPEN** — the `<= 50 ms` warm-cache budget is not met on this host (measured floor recorded in the note under this gate list); no threshold change without an owner decision.
 5. **Dogfood parity gate**: All three repository harness ports (Python scanner, PowerShell validator, PowerShell multi-step verifier) achieve 100% verdict parity with existing scripts, including negative/mutation self-tests.
 6. **AI harness benchmark gate**: Offline deterministic benchmark suite and grader green; live-model Sico vs PS1/Python comparative scores recorded when owner credentials are supplied (or explicitly marked `blocked-external-evidence` without inflating the verdict).
 7. **Regression & boundary gate**: `.\tools\verify.ps1 -Scope core`, `-Scope runner`, and `-Scope docs` green; compiler-core boundary validator confirms zero host/OS leakage into compiler crates; explicit M27 exit audit published.
+
+### Gate 4 warm-rerun budget — measurement note (2026-12-21)
+
+Source of record: [`docs/evidence/m27/step-0747-warm-path-survey.md`](../evidence/m27/step-0747-warm-path-survey.md)
+(the M85 warm-path survey of the STEP-0747 harness profile). Measured on this host (Windows,
+Rust 1.100.0, release binaries, isolated `SICO_CACHE_DIR`,
+`tests/end-to-end/script-args-echo.sico`), with the two readings kept **separate**:
+
+- **in-CLI `wall_ms`** (`sico.run.summary.v0`, process-internal monotonic clock): warm rerun
+  median **119 ms** (n=7, 118–123, `cache:hit`).
+- **Process wall clock** (what a user/AI agent actually waits on): full `sico run`
+  external **~167–190 ms**.
+- **Measured floor, spawn-dominated:** OS process creation `cmd /c exit 0` median **124 ms**;
+  `sico --version` median **105 ms**; runner spawn+init only (nonexistent argument) median
+  **95 ms**. The Wasmtime block (Engine + `Component::new` JIT + Linker + Store + instantiate +
+  guest run) is only median **16 ms**.
+
+This note **pins the measurement ambiguity**: gate 4's `<= 50 ms` text does not say whether it is
+the in-CLI `wall_ms` or the process wall clock. On this host they differ by ~50–70 ms (CLI spawn
+≈ 105 ms), and the two readings imply different follow-ups (option (b) vs (c) below). The ambiguity
+is **recorded, not resolved** — resolving it is an owner decision.
+
+- **Threshold unchanged.** The `<= 50 ms` value is **not** altered by this note. Lowering it
+  without an owner decision is forbidden here; an evidence-based renegotiation must go through the
+  plan/ADR route. Gate 4 stays **open**.
+- **Option (a) — shorten runner startup/instantiation: rejected by measurement.** Eliminating the
+  entire 16 ms Wasmtime block still leaves ≈ 102 ms in-CLI, because the ≈ 95 ms spawn floor is
+  untouched.
+- **Option (b) — keep-alive runner reusing a `PreparedProgram`: deferred, owner/RFC decision.**
+  This is the only route that can plausibly reach `<= 50 ms` on the in-CLI reading (derived bound
+  ≈ 10–25 ms), but it is a **new IPC/daemon surface** — a design change requiring an **accepted
+  RFC/threat-model amendment** (lifecycle plus stale-authority re-freeze: authority is frozen into a
+  `PreparedProgram`, so a keep-alive must re-prepare when grants change, or refuse) — and it does
+  **not** help the process-level reading (CLI spawn ≈ 105 ms remains). It is **not implemented**
+  here. The existing `sico watch` is **not** a ready instance of it: it re-prepares the program on
+  every generation (`runner/sico-runner/src/main.rs:640`) and still needs a fresh CLI process per
+  user invocation.
+- **Owner decision pending:** (1) pin the gate's measurement definition (in-CLI `wall_ms` vs
+  process wall clock); (2) confirm the target host, since the ≈ 90–190 ms process-creation floor is
+  host-specific; (3) decide between (b) as a new RFC/ADR contract and an honest renegotiated budget
+  (in-CLI ≈ 120 ms).
 
 ---
 
