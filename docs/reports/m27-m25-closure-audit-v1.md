@@ -48,7 +48,13 @@ M25 当前裁决保持 **NO-GO**。五 scope 编排脚本、manifest 校验与 i
 
 **Authority：** owner-delegated tower decision dated **2026-12-21**（「授权你来裁决」）：tower 被授权裁决此前三项 owner 门控决策。本审计按该裁决记录如下结果（本 mission 未安装系统工具链、未产出发布资产、未改任何产品代码）：
 
-1. **M27 gate 4（Stdlib & DX）：OPEN → CLOSED**。`<= 50 ms` 预算重谈为可测双口径：**in-CLI `wall_ms` 中位 ≤ 150 ms** 且 **进程墙钟中位 ≤ 400 ms**，均 cache hit。原 `<= 50 ms` 文本保留为已取代目标（见 M27 计划 §6 注记 + 2026-12-21 amendment）。实测 in-CLI 中位 **119 ms**（n=7，118–123）、进程级 **~200–300 ms**，双读数均在预算内；本机进程创建地板（`cmd /c exit 0` 中位 124 ms）使 `<= 50 ms` 无 keep-alive daemon 不可达，而该 daemon 是新 IPC/安全面、大于本里程碑收益——故重谈预算而非建 daemon。keep-alive runner 记录为**非阻塞后续项（需 RFC）**。本机读数不推广到其他主机/平台。
+> **2026-12-21 纠正（仅第 1 项 gate 4）**：下第 1 项原记「OPEN → CLOSED」为**过度声明**——gate 4 是三子句门（4a 四包 / 4b warm-cache 预算 / 4c MCP 集成），原裁决仅凭 (b) warm-cache 预算关闭了整门，而 (a)、(c) 无执行证据。已按纠正后记录拆为 4a/4b/4c（见第 1 项），gate 4 overall 为 **PARTIAL**；4b 的预算裁决与数字保留不变。第 2 项（M25）与第 3 项（gate 6 live-model 臂）记录未改；本纠正不改动本审计 2026-12-19 快照日期，也不改其他任何门值。M27 整体保持 **进行中**。
+
+1. **M27 gate 4（Stdlib & DX）：OPEN → PARTIAL（2026-12-21 纠正；原记「OPEN → CLOSED」为过度声明，已取代）**。gate 4 为三子句门：(a) RFC-0063 四包 `sico/json`、`sico/path-glob`、`sico/regex-lite`（ReDoS-safe）、`sico/digest-diff` published/consumed cleanly；(b) `sico run --profile harness` warm-cache 预算；(c) `sico-mcp-server` 集成验证。逐子句一状态：
+   - **4b（warm-cache 预算）：CLOSED**。M90 预算裁决保留、数字不变：`<= 50 ms` 预算重谈为可测双口径：**in-CLI `wall_ms` 中位 ≤ 150 ms** 且 **进程墙钟中位 ≤ 400 ms**，均 cache hit。原 `<= 50 ms` 文本保留为已取代目标（见 M27 计划 §6 注记 + 2026-12-21 amendment）。实测 in-CLI 中位 **119 ms**（n=7，118–123）、进程级 **~200–300 ms**，双读数均在预算内；本机进程创建地板（`cmd /c exit 0` 中位 124 ms）使 `<= 50 ms` 无 keep-alive daemon 不可达，而该 daemon 是新 IPC/安全面、大于本里程碑收益——故重谈预算而非建 daemon。keep-alive runner 记录为**非阻塞后续项（需 RFC）**。本机读数不推广到其他主机/平台。
+   - **4a（RFC-0063 四包）：OPEN（blocked-external-evidence）**。四包源码与 runner 消费测试（`harness_{json,path_glob,regex_lite,digest_diff}_package.rs`）存在于提交 `443dd98`（11 文件 / 6275 行）但**未接线**：无 lockfile/manifest 引用、测试外无消费者、无 STEP 证据记录该提交、`docs/STATUS.md` 仍列「待」；其唯一测试路径本机无 MinGW（`dlltool`/`gcc` 缺失）不可构建——宿主级验证为 **blocked-external-evidence**，非 passed。
+   - **4c（MCP 集成）：OPEN**。`crates/sico-mcp-server/src/lib.rs` `TOOL_NAMES` 仍恰为 `inspect`/`validate_fix`/`plan_execution`/`summarize_execution`，无 harness-profile check/run 工具。
+   - **gate 4 overall：PARTIAL**，非 CLOSED。三子句中仅一子句闭合而整门记 CLOSED，即 AGENTS.md §3 诚实性红线之反向：门在无两条子句执行证据时被记为满足。
 2. **M25 v1.0：保持 NO-GO**。三项外部前置未闭合：(a) MinGW-w64 真 `gcc.exe` + 可用 `dlltool.exe`（rustup 自带 gcc 仅链接器、dlltool CreateProcess 失败；GNU 目标 core/runner scope 经 cc-rs 构建 `ring`/`wasmtime` 需要），(b) Windows Sandbox D1–D3，(c) Authenticode 签名。未安装 MinGW-w64（AGENTS.md 禁止未经显式请求的安装；委托裁决不是安装授权）；GNU 目标契约保留、目标未切换 MSVC；`PREFLIGHT_GNU_C_MISSING` 门（`tools/release-windows.ps1`）为具名拒绝点；owner 运行路径 = `SICO_MINGW_BIN` 或 PATH + 无跳过重跑。
 3. **M27 gate 6 live-model 臂：`blocked-external-evidence`**。不记录/不估算模型分数、不使用外部凭据；离线确定性套件为验收基准。
 
