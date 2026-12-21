@@ -269,6 +269,23 @@ impl FunctionBuilder<'_> {
                 _ => Err(unsupported_error("atomic expression", token.range)),
             };
         }
+        // M92: unary minus on an integer literal is the negative `Int`
+        // constant. `I64.literal(-N)`/`U64.literal(-N)` already lower through
+        // the fixed-literal path; this closes the bare `-5` check/build
+        // divergence (the checker folds it to a negative `Int`, the lowerer
+        // previously refused it as `unsupported core expression`).
+        if let [minus, integer] = tokens
+            && minus.kind == TokenKind::Minus
+            && integer.kind == TokenKind::Integer
+        {
+            let value = self.emit(
+                Type::Int,
+                Operation::ConstInt(format!("-{}", integer.text)),
+                token_range(tokens),
+                output,
+            );
+            return Ok((value, Type::Int));
+        }
         if let Some(open) = top_level_call_open(tokens) {
             return self.call(tokens, open, expected, output);
         }

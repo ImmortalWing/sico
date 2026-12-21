@@ -2519,6 +2519,67 @@ pub(crate) fn infer_expression(
         }
         return unknown(range);
     }
+    // M92: the unchecked binary `-` has no IR operation in script-v0. The
+    // lowerer refuses it as `unsupported core expression` after the check
+    // channel returned `unknown` (the M88 check/build divergence class), so
+    // every binary `-` is a typed refusal here, before the build channel is
+    // reached. Same-width `I64`/`U64` keep the RFC-0003 unchecked-arithmetic
+    // refusal verbatim; every other operand pair reports the executable
+    // subtraction surface (the checked fixed-width method).
+    if let Some(index) = top_level_kind(tokens, TokenKind::Minus)
+        && index > 0
+    // a leading minus is the unary negation handled below
+    {
+        let left = infer_expression(&tokens[..index], locals, model, diagnostics);
+        let right = infer_expression(&tokens[index + 1..], locals, model, diagnostics);
+        if !left.ty.is_unknown() && !right.ty.is_unknown() {
+            if left.ty == right.ty
+                && matches!(&left.ty, Type::Named(name) if matches!(name.as_str(), "I64" | "U64"))
+            {
+                let expected = format!("{}.checked_sub", left.ty);
+                push_diagnostic(
+                    diagnostics,
+                    "E2001",
+                    "TYPE_MISMATCH",
+                    format!("expected {expected}, found unchecked -"),
+                    [("expected", expected.as_str()), ("found", "unchecked -")],
+                    range,
+                );
+            } else {
+                push_diagnostic(
+                    diagnostics,
+                    "E2001",
+                    "TYPE_MISMATCH",
+                    "expected I64.checked_sub or U64.checked_sub, found the - operator".to_owned(),
+                    [
+                        ("expected", "I64.checked_sub or U64.checked_sub"),
+                        ("found", "the - operator"),
+                    ],
+                    range,
+                );
+            }
+        }
+        return unknown(range);
+    }
+    // M92: unary minus. `-N` on an integer literal folds to a negative `Int`
+    // constant (the `[minus, integer]` arm above) and lowers via `ConstInt`,
+    // but unary minus on any other operand has no lowering (the lowerer
+    // refuses it as `unsupported core expression`), so it is a typed refusal
+    // here with the same stable diagnostic and span.
+    if tokens[0].kind == TokenKind::Minus && tokens.len() >= 2 {
+        push_diagnostic(
+            diagnostics,
+            "E2001",
+            "TYPE_MISMATCH",
+            "expected I64.checked_sub or U64.checked_sub, found the - operator".to_owned(),
+            [
+                ("expected", "I64.checked_sub or U64.checked_sub"),
+                ("found", "the - operator"),
+            ],
+            range,
+        );
+        return unknown(range);
+    }
 
     if matches!(tokens[0].kind, TokenKind::Move | TokenKind::Borrow) {
         return infer_expression(&tokens[1..], locals, model, diagnostics);
