@@ -93,6 +93,11 @@ fn text_plus_on_other_non_int_types_is_refused_at_check() {
             "function main() returns Text:\n  return \"a\" + 1\nend function\n",
             "expected Int, found Text",
         ),
+        (
+            "record-plus.sico",
+            "record Point:\n  field x: Int\n  field y: Int\nend record\nfunction main() returns Point:\n  return Point(x: 1, y: 2) + Point(x: 3, y: 4)\nend function\n",
+            "expected Int, found Point",
+        ),
     ] {
         let src = source(name, body);
         let analysis = analyze(&src).unwrap();

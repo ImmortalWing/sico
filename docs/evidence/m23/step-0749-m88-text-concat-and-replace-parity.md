@@ -55,8 +55,9 @@ base `dev`）。本片修复 M87（STEP-0748）在把 PowerShell 守卫移植为
 ## 3. 修复后行为（同一批源，经 `lower_core` 即 build 通道入口）
 
 关键事实：`lower_core` 先跑语义检查，失败即返回 `CoreLowerError::Semantic(...)`（`sico-ir/src/lower.rs:36`），
-不到达 IR 校验或 codegen。因此修复后 check 与 build 两通道**以同一 typed 诊断一致拒绝**，最强意义
-满足「无构造通过 check 却失败 build」：
+不到达 IR 校验或 codegen。因此修复后，**本 mission 范围内的两个构造**（`+` 的非 `Int` 操作数类与
+`sico.text.replace`）在 check 与 build 两通道**以同一 typed 诊断一致拒绝**，不再出现「check 通过、
+build 失败」。该断言只覆盖本片范围内的构造；范围外的二元/一元 `-` 仍存在同类分歧，见 §3.1。
 
 | 源 | check | build（`lower_core`） | 一致 |
 |---|---|---|---|
@@ -64,6 +65,23 @@ base `dev`）。本片修复 M87（STEP-0748）在把 PowerShell 守卫移植为
 | `sico.text.replace("a","a","b")` | `E2031 unresolved call target` + span | `Err(Semantic([E2031 …]))` | ✅ 同诊断 |
 | `40 + 2`（Int） | OK | OK（`compile` 产出合法 Wasm） | ✅ |
 | `sico.text.concat("a","b")` | OK | OK（`compile_script_program` 产出合法 Wasm） | ✅ |
+
+### 3.1 范围外：二元/一元 `-` 仍有 check/build 分歧（本片不修）
+
+同一 post-fix 二进制（`wt-88/target/debug/sico.exe`）上，下列四个探针均 `sico check` 退出 0、
+`sico build` 退出 2（`unsupported core expression`）：
+
+| 源 | check | build |
+|---|---|---|
+| `function main() returns Text: return "a" - "b"` | exit 0 | exit 2（`unsupported core expression at bytes 39..48`） |
+| `function main() returns Int: return 5 - 3` | exit 0 | exit 2 |
+| `function main() returns Bool: return true - false` | exit 0 | exit 2 |
+| `function main() returns Text: return -"a"` | exit 0 | exit 2 |
+
+检查器未建模二元/一元 `-`，因此返回 unknown 放行；lowerer 再以 `unsupported core expression` 拒绝。
+这是与 `+` 同类的分歧，但不在本 mission 的声明范围（`+` 与 `sico.text.replace`）内；二元/一元 `-`
+的 check/build 对齐由后续独立 mission 负责。`*` 与 `/` 被词法器直接拒绝（`UnexpectedCharacter`），
+不属于该类。
 
 ## 4. 交付文件
 
@@ -86,10 +104,24 @@ base `dev`）。本片修复 M87（STEP-0748）在把 PowerShell 守卫移植为
 
 | # | 命令 | 结果 |
 |---|---|---|
-| A | `cargo test -p sico-codegen-wasm --test check_build_parity` | **EXIT 0**：7/7 通过（`Text +` 拒绝并 build 一致、`Bool`/混合 `+` 拒绝、I64/U64 `checked_add` 回归、`Int +` 通过并编译、`sico.text.replace` 拒绝并 build 一致、`sico.text.concat` 通过并编译、M27 两端口仍 check+lower 通过） |
+| A | `cargo test -p sico-codegen-wasm --test check_build_parity` | **EXIT 0**：7/7 通过（`Text +` 拒绝并 build 一致、`Bool`/`record`/混合 `+` 拒绝、I64/U64 `checked_add` 回归、`Int +` 通过并编译、`sico.text.replace` 拒绝并 build 一致、`sico.text.concat` 通过并编译、M27 两端口仍 check+lower 通过） |
 | B | `cargo test -p sico-codegen-wasm`（全量） | **EXIT 0**：backend 10+13、script_abi、ui_error_table_parity、intrinsic_probe、package_compile 全绿（含 Wasm 快照确定性，未因 checker 改动漂移） |
 | C | `cargo test -p sico-semantics -p sico-ir` | **EXIT 0**：semantics 12 lib + 16 集成；ir 26+1+5+3 全绿（含语义 oracle 与 lowering 快照） |
-| D | `tools/verify.ps1 -Scope core` | **VERIFY_OK**（重跑）。首轮 fmt+clippy 通过、test 阶段 6 个 `sico-cli` 二进制因 runner 二进制尚未构建而失败（环境原因，见 §7）；runner 就绪后重跑：fmt ✓、clippy ✓、**115/115 测试二进制通过**、validate-module-boundaries ✓。日志 `target/verify-logs/verify-core-20261221-172416.log` |
+| D | `tools/verify.ps1 -Scope core` | **VERIFY_OK**（评审第 1 轮重跑）。首轮 fmt+clippy 通过、test 阶段 6 个 `sico-cli` 二进制因 runner 二进制尚未构建而失败（环境原因，见 §7）；runner 就绪后重跑并再次复现：fmt ✓、clippy ✓、**115/115 测试二进制通过**、validate-module-boundaries ✓。最终日志 `target/verify-logs/verify-core-20261221-181108.log`（前一次绿色重跑 `...-172416.log`） |
+
+**评审第 1 轮返工的来源与复核**：上表之后的返工 diff（支持矩阵条目、
+`TROUBLESHOOTING.{md,en.md}`、本证据 §3/§7 与 parity 测试的 record 用例）是在一次**误路由的
+tower resume** 中起草的，并非本 mission worker 直接产出。本 worker 对其**逐条复核后再采纳或更正**：
+支持矩阵条目经 `tools/validate-step-0131.ps1`（**OK**）与 JSON 解析核对；四个 `-` 探针与 `*`/`/`
+探针在 post-fix 二进制（`target/debug/sico.exe`）上逐条复跑，check/build 退出码与错误文案
+（`unsupported core expression at bytes 39..48`）与 §3.1 逐字一致；`sico.text.replace` 复跑确认
+check 退出 1 并报 `E2031 unresolved call target sico.text.replace`；§7 的 6 个 `sico-cli` 测试计数
+经 `#[test]`/`#[tokio::test]` 静态计数核对（1/3/2/5/2/14）；record 用例经 A 的实际断言
+（`expected Int, found Point`）确认。`docs/reports/semantics-draft-bucketing-v0.md` 的改动
+**未采纳**，理由见 §7。上表 A–D 四条命令在评审第 1 轮**全部重跑**并复现：A 7/7、B EXIT 0
+（lib 10、backend 13+1 ignored、parity 7、intrinsic_probe 1、package_compile 4、script_abi 8、
+ui_error_table_parity 2）、C EXIT 0（semantics lib 12 + semantic_properties 16；ir core_lowering 26
++ dump_oracle_ir 1 + flow_lowering 5 + modules_lowering 3 + lib 12）、D 见上行（**VERIFY_OK**）。
 
 ## 6. 诚实性核对与证据标签
 
@@ -102,17 +134,26 @@ base `dev`）。本片修复 M87（STEP-0748）在把 PowerShell 守卫移植为
   与既有 I64/U64 用法同构）与 `E2031 UNRESOLVED_CALL_TARGET`（既有 unknown-callee 诊断），二者已在
   `diagnostics/catalog.json` 登记；span 来自表达式/调用 range，测试断言 `source.span(range)` 存在。
 - **确定性**：检查器分支无目录序/哈希依赖；同输入同输出（A/C 断言 `compile` 两次字节一致）。
-- **红线核对**：`tests/language-matrix/**`、`docs/user-guide/**`、`runner/**`、PowerShell 守卫与
-  `tools/verify.ps1` 未改（见 §7 follow-up 与范围）。
+- **红线核对**：`runner/**`、PowerShell 守卫与 `tools/verify.ps1` 未改。`tests/language-matrix/**`
+  与 `docs/user-guide/**` 的 `sico.text.replace` 措辞在评审第 1 轮（tower 扩展 scope 后）已同步为
+  check 拒绝（见 §7）；`docs/reports/semantics-draft-bucketing-v0.md` 按历史快照原则保留原措辞
+  （见 §7）。`examples/**` 全程未触碰。
 
 ## 7. 未运行项 / 范围外 follow-up（如实陈述）
 
-- **`tests/language-matrix/application-profile-v0.json`（范围外）**：支持矩阵仍记录
-  `sico.text.replace` 为「typed build refusal: unsupported stdlib intrinsic」（check:true/build:false/run:false）。
-  本片把拒绝移到 check 通道，矩阵条目与 `docs/user-guide/TROUBLESHOOTING.{md,en.md}`（「`sico.text.replace`
-  （build 拒绝，STEP-0203）」）措辞随之过时。两者均在任务范围外（scope 仅
-  `tests/end-to-end/**`、`docs/evidence/m23/**`），需后续 STEP 把「build 拒绝」更正为「check 拒绝（E2031）」
-  并同步支持矩阵。本片未触碰，避免越界。
+- **评审第 1 轮已闭合同步缺口（tower 扩展 scope 后）**：`tests/language-matrix/application-profile-v0.json`
+  的 `text-replace-backend-gap` 已改为 check 拒绝形状（`check:false`/`build:false`/`run:false`，
+  `refusal` 记录 `E2031 UNRESOLVED_CALL_TARGET`，`step` 更新为 STEP-0749，`tools/validate-step-0131.ps1`
+  实测 **OK**）；`docs/user-guide/TROUBLESHOOTING.{md,en.md}` 的「build 拒绝，STEP-0203」措辞已同步为
+  「check 拒绝，E2031，STEP-0203 登记、STEP-0749 前移至 check」（中英并行，句余部分未动）。
+- **`docs/reports/semantics-draft-bucketing-v0.md:105` 保留原措辞（历史快照，未采纳返工稿）**：
+  该文档是 2026-11-29 的**点状审计快照**（§6/§6.1/§7 全部锚点与测量均标注当日），其 §3.3 表格
+  `text-replace-backend-gap` 行的 refusal 列是**当日矩阵措辞的引文**。把该行改为 post-dated 事实
+  （STEP-0749/E2031）会伪造文档自述的测量日期，构成「静默改写历史」（AGENTS.md 禁止）。本片据此
+  未采纳返工稿对该文件的改动；当前状态以矩阵与 `TROUBLESHOOTING` 为准。若 owner 裁定更新该引文，
+  是单行 follow-up（并可在文中标注「2026-12-21 引文更新，桶判定不变」）。
+- **二元/一元 `-` 的 check/build 分歧（范围外，见 §3.1）**：`"a" - "b"`、`5 - 3`、`true - false`、
+  `-"a"` 仍 check 通过、build 失败。由后续独立 mission 负责对齐，本片不修。
 - **`docs/reports/m0-m24-omission-audit-2026-11-20.md`**：历史审计记录 M8-1「check:true/build:false/run:false」，
   为历史事实记录，不更新（已由 STEP-0203 修正登记，本片把拒绝通道前移是进一步修正；后续若更新矩阵，
   可同步加 addendum）。
@@ -131,7 +172,7 @@ base `dev`）。本片修复 M87（STEP-0748）在把 PowerShell 守卫移植为
   需要 `runner/sico-runner/target/debug/sico-runner.exe`（见 `crates/sico-cli/tests/*.rs` 的
   `../../runner/...` 定位逻辑），而首轮 gate 的 test 阶段在 runner 二进制构建完成**之前**运行，
   故报「sico-runner executable not found」。runner 二进制就绪后逐一重跑：6 个二进制全绿
-  （`checked_result_seam` 14、`packages_resolve` 3、`tetris_vision_chain` 2、`harness_profile`、
+  （`checked_result_seam` 1、`packages_resolve` 3、`tetris_vision_chain` 2、`harness_profile` 5、
   `test_command` 2、`modules_command` 14 用例通过）。
 - **`run` 通道**：拒绝的构造无 run 语义（check 拦截）。支持的构造（`Int + Int`、`sico.text.concat`）
   的 run 由既有 e2e/runner 语料覆盖（`tests/end-to-end/answer.sico` 标量路径、M27 端口经

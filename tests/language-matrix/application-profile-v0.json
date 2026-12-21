@@ -259,12 +259,12 @@
     },
     "refused": {
       "text-replace-backend-gap": {
-        "check": true,
+        "check": false,
         "build": false,
         "run": false,
-        "refusal": "typed build refusal: unsupported stdlib intrinsic; semantics/IR signature exists but codegen has no sico.text.replace implementation",
-        "step": "STEP-0203",
-        "notes": "Pre-existing STEP-0083 documentation discrepancy discovered by the self-host string-IR slice; no executable support is claimed until a dedicated implementation STEP lands."
+        "refusal": "typed check refusal: E2031 UNRESOLVED_CALL_TARGET at the call; semantics/IR signature exists but codegen has no sico.text.replace implementation (the STEP-0203 build gap was moved onto the check channel by STEP-0749)",
+        "step": "STEP-0749",
+        "notes": "STEP-0203 registered the missing codegen implementation; STEP-0749 (M88) removed the checker signature so the call is refused at check with E2031 instead of passing check and failing build. No executable support is claimed until a dedicated implementation STEP lands."
       },
       "unbounded-int-at-abi": {
         "refusal": "unbounded Int parameter"
