@@ -132,7 +132,10 @@ M27 may be declared **GO** only when every gate below has recorded, reproducible
 1. **Contract gate**: Threat model ADR and `fs-dir@1` / `process@1` / `env@1` / harness-stdlib RFCs accepted and frozen.
 2. **Filesystem & streaming gate**: `fs-dir@1` positive + hostile security corpus (path escape, symlink escape, `limit+1`, > 8 MiB streaming RSS) passing on real `sico-runner`.
 3. **Subprocess & containment gate**: `process@1` and `env@1` passing positive + hostile security corpus (ungranted binary, shell metacharacters as literal argv, secret non-leak, Windows Job Object / child-tree cleanup on timeout & cancel).
-4. **Stdlib & DX gate**: `sico/json`, `sico/path-glob`, `sico/regex-lite` (ReDoS-safe), `sico/digest-diff` published/consumed cleanly; `sico run --profile harness` warm-cache budget met; `sico-mcp-server` integration verified. **Status: CLOSED** — the warm-cache budget is met under the renegotiated measurable budget recorded in the note under this gate list and the amendment below; the original `<= 50 ms` target is **superseded** (see the amendment at the end of this section).
+4. **Stdlib & DX gate** (three clauses): `sico/json`, `sico/path-glob`, `sico/regex-lite` (ReDoS-safe), `sico/digest-diff` published/consumed cleanly; `sico run --profile harness` warm-cache budget met; `sico-mcp-server` integration verified. **Status: PARTIAL** — the three clauses are recorded individually as 4a/4b/4c below with one status each; the earlier "gate 4 CLOSED" wording (2026-12-21 amendment) is **superseded** by the gate-4 correction note at the end of this section, because that amendment closed the whole gate citing only clause (b) while clauses (a) and (c) have no executable evidence.
+   - **4a. RFC-0063 packages published/consumed cleanly — Status: OPEN (blocked-external-evidence)**. The four package sources (`packages/{json,path-glob,regex-lite,digest-diff}/*.sico`) and their runner consumer tests (`harness_{json,path_glob,regex_lite,digest_diff}_package.rs`) exist at commit `443dd98` (11 files, 6275 lines) but are **unwired**: no lockfile or manifest references them, no consumer exists outside those tests, no STEP evidence records `443dd98`, `docs/STATUS.md` still lists them as 待, and their only test path cannot build on this host without MinGW (`dlltool`/`gcc` missing) — so host-level verification is **blocked-external-evidence**, not passed.
+   - **4b. Warm-cache budget — Status: CLOSED**. Met under the renegotiated measurable budget recorded in the note under this gate list and the amendment below; the original `<= 50 ms` target is **superseded** (see the amendment at the end of this section). The M90 decision stands, with its numbers.
+   - **4c. MCP integration — Status: OPEN**. `crates/sico-mcp-server/src/lib.rs` `TOOL_NAMES` is still exactly `inspect`/`validate_fix`/`plan_execution`/`summarize_execution` with no harness tool.
 5. **Dogfood parity gate**: All three repository harness ports (Python scanner, PowerShell validator, PowerShell multi-step verifier) achieve 100% verdict parity with existing scripts, including negative/mutation self-tests.
 6. **AI harness benchmark gate**: Offline deterministic benchmark suite and grader green; live-model Sico vs PS1/Python comparative scores recorded when owner credentials are supplied (or explicitly marked `blocked-external-evidence` without inflating the verdict). **Status: the live-model arm is `blocked-external-evidence`** — no model scores are recorded or estimated and no external credentials are used; the offline deterministic suite remains the acceptance basis.
 7. **Regression & boundary gate**: `.\tools\verify.ps1 -Scope core`, `-Scope runner`, and `-Scope docs` green; compiler-core boundary validator confirms zero host/OS leakage into compiler crates; explicit M27 exit audit published.
@@ -183,9 +186,10 @@ selects a different follow-up.
   here and is recorded as a **non-blocking follow-up needing an RFC**. The existing `sico watch` is
   **not** a ready instance of it: it re-prepares the program on every generation
   (`runner/sico-runner/src/main.rs:640`) and still needs a fresh CLI process per user invocation.
-- **Owner-delegated tower decision (2026-12-21): gate 4 CLOSED under the renegotiated budget.**
-  The owner delegated the previously owner-gated gate-4 decision to the tower; the tower ruled. See the
-  amendment at the end of this section.
+- **Owner-delegated tower decision (2026-12-21): gate 4 clause 4b CLOSED under the renegotiated budget.**
+  The owner delegated the previously owner-gated gate-4 decision to the tower; the tower ruled. The
+  decision satisfies **clause 4b** (warm-cache) only; gate 4 overall is **PARTIAL** per the gate-4
+  correction note at the end of this section. See the amendment below.
 
 ### Gate 4 warm-rerun budget — amendment (2026-12-21)
 
@@ -196,7 +200,9 @@ installation, H5 live-model arm).
 **Supersedes:** the `<= 50 ms` warm-cache budget above. The `<= 50 ms` target is **recorded above as
 superseded** (only the value text was kept), and the previous gate-4 status sentence
 ("**Status: OPEN** — … no threshold change without an owner decision.") is **replaced** by this
-amendment, which closes the gate; no other threshold value is changed by this amendment.
+amendment, which records the renegotiated budget that satisfies **clause 4b** (warm-cache) — not
+gate 4 overall, whose status the gate-4 correction note below sets to **PARTIAL**; no other
+threshold value is changed by this amendment.
 
 **Decision — gate 4 renegotiated to a two-part measurable budget.** The measured process-creation
 floor on this host (`cmd /c exit 0` median **124 ms**; `sico --version` median **105 ms**; runner
@@ -229,8 +235,30 @@ powershell -NoProfile -Command "$sw=[Diagnostics.Stopwatch]::StartNew(); & sico 
 
 **Recorded follow-up (non-blocking):** the retired `<= 50 ms` target and the deferred keep-alive
 runner (option (b), reusing a `PreparedProgram`) are recorded as a **non-blocking follow-up needing
-an RFC** — not an open gate. The original `<= 50 ms` value is superseded, not deleted, and no new
+an RFC** — not a gate-4 blocker. The original `<= 50 ms` value is superseded, not deleted, and no new
 daemon/IPC surface is introduced by this decision.
+
+### Gate 4 correction note (2026-12-21)
+
+**Supersedes:** the "gate 4 CLOSED" status sentence in the gate-4 amendment above, and the
+"gate 4 CLOSED" wording carried into `docs/STATUS.md`'s M27 row, `docs/handoff-current.md`, and
+`docs/reports/m27-m25-closure-audit-v1.md` §4 (the M90 decision record).
+
+**What the error was:** gate 4 is a **three-clause** gate — (a) the RFC-0063 packages
+`published/consumed cleanly`, (b) the `sico run --profile harness` warm-cache budget met, (c)
+`sico-mcp-server` integration verified — but the 2026-12-21 amendment closed the **whole** gate
+citing only clause (b). Clauses (a) and (c) have no executable evidence: 4a's four package sources
+and their runner consumer tests exist at `443dd98` but are unwired and cannot be built on this host
+without MinGW, and 4c's `sico-mcp-server` `TOOL_NAMES` still exposes no harness tool. Closing a
+three-clause gate on one clause is an overclaim, so the gate is now split into 4a/4b/4c with one
+status each (4a OPEN, 4b CLOSED, 4c OPEN) and gate 4 overall is **PARTIAL**, not CLOSED.
+
+**Not changed by this correction:** any other gate value (gates 1–3, 5, 6, 7), the M25 record, the
+2026-12-19 audit snapshot date, and the renegotiated budget's numbers (in-CLI `wall_ms` median
+<= 150 ms; process wall clock median <= 400 ms; neither re-measured here). The M90 budget decision
+stands for clause 4b only, with its numbers.
+
+**M27 overall stays 进行中** — gate 4 is PARTIAL and 4a/4c remain open.
 
 ---
 
