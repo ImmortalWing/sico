@@ -1,3 +1,11 @@
+// 注（STEP-0756/M93）：本样本保留 calculate 中的 `Number - Number`（二元减法）。
+// `Number` 是尚未决定具体数字类型的抽象占位（见 examples/SEMANTICS-AUDIT.md
+// AUD-C01），编译器没有针对 `Number` 的受支持减法构造（checked_sub 仅限 I64/U64），
+// 故该减法作为「被类型化拒绝构造」的展示保留原样，以维持样本记录的设计意图；
+// 检查器自 M92 起对二元减法给出类型化拒绝（E2001）。文本拼接已改用
+// sico.text.concat（见 error_message）。本样本因候选语法（`->` 返回类型、`*`/`/`
+// 词法）在 dev 上尚不可检查/构建，与本次改动无关。
+
 // 导入唯一的外部能力：向控制台写入文本。
 use sico.console
 
@@ -72,10 +80,10 @@ fn error_message(problem: CalculatorError) -> Text
       return "usage: calculator <left> <operator> <right>"
 
     CalculatorError.InvalidNumber(value) =>
-      return "invalid number: " + value
+      return sico.text.concat("invalid number: ", value)
 
     CalculatorError.UnknownOperator(value) =>
-      return "unknown operator: " + value
+      return sico.text.concat("unknown operator: ", value)
 
     CalculatorError.DivisionByZero =>
       return "division by zero"
