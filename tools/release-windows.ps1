@@ -23,6 +23,133 @@ function Resolve-NativeTool {
     return (Get-Command $Name -ErrorAction Stop).Source
 }
 
+function Get-ToolchainChannel {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepositoryRoot
+    )
+    $path = Join-Path $RepositoryRoot 'rust-toolchain.toml'
+    $text = Get-Content -Raw -LiteralPath $path
+    if ($text -notmatch '(?m)^channel\s*=\s*"([^"]+)"') {
+        throw 'PREFLIGHT_TOOLCHANNEL_CHANNEL_MISSING: rust-toolchain.toml has no [toolchain] channel'
+    }
+    return $Matches[1]
+}
+
+function Resolve-GateToolchain {
+    <#
+    Resolves the ONE toolchain the whole release gate must use. The repo pins a
+    channel (rust-toolchain.toml) without a host suffix; the release contract is
+    GNU (x86_64-pc-windows-gnu), so the toolchain is <channel>-<targetTriple>.
+    The name is resolved the way rustup resolves it, then its host triple is
+    probed with `rustup run` so a missing toolchain or a non-GNU host is a typed
+    refusal instead of an ambient-toolchain build. The caller must set
+    $env:RUSTUP_TOOLCHAIN to the returned name so the gate process and every
+    child verify scope use the same toolchain.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Channel,
+        [Parameter(Mandatory = $true)]
+        [string]$TargetTriple
+    )
+    $rustup = Resolve-NativeTool -Name 'rustup' -PreferredPath (Join-Path $HOME '.cargo\bin\rustup.exe')
+    $toolchain = if ($Channel -match '-') { $Channel } else { "$Channel-$TargetTriple" }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $rustup which --toolchain $toolchain rustc 2>&1 | Out-Null
+    $installedExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($installedExit -ne 0) {
+        throw "PREFLIGHT_TOOLCHAIN_MISSING toolchain=$toolchain fix='rustup toolchain install $toolchain'"
+    }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $runLines = @(& $rustup run $toolchain rustc -vV 2>&1)
+    $runExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    $hostLine = @($runLines | Where-Object { $_ -match '^host:' } | Select-Object -First 1)
+    $hostTriple = if ($hostLine) { ($hostLine -replace '^host:\s*', '').Trim() } else { 'unknown' }
+    if ($runExit -ne 0 -or $hostTriple -cne $TargetTriple) {
+        throw "PREFLIGHT_TOOLCHAIN_HOST_MISMATCH toolchain=$toolchain expected=$TargetTriple actual=$hostTriple"
+    }
+    return $toolchain
+}
+
+function Test-GnuCCompiler {
+    <#
+    Probes the GNU C toolchain the GNU target needs for cc-rs: `ring` via
+    sico-http-provider in the core workspace and `wasmtime` in the runner
+    workspace both compile C through cc-rs. gcc must actually compile a C source
+    (rustup's self-contained gcc is a linker only, not a C compiler), and
+    dlltool must actually create an import library (rustup's self-contained
+    dlltool fails with CreateProcess when rustc invokes it). Returns $null when
+    the toolchain is usable, otherwise a single typed token naming exactly what
+    is missing or broken. Never throws.
+    #>
+    $gcc = $null
+    if ($env:SICO_MINGW_BIN) {
+        $candidate = Join-Path $env:SICO_MINGW_BIN 'gcc.exe'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $gcc = $candidate }
+    }
+    if (-not $gcc) {
+        $cmd = Get-Command gcc.exe -ErrorAction SilentlyContinue
+        if ($cmd) { $gcc = $cmd.Source }
+    }
+    if (-not $gcc) {
+        return "PREFLIGHT_GNU_C_MISSING tool=gcc.exe fix='install MinGW-w64 (gcc), add its bin to PATH, or set SICO_MINGW_BIN'"
+    }
+    $probeDir = Join-Path ([IO.Path]::GetTempPath()) ("sico-gnu-c-probe-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $probeDir -Force | Out-Null
+    try {
+        $src = Join-Path $probeDir 'probe.c'
+        [IO.File]::WriteAllText($src, 'int main(void) { return 0; }', [Text.Encoding]::ASCII)
+        $obj = Join-Path $probeDir 'probe.o'
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $gcc -c $src -o $obj 2>&1 | Out-Null
+        $gccExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($gccExit -ne 0 -or -not (Test-Path -LiteralPath $obj -PathType Leaf)) {
+            return "PREFLIGHT_GNU_C_BROKEN tool=gcc.exe detail='cc-rs needs a real C compiler; rustup self-contained gcc is a linker only' gcc=$gcc"
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $probeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $dlltool = $null
+    if ($env:SICO_MINGW_BIN) {
+        $candidate = Join-Path $env:SICO_MINGW_BIN 'dlltool.exe'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $dlltool = $candidate }
+    }
+    if (-not $dlltool) {
+        $cmd = Get-Command dlltool.exe -ErrorAction SilentlyContinue
+        if ($cmd) { $dlltool = $cmd.Source }
+    }
+    if (-not $dlltool) {
+        return "PREFLIGHT_GNU_C_MISSING tool=dlltool.exe fix='install MinGW-w64 (binutils), add its bin to PATH, or set SICO_MINGW_BIN'"
+    }
+    $probeDir2 = Join-Path ([IO.Path]::GetTempPath()) ("sico-gnu-dlltool-probe-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $probeDir2 -Force | Out-Null
+    try {
+        $def = Join-Path $probeDir2 'probe.def'
+        [IO.File]::WriteAllText($def, "LIBRARY probe.dll`r`nEXPORTS`r`n  probe_func`r`n", [Text.Encoding]::ASCII)
+        $lib = Join-Path $probeDir2 'probe.lib'
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $dlltool -d $def -l $lib -D probe.dll 2>&1 | Out-Null
+        $dllExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($dllExit -ne 0 -or -not (Test-Path -LiteralPath $lib -PathType Leaf)) {
+            return "PREFLIGHT_GNU_C_BROKEN tool=dlltool.exe detail='dlltool could not create an import library (rustup self-contained dlltool fails at CreateProcess)' dlltool=$dlltool"
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $probeDir2 -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return $null
+}
+
 function Invoke-Checked {
     param(
         [Parameter(Mandatory = $true)]
@@ -43,9 +170,18 @@ function Invoke-Checked {
 }
 
 function Invoke-VerificationScope {
-    param([string]$Scope, [string]$RepositoryRoot)
+    param(
+        [string]$Scope,
+        [string]$Toolchain,
+        [string]$RepositoryRoot
+    )
     $verify = Join-Path $RepositoryRoot 'tools\verify.ps1'
-    $output = @(& $verify -Scope $Scope)
+    # -Toolchain is passed explicitly so verify.ps1 pins the gate toolchain on
+    # every scope. Without it verify.ps1's core scope REMOVES RUSTUP_TOOLCHAIN
+    # (verify.ps1:614-616), so the scope silently falls back to the
+    # rust-toolchain.toml default and builds MSVC while the release manifest
+    # claims GNU (M81 evidence). The explicit flag is what keeps them identical.
+    $output = @(& $verify -Scope $Scope -Toolchain $Toolchain)
     $exitCode = $LASTEXITCODE
     $output | ForEach-Object { Write-Host $_ }
     if ($exitCode -ne 0) { throw "verification scope '$Scope' failed with exit code $exitCode" }
@@ -54,11 +190,22 @@ function Invoke-VerificationScope {
         throw "verification scope '$Scope' did not report a log path"
     }
     $logPath = $Matches[1]
+    # Record the rustc host the scope actually ran under, probed AFTER the scope
+    # finished. If a scope silently fell back to the rust-toolchain.toml default
+    # (MSVC on this host) the host probed here reveals it, and the gate refuses
+    # instead of writing a manifest that claims GNU while the artifacts are MSVC.
+    $rustc = Resolve-NativeTool -Name 'rustc' -PreferredPath (Join-Path $HOME '.cargo\bin\rustc.exe')
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $hostLine = @(& $rustc -vV 2>&1 | Where-Object { $_ -match '^host:' } | Select-Object -First 1)
+    $ErrorActionPreference = $prevEap
+    $toolchainHost = if ($hostLine) { ($hostLine -replace '^host:\s*', '').Trim() } else { 'unknown' }
     return [ordered]@{
         scope = $Scope
         exitCode = $exitCode
         logPath = $logPath
         logSha256 = (Get-FileHash -LiteralPath $logPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        toolchainHost = $toolchainHost
     }
 }
 
@@ -242,12 +389,21 @@ try {
     }
 
     $targetTriple = 'x86_64-pc-windows-gnu'
+    # Resolve the ONE toolchain the gate uses and pin it on the gate process, so
+    # no phase (verification scope, release build) can silently fall back to the
+    # rust-toolchain.toml default while the manifest claims GNU. strategy-review-
+    # replan-v1 section 9 keeps GNU authoritative; MSVC evidence must be named
+    # separately, so an ambient MSVC build is a refusal here, not a fallback.
+    $toolchainChannel = Get-ToolchainChannel -RepositoryRoot $repositoryRoot
+    $gateToolchain = Resolve-GateToolchain -Channel $toolchainChannel -TargetTriple $targetTriple
+    $env:RUSTUP_TOOLCHAIN = $gateToolchain
     $rustcVersion = @(& $rustc -vV)
     if ($LASTEXITCODE -ne 0) {
         throw 'rustc -vV failed'
     }
     if (-not ($rustcVersion -match "^host: $([regex]::Escape($targetTriple))$")) {
-        throw "Windows release must run with Rust host $targetTriple"
+        $actualHost = @($rustcVersion | Where-Object { $_ -match '^host:' } | Select-Object -First 1)
+        throw "PREFLIGHT_TOOLCHAIN_HOST_MISMATCH toolchain=$gateToolchain expected=$targetTriple actual=$actualHost"
     }
     $cargoVersion = (@(& $cargo --version) -join "`n").Trim()
     if ($LASTEXITCODE -ne 0) { throw 'cargo --version failed' }
@@ -261,11 +417,53 @@ try {
     $tag = "v$Version"
     $channel = if ($Version.Contains('-')) { 'preview' } else { 'stable' }
 
+    # Typed GNU C preflight: the GNU target needs a real C compiler and a working
+    # dlltool for cc-rs (ring via sico-http-provider in the core workspace,
+    # wasmtime in the runner workspace). No release package depends on either, so
+    # the check is mandatory only while the verification scopes run; with
+    # -SkipQualityGates it is informational and the release build proceeds.
+    $gnuCError = Test-GnuCCompiler
+    if ($gnuCError) {
+        if ($SkipQualityGates) {
+            Write-Host "==> WARNING: $gnuCError (proceeding: quality gates skipped, release packages do not compile C)"
+        }
+        else {
+            throw $gnuCError
+        }
+    }
+
     $verification = @()
     if (-not $SkipQualityGates) {
+        # Cold-tree prerequisite: the sico-cli integration tests resolve the runner
+        # from runner/sico-runner/target/debug/sico-runner.exe and fail with
+        # "sico-runner executable not found" on a fresh worktree, while the runner
+        # scope that would build it runs AFTER core (M81 evidence). Build the
+        # debug binary here and export SICO_RUNNER so the core scope -- and the
+        # script smoke below -- finds it regardless of worktree freshness.
+        $runnerManifest = Join-Path $repositoryRoot 'runner\sico-runner\Cargo.toml'
+        $runnerExe = Join-Path $repositoryRoot 'runner\sico-runner\target\debug\sico-runner.exe'
+        if (-not (Test-Path -LiteralPath $runnerExe -PathType Leaf)) {
+            Invoke-Checked -Executable $cargo -Arguments @(
+                'build', '--locked', '--offline', '--manifest-path', $runnerManifest
+            ) -Description 'build sico-runner debug binary (cold-tree prerequisite for the core scope)'
+        }
+        if (-not (Test-Path -LiteralPath $runnerExe -PathType Leaf)) {
+            throw "PREFLIGHT_SICO_RUNNER_MISSING: sico-runner debug binary was not produced at $runnerExe"
+        }
+        if ([string]::IsNullOrWhiteSpace($env:SICO_RUNNER)) {
+            $env:SICO_RUNNER = $runnerExe
+        }
         foreach ($scope in 'core', 'runner', 'ui', 'docs', 'match') {
             Write-Host "==> unified verification scope: $scope"
-            $verification += Invoke-VerificationScope -Scope $scope -RepositoryRoot $repositoryRoot
+            $verification += Invoke-VerificationScope -Scope $scope -Toolchain $gateToolchain -RepositoryRoot $repositoryRoot
+        }
+        # Last belt: every scope must have run under the GNU host the manifest
+        # will claim. A scope that drifted to another host is a typed refusal
+        # here, never a silent target mismatch on the artifact.
+        foreach ($entry in $verification) {
+            if ($entry.toolchainHost -cne $targetTriple) {
+                throw "VERIFICATION_TOOLCHAIN_MISMATCH scope=$($entry.scope) expected=$targetTriple actual=$($entry.toolchainHost)"
+            }
         }
     }
 
@@ -611,6 +809,7 @@ end function
         publishable = $publishable
         codeSigning = 'unsigned'
         toolchain = [ordered]@{
+            name = $gateToolchain
             rustc = ($rustcVersion -join "`n")
             cargo = $cargoVersion
         }
@@ -623,6 +822,7 @@ end function
         checks = [ordered]@{
             cleanWorktree = (-not $dirty)
             qualityGates = (-not $SkipQualityGates)
+            gnuCToolchain = if ($gnuCError) { $gnuCError } else { 'present' }
             sourceRuntimeSmoke = '3'
             extractedSdkSmoke = '3'
         }

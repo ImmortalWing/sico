@@ -9,16 +9,20 @@
 ## 已实现
 
 - `tools/release-windows.ps1` 顺序执行 `core/runner/ui/docs/match`。
-- `release-manifest.json` 记录实际 rustc/cargo、每个 scope 的退出码、日志路径和 SHA-256。
-- `tools/validate-release-manifest.ps1` 拒绝缺 scope、重复/未知 scope、非零退出和无效应答；`test-release-manifest.ps1` 含缺 runner 反向测试。
+- 门解析唯一工具链（`<channel>-x86_64-pc-windows-gnu`）并钉在门进程上，逐 scope 显式透传 `-Toolchain`（不依赖 verify.ps1 的删除分支）；每个 scope 结束后探测实际 rustc host 并断言为 GNU，漂移为 `VERIFICATION_TOOLCHAIN_MISMATCH`。
+- GNU C 前置检查在首个长构建前运行：`gcc` 必须能编译 C、`dlltool` 必须能生成导入库；缺/坏为 `PREFLIGHT_GNU_C_MISSING` / `PREFLIGHT_GNU_C_BROKEN`，`-SkipQualityGates` 降级为警告（发布包不编译 C）。
+- 冷启动前置：验证循环前构建 `runner/sico-runner` debug 二进制并导出 `SICO_RUNNER`，使 `crates/sico-cli` 集成测试在 fresh worktree 上通过。
+- `release-manifest.json` 记录实际 rustc/cargo、逐 scope 退出码、日志路径与 SHA-256，以及 `toolchain.name` 和逐 scope `toolchainHost`。
+- `tools/validate-release-manifest.ps1` 拒绝缺 scope、重复/未知 scope、非零退出、无效应答、非 GNU 工具链名和逐 scope 非 GNU host；`test-release-manifest.ps1` 含缺 runner、MSVC host、缺 host、非 GNU 工具链名四类反向测试与 `release-windows.ps1` 源码契约断言。
 - 安装器编排覆盖 install → version/run → upgrade-over-existing → version/run → uninstall；dirty 调试候选已实际走完该链和两套 smoke，输出明确不可发布。
 
 ## 剩余出口
 
-1. 在干净已提交 SHA 上无跳过运行 `tools/release-windows.ps1`。
-2. 两次独立 clean build 比较全部发布资产，而非只比较两个 EXE。
-3. Windows Sandbox 内以只读输入完成 install/run/upgrade/uninstall，输出单独写入证据目录。
-4. 分别发布 v1.0 release 与项目 §13 completion 裁决；干净主机、签名和外部门未闭合时保持 NO-GO。
+1. 主机提供 GNU C 工具链前置（MinGW-w64 `gcc.exe` + 可用 `dlltool.exe`，入 PATH 或设 `SICO_MINGW_BIN`）；缺失时门以 `PREFLIGHT_GNU_C_MISSING` 类型化拒绝，不在本机强跑。
+2. 前置闭合后，在干净已提交 SHA 上无跳过运行 `tools/release-windows.ps1`。
+3. 两次独立 clean build 比较全部发布资产，而非只比较两个 EXE。
+4. Windows Sandbox 内以只读输入完成 install/run/upgrade/uninstall，输出单独写入证据目录。
+5. 分别发布 v1.0 release 与项目 §13 completion 裁决；干净主机、签名和外部门未闭合时保持 NO-GO。
 
 ## 验证
 
