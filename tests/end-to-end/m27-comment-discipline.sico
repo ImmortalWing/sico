@@ -30,11 +30,23 @@
 // dead authority and is out of scope for the Python contract. No native
 // escape hatch, no new host authority, bounded entry counts.
 //
-// One documented deviation: `sico.text.split_lines` strips a trailing CR per
-// line, so this port treats `end function\r` as a closing marker whereas the
-// Python reference compares the byte-exact raw line `== "end function"`. The
-// parity test asserts every scanned corpus file is LF-only, so the deviation
-// is never exercised and is recorded in the evidence file as scoped.
+// Two documented, scoped-out divergences from the Python reference (both
+// recorded in the evidence file). Neither is reachable from the scanned corpus:
+// the parity test asserts every corpus file is LF-only, and the real repository
+// files contain no `\r` at all.
+//
+//   * Lone-CR line endings (old-Mac). Python reads with universal newlines, so a
+//     bare `\r` is a line break; `sico.text.split_lines` breaks only on LF, so a
+//     lone-CR file is a single line to this port and it returns GREEN where the
+//     reference flags it. (`\r\n` is NOT a divergence: universal newlines
+//     normalise it away before the raw-line `== "end function"` comparison.)
+//   * Unicode whitespace at line edges. Python `str.strip()` strips U+00A0 and
+//     the other Unicode whitespace; `sico.text.trim` strips only 0x09-0x0D and
+//     0x20, so a `//` line padded at its edges with such a character is a comment
+//     to the reference but not to this port.
+//
+// Both are recorded in the evidence file as scoped-out rather than silently
+// ignored.
 
 record ScriptInput:
   field arguments: List[Text]
@@ -301,8 +313,13 @@ function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
     for problem in problems:
       set err = sico.text.concat(err, sico.text.concat("\n  ", problem))
     end for
+    // Trailing newline so every output line is newline-terminated, matching
+    // the reference `print` (on LF hosts the raw bytes are then identical; on
+    // Windows the reference adds a text-mode `\r` that this byte-exact output
+    // does not — the parity test normalises the trailing line ending).
+    set err = sico.text.concat(err, "\n")
     return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(err), exit_code: I64.literal(1)))
   else:
-    return ok(ScriptOutput(stdout: sico.text.encode("SELFHOST_COMMENT_DISCIPLINE_GREEN files=2"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    return ok(ScriptOutput(stdout: sico.text.encode("SELFHOST_COMMENT_DISCIPLINE_GREEN files=2\n"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
   end if
 end function

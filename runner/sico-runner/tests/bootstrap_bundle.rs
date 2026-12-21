@@ -210,11 +210,13 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
     // M62 env clock pair e2e source (STEP-0742, S6), exercised by
     // `env_source.rs`.
     expected_discovered.push("tests/end-to-end/script-env.sico".to_string());
+    // M27 H4 slice 1 e2e source (STEP-0746), exercised by
+    // `comment_discipline_parity.rs`.
+    expected_discovered.push("tests/end-to-end/m27-comment-discipline.sico".to_string());
     // M27 H1-H2 & M28 U3 e2e sources, exercised by `env_source.rs`,
     // `fs_dir_source.rs`, `process_source.rs`, and `ui_source.rs`.
     expected_discovered.extend(
         [
-            "m27-comment-discipline.sico",
             "m27-dogfood-contract-check.sico",
             "m27-env-s2-list-keys.sico",
             "m27-env-s3-get.sico",
