@@ -118,47 +118,63 @@ SourceFiles0=$sourceDirectory
     [IO.File]::WriteAllText($sedPath, $sed, [Text.Encoding]::ASCII)
 
     Write-Host '==> create self-contained Windows installer'
-    & $iexpress /N /Q $sedPath
-    if ($LASTEXITCODE -ne 0) {
-        throw "IExpress failed with exit code $LASTEXITCODE"
+    $iexpressProc = Start-Process -FilePath $iexpress -ArgumentList @('/N', '/Q', $sedPath) -Wait -PassThru -WindowStyle Hidden
+    if ($iexpressProc.ExitCode -ne 0) {
+        throw "IExpress failed with exit code $($iexpressProc.ExitCode)"
     }
 
-    # IExpress returns before its cabinet worker. Wait until the output is no
-    # longer locked so the bootstrap and SDK archive remain available.
+    # IExpress returns before its cabinet worker finishes merging RCX*.tmp into
+    # the wextract stub. Wait until the installer exceeds the SDK archive size,
+    # no RCX*.tmp staging file remains, and the output opens exclusively.
+    $minInstallerBytes = (Get-Item -LiteralPath $sdkArchivePath).Length
     $deadline = [DateTimeOffset]::UtcNow.AddMinutes(3)
     $ready = $false
     while (-not $ready -and [DateTimeOffset]::UtcNow -lt $deadline) {
-        if (Test-Path -LiteralPath $outputFile -PathType Leaf) {
-            try {
-                $stream = [IO.File]::Open(
-                    $outputFile,
-                    [IO.FileMode]::Open,
-                    [IO.FileAccess]::Read,
-                    [IO.FileShare]::None
-                )
-                $stream.Dispose()
-                $ready = $true
-                continue
-            } catch [IO.IOException] {}
+        $pendingTmp = @(Get-ChildItem -LiteralPath $outputDirectory -Filter 'RCX*.tmp' -File -ErrorAction SilentlyContinue)
+        if ($pendingTmp.Count -eq 0 -and (Test-Path -LiteralPath $outputFile -PathType Leaf)) {
+            if ((Get-Item -LiteralPath $outputFile).Length -gt $minInstallerBytes) {
+                try {
+                    $stream = [IO.File]::Open(
+                        $outputFile,
+                        [IO.FileMode]::Open,
+                        [IO.FileAccess]::Read,
+                        [IO.FileShare]::None
+                    )
+                    $stream.Dispose()
+                    $ready = $true
+                    continue
+                } catch [IO.IOException] {}
+            }
         }
         Start-Sleep -Milliseconds 250
     }
     if (-not $ready) {
-        throw "Windows installer was not created or remained locked: $outputFile"
+        throw "Windows installer was not finalized or remained locked: $outputFile"
+    }
+
+    function Invoke-BoundedInstaller {
+        param(
+            [Parameter(Mandatory = $true)][string]$FilePath,
+            [Parameter(Mandatory = $true)][string]$Label,
+            [int]$TimeoutMs = 180000
+        )
+        $proc = Start-Process -FilePath $FilePath -PassThru -WindowStyle Hidden
+        $null = $proc.Handle # ensure ExitCode is populated on PowerShell 5.1
+        if (-not $proc.WaitForExit($TimeoutMs)) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "Windows installer $Label timed out after $([int]($TimeoutMs / 1000))s"
+        }
+        if ($proc.ExitCode -ne 0) {
+            throw "Windows installer $Label failed with exit code $($proc.ExitCode)"
+        }
     }
 
     $env:SICO_SETUP_NO_UI = '1'
     $env:SICO_SETUP_INSTALL_DIR = $validationInstall
     Write-Host '==> validate self-contained Windows installer'
-    $setupProcess = Start-Process -FilePath $outputFile -Wait -PassThru -WindowStyle Hidden
-    if ($setupProcess.ExitCode -ne 0) {
-        throw "Windows installer failed with exit code $($setupProcess.ExitCode)"
-    }
+    Invoke-BoundedInstaller -FilePath $outputFile -Label 'initial install'
     Write-Host '==> validate Windows installer upgrade over existing installation'
-    $upgradeProcess = Start-Process -FilePath $outputFile -Wait -PassThru -WindowStyle Hidden
-    if ($upgradeProcess.ExitCode -ne 0) {
-        throw "Windows installer upgrade failed with exit code $($upgradeProcess.ExitCode)"
-    }
+    Invoke-BoundedInstaller -FilePath $outputFile -Label 'upgrade'
     $installedVersion = ((& (Join-Path $validationInstall 'bin/sico.exe') --version) -join "`n").Trim()
     if ($LASTEXITCODE -ne 0 -or $installedVersion -cne "sico $Version") {
         throw "Windows installer version check failed: $installedVersion"

@@ -112,6 +112,56 @@ function Get-AssetRecord {
     }
 }
 
+function New-DeterministicZip {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SourceRoot,
+        [Parameter(Mandatory = $true)]
+        [string]$Destination
+    )
+
+    Add-Type -AssemblyName System.IO.Compression
+    if (Test-Path -LiteralPath $Destination) {
+        Remove-Item -LiteralPath $Destination -Force
+    }
+    $rootPrefix = [IO.Path]::GetFullPath($SourceRoot).TrimEnd('\') + '\'
+    $fixedTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    $entries = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($file in @(Get-ChildItem -LiteralPath $SourceRoot -Recurse -File)) {
+        $relative = $file.FullName.Substring($rootPrefix.Length).Replace('\', '/')
+        $entries.Add([pscustomobject]@{
+            Relative = $relative
+            FullName = $file.FullName
+        })
+    }
+    $sorted = @($entries.ToArray())
+    [Array]::Sort($sorted, [System.Comparison[object]]{
+        param($a, $b)
+        [StringComparer]::Ordinal.Compare($a.Relative, $b.Relative)
+    })
+
+    $stream = [IO.File]::Open($Destination, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    $archive = $null
+    try {
+        $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $true)
+        foreach ($item in $sorted) {
+            $entry = $archive.CreateEntry($item.Relative, [IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime = $fixedTime
+            $input = [IO.File]::OpenRead($item.FullName)
+            $output = $entry.Open()
+            try {
+                $input.CopyTo($output)
+            } finally {
+                $output.Dispose()
+                $input.Dispose()
+            }
+        }
+    } finally {
+        if ($archive) { $archive.Dispose() }
+        $stream.Dispose()
+    }
+}
+
 function Copy-PayloadDocs {
     param(
         [Parameter(Mandatory = $true)]
@@ -328,8 +378,25 @@ end function
     }
     Write-Host '==> release smoke (app-host scalar) result: true'
 
-    $scriptOutput = @(& $sico run $scriptSmokeSource)
-    $scriptExitCode = $LASTEXITCODE
+    $previousSicoRunner = $env:SICO_RUNNER
+    try {
+        if ([string]::IsNullOrWhiteSpace($env:SICO_RUNNER)) {
+            $runnerCandidates = @(
+                (Join-Path $repositoryRoot 'runner\sico-runner\target\release\sico-runner.exe'),
+                (Join-Path $repositoryRoot 'runner\sico-runner\target\debug\sico-runner.exe')
+            )
+            foreach ($candidate in $runnerCandidates) {
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                    $env:SICO_RUNNER = $candidate
+                    break
+                }
+            }
+        }
+        $scriptOutput = @(& $sico run $scriptSmokeSource)
+        $scriptExitCode = $LASTEXITCODE
+    } finally {
+        $env:SICO_RUNNER = $previousSicoRunner
+    }
     $scriptResult = ($scriptOutput -join "`n").Trim()
     if ($scriptExitCode -ne 0 -or $scriptResult -cne '3') {
         throw "Release script smoke failed: exit=$scriptExitCode output='$scriptResult'"
@@ -427,8 +494,8 @@ end function
     $sdkArchive = Join-Path $releaseOutput $sdkArchiveName
     $setupPath = Join-Path $releaseOutput $setupName
     Write-Host '==> create release archives'
-    Compress-Archive -Path (Join-Path $compilerPayload '*') -DestinationPath $compilerArchive -CompressionLevel Optimal
-    Compress-Archive -Path (Join-Path $sdkPayload '*') -DestinationPath $sdkArchive -CompressionLevel Optimal
+    New-DeterministicZip -SourceRoot $compilerPayload -Destination $compilerArchive
+    New-DeterministicZip -SourceRoot $sdkPayload -Destination $sdkArchive
 
     $extractRoot = Join-Path $packagingRoot 'extracted-sdk'
     New-Item -ItemType Directory -Path $extractRoot | Out-Null
