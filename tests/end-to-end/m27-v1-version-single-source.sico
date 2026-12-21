@@ -1,0 +1,937 @@
+// M27 H4 slice 2: pure-Sico port of tools/validate-v1-version-single-source.ps1
+// (STEP-0748), the M25 v1 version single-source guard.
+//
+// The PowerShell reference treats Cargo.toml [workspace.package] version as the
+// only authoritative version source and asserts every other version-bearing
+// surface is derived from it rather than duplicating a literal:
+//
+//   1. the workspace manifest declares exactly one semver version;
+//   2. sico-cli builds the root `sico` command version from
+//      env!("CARGO_PKG_VERSION") (no literal version in .version(...));
+//   3. the two user-guide docs carry the single-source marker on their version
+//      statement line and never spell out the authoritative version literal;
+//   4. the installer gate '^sico\s+\S+$' still exists and accepts the version
+//      string derived from the manifest (checked symbolically, without running
+//      any possibly stale binary).
+//
+// This port reproduces every assertion and both verdicts (exit 0 + OK line,
+// exit 1 + FAIL diagnostic on stderr) exactly. The reference reads a fixed set
+// of repository files relative to its `$RepositoryRoot` (default: the parent of
+// the script's own `tools/` directory). This port instead takes the root as an
+// optional argument (default `.` = the granted read root), the same pattern as
+// the slice-1 comment-discipline port: RFC-0060 `fs-dir` is a `/`-relative
+// grammar under the runner's `--fs-read-root` grant, so the root argument is a
+// RELATIVE path below the grant and a mutation corpus points both
+// implementations at the same temp tree.
+//
+// The reference uses the .NET regex engine for six shapes. Each is reproduced
+// here with a dedicated byte scanner instead of a general engine, because the
+// harness stdlib exposes no regex and the patterns are fixed and known:
+//
+//   * `(?m)^\[workspace\.package\]\s*$` / `(?m)^\[`        -> line scans
+//     (`split_lines` strips a trailing CR, matching the `\s*$` / `$` semantics).
+//   * `(?m)^\s*version\s*=\s*"(?<v>[^"]+)"\s*$`            -> per-line byte scan.
+//   * `^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`             -> `is_semver`.
+//   * `Command::new\("sico"\)\s*\.version\(\s*(env!\("CARGO_PKG_VERSION"\)|")`
+//     -> left-to-right `\s*`-tolerant scanners (`count_cli_derived`,
+//     `has_cli_hardcoded`), matching .NET non-overlapping `Matches`.
+//   * `(?m)^<prefix>.*<needle>.*$` on the two statement lines  -> line scans.
+//   * `(?<![0-9A-Za-z._-])<version>(?![0-9A-Za-z._-])`       -> `has_version_literal`
+//     (boundary check around each literal occurrence).
+//   * `^sico\s+\S+$`                                         -> `matches_installer_gate`.
+//
+// `[regex]::Matches(...)` counts are matched as non-overlapping literal counts
+// where the needle is escaped (the marker) and as the left-to-right scan above
+// otherwise. `.Contains(...)` maps to `sico.text.contains`.
+//
+// Documented divergences (scoped; recorded in the STEP-0748 evidence):
+//
+//   * The script-v0 codegen cannot lower a user function that returns `Result`
+//     when its call site is a `match`, nor a user function that returns a
+//     record whose fields are then projected (both rejected by the lowerer with
+//     "unsupported atomic expression" / "unsupported field projection"). Every
+//     helper therefore returns a simple type and signals "not found" with a
+//     sentinel: `u64_max` for the byte scanners, `""` for `scan_version_full`
+//     and `validate_doc`, and a `"FAIL:"` prefix on `validate`'s result. This
+//     is a documented divergence in HOW the checks are wired, not in the
+//     assertions or verdicts.
+//   * `sico.text.replace` is type-checked but not emitted by the script-v0
+//     codegen ("unsupported stdlib intrinsic"), so `.Replace` is implemented as
+//     the byte-level `text_replace` here; semantics (all non-overlapping
+//     occurrences, ordinal) match .NET `String.Replace`. (Unused by this
+//     validator but kept for the shared helper shape.)
+//   * Non-UTF-8 source: the reference's `[IO.File]::ReadAllText(..., UTF8)`
+//     decodes invalid bytes with U+FFFD replacement and returns normally
+//     (exit 0); this port reads bytes and fails closed (exit 1, empty stdout).
+//     This is an INTENTIONAL fail-closed divergence (reference 0 vs port 1) in
+//     the safe direction, per AGENTS.md (untrusted input defaults to reject);
+//     it is asserted by the doc_contract_parity non-UTF-8 fixture, not by a
+//     parity case.
+//   * On failure the reference writes a PowerShell error record to stderr; this
+//     port writes a single `V1_VERSION_SINGLE_SOURCE_FAIL: <message>` line to
+//     stderr. The message text is the reference's assertion text; the parity
+//     test compares exit code and stdout (line-level) and asserts the message
+//     text is present in both stderr streams.
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+function u64_max() returns U64:
+  return U64.literal(18446744073709551615)
+end function
+
+function add(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return u64_max()
+  end match
+end function
+
+function sub(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function neg(b: Bool) returns Bool:
+  if b:
+    return false
+  end if
+  return true
+end function
+
+function byte_len(t: Text) returns U64:
+  return sico.bytes.length(sico.text.encode(t))
+end function
+
+function byte_at(t: Text, i: U64) returns I64:
+  return sico.bytes.at(sico.text.encode(t), i, I64.literal(-1))
+end function
+
+// .NET `\s` = [\f\n\r\t\v ] = {9, 10, 11, 12, 13, 32}.
+function is_ws_byte(b: I64) returns Bool:
+  if I64.equal(b, I64.literal(9)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(10)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(11)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(12)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(13)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(32)):
+    return true
+  end if
+  return false
+end function
+
+function is_digit_byte(b: I64) returns Bool:
+  if neg(I64.less_than(b, I64.literal(48))):
+    if I64.less_than(b, I64.literal(58)):
+      return true
+    end if
+  end if
+  return false
+end function
+
+// Skip a run of whitespace from `i`; returns the first non-whitespace index
+// (or `n` when the run reaches the end).
+function skip_ws_bytes(b: Bytes, i: U64, n: U64) returns U64:
+  let j = i
+  let bound = n
+  while U64.less_than(j, bound):
+    if is_ws_byte(sico.bytes.at(b, j, I64.literal(-1))):
+      set j = add(j, U64.literal(1))
+    else:
+      set bound = j
+    end if
+  end while
+  return j
+end function
+
+// Match `lit` at byte offset `i`; ok(end offset) or u64_max.
+function match_literal(b: Bytes, i: U64, n: U64, lit: Text) returns U64:
+  let lb = sico.text.encode(lit)
+  let m = sico.bytes.length(lb)
+  if U64.less_than(n, add(i, m)):
+    return u64_max()
+  end if
+  let j = U64.literal(0)
+  while U64.less_than(j, m):
+    if I64.equal(sico.bytes.at(lb, j, I64.literal(-1)), sico.bytes.at(b, add(i, j), I64.literal(-1))):
+      set j = add(j, U64.literal(1))
+    else:
+      return u64_max()
+    end if
+  end while
+  return add(i, m)
+end function
+
+// Byte offset of the first occurrence of `needle` at or after `start_at`, or
+// u64_max when absent.
+function find_from(b: Bytes, n: U64, start_at: U64, needle: Bytes) returns U64:
+  let m = sico.bytes.length(needle)
+  if U64.equal(m, U64.literal(0)):
+    return start_at
+  end if
+  if U64.less_than(n, m):
+    return u64_max()
+  end if
+  if U64.less_than(n, add(start_at, m)):
+    return u64_max()
+  end if
+  let last = sub(n, m)
+  let i = start_at
+  while U64.less_than(i, add(last, U64.literal(1))):
+    let j = U64.literal(0)
+    let hit = true
+    while U64.less_than(j, m):
+      if I64.equal(sico.bytes.at(b, add(i, j), I64.literal(-1)), sico.bytes.at(needle, j, I64.literal(-1))):
+        set j = add(j, U64.literal(1))
+      else:
+        set hit = false
+        set j = m
+      end if
+    end while
+    if hit:
+      return i
+    end if
+    set i = add(i, U64.literal(1))
+  end while
+  return u64_max()
+end function
+
+function index_of(hay: Text, needle: Text) returns U64:
+  return find_from(sico.text.encode(hay), byte_len(hay), U64.literal(0), sico.text.encode(needle))
+end function
+
+function substring(t: Text, start: U64, len: U64) returns Text:
+  match sico.bytes.slice(sico.text.encode(t), start, len):
+    case ok(b):
+      return sico.bytes.utf8_decode(b)
+    case error(_):
+      return ""
+  end match
+end function
+
+// Byte-level `String.Replace` (all non-overlapping occurrences, ordinal).
+// Matches .NET `String.Replace(old, new)`; used by the step-0124 self-test.
+function text_replace(hay: Text, before: Text, after: Text) returns Text:
+  let b = sico.text.encode(hay)
+  let n = sico.bytes.length(b)
+  let bd = sico.text.encode(before)
+  let bl = sico.bytes.length(bd)
+  if U64.equal(bl, U64.literal(0)):
+    return hay
+  end if
+  let out = ""
+  let pos = U64.literal(0)
+  while U64.less_than(pos, add(n, U64.literal(1))):
+    let off = find_from(b, n, pos, bd)
+    if U64.equal(off, u64_max()):
+      set out = sico.text.concat(out, substring(hay, pos, sub(n, pos)))
+      set pos = add(n, U64.literal(1))
+    else:
+      set out = sico.text.concat(out, substring(hay, pos, sub(off, pos)))
+      set out = sico.text.concat(out, after)
+      set pos = add(off, bl)
+    end if
+  end while
+  return out
+end function
+
+// Count non-overlapping occurrences of the literal `needle` in `t` (matches
+// `[regex]::Matches(t, [regex]::Escape(needle)).Count`).
+function count_literal(t: Text, needle: Text) returns U64:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let nd = sico.text.encode(needle)
+  let m = sico.bytes.length(nd)
+  let count = U64.literal(0)
+  let pos = U64.literal(0)
+  while U64.less_than(pos, add(n, U64.literal(1))):
+    let off = find_from(b, n, pos, nd)
+    if U64.equal(off, u64_max()):
+      set pos = add(n, U64.literal(1))
+    else:
+      set count = add(count, U64.literal(1))
+      set pos = add(off, m)
+    end if
+  end while
+  return count
+end function
+
+// Line is exactly `token` followed by optional whitespace (the `(?m)^token\s*$`
+// shape), where the line already has its trailing CR stripped by split_lines.
+function line_exact_token(line: Text, token: Text) returns Bool:
+  if neg(sico.text.starts_with(line, token)):
+    return false
+  end if
+  let n = byte_len(line)
+  let tlen = byte_len(token)
+  let i = tlen
+  while U64.less_than(i, n):
+    if is_ws_byte(byte_at(line, i)):
+      set i = add(i, U64.literal(1))
+    else:
+      return false
+    end if
+  end while
+  return true
+end function
+
+// `[0-9A-Za-z._-]` membership for the version-literal boundary.
+function is_boundary_char(b: I64) returns Bool:
+  if is_digit_byte(b):
+    return true
+  end if
+  if I64.less_than(I64.literal(64), b):
+    if I64.less_than(b, I64.literal(91)):
+      return true
+    end if
+  end if
+  if I64.less_than(I64.literal(96), b):
+    if I64.less_than(b, I64.literal(123)):
+      return true
+    end if
+  end if
+  if I64.equal(b, I64.literal(46)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(95)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(45)):
+    return true
+  end if
+  return false
+end function
+
+// `(?<![0-9A-Za-z._-])<version>(?![0-9A-Za-z._-])` — version literal with no
+// boundary character immediately before or after.
+function has_version_literal(t: Text, version: Text) returns Bool:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let m = byte_len(version)
+  if U64.equal(m, U64.literal(0)):
+    return false
+  end if
+  let vd = sico.text.encode(version)
+  let pos = U64.literal(0)
+  while U64.less_than(pos, add(n, U64.literal(1))):
+    let off = find_from(b, n, pos, vd)
+    if U64.equal(off, u64_max()):
+      set pos = add(n, U64.literal(1))
+    else:
+      let before_ok = U64.equal(off, U64.literal(0))
+      if neg(before_ok):
+        if neg(is_boundary_char(byte_at(t, sub(off, U64.literal(1))))):
+          set before_ok = true
+        end if
+      end if
+      let after_ok = U64.equal(add(off, m), n)
+      if neg(after_ok):
+        if neg(is_boundary_char(byte_at(t, add(off, m)))):
+          set after_ok = true
+        end if
+      end if
+      if before_ok:
+        if after_ok:
+          return true
+        end if
+      end if
+      set pos = add(off, U64.literal(1))
+    end if
+  end while
+  return false
+end function
+
+// Scan `\d+` from `i`; ok(end) or u64_max when no digit is present.
+function scan_digits(b: Bytes, i: U64, n: U64) returns U64:
+  let j = i
+  let bound = n
+  while U64.less_than(j, bound):
+    if is_digit_byte(sico.bytes.at(b, j, I64.literal(-1))):
+      set j = add(j, U64.literal(1))
+    else:
+      set bound = j
+    end if
+  end while
+  if U64.equal(j, i):
+    return u64_max()
+  end if
+  return j
+end function
+
+function expect_byte(b: Bytes, i: U64, n: U64, c: I64) returns U64:
+  if U64.less_than(i, n):
+    if I64.equal(sico.bytes.at(b, i, I64.literal(-1)), c):
+      return add(i, U64.literal(1))
+    end if
+  end if
+  return u64_max()
+end function
+
+// `\d+\.\d+\.\d+` from `i`; ok(end) or u64_max.
+function match_semver_core(b: Bytes, i: U64, n: U64) returns U64:
+  let a = scan_digits(b, i, n)
+  if U64.equal(a, u64_max()):
+    return u64_max()
+  end if
+  let b2 = expect_byte(b, a, n, I64.literal(46))
+  if U64.equal(b2, u64_max()):
+    return u64_max()
+  end if
+  let c = scan_digits(b, b2, n)
+  if U64.equal(c, u64_max()):
+    return u64_max()
+  end if
+  let d = expect_byte(b, c, n, I64.literal(46))
+  if U64.equal(d, u64_max()):
+    return u64_max()
+  end if
+  let e = scan_digits(b, d, n)
+  if U64.equal(e, u64_max()):
+    return u64_max()
+  end if
+  return e
+end function
+
+function is_semver_suffix_char(b: I64) returns Bool:
+  if is_digit_byte(b):
+    return true
+  end if
+  if I64.less_than(I64.literal(64), b):
+    if I64.less_than(b, I64.literal(91)):
+      return true
+    end if
+  end if
+  if I64.less_than(I64.literal(96), b):
+    if I64.less_than(b, I64.literal(123)):
+      return true
+    end if
+  end if
+  if I64.equal(b, I64.literal(46)):
+    return true
+  end if
+  if I64.equal(b, I64.literal(45)):
+    return true
+  end if
+  return false
+end function
+
+// `^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`
+function is_semver(v: Text) returns Bool:
+  let b = sico.text.encode(v)
+  let n = sico.bytes.length(b)
+  let e = match_semver_core(b, U64.literal(0), n)
+  if U64.equal(e, u64_max()):
+    return false
+  end if
+  if U64.equal(e, n):
+    return true
+  end if
+  let c = sico.bytes.at(b, e, I64.literal(-1))
+  if I64.equal(c, I64.literal(45)):
+    let start = add(e, U64.literal(1))
+    let j = start
+    let n_orig = n
+    let bound = n
+    while U64.less_than(j, bound):
+      if is_semver_suffix_char(sico.bytes.at(b, j, I64.literal(-1))):
+        set j = add(j, U64.literal(1))
+      else:
+        set bound = j
+      end if
+    end while
+    if U64.equal(j, start):
+      return false
+    end if
+    return U64.equal(j, n_orig)
+  end if
+  if I64.equal(c, I64.literal(43)):
+    let start2 = add(e, U64.literal(1))
+    let j2 = start2
+    let n_orig2 = n
+    let bound2 = n
+    while U64.less_than(j2, bound2):
+      if is_semver_suffix_char(sico.bytes.at(b, j2, I64.literal(-1))):
+        set j2 = add(j2, U64.literal(1))
+      else:
+        set bound2 = j2
+      end if
+    end while
+    if U64.equal(j2, start2):
+      return false
+    end if
+    return U64.equal(j2, n_orig2)
+  end if
+  return false
+end function
+
+// `Command::new\("sico"\)\s*\.version\(\s*env!\("CARGO_PKG_VERSION"\)\s*\)` at
+// `off`; ok(end) when a full match starts at `off`, else u64_max.
+function try_match_cli_derived(b: Bytes, n: U64, off: U64) returns U64:
+  let a = match_literal(b, off, n, "Command::new(\"sico\")")
+  if U64.equal(a, u64_max()):
+    return u64_max()
+  end if
+  let i1 = skip_ws_bytes(b, a, n)
+  let a1 = match_literal(b, i1, n, ".version(")
+  if U64.equal(a1, u64_max()):
+    return u64_max()
+  end if
+  let i2 = skip_ws_bytes(b, a1, n)
+  let a2 = match_literal(b, i2, n, "env!(\"CARGO_PKG_VERSION\")")
+  if U64.equal(a2, u64_max()):
+    return u64_max()
+  end if
+  let i3 = skip_ws_bytes(b, a2, n)
+  if U64.less_than(i3, n):
+    if I64.equal(sico.bytes.at(b, i3, I64.literal(-1)), I64.literal(41)):
+      return add(i3, U64.literal(1))
+    end if
+  end if
+  return u64_max()
+end function
+
+// Left-to-right non-overlapping count of the derived-version call shape.
+function count_cli_derived(cli: Text) returns U64:
+  let b = sico.text.encode(cli)
+  let n = sico.bytes.length(b)
+  let count = U64.literal(0)
+  let pos = U64.literal(0)
+  while U64.less_than(pos, n):
+    let hit = try_match_cli_derived(b, n, pos)
+    if U64.equal(hit, u64_max()):
+      set pos = add(pos, U64.literal(1))
+    else:
+      set count = add(count, U64.literal(1))
+      set pos = hit
+    end if
+  end while
+  return count
+end function
+
+// `Command::new\("sico"\)\s*\.version\(\s*"` — a literal version argument.
+function has_cli_hardcoded(cli: Text) returns Bool:
+  let b = sico.text.encode(cli)
+  let n = sico.bytes.length(b)
+  let pos = U64.literal(0)
+  while U64.less_than(pos, n):
+    let a = match_literal(b, pos, n, "Command::new(\"sico\")")
+    if neg(U64.equal(a, u64_max())):
+      let i1 = skip_ws_bytes(b, a, n)
+      let a1 = match_literal(b, i1, n, ".version(")
+      if neg(U64.equal(a1, u64_max())):
+        let i2 = skip_ws_bytes(b, a1, n)
+        if U64.less_than(i2, n):
+          if I64.equal(sico.bytes.at(b, i2, I64.literal(-1)), I64.literal(34)):
+            return true
+          end if
+        end if
+      end if
+    end if
+    set pos = add(pos, U64.literal(1))
+  end while
+  return false
+end function
+
+// `\d+\.\d+\.\d+` surrounded by backticks (the `statement -match '`\d...`'` shape).
+function has_backtick_semver(t: Text) returns Bool:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let pos = U64.literal(0)
+  while U64.less_than(pos, n):
+    if I64.equal(sico.bytes.at(b, pos, I64.literal(-1)), I64.literal(96)):
+      let e = match_semver_core(b, add(pos, U64.literal(1)), n)
+      if neg(U64.equal(e, u64_max())):
+        if U64.less_than(e, n):
+          if I64.equal(sico.bytes.at(b, e, I64.literal(-1)), I64.literal(96)):
+            return true
+          end if
+        end if
+      end if
+    end if
+    set pos = add(pos, U64.literal(1))
+  end while
+  return false
+end function
+
+// `^sico\s+\S+$` — the installer version gate, checked symbolically.
+function matches_installer_gate(t: Text) returns Bool:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let a = match_literal(b, U64.literal(0), n, "sico")
+  if U64.equal(a, u64_max()):
+    return false
+  end if
+  let i = skip_ws_bytes(b, a, n)
+  if U64.equal(i, a):
+    return false
+  end if
+  let j = i
+  let n_orig = n
+  let bound = n
+  while U64.less_than(j, bound):
+    if is_ws_byte(sico.bytes.at(b, j, I64.literal(-1))):
+      set bound = j
+    else:
+      set j = add(j, U64.literal(1))
+    end if
+  end while
+  if U64.equal(j, i):
+    return false
+  end if
+  return U64.equal(j, n_orig)
+end function
+
+// Scan the `(?m)^\s*version\s*=\s*"(?<v>[^"]+)"\s*$` line shape; ok(version) or
+// "" when the line does not carry a full version entry.
+function scan_version_full(line: Text) returns Text:
+  let b = sico.text.encode(line)
+  let n = sico.bytes.length(b)
+  let i = skip_ws_bytes(b, U64.literal(0), n)
+  let a = match_literal(b, i, n, "version")
+  if U64.equal(a, u64_max()):
+    return ""
+  end if
+  let i1 = skip_ws_bytes(b, a, n)
+  let a1 = expect_byte(b, i1, n, I64.literal(61))
+  if U64.equal(a1, u64_max()):
+    return ""
+  end if
+  let i2 = skip_ws_bytes(b, a1, n)
+  let a2 = expect_byte(b, i2, n, I64.literal(34))
+  if U64.equal(a2, u64_max()):
+    return ""
+  end if
+  let start = a2
+  let j = a2
+  let bound = n
+  while U64.less_than(j, bound):
+    if I64.equal(sico.bytes.at(b, j, I64.literal(-1)), I64.literal(34)):
+      set bound = j
+    else:
+      set j = add(j, U64.literal(1))
+    end if
+  end while
+  if U64.equal(j, start):
+    return ""
+  end if
+  let version = substring(line, start, sub(j, start))
+  let k = add(j, U64.literal(1))
+  let k2 = skip_ws_bytes(b, k, n)
+  if U64.equal(k2, n):
+    return version
+  end if
+  return ""
+end function
+
+// The looser `(?m)^\s*version\s*=` prefix shape used by the occurrence count.
+function scan_version_prefix(line: Text) returns Bool:
+  let b = sico.text.encode(line)
+  let n = sico.bytes.length(b)
+  let i = skip_ws_bytes(b, U64.literal(0), n)
+  let a = match_literal(b, i, n, "version")
+  if U64.equal(a, u64_max()):
+    return false
+  end if
+  let i1 = skip_ws_bytes(b, a, n)
+  if U64.less_than(i1, n):
+    if I64.equal(sico.bytes.at(b, i1, I64.literal(-1)), I64.literal(61)):
+      return true
+    end if
+  end if
+  return false
+end function
+
+// Does the source file exist as a leaf under `root`? Mirrors the reference's
+// `Test-Path -LiteralPath $path -PathType Leaf`.
+function source_exists(root: Text, relative: Text) returns Bool:
+  let p = sico.text.concat(root, sico.text.concat("/", relative))
+  match sico.fs_dir.stat(p):
+    case ok(_):
+      return true
+    case error(_):
+      return false
+  end match
+end function
+
+// Read a source file relative to `root`; "" on read failure or non-UTF-8. The
+// reference's `[IO.File]::ReadAllText(..., UTF8)` decodes invalid bytes with
+// U+FFFD replacement and returns normally, whereas this port fails closed
+// ("" -> the caller reports a FAIL): an intentional, safer divergence recorded
+// in the STEP-0748 evidence and asserted by the non-UTF-8 fixture. The caller
+// checks `source_exists` first for the "missing" verdict; the files this
+// validator reads are never legitimately empty, so "" signals a read failure.
+function read_source(root: Text, relative: Text) returns Text:
+  let p = sico.text.concat(root, sico.text.concat("/", relative))
+  match sico.fs.read(p):
+    case ok(raw):
+      if sico.bytes.is_utf8(raw):
+        return sico.bytes.utf8_decode(raw)
+      end if
+      return ""
+    case error(_):
+      return ""
+  end match
+end function
+
+// One user-guide doc: exactly one marker, exactly one statement line matching
+// `^(prefix).*(needle).*$` (INSTALLATION passes an empty needle = the prefix
+// alone is the whole pattern), the statement names Cargo.toml + sico --version,
+// and no current-version literal anywhere in the doc. Returns "" on success or
+// the reference's assertion text on failure.
+function validate_doc(root: Text, relative: Text, prefix: Text, needle: Text, marker: Text, version: Text) returns Text:
+  if neg(source_exists(root, relative)):
+    return sico.text.concat("missing required source file: ", relative)
+  end if
+  let text = read_source(root, relative)
+  let marker_count = count_literal(text, marker)
+  if neg(U64.equal(marker_count, U64.literal(1))):
+    return sico.text.concat(sico.text.concat(sico.text.concat("version marker in ", relative), " expected exactly 1 occurrence(s), found "), sico.u64.to_text(marker_count))
+  end if
+  let lines = sico.text.split_lines(text)
+  let nlines = sico.list.length(lines)
+  let statement = ""
+  let match_count = U64.literal(0)
+  let si = U64.literal(0)
+  while U64.less_than(si, nlines):
+    match sico.list.get(lines, si):
+      case ok(line):
+        let is_match = false
+        if sico.text.starts_with(line, prefix):
+          if U64.equal(byte_len(needle), U64.literal(0)):
+            set is_match = true
+          else:
+            if sico.text.contains(line, needle):
+              set is_match = true
+            end if
+          end if
+        end if
+        if is_match:
+          set match_count = add(match_count, U64.literal(1))
+          set statement = line
+        end if
+      case error(_):
+        set si = nlines
+    end match
+    set si = add(si, U64.literal(1))
+  end while
+  if neg(U64.equal(match_count, U64.literal(1))):
+    return sico.text.concat(sico.text.concat(sico.text.concat("version statement line in ", relative), " expected exactly 1 occurrence(s), found "), sico.u64.to_text(match_count))
+  end if
+  if neg(sico.text.contains(statement, marker)):
+    return sico.text.concat("version marker is not on the version statement line in ", relative)
+  end if
+  if neg(sico.text.contains(statement, "Cargo.toml")):
+    return sico.text.concat(sico.text.concat("version statement in ", relative), " must name Cargo.toml and sico --version as the authoritative sources")
+  end if
+  if neg(sico.text.contains(statement, "sico --version")):
+    return sico.text.concat(sico.text.concat("version statement in ", relative), " must name Cargo.toml and sico --version as the authoritative sources")
+  end if
+  if has_backtick_semver(statement):
+    return sico.text.concat(sico.text.concat("version statement in ", relative), " hardcodes a current-version literal")
+  end if
+  if has_version_literal(text, version):
+    return sico.text.concat(sico.text.concat(sico.text.concat(relative, " hardcodes the authoritative version '"), version), "'; it must be derived instead")
+  end if
+  return ""
+end function
+
+// Returns the OK line on success, or "FAIL:" + message on failure.
+function validate(root: Text) returns Text:
+  let marker = "sico-version-single-source"
+  let installer_gate = "^sico\\s+\\S+$"
+
+  if neg(source_exists(root, "Cargo.toml")):
+    return sico.text.concat("FAIL:", "missing required source file: Cargo.toml")
+  end if
+  let manifest = read_source(root, "Cargo.toml")
+  let lines = sico.text.split_lines(manifest)
+  let nlines = sico.list.length(lines)
+  // 1. Exactly one [workspace.package] section header line.
+  let count = U64.literal(0)
+  let found_pi = u64_max()
+  let idx = U64.literal(0)
+  while U64.less_than(idx, nlines):
+    match sico.list.get(lines, idx):
+      case ok(line):
+        if line_exact_token(line, "[workspace.package]"):
+          set count = add(count, U64.literal(1))
+          set found_pi = idx
+        end if
+      case error(_):
+        set idx = nlines
+    end match
+    set idx = add(idx, U64.literal(1))
+  end while
+  if neg(U64.equal(count, U64.literal(1))):
+    return sico.text.concat(sico.text.concat("FAIL:", "workspace.package section expected exactly 1 occurrence(s), found "), sico.u64.to_text(count))
+  end if
+  // The section body runs from the line after the header to the next
+  // top-level section header (`(?m)^\[`), matching the reference's
+  // `Substring(section.Index + section.Length)` + `(?m)^\[` scan.
+  let body = sico.text.split_lines("")
+  let body_start = add(found_pi, U64.literal(1))
+  let bi = body_start
+  while U64.less_than(bi, nlines):
+    match sico.list.get(lines, bi):
+      case ok(bline):
+        if sico.text.starts_with(bline, "["):
+          set bi = nlines
+        else:
+          set body = sico.list.append(body, bline)
+          set bi = add(bi, U64.literal(1))
+        end if
+      case error(_):
+        set bi = nlines
+    end match
+  end while
+  // Version line: exactly one full entry, and exactly one `^version\s*=` prefix.
+  let version = ""
+  let version_found = false
+  let prefix_count = U64.literal(0)
+  let vi = U64.literal(0)
+  let vn = sico.list.length(body)
+  while U64.less_than(vi, vn):
+    match sico.list.get(body, vi):
+      case ok(vline):
+        if scan_version_prefix(vline):
+          set prefix_count = add(prefix_count, U64.literal(1))
+        end if
+        if neg(version_found):
+          let v = scan_version_full(vline)
+          if neg(text_eq(v, "")):
+            set version = v
+            set version_found = true
+          end if
+        end if
+      case error(_):
+        set vi = vn
+    end match
+    set vi = add(vi, U64.literal(1))
+  end while
+  if neg(version_found):
+    return sico.text.concat("FAIL:", "Cargo.toml [workspace.package] has no version = \"...\" entry")
+  end if
+  if neg(U64.equal(prefix_count, U64.literal(1))):
+    return sico.text.concat(sico.text.concat("FAIL:", "workspace.package version entry expected exactly 1 occurrence(s), found "), sico.u64.to_text(prefix_count))
+  end if
+  if neg(is_semver(version)):
+    return sico.text.concat(sico.text.concat(sico.text.concat("FAIL:", "workspace version is not a semver literal: '"), version), "'")
+  end if
+
+  // 2. CLI version source.
+  if neg(source_exists(root, "crates/sico-cli/src/lib.rs")):
+    return sico.text.concat("FAIL:", "missing required source file: crates/sico-cli/src/lib.rs")
+  end if
+  let cli = read_source(root, "crates/sico-cli/src/lib.rs")
+  let derived = count_cli_derived(cli)
+  if neg(U64.equal(derived, U64.literal(1))):
+    return sico.text.concat(sico.text.concat("FAIL:", "derived sico --version source expected exactly 1 occurrence(s), found "), sico.u64.to_text(derived))
+  end if
+  if has_cli_hardcoded(cli):
+    return sico.text.concat("FAIL:", "sico-cli hardcodes a literal version in .version(...) instead of env!(\"CARGO_PKG_VERSION\")")
+  end if
+
+  // 3. Docs.
+  let d1 = validate_doc(root, "docs/user-guide/README.md", "本目录描述 Sico ", "当前真实可用的模块化用户流程", marker, version)
+  if neg(text_eq(d1, "")):
+    return sico.text.concat("FAIL:", d1)
+  end if
+  let d2 = validate_doc(root, "docs/user-guide/INSTALLATION.md", "当前开发线", "", marker, version)
+  if neg(text_eq(d2, "")):
+    return sico.text.concat("FAIL:", d2)
+  end if
+
+  // 4. Installer gate.
+  if neg(source_exists(root, "tools/install-windows.ps1")):
+    return sico.text.concat("FAIL:", "missing required source file: tools/install-windows.ps1")
+  end if
+  let installer = read_source(root, "tools/install-windows.ps1")
+  if neg(sico.text.contains(installer, sico.text.concat(sico.text.concat("'", installer_gate), "'"))):
+    return sico.text.concat(sico.text.concat(sico.text.concat("FAIL:", "installer version gate '"), installer_gate), "' was changed or removed")
+  end if
+  let derived_output = sico.text.concat("sico ", version)
+  if neg(matches_installer_gate(derived_output)):
+    return sico.text.concat(sico.text.concat(sico.text.concat(sico.text.concat(sico.text.concat("FAIL:", "manifest-derived version output '"), derived_output), "' does not satisfy installer gate '"), installer_gate), "'")
+  end if
+
+  return sico.text.concat(sico.text.concat("V1_VERSION_SINGLE_SOURCE_OK version=", version), " source=Cargo.toml cli=env!CARGO_PKG_VERSION docs=2 installer_gate=preserved binary=not-required")
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let root = "."
+  match sico.list.get(input.arguments, U64.literal(0)):
+    case ok(r):
+      set root = r
+    case error(_):
+      set root = "."
+  end match
+  let result = validate(root)
+  if sico.text.starts_with(result, "FAIL:"):
+    let message = substring(result, U64.literal(5), sub(byte_len(result), U64.literal(5)))
+    return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(sico.text.concat(sico.text.concat("V1_VERSION_SINGLE_SOURCE_FAIL: ", message), "\n")), exit_code: I64.literal(1)))
+  end if
+  return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(result, "\n")), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
