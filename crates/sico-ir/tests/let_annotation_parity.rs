@@ -182,9 +182,10 @@ fn annotated_let_non_identifier_annotation_is_refused() {
     // returned `Unknown` for them and `types_compatible` accepts `Unknown` as
     // compatible with everything, so they were accepted and silently dropped
     // (check rc 0, build rc 0). They are now typed E2001 refusals naming the
-    // full annotation text. The annotation text in the source is written without
-    // spaces so the rendered message equals the source form.
-    for annotation in ["(Int,Int)", "[Int]"] {
+    // annotation's exact source text. `(Int, Int)` is written with its
+    // inter-token space so the message reproduces it verbatim — `IntInt` and
+    // `(Int,Int)` would be a token join, not the user's text (P3-1).
+    for annotation in ["(Int,Int)", "(Int, Int)", "[Int]"] {
         let src = source(
             "let-non-identifier-annotation.sico",
             &format!(
@@ -219,9 +220,28 @@ fn annotated_let_feeding_minus_is_refused_at_check_and_build_agrees() {
         "let-minus.sico",
         "function main() returns Unit:\n  let x: Int = 2 - 1\n  return Unit\nend function\n",
     );
-    expect_refused_e2001(
-        &src,
-        "expected I64.checked_sub or U64.checked_sub, found the - operator",
+    let message = "expected I64.checked_sub or U64.checked_sub, found the - operator";
+    expect_refused_e2001(&src, message);
+    // P3-6: the M92 binary-minus refusal fires on any top-level `-` in the
+    // expression slice, so the message alone does not prove the slice is the
+    // one after `=` — the legacy `tokens[3..]` slice would start at the
+    // annotation's `Int` and still reach the same refusal. The diagnostic span
+    // must start at the `2` (line 2, column 16), which only the corrected
+    // RHS-after-`=` slice does.
+    let analysis = analyze(&src).unwrap();
+    let diagnostic = analysis
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "E2001" && d.message == message)
+        .expect("the minus refusal must be present");
+    let start = src
+        .line_index()
+        .line_col(src.text(), diagnostic.range.start())
+        .expect("the diagnostic range must be a valid source span");
+    assert_eq!(
+        (start.line, start.column),
+        (2, 16),
+        "the minus refusal must span the RHS `2 - 1`, not the legacy token-3 slice"
     );
 }
 
@@ -237,4 +257,37 @@ fn annotated_let_generic_annotation_is_not_shape_refused() {
         "function main() returns Unit:\n  let x: List[Int] = 0\n  return Unit\nend function\n",
     );
     expect_refused_e2001(&src, "expected List[Int], found Int");
+}
+
+#[test]
+fn recursive_generic_annotation_rejects_inner_shapes() {
+    // M101 rework (P3-2): a generic argument that is not itself a v0
+    // annotation is a shape refusal, not a silent drop. Before the recursive
+    // predicate, `List[(Int, Int)]` passed check with the inner `(Int, Int)`
+    // silently ignored (`parse_type` yielded `Unknown` for it and
+    // `types_compatible` accepts `Unknown`). The message names the annotation's
+    // exact source text (with its inter-token spaces).
+    for annotation in ["List[(Int, Int)]", "Result[(Int, Int), Text]"] {
+        let src = source(
+            "let-recursive-inner.sico",
+            &format!(
+                "function main() returns Unit:\n  let x: {annotation} = 0\n  return Unit\nend function\n"
+            ),
+        );
+        expect_refused_e2001(&src, &format!("expected {annotation}, found Int"));
+    }
+}
+
+#[test]
+fn nested_generic_annotation_is_admitted_not_shape_refused() {
+    // M101 rework (P3-2, no over-rejection): `Ident[Ident[…]]` is recursively
+    // well-formed, so it takes the `require_type` path (a type-mismatch refusal
+    // here because `0` is `Int`, not `List[Int[Int]]`) rather than the shape
+    // refusal. This proves the recursive predicate admits nested generic
+    // annotations exactly as the outer-only predicate did.
+    let src = source(
+        "let-nested-generic.sico",
+        "function main() returns Unit:\n  let x: List[Int[Int]] = 0\n  return Unit\nend function\n",
+    );
+    expect_refused_e2001(&src, "expected List[Int[Int]], found Int");
 }

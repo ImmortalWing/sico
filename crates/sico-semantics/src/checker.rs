@@ -27,6 +27,10 @@ pub(crate) fn analyze_function(
     model: &Model,
     diagnostics: &mut Vec<SemanticDiagnostic>,
     facts: &mut Vec<SemanticFact>,
+    // M101 rework (P3-1): the annotation shape-refusal names the annotation
+    // source verbatim, so the checker needs the source text to slice the exact
+    // token span (a token-text join would drop inter-token whitespace).
+    source_text: &str,
 ) {
     check_boundary_semantics(function, diagnostics, facts);
     check_resource_async_stream(function, model, diagnostics, facts);
@@ -301,27 +305,18 @@ pub(crate) fn analyze_function(
                 // stay in agreement and no annotated let can pass check and
                 // fail build.
                 if let Some(annotation_tokens) = annotation {
-                    // M101 rework (P2-1/P2-2): the annotation must be a v0
-                    // type expression — exactly one identifier, or
-                    // `Ident[ … ]` whose matching close bracket is the last
-                    // token. `resolver::parse_type` silently returns
-                    // `Unknown` (which `types_compatible` accepts as
-                    // compatible with everything) for any other shape, so a
-                    // parenthesized/tuple `(Int, Int)`, a `[Int]`, a
-                    // qualified `sico.text.Text` or trailing junk would be
-                    // accepted and dropped. Those shapes are not v0
-                    // annotation syntax, so they get a typed E2001 refusal
-                    // with the full annotation text instead.
-                    let annotation_well_formed = match annotation_tokens {
-                        [first] => first.kind == TokenKind::Identifier,
-                        [first, second, ..] => {
-                            first.kind == TokenKind::Identifier
-                                && second.kind == TokenKind::LeftBracket
-                                && matching_close(annotation_tokens, 1)
-                                    == Some(annotation_tokens.len() - 1)
-                        }
-                        _ => false,
-                    };
+                    // M101 rework (P2-1/P2-2/P3-2): the annotation must be a v0
+                    // type expression — a single identifier, or `Ident[ … ]`
+                    // whose every generic argument is itself such an expression.
+                    // `resolver::parse_type` silently returns `Unknown` (which
+                    // `types_compatible` accepts as compatible with everything)
+                    // for any other element, so a parenthesized/tuple
+                    // `(Int, Int)`, a `[Int]`, a qualified `sico.text.Text`,
+                    // trailing junk or a non-v0 inner argument would be
+                    // accepted and dropped. Those shapes are not v0 annotation
+                    // syntax, so they get a typed E2001 refusal naming the
+                    // annotation's exact source text instead.
+                    let annotation_well_formed = annotation_is_well_formed(annotation_tokens);
                     if annotation_well_formed {
                         require_type(
                             &super::resolver::parse_type(annotation_tokens),
@@ -329,10 +324,19 @@ pub(crate) fn analyze_function(
                             diagnostics,
                         );
                     } else {
-                        let annotation_text: String = annotation_tokens
-                            .iter()
-                            .map(|token| token.text.as_str())
-                            .collect();
+                        // The exact slice between the first and last
+                        // annotation token, so `let x: Int Int = 0` reports
+                        // `expected Int Int` (not `expected IntInt`) and
+                        // `let x: (Int, Int) = 0` reports `expected (Int, Int)`.
+                        let start = usize::from(annotation_tokens[0].range.start());
+                        let end = usize::from(
+                            annotation_tokens
+                                .last()
+                                .unwrap_or(&annotation_tokens[0])
+                                .range
+                                .end(),
+                        );
+                        let annotation_text = &source_text[start..end];
                         let found_name = value.ty.to_string();
                         push_diagnostic(
                             diagnostics,
@@ -340,7 +344,7 @@ pub(crate) fn analyze_function(
                             "TYPE_MISMATCH",
                             format!("expected {annotation_text}, found {found_name}"),
                             [
-                                ("expected", annotation_text.as_str()),
+                                ("expected", annotation_text),
                                 ("found", found_name.as_str()),
                             ],
                             value.range,
@@ -4826,6 +4830,34 @@ pub(crate) fn matching_close(tokens: &[HirToken], open: usize) -> Option<usize> 
         }
     }
     None
+}
+
+/// M101 rework (P2-1/P2-2/P3-2): whether a `let` annotation token slice is a
+/// v0 type expression — a single identifier, or `Ident[ … ]` whose matching
+/// close bracket is the last token and whose every top-level generic argument
+/// is itself well-formed. `resolver::parse_type` yields `Unknown` for any
+/// non-identifier-led element (and `types_compatible` accepts `Unknown` as
+/// compatible), so an inner shape like `(Int, Int)` in `List[(Int, Int)]`
+/// would otherwise be accepted and silently dropped; a recursive predicate
+/// closes that one level down.
+fn annotation_is_well_formed(tokens: &[HirToken]) -> bool {
+    match tokens {
+        [first] => first.kind == TokenKind::Identifier,
+        [first, second, ..]
+            if first.kind == TokenKind::Identifier && second.kind == TokenKind::LeftBracket =>
+        {
+            let Some(close) = matching_close(tokens, 1) else {
+                return false;
+            };
+            if close != tokens.len() - 1 {
+                return false;
+            }
+            split_top_level(&tokens[2..close], TokenKind::Comma)
+                .iter()
+                .all(|argument| annotation_is_well_formed(argument))
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn token_range(tokens: &[HirToken]) -> TextRange {

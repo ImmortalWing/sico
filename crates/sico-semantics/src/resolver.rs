@@ -74,7 +74,13 @@ pub fn analyze_with_interfaces(
         }
     }
     for function in model.functions.values() {
-        analyze_function(function, &model, &mut diagnostics, &mut facts);
+        analyze_function(
+            function,
+            &model,
+            &mut diagnostics,
+            &mut facts,
+            source.text(),
+        );
     }
     diagnostics.sort_by_key(|diagnostic| (diagnostic.range.start(), diagnostic.code));
     facts.sort_by_key(|fact| fact.id);
