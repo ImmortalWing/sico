@@ -158,23 +158,19 @@ Rust 1.100.0, release binaries, isolated `SICO_CACHE_DIR`,
 This note **pins the measurement ambiguity**: gate 4's `<= 50 ms` text does not say whether it is
 the in-CLI `wall_ms` or the process wall clock. On this host the process-level reading pays at
 least one extra CLI process creation and startup (≈ 105 ms, the `sico --version` median), so it
-lands ≈ 200–300 ms against the 119 ms in-CLI span — and the two readings imply different follow-ups
-(option (b) vs (c) below). The ambiguity is **resolved by the owner-delegated tower decision dated
-2026-12-21** (amendment below): the renegotiated budget covers both readings.
+lands ≈ 200–300 ms against the 119 ms in-CLI span — and the two readings implied different
+follow-ups (option (b) below vs the renegotiated budget). The ambiguity is **resolved by the
+owner-delegated tower decision dated 2026-12-21** (amendment below): the renegotiated budget is
+stated as a two-part measurable budget covering **both** readings, so the ambiguity no longer
+selects a different follow-up.
 
-- **Measurement definition pinned and ambiguity resolved.** Gate 4's `<= 50 ms` text did not say
-  whether it is the in-CLI `wall_ms` or the process wall clock. On this host the process-level reading
-  pays at least one extra CLI process creation and startup (≈ 105 ms, the `sico --version` median), so
-  it lands ≈ 200–300 ms against the 119 ms in-CLI span — and the two readings imply different follow-ups
-  (option (b) vs (c) below). This ambiguity is **resolved by the amendment below**: the renegotiated
-  budget is stated as a two-part measurable budget covering **both** readings, so the ambiguity no
-  longer selects a different follow-up.
-- **Original threshold superseded (2026-12-21 owner-delegated tower decision).** The `<= 50 ms` value
-  is **superseded** by the two-part measurable budget in the amendment at the end of this section. The
-  original text remains here verbatim as the superseded target; see the amendment for the authority,
-  the renegotiated values and the reason (the measured process-creation floor on this host makes
-  `<= 50 ms` unattainable without a keep-alive daemon, which is a new IPC/security surface larger than
-  the milestone's benefit).
+- **Original threshold superseded (2026-12-21 owner-delegated tower decision).** The `<= 50 ms`
+  target is **recorded above as superseded** by the two-part measurable budget in the amendment at the
+  end of this section. Only the `<= 50 ms` value itself is retained; the previous status sentence
+  ("**Status: OPEN** — … no threshold change without an owner decision.") was **replaced** by this
+  amendment, which closes the gate. See the amendment for the authority, the renegotiated values and
+  the reason (the measured process-creation floor on this host makes `<= 50 ms` unattainable without a
+  keep-alive daemon, which is a new IPC/security surface larger than the milestone's benefit).
 - **Option (a) — shorten runner startup/instantiation: rejected by measurement.** Eliminating the
   entire 16 ms Wasmtime block still leaves ≈ 102 ms in-CLI, because the ≈ 95 ms spawn floor is
   untouched.
@@ -197,8 +193,10 @@ lands ≈ 200–300 ms against the 119 ms in-CLI span — and the two readings i
 authorized to adjudicate the three previously owner-gated decisions (gate 4 renegotiation, MinGW
 installation, H5 live-model arm).
 
-**Supersedes:** the `<= 50 ms` warm-cache budget above. The original text is retained verbatim above
-and is now **superseded**; no threshold value other than gate 4's is changed by this amendment.
+**Supersedes:** the `<= 50 ms` warm-cache budget above. The `<= 50 ms` target is **recorded above as
+superseded** (only the value text was kept), and the previous gate-4 status sentence
+("**Status: OPEN** — … no threshold change without an owner decision.") is **replaced** by this
+amendment, which closes the gate; no other threshold value is changed by this amendment.
 
 **Decision — gate 4 renegotiated to a two-part measurable budget.** The measured process-creation
 floor on this host (`cmd /c exit 0` median **124 ms**; `sico --version` median **105 ms**; runner

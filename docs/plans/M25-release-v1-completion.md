@@ -121,7 +121,14 @@ evidence or name their external gate. `production` claims require
 owner-supplied production inputs and are out of scope for the internal
 verdict.
 
-## 7. Decision record — v1.0 verdict and external prerequisites (2026-12-21)
+## 7. Kickoff requirement
+
+First STEP is an inventory: diff the current §13 table (STEP-0170)
+against the M21–M24 evidence chain, list every item's evidence link or
+missing gate, and freeze the v1.0 bundle composition manifest — before
+any release engineering lands.
+
+## 8. Decision record — v1.0 verdict and external prerequisites (2026-12-21)
 
 **Authority:** owner-delegated tower decision dated **2026-12-21** ("授权你来裁决"): the tower is
 authorized to adjudicate the three previously owner-gated decisions. This section records the M25
@@ -158,10 +165,3 @@ on clean SHA `42c5288`. The GNU target contract (`release-windows.ps1` host chec
 `validate-release-manifest.ps1` target check) is **kept**, not widened, and the target is not
 switched to MSVC. The existing `PREFLIGHT_GNU_C_MISSING` gate in `tools/release-windows.ps1` is the
 recorded point of refusal.
-
-## 7. Kickoff requirement
-
-First STEP is an inventory: diff the current §13 table (STEP-0170)
-against the M21–M24 evidence chain, list every item's evidence link or
-missing gate, and freeze the v1.0 bundle composition manifest — before
-any release engineering lands.
