@@ -255,6 +255,14 @@
         "rfc": "RFC-0056",
         "semantics": "declared-enum payload-binding match arms (single- and multi-slot, `case Enum.case(x)` / `case Enum.case(a, b)`) + Option[T] with some/none constructors and `case some(x)`/`case none` arms; typed refusals: match payload binding arity (lower), E3001 family for unqualified/nested arms (semantics, unchanged), E2028 HOST_ENUM_SHAPE_MISMATCH for the pinned `ui_event` declaration, unconstrained some/none (lower); user enums and Option stay INTERNAL in v0: function signatures refuse non-scalar parameter/result (producer = sico.ui.poll_event typed Option[ui_event], ui.wit/runner bytes unchanged)",
         "notes": "e2e enum-payload-match.sico runs through the real runner (x|7:9|hello); runner ui_source suite 6/6 with handle/index attribution (click:5/select:6:2); frozen frontier probe tools/probe-language-v1-batch4-frontier.ps1 13/13; nested (binding) patterns stay refused in v0 (sequential-match idiom), ui_event shape pinned snake_case source name"
+      },
+      "let-binding-type-annotation-matching": {
+        "check": true,
+        "build": true,
+        "step": "STEP-0759",
+        "rfc": "RFC-0049 §3",
+        "semantics": "`let x: T = v` whose initializer v has type T: the annotation is a verified constraint, the binding takes the initializer's type (which equals T here), and check and build agree on it",
+        "notes": "no corpus consumer: the frozen corpora, selfhost/ and examples/ contain no annotated let, so no `run` claim is made and no new support is claimed; STEP-0759 closes the check/build divergence in which the annotation was accepted and then dropped (binding degraded to `unknown`)"
       }
     },
     "refused": {
@@ -441,6 +449,14 @@
         "refusal": "unsupported non-scalar parameter/result at build for user-enum- or Option-typed function signatures (internal-only values in v0; the WIT/package boundary keeps refusing the same shapes via flat_ir_types)",
         "step": "STEP-0630..0631",
         "rfc": "RFC-0056"
+      },
+      "let-binding-type-annotation-mismatch": {
+        "check": true,
+        "build": true,
+        "refusal": "E2001 TYPE_MISMATCH at check with the initializer's span: `let x: T = v` is refused when v is not T (including when the annotation names an unresolved type), and the build channel runs the same semantic pass first, so it refuses with the identical diagnostic",
+        "step": "STEP-0759",
+        "rfc": "RFC-0049 §3",
+        "notes": "before STEP-0759 the annotation was accepted and then dropped: the checker inferred the RHS from the annotation token, so the binding was inserted as `unknown`, the `+` refusal was skipped by the `!is_unknown` guard (`let n1: Number = 0; let n2: Number = 0; let s = n1 + n2` checked and built with exit 0), and a consumed annotated let failed build with IR verifier `TypeMismatch` (`let m: Text = 0` -> check 0, build 2); the annotated let-bound block form (`let x: T = if …`) stays a parse refusal (RFC-0049 §3), unchanged by STEP-0759"
       }
     },
     "proposed": {

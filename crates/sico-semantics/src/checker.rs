@@ -244,31 +244,69 @@ pub(crate) fn analyze_function(
                 }
             }
             LineKind::Let if line.tokens.len() >= 4 => {
-                let propagates = line.tokens[3].kind == TokenKind::Try
-                    || (line
-                        .tokens
+                // M101 STEP-0759: the RHS is the slice after `=`, never
+                // `tokens[3..]`. For an annotated `let x: T = v` the token-3
+                // slice starts at the annotation and silently degraded the
+                // binding to `unknown` — the annotation was accepted and then
+                // dropped. A degenerate `let` without `=` keeps the legacy
+                // token-3 fallback for its malformed shape.
+                let equal = line
+                    .tokens
+                    .iter()
+                    .position(|token| token.kind == TokenKind::Equal);
+                let rhs_start = equal.map_or(3, |index| index + 1);
+                let annotation: Option<&[HirToken]> = match equal {
+                    Some(index)
+                        if index >= 4
+                            && line
+                                .tokens
+                                .get(2)
+                                .is_some_and(|token| token.kind == TokenKind::Colon) =>
+                    {
+                        Some(&line.tokens[3..index])
+                    }
+                    _ => None,
+                };
+                let rhs = &line.tokens[rhs_start..];
+                let propagates = rhs
+                    .first()
+                    .is_some_and(|token| token.kind == TokenKind::Try)
+                    || (rhs
                         .last()
                         .is_some_and(|token| token.kind == TokenKind::QuestionMark)
-                        && line.tokens.len() >= 5);
-                let value = if line.tokens[3].kind == TokenKind::Try {
-                    infer_try(
-                        &line.tokens[4..],
-                        &function.returns,
-                        &locals,
-                        model,
-                        diagnostics,
-                    )
+                        && rhs.len() >= 2);
+                let value = if rhs
+                    .first()
+                    .is_some_and(|token| token.kind == TokenKind::Try)
+                {
+                    infer_try(&rhs[1..], &function.returns, &locals, model, diagnostics)
                 } else if propagates {
                     infer_propagate(
-                        &line.tokens[3..line.tokens.len() - 1],
+                        &rhs[..rhs.len() - 1],
                         &function.returns,
                         &locals,
                         model,
                         diagnostics,
                     )
                 } else {
-                    infer_expression(&line.tokens[3..], &locals, model, diagnostics, false)
+                    infer_expression(rhs, &locals, model, diagnostics, false)
                 };
+                // M101 STEP-0759 (RFC-0049 §3): an annotation is a verified
+                // constraint on the binding, never a silently dropped one.
+                // The initializer is checked against it (typed E2001/E2002
+                // refusal with the initializer's span on mismatch) and the
+                // binding takes the initializer's type, which equals the
+                // annotated type for every program that passes. `sico-ir`
+                // already binds the initializer type, so check and build
+                // stay in agreement and no annotated let can pass check and
+                // fail build.
+                if let Some(annotation_tokens) = annotation {
+                    require_type(
+                        &super::resolver::parse_type(annotation_tokens),
+                        &value,
+                        diagnostics,
+                    );
+                }
                 // RFC-0046 D2: a propagating `let` yields the ok payload
                 // (numeric in both supported forms), never the Result
                 // shape itself.
