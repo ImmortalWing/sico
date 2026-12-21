@@ -160,7 +160,7 @@ pub fn run_test(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn W
             &mut Vec::new(),
             &mut Vec::new(),
         ) {
-            Ok(path) => path,
+            Ok((path, _)) => path,
             Err(exit) => {
                 failed += 1;
                 let _ = writeln!(stdout, "FAIL {name} (build failed, exit {exit})");

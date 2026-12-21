@@ -39,11 +39,13 @@ sico build [-o|--output <COMPONENT>] [--profile component-v0|script-v0] [--debug
 ## `sico run` 与 `sico watch`
 
 ```text
-sico run [--json] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... <FILE|-> [-- [ARG]...]
+sico run [--json] [--profile script-v0|harness] [--fs-read-root PATH]... [--fs-write-root PATH]... [--allow-net HOST:PORT]... <FILE|-> [-- [ARG]...]
 sico watch [--json] [--poll-ms 25] [--max-runs COUNT] [相同 provider grants] <FILE> [-- [ARG]...]
 ```
 
-`run` 编译 Script Profile 并通过独立 `sico-runner` 执行。`watch` 保持一个 runner 进程，只在新源码成功编译且稳定 100 ms 后重跑；无效源码不会替换上一健康 generation。每次重跑都有新的 Store 与资源表，provider grants 在进程启动后不可扩大。
+`run` 编译 Script Profile 并通过独立 `sico-runner` 执行。`--profile` 默认 `script-v0`；`harness` 是该路径上的**冻结预设**（M27 H3）：编译路径与内容寻址编译缓存（RFC-0029）与 `script-v0` 完全一致，授权保持显式且默认拒绝（只透传 `--fs-read-root`/`--fs-write-root`/`--allow-net`，无任何隐式或环境权限），适合 AI 编排的 harness 脚本。`watch` 保持一个 runner 进程，只在新源码成功编译且稳定 100 ms 后重跑；无效源码不会替换上一健康 generation。每次重跑都有新的 Store 与资源表，provider grants 在进程启动后不可扩大。
+
+`--json` 在成功编译并执行后在 stdout 输出一个机器可读的 `sico.run.summary.v0` 执行摘要：`exit_code`、`wall_ms`、`cache`（`hit`/`miss`）、`stdout_bytes`/`stderr_bytes`、`stdout`/`stderr` 内容（每流上限 1 MiB，超限以 `stdout_truncated`/`stderr_truncated` 标记，字节计数始终为真实总量）、`grants`（显式授权清单）。摘要**不携带**脚本参数与任何环境值；`--json` 模式下 guest stdout/stderr 被捕获进摘要而不直通终端。编译期诊断仍按既有规则作为 JSON 输出到 stderr。
 
 Watch v0 只监视一个文件并使用轮询；不接受 stdin source，也拒绝 streaming-stdin Component。`--max-runs` 主要用于自动化验证，默认持续运行。
 
