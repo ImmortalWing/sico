@@ -10,14 +10,22 @@ base `dev`）。本片修复 review-m92-r1 审计（P2-4）发现的**隐藏拒�
 
 ---
 
-## 1. 判决：有诊断即渲染真实诊断；fallback 只留给「无诊断」的真意外
+## 1. 判决：有诊断即渲染真实诊断；fallback 留给「无诊断」的防御守卫
 
 `lower_error` 的 `Semantic` 分支改为：非空时把每个 `SemanticDiagnostic` 渲染成与 `sico check`
 文本通道**同形**的 `{code} {file}:{line}:{col} {message}`（`lib.rs:838-842`，经
-`render_semantic_diagnostic`，`lib.rs:864`），多个诊断以 `; ` 连接；空向量才是真意外，保留
+`render_semantic_diagnostic`，`lib.rs:864`），多个诊断以 `; ` 连接；空向量保留
 `semantic gate failed unexpectedly`（`lib.rs:835-837`，与 `Frontend(_)` 分支的
 `frontend gate failed unexpectedly` 同型）。`render_semantic_diagnostic` 在 `line_col` 无法解析时
 回退到字节区间 `{code} {message} at bytes {start}..{end}`，而不是丢弃诊断。
+
+**空向量回退是防御守卫、当前 lower 路径不可达**：`CoreLowerError::Semantic` 只在
+`crates/sico-ir/src/lower.rs:296` 构造，且位于 `if !analysis.is_success()` 之后（`lower.rs:295`）；
+而 `Analysis::is_success()` 就是 `self.diagnostics.is_empty()`
+（`crates/sico-semantics/src/diagnostics.rs:19-21`），因此「有拒绝却零诊断」的 `Semantic` 错误
+**不可能**由当前 lower 路径产生。该分支保留为防御守卫：若未来新增的构造点绕过
+`is_success()` 直接构建零诊断 `Semantic`，CLI 不会静默打印空串；同时它保持
+「真意外」契约并与 `Frontend(_)` 分支同型。本片不主张它现在可达。
 
 **不改什么**：语义门拒绝的构造集合不变（不改 checker/IR）；任何诊断的 `code`/`message`/`range`
 逐字保留；`Unsupported`、`Frontend`、`InvalidIr` 分支输出逐字不变；退出码机制不变
@@ -100,4 +108,8 @@ runner 依赖说明：`checked_result_seam`、`test_command` 需要 `sico-runner
 - 多诊断（`Vec<SemanticDiagnostic>`）以 `; ` 单行连接，稳定码与消息逐个保留；与 `sico check`
   每诊断一行的风格不同，但 `lower_error` 是内联到 `sico: cannot lower …:` 前缀的单字符串，
   单行更可读，且不丢弃任何诊断。
-- 空 `Semantic` 向量（真意外）保留 `semantic gate failed unexpectedly`，与 `Frontend` 分支同型。
+- 空 `Semantic` 向量保留 `semantic gate failed unexpectedly`，与 `Frontend` 分支同型；它是
+  **防御守卫**——当前 lower 路径构造 `CoreLowerError::Semantic` 时必先过
+  `if !analysis.is_success()`（`crates/sico-ir/src/lower.rs:295-296`），而
+  `is_success()` 即 `diagnostics.is_empty()`（`crates/sico-semantics/src/diagnostics.rs:19-21`），
+  故零诊断 `Semantic` 今天不可达；守卫仅为防止未来构造点静默打印空串。
