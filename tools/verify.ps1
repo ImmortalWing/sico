@@ -18,6 +18,18 @@ core: it is a separate Cargo workspace that the core sweep cannot reach, and on
 dev its `selfhost_compiler` binary was still running with 3000+ s CPU an hour
 into the serial step (the scope was killed at 7200 s with no typed output).
 
+The core scope also builds the sico-runner debug binary before its test phase.
+runner/sico-runner is a separate Cargo workspace that the root
+`cargo test --workspace` never builds, but the MCP harness_run integration test
+(gate 4c, M97) hard-requires `runner/sico-runner/target/debug/sico-runner.exe`
+and fails loudly when it is absent; on a clean tree -Scope core would otherwise
+go red for a reason unrelated to the code under test. -Scope core builds the
+runner under the MSVC toolchain (ring, pulled in by sico-http-provider and
+wasmtime, needs cl.exe; it cannot build under GNU, which needs gcc.exe) and
+exports SICO_RUNNER to the test environment, so the scope stays hermetic and the
+gate-4c test really executes. A runner binary already present is reused, not
+rebuilt.
+
 .PARAMETER Scope
 Verification scope:
   - docs   : validate-step-0124.ps1 + validate-v1-version-single-source.ps1 + user-guide switcher + status-truth guard + git diff --check + validate-release-gate-contract.ps1
@@ -25,7 +37,7 @@ Verification scope:
   - ui     : M24 runner UI e2e tests (ui_guest_visible, ui_frame_determinism,
              ui_click_routing, ui_authority, ui_source)
   - runner : full runner/sico-runner workspace tests
-  - core   : root workspace fmt --check + clippy + test + module boundaries
+  - core   : root workspace fmt --check + clippy + test + module boundaries; runner prerequisite builds the runner/sico-runner debug binary under MSVC and exports SICO_RUNNER
 
 .PARAMETER Filter
 Optional cargo test filter string (applies to -Scope ui, runner, or core).
@@ -36,8 +48,11 @@ Directory for full verification logs. Defaults to <repo>/target/verify-logs.
 .PARAMETER Toolchain
 Optional rustup toolchain name (e.g. 1.100.0-x86_64-pc-windows-msvc) to use for
 the core scope. When omitted, the ambient toolchain declared by rust-toolchain.toml
-is used. A named toolchain that rustup does not have installed fails with one typed
-line naming it instead of a bare cargo exit code.
+is used. For the core scope's runner prerequisite a named toolchain is resolved to
+its real host with `rustup which --toolchain <name> rustc`, so a partial channel
+such as 1.100.0 resolves to the installed MSVC triple and is accepted; only a GNU
+host is refused (ring needs MSVC cl.exe, not GNU gcc.exe). A name rustup cannot
+resolve fails with one typed line naming it instead of a bare cargo exit code.
 
 .PARAMETER VerboseOutput
 Stream raw command output directly to stdout in addition to the log file.
@@ -72,6 +87,13 @@ evidence note).
 Wall clock, in seconds, for the runner scope's test-target build
 (`cargo test --no-run`). Exceeding it is reported as a typed
 `TEST_BUILD_TIMEOUT` instead of hanging the scope. Defaults to 1800.
+
+.PARAMETER RunnerBuildTimeoutSec
+Wall clock, in seconds, for the core scope's sico-runner prerequisite build
+(`cargo build --manifest-path runner/sico-runner/Cargo.toml`). Exceeding it is
+reported as a typed `RUNNER_BUILD_TIMEOUT` instead of hanging the scope.
+Defaults to 1800; the runner workspace build was measured at ~3 minutes on a
+cold tree (M76 evidence), so this is a generous guardrail.
 
 .PARAMETER RunnerPartition
 Optional split for `-Scope runner` so the ~75-minute M22 `selfhost_compiler`
@@ -109,6 +131,9 @@ param(
     [ValidateRange(1, 86400)]
     [int]$RunnerTestBuildTimeoutSec = 1800,
 
+    [ValidateRange(1, 86400)]
+    [int]$RunnerBuildTimeoutSec = 1800,
+
     [switch]$VerboseOutput
 )
 
@@ -141,6 +166,82 @@ function Resolve-Rustup {
     $cmd = Get-Command rustup -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
     throw "rustup executable not found at '$preferred' or in PATH."
+}
+
+function Resolve-RunnerToolchainHost {
+    <#
+    Returns @{ Host = msvc|gnu|unknown|unresolvable; Name = <toolchain name> } for a
+    named rustup toolchain. The host is read off the rustc path returned by
+    `rustup which --toolchain <name> rustc`, which also resolves partial channels
+    (e.g. 1.100.0 -> 1.100.0-x86_64-pc-windows-msvc on this host) to the installed
+    full triple, so a valid MSVC alias is never misread as GNU. When rustup cannot
+    resolve the name (not installed), Host is 'unresolvable'.
+    #>
+    param([Parameter(Mandatory = $true)][string]$Toolchain)
+    $rustup = Resolve-Rustup
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $rustcPath = (& $rustup which --toolchain $Toolchain rustc 2>&1 | Out-String).Trim()
+    $exit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($exit -eq 0 -and -not [string]::IsNullOrWhiteSpace($rustcPath) -and
+            $rustcPath -match 'toolchains\\([^\\]+)\\bin\\rustc\.exe') {
+        $name = $Matches[1]
+        if ($name -match '-pc-windows-gnu') { return @{ Host = 'gnu'; Name = $name } }
+        if ($name -match '-pc-windows-msvc') { return @{ Host = 'msvc'; Name = $name } }
+        return @{ Host = 'unknown'; Name = $name }
+    }
+    return @{ Host = 'unresolvable'; Name = $Toolchain }
+}
+
+function Resolve-RunnerToolchain {
+    <#
+    Returns the MSVC toolchain name the sico-runner prerequisite build must use.
+    The runner pulls in ring (via sico-http-provider and wasmtime), whose cc-rs
+    build needs a real C toolchain: under the GNU target that is gcc.exe, under
+    MSVC it is cl.exe. The pinned M99 design builds the runner under MSVC
+    because on this host it cannot build under GNU, so -Scope core must never
+    hand the runner build to a GNU toolchain even when -Toolchain names one.
+    Resolution: an explicit -Toolchain is resolved to its real host by rustup and
+    only a GNU host is refused (with a message naming the resolved toolchain and
+    the reason); an unresolvable name is refused as such. Otherwise the installed
+    MSVC toolchain matching the root rust-toolchain.toml channel; otherwise the
+    first installed MSVC toolchain; otherwise an actionable refusal naming the
+    exact fix.
+    #>
+    if (-not [string]::IsNullOrWhiteSpace($Toolchain)) {
+        $resolved = Resolve-RunnerToolchainHost -Toolchain $Toolchain
+        if ($resolved.Host -eq 'gnu') {
+            throw ("ERROR: the runner prerequisite cannot build under toolchain '{0}': rustup resolves it to the GNU host, but ring (pulled in by sico-http-provider and wasmtime) needs MSVC cl.exe, not GNU gcc.exe; " +
+                "pass an MSVC toolchain via -Toolchain, e.g. -Toolchain 1.100.0-x86_64-pc-windows-msvc") -f $resolved.Name
+        }
+        if ($resolved.Host -eq 'unresolvable' -or $resolved.Host -eq 'unknown') {
+            throw ("ERROR: toolchain '{0}' could not be resolved to an MSVC host by rustup ('rustup which --toolchain {1} rustc' found no installed toolchain); " +
+                "install it with 'rustup toolchain install {0}' or pass an installed MSVC toolchain, e.g. -Toolchain 1.100.0-x86_64-pc-windows-msvc") -f $resolved.Name, $Toolchain
+        }
+        return $resolved.Name
+    }
+    $rustup = Resolve-Rustup
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $list = & $rustup toolchain list 2>&1
+    $ErrorActionPreference = $prevEap
+    $installed = @($list | ForEach-Object { ($_ -split '\s+')[0] } |
+        Where-Object { $_ -match '-pc-windows-msvc$' })
+    if ($installed.Count -eq 0) {
+        throw "ERROR: no MSVC toolchain is installed (the runner cannot build under GNU: ring needs cl.exe); install one with 'rustup toolchain install 1.100.0-x86_64-pc-windows-msvc'."
+    }
+    $channel = $null
+    $toolchainToml = Join-Path $repoRoot 'rust-toolchain.toml'
+    if (Test-Path -LiteralPath $toolchainToml) {
+        $channelLine = Select-String -LiteralPath $toolchainToml -Pattern 'channel\s*=\s*"([^"]+)"' | Select-Object -First 1
+        if ($channelLine) { $channel = $channelLine.Matches[0].Groups[1].Value }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($channel)) {
+        $match = $installed | Where-Object { $_ -match [regex]::Escape($channel) }
+        if ($match) { return $match | Select-Object -First 1 }
+    }
+    return $installed | Select-Object -First 1
 }
 
 function Invoke-BoundedProcess {
@@ -615,6 +716,98 @@ try {
                 Remove-Item -LiteralPath Env:RUSTUP_TOOLCHAIN
             }
             $env:SICO_TEST_WASMTIME = & (Join-Path $repoRoot 'tools\ensure-wasmtime.ps1')
+
+            # Gate 4c prerequisite (M97): the harness_run integration test in
+            # crates/sico-mcp-server/tests/harness_mcp.rs hard-requires the
+            # sico-runner debug binary and fails loudly when it is absent.
+            # runner/sico-runner is a SEPARATE cargo workspace, so the root
+            # `cargo test --workspace` below never builds it; on a clean tree
+            # this scope would go red for a reason unrelated to the code under
+            # test. Build it here under the MSVC toolchain (ring, pulled in by
+            # sico-http-provider/wasmtime, needs cl.exe and cannot build under
+            # GNU, which needs gcc.exe) and export SICO_RUNNER so the scope is
+            # hermetic and the gate-4c test really executes. A runner already
+            # present at the canonical path is reused (the release gate
+            # pre-builds it), never rebuilt. When CARGO_TARGET_DIR redirects
+            # the build off the repo drive, the ~26 MB exe is copied back to
+            # the canonical path the test asserts (the pinned design has the
+            # test resolve SICO_RUNNER first; that test-side change is a
+            # follow-up, so -Scope core populates both until it lands).
+            Invoke-LoggedStep -Label 'runner prerequisite (sico-runner debug binary)' -Action {
+                $runnerManifest = Join-Path $repoRoot 'runner\sico-runner\Cargo.toml'
+                $canonicalExe = Join-Path $repoRoot 'runner\sico-runner\target\debug\sico-runner.exe'
+                if (Test-Path -LiteralPath $canonicalExe -PathType Leaf) {
+                    Write-Output ("runner already present: {0}" -f $canonicalExe)
+                }
+                else {
+                    $builtExe = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+                        Join-Path $env:CARGO_TARGET_DIR 'debug\sico-runner.exe'
+                    }
+                    else {
+                        $canonicalExe
+                    }
+                    $runnerToolchain = Resolve-RunnerToolchain
+                    Write-Output ("building runner workspace (toolchain {0}) ..." -f $runnerToolchain)
+                    $hadToolchain = Test-Path -LiteralPath Env:RUSTUP_TOOLCHAIN
+                    $savedToolchain = if ($hadToolchain) { $env:RUSTUP_TOOLCHAIN } else { $null }
+                    $buildResult = $null
+                    $launchFailed = $false
+                    try {
+                        $env:RUSTUP_TOOLCHAIN = $runnerToolchain
+                        $buildResult = Invoke-BoundedProcess -FilePath $cargo `
+                            -ArgumentList @('build', '--locked', '--offline', '--manifest-path', $runnerManifest) `
+                            -WorkingDirectory $repoRoot `
+                            -StdoutFile (Join-Path $LogDir 'runner-prereq-build.log') `
+                            -StderrFile (Join-Path $LogDir 'runner-prereq-build.stderr') `
+                            -TimeoutSec $RunnerBuildTimeoutSec
+                    }
+                    catch {
+                        # Invoke-BoundedProcess throws when the child cannot be
+                        # started; Invoke-LoggedStep would turn that into a
+                        # generic [FAIL] line, so catch it here and emit the
+                        # typed RUNNER_BUILD_LAUNCH_FAILED token with the exact
+                        # command and the underlying error.
+                        $launchFailed = $true
+                        Write-Output ("ERROR: RUNNER_BUILD_LAUNCH_FAILED scope=core: could not start 'cargo build --locked --offline --manifest-path {0}' under toolchain {1}: {2}" -f $runnerManifest, $runnerToolchain, $_.Exception.Message)
+                        $global:LASTEXITCODE = 1
+                    }
+                    finally {
+                        if ($hadToolchain) { $env:RUSTUP_TOOLCHAIN = $savedToolchain }
+                        else { Remove-Item -LiteralPath Env:RUSTUP_TOOLCHAIN -ErrorAction SilentlyContinue }
+                    }
+                    if (-not $launchFailed) {
+                        if ($buildResult.TimedOut) {
+                            Write-Output ("ERROR: RUNNER_BUILD_TIMEOUT scope=core limit={0}s: the sico-runner prerequisite build did not finish in time" -f $RunnerBuildTimeoutSec)
+                            $global:LASTEXITCODE = 1
+                        }
+                        elseif ($buildResult.ExitCode -ne 0) {
+                            Write-Output ("ERROR: RUNNER_BUILD_FAILED scope=core exit={0}: sico-runner did not build; re-run 'cargo build --locked --offline --manifest-path {1}' under an MSVC toolchain" -f $buildResult.ExitCode, $runnerManifest)
+                            Get-Content -LiteralPath (Join-Path $LogDir 'runner-prereq-build.stderr') -ErrorAction SilentlyContinue |
+                                Select-Object -Last 30 | ForEach-Object { Write-Output $_ }
+                            $global:LASTEXITCODE = 1
+                        }
+                        elseif (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) {
+                            Write-Output ("ERROR: PREFLIGHT_SICO_RUNNER_MISSING scope=core: sico-runner debug binary was not produced at {0}" -f $builtExe)
+                            Write-Output ("  build it with: cargo build --locked --offline --manifest-path {0} (under an MSVC toolchain)" -f $runnerManifest)
+                            $global:LASTEXITCODE = 1
+                        }
+                        elseif ($builtExe -ne $canonicalExe) {
+                            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $canonicalExe) | Out-Null
+                            Copy-Item -LiteralPath $builtExe -Destination $canonicalExe -Force
+                            Write-Output ("copied runner exe to canonical path: {0}" -f $canonicalExe)
+                        }
+                    }
+                }
+                if ($global:LASTEXITCODE -ne 0) { return }
+                if (-not (Test-Path -LiteralPath $canonicalExe -PathType Leaf)) {
+                    Write-Output ("ERROR: PREFLIGHT_SICO_RUNNER_MISSING scope=core: sico-runner debug binary was not produced at {0}" -f $canonicalExe)
+                    Write-Output ("  build it with: cargo build --locked --offline --manifest-path {0} (under an MSVC toolchain)" -f $runnerManifest)
+                    $global:LASTEXITCODE = 1
+                    return
+                }
+                $env:SICO_RUNNER = $canonicalExe
+                Write-Output ("SICO_RUNNER={0}" -f $canonicalExe)
+            }
 
             Invoke-LoggedStep -Label 'cargo fmt --check' -Action {
                 & $cargo fmt --all -- --check
