@@ -2486,15 +2486,36 @@ pub(crate) fn infer_expression(
             );
             return unknown(range);
         }
-        if left.ty == right.ty && !left.ty.is_unknown() {
+        if left.ty == Type::named("Int") && right.ty == Type::named("Int") {
             return Value {
-                ty: left.ty,
+                ty: Type::named("Int"),
                 range,
                 integer: left
                     .integer
                     .zip(right.integer)
                     .and_then(|(a, b)| a.checked_add(b)),
             };
+        }
+        // `+` is executable only on `Int` (IR `AddInt`). Text, Bool, records
+        // and mixed operand pairs are a typed refusal here, so no construct
+        // passes `check` and fails `build`: the lowerer emits `AddInt`
+        // regardless of the operand types and the IR verifier then rejects it
+        // with `TypeMismatch` (the M88 check/build divergence).
+        if !left.ty.is_unknown() && !right.ty.is_unknown() {
+            let operand_ty = if left.ty == Type::named("Int") {
+                right.ty.clone()
+            } else {
+                left.ty.clone()
+            };
+            let operand_text = operand_ty.to_string();
+            push_diagnostic(
+                diagnostics,
+                "E2001",
+                "TYPE_MISMATCH",
+                format!("expected Int, found {operand_text}"),
+                [("expected", "Int"), ("found", operand_text.as_str())],
+                range,
+            );
         }
         return unknown(range);
     }
@@ -3892,10 +3913,6 @@ pub(crate) fn infer_stdlib_call(
             (vec![named("Text"), named("Text")], named("Bool"))
         }
         "sico.text.split_lines" | "sico.text.split_words" => (vec![named("Text")], list_text()),
-        "sico.text.replace" => (
-            vec![named("Text"), named("Text"), named("Text")],
-            named("Text"),
-        ),
         "sico.text.join" | "sico.list.min" | "sico.list.max" => {
             (vec![list_text(), named("Text")], named("Text"))
         }

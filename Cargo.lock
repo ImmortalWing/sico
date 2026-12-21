@@ -613,6 +613,7 @@ dependencies = [
  "sha2 0.10.9",
  "sico-ir",
  "sico-observability",
+ "sico-semantics",
  "sico-source",
  "wasm-encoder",
  "wasmparser",
