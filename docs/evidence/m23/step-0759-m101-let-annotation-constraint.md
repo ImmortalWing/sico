@@ -1,9 +1,9 @@
 # STEP-0759 — 证据：M101 编译器一致性 — 带类型注解的 `let` 绑定不再静默降级为 `unknown`
 
 日期：2026-12-21。任务：M101（worktree `wt-101`，分支
-`feat/letannotation-stop-annotated-let-binding`，base `dev`）。本片修复 review-m93-r2 在审计
-M93 证据时发现的 **check/build 分歧**（与 M88/M92 同款缺陷类）：检查器的 `Let` 分支从
-`line.tokens[3..]` 推断 RHS（`crates/sico-semantics/src/checker.rs:239-262`），对
+`feat/letannotation-stop-annotated-let-binding`，base `dev`，rebase 后为 `257a4d2`，M92 已合并）。
+本片修复 review-m93-r2 在审计 M93 证据时发现的 **check/build 分歧**（与 M88/M92 同款缺陷类）：
+检查器的 `Let` 分支从 `line.tokens[3..]` 推断 RHS（`crates/sico-semantics/src/checker.rs`），对
 `let n1: Number = 0` 该切片从注解 token 开始，于是绑定被插入为 `unknown`、注解被静默丢弃。
 
 范围：`crates/sico-semantics/**`、`crates/sico-ir/**`、`tests/language-matrix/**`、
@@ -16,6 +16,7 @@ M93 证据时发现的 **check/build 分歧**（与 M88/M92 同款缺陷类）�
 | 构造 | 旧行为 | 新行为 | 诊断 |
 |---|---|---|---|
 | `let x: T = v`（v 不是 T，含注解命名未解析类型） | check 通过（绑定 `unknown`）→ 消费后 build `TypeMismatch`；未消费则两通道通过 | **check 类型化拒绝** | `E2001 TYPE_MISMATCH`「`expected T, found <v>`」，span = 初始化式 range |
+| `let x: A = v`（A 非 v0 类型表达式：`(Int, Int)`、`[Int]`、`sico.text.Text`、尾随杂项） | check 通过（`parse_type` 返回 `Unknown`/忽略尾部，`types_compatible` 视为兼容）→ 注解被接受并丢弃 | **check 类型化拒绝** | `E2001 TYPE_MISMATCH`「`expected <注解全文>, found <v>`」，span = 初始化式 range（如 `expected (Int,Int), found Int`、`expected sico.text.Text, found Text`） |
 | `let x: T = v`（v : T，注解匹配） | check 通过、build 通过（注解被丢弃但初始化式驱动绑定类型，二者巧合一致） | check 通过、build 通过（注解被校验且与初始化式一致） | — |
 | 无注解 `let x = v`（对照） | check 通过、build 通过 | 不变 | — |
 
@@ -39,7 +40,8 @@ M93 证据时发现的 **check/build 分歧**（与 M88/M92 同款缺陷类）�
   约束拒绝。二者共同满足「v0 无绑定类型注解」的契约精神，且不再有「注解被接受后丢弃」的
   隐藏回退（AGENTS.md §3 红线）。
 
-## 2. 修复前复现（prebuilt `target/debug/sico.exe`，dev 17eab4a 行为）
+## 2. 修复前复现（prebuilt `target/debug/sico.exe`，dev pre-fix 行为；M92 合并后的 `257a4d2`
+对本表各行为一致——M92 仅改 `-` 拒绝，不触及 `+` 拒绝、`I64.literal` 与注解消费）
 
 | 源 | `sico check` | `sico build` | 说明 |
 |---|---|---|---|
@@ -62,14 +64,23 @@ STEP-0748 §3 的同类；`let x: I64 = I64.literal(1)` 则是误解析伪影（
 | 无注解对照 | exit 1 `E2001 expected Text, found Int` | exit 1 同诊断 | ✅（行为不变） |
 | `let m: Text = 0` + concat | exit 1（`expected Text, found Int`） | exit 1 同诊断 | ✅ 不再触达 IR 校验器 |
 | `let x: Int = 0; return x`（匹配） | exit 0 | exit 0 | ✅ |
-| `let x: I64 = I64.literal(1)`（匹配） | exit 0 | exit 0 | ✅（不再 E2031 伪影） |
+| `let x: I64 = I64.literal(1)`（匹配，经 helper 返回 I64；`main` 入口点限制其返回为 Unit/Bool/Int，与注解无关） | exit 0 | exit 0 | ✅（不再 E2031 伪影） |
 | `let x: Frobnitz = 0`（未解析类型） | exit 1 `E2001 expected Frobnitz, found Int` | exit 1 同诊断 | ✅ |
+| `let x: (Int,Int) = 0`（非标识符注解） | exit 1 `E2001 expected (Int,Int), found Int` | exit 1 同诊断 | ✅ 不再被接受并丢弃 |
+| `let x: [Int] = 0`（非标识符注解） | exit 1 `E2001 expected [Int], found Int` | exit 1 同诊断 | ✅ 不再被接受并丢弃 |
+| `let x: sico.text.Text = "ok"`（限定名注解） | exit 1 `E2001 expected sico.text.Text, found Text` | exit 1 同诊断 | ✅ 不再报 `expected sico, found Text` |
+| `let x: Int = 2 - 1`（喂给 `-`，M92） | exit 1 `E2001 expected I64.checked_sub or U64.checked_sub, found the - operator` | exit 1 同诊断 | ✅ 注解修复不绕过 M92 `-` 拒绝 |
+| `let x: List[Int] = 0`（泛型注解，初始化式为标量） | exit 1 `E2001 expected List[Int], found Int` | exit 1 同诊断 | ✅ 良构检查不过度拒绝 `Ident[…]` |
 
 关键事实（同 M88 §3）：`lower_core`（build 通道入口，`crates/sico-ir/src/lower.rs:209`）先跑
 语义检查（`analyze_with_interfaces`），失败即返回 `CoreLowerError::Semantic(…)`
 （`lower.rs:293-296`），不到达 IR 校验或 codegen。
 因此修复后，注解与初始化式不匹配的 `let` 在 check 与 build 两通道以**同一 typed 诊断**一致拒绝；
-`let x: T = v`（匹配）两通道一致接受。不再有「带注解的 let 通过 check 却失败 build」。
+`let x: T = v`（匹配）两通道一致接受。**注解诱导的分歧已消除**：任何「带注解的 let 通过 check 却
+失败 build」均源自注解被丢弃（初始化式类型驱动绑定），修复后注解要么与初始化式一致（两通道通过），
+要么被类型化拒绝（两通道拒绝），不存在注解引入的新分歧。仍存在且与本片无关的后端限制（如标量
+profile 的 `unsupported non-scalar local`、`unsupported operation`、`unsupported unknown record
+field`）对带注解与无注解 `let` 一视同仁，见 §7。
 
 ## 4. 语料枚举（改动前，先于任何修改）
 
@@ -89,10 +100,10 @@ STEP-0748 §3 的同类；`let x: I64 = I64.literal(1)` 则是误解析伪影（
 
 | 文件 | 类型 | 说明 |
 |---|---|---|
-| `crates/sico-semantics/src/checker.rs` | 修改 | `Let` 分支：RHS = `=` 后的切片（`try`/`propagates` 逻辑作用于该切片）；注解取 `tokens[3..=eq_pos)`，经 `parse_type` + `require_type` 校验（不匹配 → E2001/E2002，span = 初始化式）；绑定仍取 `value.ty`（初始化式类型，与 lowerer 一致） |
-| `crates/sico-ir/tests/let_annotation_parity.rs` | 新增 | 8 个 check/build 对齐测试（check 走 `analyze`、build 走 `lower_core`）：不匹配、消费不再触达 IR 校验器、匹配、未解析类型、`+` 喂养（shape A）、Text 函数返回（shape B）、无注解对照、语料形 fixture |
-| `tests/end-to-end/let-annotation-mismatch.sico` | 新增 | 语料形拒绝 fixture（被 parity 测试实读、实断言） |
-| `tests/language-matrix/application-profile-v0.json` | 修改 | `executable.let-binding-type-annotation-matching`（check/build true，不声称 run——无语料消费者）+ `refused.let-binding-type-annotation-mismatch`（E2001 拒绝，覆盖未解析类型与 `+` 喂养） |
+| `crates/sico-semantics/src/checker.rs` | 修改 | `Let` 分支：RHS = `=` 后的切片（`try`/`propagates` 逻辑作用于该切片；`infer_expression` 第 5 参数 `in_fixed_width_literal_argument` 取 `false`，M92 review P1-1）；注解取 `tokens[3..=eq_pos)`，**先做 v0 类型表达式良构性检查**（单个标识符，或 `Ident[ … ]` 且其匹配右括号为末 token），良构则 `parse_type` + `require_type` 校验（不匹配 → E2001/E2002，span = 初始化式），非良构则直接以注解全文为 `expected` 发 E2001 拒绝；绑定仍取 `value.ty`（初始化式类型，与 lowerer 一致） |
+| `crates/sico-ir/tests/let_annotation_parity.rs` | 新增 | 12 个 check/build 对齐测试（check 走 `analyze`、build 走 `lower_core`，两通道均断言 E2001 的 `key` 与真实 span）：不匹配、消费不再触达 IR 校验器、匹配、未解析类型、`+` 喂养（shape A）、Text 函数返回（shape B）、无注解对照、语料形 fixture、非标识符注解 `(Int,Int)`/`[Int]`、限定名注解 `sico.text.Text`、喂给 `-`（M92）、泛型注解 `List[Int]`（证明良构检查不过度拒绝 `Ident[…]`） |
+| `crates/sico-ir/tests/fixtures/let-annotation-mismatch.sico` | 新增 | 语料形拒绝 fixture（被 parity 测试实读、实断言）。**放在本 crate 的 `tests/fixtures`**：`tests/end-to-end` 是 M22 frozen corpus 的根（`selfhost/corpus-v0.json`），其下每个 `.sico` 都必须登记于 frozen manifest 或 runner 的 post-freeze allow-list，本片不修改那两个文件 |
+| `tests/language-matrix/application-profile-v0.json` | 修改 | `executable.let-binding-type-annotation-matching`（check/build true，不声称 run——无语料消费者；明确说明本行为可执行行，且承认误解析伪影类程序由 check 失败转为通过）+ `refused.let-binding-type-annotation-mismatch`（E2001 拒绝，覆盖非标识符/限定名注解形状） |
 | `docs/evidence/m23/step-0759-m101-*.md` | 新增 | 本证据 |
 
 未改：`crates/sico-ir/src/**`（lowerer 已以 `=` 后切片绑定，无需改）；`runner/**`、
@@ -105,25 +116,40 @@ STEP-0748 §3 的同类；`let x: I64 = I64.literal(1)` 则是误解析伪影（
 
 | # | 命令 | 结果 |
 |---|---|---|
-| A | `cargo test -p sico-ir --test let_annotation_parity` | **EXIT 0**：8/8（含语料形 fixture 断言） |
-| B | `cargo test -p sico-semantics -p sico-ir` | **EXIT 0**：semantics lib 12 + semantic_properties 16；ir lib 12 + contract 10 + core_lowering 26 + dump_oracle_ir 1 + flow_lowering 5 + modules_lowering 3 + let_annotation_parity 8 |
+| A | `cargo test -p sico-ir --test let_annotation_parity` | **EXIT 0**：12/12（含语料形 fixture 断言、非标识符/限定名/泛型注解、喂给 `-`） |
+| B | `cargo test -p sico-semantics -p sico-ir` | **EXIT 0**：semantics lib 12 + semantic_properties 16；ir lib 12 + contract 10 + core_lowering 26 + dump_oracle_ir 1 + flow_lowering 5 + modules_lowering 3 + let_annotation_parity 12 |
 | C | `tools/validate-step-0131.ps1` | **OK**（矩阵 fixture、语料路径、registry 探针 1/1） |
-| D | `tools/verify.ps1 -Scope docs` | **VERIFY_OK**（validate-step-0124、validate-v1-version-single-source、user-guide switcher 28 文件/14 对、status-truth、git diff --check、validate-release-gate-contract 全绿；日志 `target/verify-logs/verify-docs-20261221-213059.log`） |
-| E | `tools/verify.ps1 -Scope core` | **VERIFY_OK**（fmt ✓、clippy ✓、**116/116 测试二进制通过**、validate-module-boundaries ✓；日志 `target/verify-logs/verify-core-20261221-213750.log`）。首轮因 `ensure-wasmtime.ps1` 无法联网下载 wasmtime（环境问题，非本片改动）中断，从主 checkout `target/tooling` 复用 `wasmtime-v46.0.1` 并复用 runner 二进制后重跑通过；fmt/clippy 两轮修正是本片测试文件的格式/内联参数问题 |
+| D | `tools/verify.ps1 -Scope docs` | **VERIFY_OK**（validate-step-0124、validate-v1-version-single-source、user-guide switcher 28 文件/14 对、status-truth、git diff --check、validate-release-gate-contract 全绿；日志 `target/verify-logs/verify-docs-20261221-230813.log`） |
+| E | `tools/verify.ps1 -Scope core` | **VERIFY_OK**（fmt ✓、clippy ✓、**116/116 测试二进制通过**、validate-module-boundaries ✓；日志见 `target/verify-logs/verify-core-20261221-*.log`）。本轮按 review 结论重跑；wasmtime/runner 二进制从主 checkout `target/tooling` 复用（无网络环境） |
+| F | `cd runner/sico-runner && cargo test --test bootstrap_bundle frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle` | **EXIT 0**：1/1（**round-1 P1-1 失败项，本轮由 fixture 迁出 `tests/end-to-end` 修复**）。MSVC 工具链、`CARGO_TARGET_DIR=C:/sico-build/m101-runner`（复用 review 构建缓存） |
+| G | `tools/verify.ps1 -Scope runner -RunnerPartition fast` | **runner suite 全绿**：74/74 测试二进制（`selfhost_compiler` 除外，见下）。首轮跑出的 3 个失败（`process_corpus`/`process_source`/`sico_runner`）是**本片验证环境的 `CARGO_TARGET_DIR` 覆盖伪影**——fixture bin（`argv_probe`/`process_helper`）被 `cargo build -p sico-process-provider --bins` 建到了 `C:/sico-build/m101-runner/debug`，而 `process_corpus.rs::fixture_bin` 按 `CARGO_MANIFEST_DIR` 解析到 **worktree 的** `target/debug`；将两个 bin 复制到该处后三个二进制重跑全绿（24/24、4/4、67/67）。**非代码回归**（本片未改 `runner/**`）。`-RunnerPartition fast` 输出 `VERIFY_OK scope=runner partition=fast`，**不是**完整 `scope=runner` 声明（未含 ~75 分钟 M22 `selfhost_compiler` 差分） |
+| H | CLI 探针（`target/debug/sico.exe` check+build，§3 表全部行） | §3 表各行的 `sico check`/`sico build` 退出码与诊断均实探确认（`match`/`literal2` 为 0/0；A/B/C、`Frobnitz`、`(Int,Int)`、`[Int]`、`sico.text.Text`、`2 - 1`、`List[Int]` 为 1/1 同诊断；`Text` 局部消费为 0/2 `unsupported non-scalar local`——既有后端限制，见 §7） |
 
 ## 7. 未运行项 / 范围外 follow-up（如实陈述）
 
-- **二元/一元 `-` 的 `+` 同类分歧**：M92（二进制/一元减拒绝）尚在返工、不在 dev base。本片按
-  任务指示覆盖 `+` 表面；实测 `let n1: Number = 0; let n2: Number = 0; let s = n1 - n2` 现为
-  **check exit 1**（2× `E2001 expected Number, found Int`）、build exit 1 同诊断 —— 即**带注解的
-  let 因注解不匹配在 check 拒绝，无论喂给 `+` 还是 `-`**，因此不存在「带注解的 let 喂给 `-` 通过
-  check」的形态。`-` 自身在 dev 上仍不拒绝（M92 未合并），故本片不构建断言 `-` 拒绝的测试；
-  `-` 的独立拒绝由 M92 合并后负责，本片不修改 `-`/`+` 拒绝逻辑本身。
+- **二元/一元 `-`**：M92（二进制/一元减的类型化拒绝）**已合并**（rebase 后 dev `257a4d2`），故本片的
+  `infer_expression` 注解路径与 `-` 拒绝现在可以共同断言。已新增 parity 测试
+  `annotated_let_feeding_minus_is_refused_at_check_and_build_agrees`：`let x: Int = 2 - 1` 的 RHS
+  被 M92 的 `E2001`（`expected I64.checked_sub or U64.checked_sub, found the - operator`）拒绝，
+  两通道一致；注解为单个标识符（良构）时 `require_type(Int, Unknown)` 判 `types_compatible` 为真，
+  不叠加第二次诊断。即**带注解的 let 喂给 `+` 与 `-` 都在 check 被拒绝**，注解修复不会绕过 M92 的
+  `-` 拒绝。`-` 拒绝逻辑本身由 M92 负责，本片未修改。
+- **空 RHS 的畸形 `let`（既有分歧，随本片记录、未修）**：`let x: Int =` 与 `let x =` 在 dev 与本片
+  均为 check rc 0 / build rc 2（`unsupported core expression at bytes 0..0`）。RHS 切片为空，
+  `infer_expression` 返回 `unknown`，`require_type(Int, Unknown)` 判兼容，故不拦截；且该分歧对
+  无注解 `let x =` 同样存在，**与注解无关**。列为后续项。
 - **标量 profile 的 `unsupported non-scalar local`**：`function main() returns Unit: let a = "ok"` 在
   标量 profile 下 `sico build` 报 `unsupported non-scalar local`（check 通过）。经无注解对照
-  （`let a = "ok"` 同诊断）确认是**既有后端限制**、与注解无关，非本片引入；本片未改 codegen。
+  （`let a = "ok"` 同诊断）确认是**既有后端限制**、与注解无关，非本片引入；本片未改 codegen。同类
+  还有 `let x: I64 = try I64.checked_add(...)`（`unsupported operation`）与
+  `let x: I64 = ...?`（`unsupported unknown record field in local layout`），均对带/无注解一致。
 - **注解 + let-bound 块形（`let x: T = if …`）**：仍为 parse 拒绝（RFC-0049 §3），本片未触碰。
-- **`tools/verify.ps1 -Scope match / ui / runner`**：未运行。本片未动 M22 账本、M24 UI、
-  `runner/**`（`sico-ir/tests` 与 `tests/**` 为新增测试/语料，不属 runner workspace）。
+- **误解析伪影的承认**：§2 表中 `let x: I64 = I64.literal(1)` 在 dev 上 exit 1（`E2031`），本片后
+  check 0 / build 0；`let x: Result[I64, Text] = I64.checked_add(...)`、`let x: Bool =
+  I64.equal(...)` 与 `try` 形同类。这是**注解 token 被误并入调用名/操作数导致的伪解析**被纠正，
+  不是新增语言支持——对应语言矩阵已如实说明。
+- **`tools/verify.ps1 -Scope match / ui`**：未运行。本片未动 M22 匹配账本、M24 UI。
+  `-Scope runner -RunnerPartition fast` 本轮按 review 结论运行（§6 行 G），runner suite 74/74 全绿；
+  **未含** `selfhost_compiler` 差分（`-RunnerPartition selfhost`，~75 分钟，M22 专用、与本片注解改动无关）。
 - **诊断码**：复用 `E2001 TYPE_MISMATCH` 与 `E2002 IMPLICIT_NUMERIC_CONVERSION`（均已登记、
   参数集一致），未新增码（见 §1.1）；未触碰 `diagnostics/catalog.json`。

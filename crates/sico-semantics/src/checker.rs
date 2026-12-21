@@ -301,11 +301,51 @@ pub(crate) fn analyze_function(
                 // stay in agreement and no annotated let can pass check and
                 // fail build.
                 if let Some(annotation_tokens) = annotation {
-                    require_type(
-                        &super::resolver::parse_type(annotation_tokens),
-                        &value,
-                        diagnostics,
-                    );
+                    // M101 rework (P2-1/P2-2): the annotation must be a v0
+                    // type expression — exactly one identifier, or
+                    // `Ident[ … ]` whose matching close bracket is the last
+                    // token. `resolver::parse_type` silently returns
+                    // `Unknown` (which `types_compatible` accepts as
+                    // compatible with everything) for any other shape, so a
+                    // parenthesized/tuple `(Int, Int)`, a `[Int]`, a
+                    // qualified `sico.text.Text` or trailing junk would be
+                    // accepted and dropped. Those shapes are not v0
+                    // annotation syntax, so they get a typed E2001 refusal
+                    // with the full annotation text instead.
+                    let annotation_well_formed = match annotation_tokens {
+                        [first] => first.kind == TokenKind::Identifier,
+                        [first, second, ..] => {
+                            first.kind == TokenKind::Identifier
+                                && second.kind == TokenKind::LeftBracket
+                                && matching_close(annotation_tokens, 1)
+                                    == Some(annotation_tokens.len() - 1)
+                        }
+                        _ => false,
+                    };
+                    if annotation_well_formed {
+                        require_type(
+                            &super::resolver::parse_type(annotation_tokens),
+                            &value,
+                            diagnostics,
+                        );
+                    } else {
+                        let annotation_text: String = annotation_tokens
+                            .iter()
+                            .map(|token| token.text.as_str())
+                            .collect();
+                        let found_name = value.ty.to_string();
+                        push_diagnostic(
+                            diagnostics,
+                            "E2001",
+                            "TYPE_MISMATCH",
+                            format!("expected {annotation_text}, found {found_name}"),
+                            [
+                                ("expected", annotation_text.as_str()),
+                                ("found", found_name.as_str()),
+                            ],
+                            value.range,
+                        );
+                    }
                 }
                 // RFC-0046 D2: a propagating `let` yields the ok payload
                 // (numeric in both supported forms), never the Result

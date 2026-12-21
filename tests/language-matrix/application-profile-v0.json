@@ -261,8 +261,8 @@
         "build": true,
         "step": "STEP-0759",
         "rfc": "RFC-0049 §3",
-        "semantics": "`let x: T = v` whose initializer v has type T: the annotation is a verified constraint, the binding takes the initializer's type (which equals T here), and check and build agree on it",
-        "notes": "no corpus consumer: the frozen corpora, selfhost/ and examples/ contain no annotated let, so no `run` claim is made and no new support is claimed; STEP-0759 closes the check/build divergence in which the annotation was accepted and then dropped (binding degraded to `unknown`)"
+        "semantics": "`let x: T = v` whose initializer v has type T: the annotation is a verified constraint, the binding takes the initializer's type (which equals T here), and check and build agree on it; the annotation must be a v0 type expression — a single identifier or `Ident[ … ]` with its matching close bracket last",
+        "notes": "no corpus consumer: the frozen corpora, selfhost/ and examples/ contain no annotated let, so no `run` claim is made; the row is nonetheless executable at check/build (the annotation is a verified constraint, the binding takes the initializer's type). STEP-0759 closes the check/build divergence in which the annotation was accepted and then dropped (binding degraded to `unknown`). Programs that previously failed check (e.g. `let x: I64 = I64.literal(1)`, `let x: Result[I64, Text] = I64.checked_add(...)`, `let x: Bool = I64.equal(...)`) now check because the dropped annotation no longer degrades the binding to `unknown` — a misparse-artifact correction, not new language support"
       }
     },
     "refused": {
@@ -453,7 +453,7 @@
       "let-binding-type-annotation-mismatch": {
         "check": true,
         "build": true,
-        "refusal": "E2001 TYPE_MISMATCH at check with the initializer's span: `let x: T = v` is refused when v is not T (including when the annotation names an unresolved type), and the build channel runs the same semantic pass first, so it refuses with the identical diagnostic",
+        "refusal": "E2001 TYPE_MISMATCH at check with the initializer's span: `let x: T = v` is refused when v is not T, and the annotation must be a v0 type expression (a single identifier, or `Ident[ … ]` with its matching close bracket last) — a non-identifier shape such as `(Int, Int)` / `[Int]`, a qualified `sico.text.Text`, or trailing junk is refused naming the full annotation text (`expected (Int,Int), found Int`) instead of being accepted and dropped; the build channel runs the same semantic pass first, so it refuses with the identical diagnostic",
         "step": "STEP-0759",
         "rfc": "RFC-0049 §3",
         "notes": "before STEP-0759 the annotation was accepted and then dropped: the checker inferred the RHS from the annotation token, so the binding was inserted as `unknown`, the `+` refusal was skipped by the `!is_unknown` guard (`let n1: Number = 0; let n2: Number = 0; let s = n1 + n2` checked and built with exit 0), and a consumed annotated let failed build with IR verifier `TypeMismatch` (`let m: Text = 0` -> check 0, build 2); the annotated let-bound block form (`let x: T = if …`) stays a parse refusal (RFC-0049 §3), unchanged by STEP-0759"

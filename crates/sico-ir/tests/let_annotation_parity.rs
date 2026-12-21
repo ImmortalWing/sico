@@ -45,14 +45,20 @@ fn expect_refused_e2001(src: &SourceFile, expected_message: &str) {
     );
     // Build channel: `lower_core` runs the same semantic pass first and
     // refuses with the same typed diagnostic, so the construct no longer
-    // passes check and fails build (it used to reach the IR verifier).
+    // passes check and fails build (it used to reach the IR verifier). The
+    // build diagnostic must carry the same real span, not just the message.
     match lower_core(src) {
-        Err(CoreLowerError::Semantic(errors)) => assert!(
-            errors
+        Err(CoreLowerError::Semantic(errors)) => {
+            let diagnostic = errors
                 .iter()
-                .any(|e| e.code == "E2001" && e.message == expected_message),
-            "build must refuse with the same E2001: {errors:?}"
-        ),
+                .find(|e| e.code == "E2001" && e.message == expected_message)
+                .unwrap_or_else(|| panic!("build has no E2001 {expected_message:?} in {errors:?}"));
+            assert_eq!(diagnostic.key, "TYPE_MISMATCH");
+            assert!(
+                src.span(diagnostic.range).is_some(),
+                "build diagnostic must carry a real span"
+            );
+        }
         other => panic!("expected Semantic refusal, got {other:?}"),
     }
 }
@@ -153,13 +159,82 @@ fn plain_let_without_annotation_is_unchanged() {
 
 #[test]
 fn corpus_shaped_annotated_let_fixture_is_refused_and_build_agrees() {
-    // The corpus-shaped form from tests/end-to-end/let-annotation-mismatch.sico
-    // (loaded from the repository so the fixture stays the executable source of
-    // truth for the refusal shape).
+    // The corpus-shaped form from
+    // crates/sico-ir/tests/fixtures/let-annotation-mismatch.sico (loaded from
+    // the repository so the fixture stays the executable source of truth for
+    // the refusal shape). The fixture lives under this crate's `tests/fixtures`
+    // rather than `tests/end-to-end` because the latter is a root of the frozen
+    // M22 corpus and every source under it must be declared in
+    // `selfhost/corpus-v0.json` or the runner's post-freeze allow-list.
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let text =
-        std::fs::read_to_string(repository.join("tests/end-to-end/let-annotation-mismatch.sico"))
-            .unwrap();
+    let text = std::fs::read_to_string(
+        repository.join("crates/sico-ir/tests/fixtures/let-annotation-mismatch.sico"),
+    )
+    .unwrap();
     let src = source("let-annotation-mismatch.sico", &text);
     expect_refused_e2001(&src, "expected Text, found Int");
+}
+
+#[test]
+fn annotated_let_non_identifier_annotation_is_refused() {
+    // M101 rework (P2-1): a parenthesized/tuple annotation and a bare `[Int]`
+    // are not v0 annotation syntax. Before the rework `resolver::parse_type`
+    // returned `Unknown` for them and `types_compatible` accepts `Unknown` as
+    // compatible with everything, so they were accepted and silently dropped
+    // (check rc 0, build rc 0). They are now typed E2001 refusals naming the
+    // full annotation text. The annotation text in the source is written without
+    // spaces so the rendered message equals the source form.
+    for annotation in ["(Int,Int)", "[Int]"] {
+        let src = source(
+            "let-non-identifier-annotation.sico",
+            &format!(
+                "function main() returns Unit:\n  let x: {annotation} = 0\n  return Unit\nend function\n"
+            ),
+        );
+        expect_refused_e2001(&src, &format!("expected {annotation}, found Int"));
+    }
+}
+
+#[test]
+fn annotated_let_qualified_annotation_is_refused_with_the_full_path() {
+    // M101 rework (P2-2): a qualified annotation `sico.text.Text` is not v0
+    // annotation syntax. Before the rework `resolver::parse_type` truncated it
+    // at the first identifier, so the refusal read "expected sico, found Text"
+    // — nonsense. It now reports the full annotation text.
+    let src = source(
+        "let-qualified-annotation.sico",
+        "function main() returns Unit:\n  let x: sico.text.Text = \"ok\"\n  return Unit\nend function\n",
+    );
+    expect_refused_e2001(&src, "expected sico.text.Text, found Text");
+}
+
+#[test]
+fn annotated_let_feeding_minus_is_refused_at_check_and_build_agrees() {
+    // M101 rework (mission task 4, second half): the annotated-let fix must not
+    // bypass the M92 typed refusal for the unchecked binary `-`. The RHS
+    // `2 - 1` is refused with the M92 E2001 (both operands are `Int`, not the
+    // `I64`/`U64` that keep the RFC-0003 wording) regardless of the annotation,
+    // so the program refuses at check and the build channel agrees.
+    let src = source(
+        "let-minus.sico",
+        "function main() returns Unit:\n  let x: Int = 2 - 1\n  return Unit\nend function\n",
+    );
+    expect_refused_e2001(
+        &src,
+        "expected I64.checked_sub or U64.checked_sub, found the - operator",
+    );
+}
+
+#[test]
+fn annotated_let_generic_annotation_is_not_shape_refused() {
+    // M101 rework: `Ident[ … ]` is a v0 type expression, so the well-formedness
+    // check must admit it (no shape refusal). A generic annotation with a scalar
+    // initializer goes through `require_type` and refuses as a type mismatch,
+    // which proves the admission without depending on a non-scalar local or
+    // result (the scalar profile's codegen refuses those independently).
+    let src = source(
+        "let-generic-mismatch.sico",
+        "function main() returns Unit:\n  let x: List[Int] = 0\n  return Unit\nend function\n",
+    );
+    expect_refused_e2001(&src, "expected List[Int], found Int");
 }
