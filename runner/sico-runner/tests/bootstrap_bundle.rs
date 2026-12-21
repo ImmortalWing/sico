@@ -222,6 +222,9 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
         ]
         .map(|file| format!("tests/end-to-end/{file}")),
     );
+    // M27 gate 4a RFC-0063 stdlib-packages consumer (STEP-0753), exercised by
+    // `harness_stdlib_packages_consumer.rs`.
+    expected_discovered.push("tests/end-to-end/m27-stdlib-packages-consumer.sico".to_string());
     // M27 H1-H2 & M28 U3 e2e sources, exercised by `env_source.rs`,
     // `fs_dir_source.rs`, `process_source.rs`, and `ui_source.rs`.
     expected_discovered.extend(

@@ -1,0 +1,206 @@
+// M27 gate 4a: one real end-to-end consumer that imports and uses all four
+// RFC-0063 `sico:user` packages through the committed `sico-lock.json`
+// (published/consumed cleanly): `json`, `path-glob`, `regex-lite`,
+// `digest-diff`. Zero compiler/runtime patches, zero host authority — the
+// consumer runs the package exports over the frozen v0 scalar WIT surface.
+//
+// Op dispatch on `arguments[0]` keeps the script a single deterministic
+// program the driver test can drive case-by-case:
+//   json-roundtrip  stdin JSON  -> canonical JSON on stdout
+//   json-get        argv[1]=ptr -> canonical JSON value at the pointer
+//   normalize       argv[1]=path -> normalized path on stdout
+//   glob            argv[1]=pattern argv[2]=path -> "true"/"false"
+//   regex           argv[1]=pattern argv[2]=input -> "true"/"false"
+//   sha256          stdin bytes -> lowercase hex digest
+//   diff            stdin=A argv[1]=B -> SDD1 diff text
+//
+// Exit codes: 0 = ok, 1 = package refusal (reason on stderr), 2 = usage.
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+interface Json version 1:
+  function parse(data: Bytes) returns Result[Bytes, Text]
+  function emit(value: Bytes) returns Result[Bytes, Text]
+  function get(data: Bytes, pointer: Text) returns Result[Bytes, Text]
+end interface
+
+interface PathGlob version 1:
+  function normalize(path: Text) returns Result[Text, Text]
+  function matches(pattern: Text, path: Text) returns Result[Bool, Text]
+end interface
+
+interface RegexLite version 1:
+  function compile(pattern: Text) returns Result[Bytes, Text]
+  function matches(re: Bytes, input: Bytes) returns Result[Bool, Text]
+end interface
+
+interface DigestDiff version 1:
+  function sha256(data: Bytes) returns Result[Text, Text]
+  function diff(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+end interface
+
+use pkg json version 1 expose Json
+use pkg path_glob version 1 expose PathGlob
+use pkg regex_lite version 1 expose RegexLite
+use pkg digest_diff version 1 expose DigestDiff
+
+function arg(input: ScriptInput, idx: U64) returns Result[Text, Text]:
+  match sico.list.get(input.arguments, idx):
+    case ok(v):
+      return ok(v)
+    case error(_):
+      return error("missing-argument")
+  end match
+end function
+
+function fail(reason: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(reason), exit_code: I64.literal(1)))
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.list.get(input.arguments, U64.literal(0)):
+    case ok(op):
+      if sico.bytes.equal(sico.text.encode(op), sico.text.encode("json-roundtrip")):
+        match json.parse(input.stdin):
+          case ok(packed):
+            match json.emit(packed):
+              case ok(out):
+                return ok(ScriptOutput(stdout: out, stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+              case error(reason):
+                return fail(reason)
+            end match
+          case error(reason):
+            return fail(reason)
+        end match
+      end if
+      if sico.bytes.equal(sico.text.encode(op), sico.text.encode("json-get")):
+        match arg(input, U64.literal(1)):
+          case ok(pointer):
+            match json.parse(input.stdin):
+              case ok(packed):
+                match json.get(packed, pointer):
+                  case ok(sub):
+                    match json.emit(sub):
+                      case ok(out):
+                        return ok(ScriptOutput(stdout: out, stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                      case error(reason):
+                        return fail(reason)
+                    end match
+                  case error(reason):
+                    return fail(reason)
+                end match
+              case error(reason):
+                return fail(reason)
+            end match
+          case error(reason):
+            return fail(reason)
+        end match
+      end if
+      if sico.bytes.equal(sico.text.encode(op), sico.text.encode("normalize")):
+        match arg(input, U64.literal(1)):
+          case ok(path):
+            match path_glob.normalize(path):
+              case ok(normalized):
+                return ok(ScriptOutput(stdout: sico.text.encode(normalized), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+              case error(reason):
+                return fail(reason)
+            end match
+          case error(reason):
+            return fail(reason)
+        end match
+      end if
+      if sico.bytes.equal(sico.text.encode(op), sico.text.encode("glob")):
+        match arg(input, U64.literal(1)):
+          case ok(pattern):
+            match arg(input, U64.literal(2)):
+              case ok(path):
+                match path_glob.matches(pattern, path):
+                  case ok(hit):
+                    if hit:
+                      return ok(ScriptOutput(stdout: sico.text.encode("true"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                    end if
+                    return ok(ScriptOutput(stdout: sico.text.encode("false"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                  case error(reason):
+                    return fail(reason)
+                end match
+              case error(reason):
+                return fail(reason)
+            end match
+          case error(reason):
+            return fail(reason)
+        end match
+      end if
+      if sico.bytes.equal(sico.text.encode(op), sico.text.encode("regex")):
+        match arg(input, U64.literal(1)):
+          case ok(pattern):
+            match arg(input, U64.literal(2)):
+              case ok(text):
+                match regex_lite.compile(pattern):
+                  case ok(re):
+                    match regex_lite.matches(re, sico.text.encode(text)):
+                      case ok(hit):
+                        if hit:
+                          return ok(ScriptOutput(stdout: sico.text.encode("true"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                        end if
+                        return ok(ScriptOutput(stdout: sico.text.encode("false"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+                      case error(reason):
+                        return fail(reason)
+                    end match
+                  case error(reason):
+                    return fail(reason)
+                end match
+              case error(reason):
+                return fail(reason)
+            end match
+          case error(reason):
+            return fail(reason)
+        end match
+      end if
+      if sico.bytes.equal(sico.text.encode(op), sico.text.encode("sha256")):
+        match digest_diff.sha256(input.stdin):
+          case ok(hex):
+            return ok(ScriptOutput(stdout: sico.text.encode(hex), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+          case error(reason):
+            return fail(reason)
+        end match
+      end if
+      if sico.bytes.equal(sico.text.encode(op), sico.text.encode("diff")):
+        match arg(input, U64.literal(1)):
+          case ok(b_text):
+            match digest_diff.diff(input.stdin, sico.text.encode(b_text)):
+              case ok(out):
+                let diff_text = sico.bytes.utf8_decode(out)
+                return ok(ScriptOutput(stdout: sico.text.encode(diff_text), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+              case error(reason):
+                return fail(reason)
+            end match
+          case error(reason):
+            return fail(reason)
+        end match
+      end if
+      return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode("unknown-op"), exit_code: I64.literal(2)))
+    case error(_):
+      return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode("missing-op"), exit_code: I64.literal(2)))
+  end match
+end function
