@@ -663,7 +663,7 @@ pub(crate) fn eval_constant(expression: &str) -> Result<i64, String> {
     let module = sico_ir::lower_core(&source).map_err(|error| {
         format!(
             "sico: eval expression is not valid: {}",
-            lower_error(&error)
+            lower_error(&error, &source)
         )
     })?;
     let mut constants: BTreeMap<ValueId, i64> = BTreeMap::new();
