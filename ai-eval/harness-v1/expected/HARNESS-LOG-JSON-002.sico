@@ -1,0 +1,39 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.fs.read("payload.json"):
+    case ok(bytes):
+      let content = sico.bytes.utf8_decode(bytes)
+      let build = sico.json.get(content, "build")
+      let channel = sico.json.get(content, "channel")
+      let json = "{\"build\":"
+      set json = sico.text.concat(json, build)
+      set json = sico.text.concat(json, ",\"channel\":")
+      set json = sico.text.concat(json, channel)
+      set json = sico.text.concat(json, "}")
+      return ok(ScriptOutput(stdout: sico.text.encode(json), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(_):
+      return error(ScriptError(code: ScriptErrorCode.DomainError, message: "read-failed"))
+  end match
+end function

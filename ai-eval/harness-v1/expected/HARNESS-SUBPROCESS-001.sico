@@ -1,0 +1,83 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum ProcessError:
+  case Denied
+  case NotFound
+  case PinMismatch
+  case InvalidInput
+  case Escape
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record CaptureOptions:
+  field alias: Text
+  field argv: List[Text]
+  field cwd: Text
+  field env: List[Text]
+  field timeout_ms: U64
+  field stdin: Bytes
+end record
+
+record ExitStatus:
+  field code: I64
+  field signal: Option[U64]
+  field stdout: Bytes
+  field stderr: Bytes
+  field wall_ms: U64
+  field timed_out: Bool
+end record
+
+function err_text(err: ProcessError) returns Text:
+  match err:
+    case ProcessError.Denied:
+      return "denied"
+    case ProcessError.NotFound:
+      return "not-found"
+    case ProcessError.PinMismatch:
+      return "pin-mismatch"
+    case ProcessError.InvalidInput:
+      return "invalid-input"
+    case ProcessError.Escape:
+      return "escape"
+    case ProcessError.ResourceLimit:
+      return "resource-limit"
+    case ProcessError.Cancelled:
+      return "cancelled"
+    case ProcessError.Io:
+      return "io"
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let argv = sico.list.append(sico.text.split_lines(""), "--exit")
+  let opts = CaptureOptions(alias: "tool", argv: argv, cwd: "", env: sico.text.split_lines(""), timeout_ms: U64.literal(5000), stdin: sico.text.encode(""))
+  match sico.process.run(opts):
+    case ok(status):
+      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat("code=", sico.i64.to_text(status.code))), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(err):
+      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat("error:", err_text(err))), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function

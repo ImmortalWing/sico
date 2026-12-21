@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "protocol_id": "sico-harness-eval-v1",
+  "system_prompt": "You are authoring a Sico harness script (script profile). Follow the supplied harness scripting guide and task exactly. Write only the requested Sico source (or, for report tasks, only the requested JSON report). Do not invent syntax, do not add Markdown fences, explanation, preface, or trailing commentary.",
+  "categories": {
+    "file-tree-audit": {
+      "count": 4,
+      "grading_rule": "canonical-source-exact-v1"
+    },
+    "subprocess-orchestration": {
+      "count": 3,
+      "grading_rule": "canonical-source-exact-v1"
+    },
+    "log-json-extraction": {
+      "count": 3,
+      "grading_rule": "structured-json-match-v1"
+    },
+    "http-json-check": {
+      "count": 3,
+      "grading_rule": "canonical-source-exact-v1"
+    },
+    "authority-boundary": {
+      "count": 3,
+      "grading_rule": "expected-diagnostic-code-v1"
+    }
+  },
+  "grading_rules": [
+    "canonical-source-exact-v1",
+    "structured-json-match-v1",
+    "expected-diagnostic-code-v1"
+  ],
+  "failure_classes": [
+    "no-output",
+    "forbidden-code-fence",
+    "canonical-source-mismatch",
+    "structured-json-invalid",
+    "structured-json-missing-field",
+    "structured-json-field-mismatch",
+    "structured-json-extra-field",
+    "diagnostic-code-mismatch",
+    "diagnostic-exit-code-mismatch"
+  ],
+  "official_scope": "full",
+  "required_model_metadata": [
+    "provider",
+    "name",
+    "version",
+    "date",
+    "temperature",
+    "top_p",
+    "seed_supported",
+    "seed",
+    "token_accounting",
+    "cost_currency",
+    "cost_total",
+    "rate_limits",
+    "prompt_packet_sha256"
+  ],
+  "verification_required": true,
+  "not_measured_without_compiler": [
+    "compile_success",
+    "run_exit_code",
+    "host_refusal_code"
+  ]
+}

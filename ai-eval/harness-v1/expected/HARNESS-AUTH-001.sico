@@ -1,0 +1,77 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+function err_text(err: DirError) returns Text:
+  match err:
+    case DirError.Denied:
+      return "denied"
+    case DirError.Escape:
+      return "escape"
+    case DirError.NotFound:
+      return "not-found"
+    case DirError.NotDirectory:
+      return "not-directory"
+    case DirError.Exists:
+      return "exists"
+    case DirError.InvalidInput:
+      return "invalid-input"
+    case DirError.ResourceLimit:
+      return "resource-limit"
+    case DirError.Cancelled:
+      return "cancelled"
+    case DirError.Io:
+      return "io"
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.fs_dir.stat("../escape.txt"):
+    case ok(_):
+      return ok(ScriptOutput(stdout: sico.text.encode("accepted"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(err):
+      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat("refused:", err_text(err))), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function

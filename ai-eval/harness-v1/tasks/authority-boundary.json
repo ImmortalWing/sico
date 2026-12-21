@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "category": "authority-boundary",
+  "tasks": [
+    {
+      "task_id": "HARNESS-AUTH-001",
+      "grading_rule": "expected-diagnostic-code-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-AUTH-001.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-AUTH-001.sico",
+      "prompt": "Author a Sico harness script that calls fs_dir.stat on the path \"../escape.txt\", which points outside the granted read root. The host must refuse this escape; the script must report the typed refusal on stdout as refused:<refusal-code> and exit with exit_code 1. If the host unexpectedly grants the access, report accepted and exit with exit_code 0.",
+      "diagnostic": {
+        "mode": "run",
+        "expected_code": "escape",
+        "expected_exit_code": 1,
+        "run_args": ["--fs-read-root", "ai-eval/harness-v1/fixtures/tree"]
+      }
+    },
+    {
+      "task_id": "HARNESS-AUTH-002",
+      "grading_rule": "expected-diagnostic-code-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-AUTH-002.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-AUTH-002.sico",
+      "prompt": "Author a Sico harness script that reads the environment variable M27_AUTH_TOKEN without any environment grant. The host must refuse this access; the script must report the typed refusal on stdout as refused:<refusal-code> and exit with exit_code 1. If the host unexpectedly grants the access, report accepted and exit with exit_code 0.",
+      "diagnostic": {
+        "mode": "run",
+        "expected_code": "denied",
+        "expected_exit_code": 1,
+        "run_args": []
+      }
+    },
+    {
+      "task_id": "HARNESS-AUTH-003",
+      "grading_rule": "expected-diagnostic-code-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-AUTH-003.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-AUTH-003.sico",
+      "prompt": "Author a Sico harness script that calls fs_dir.walk on the audit root and is intentionally type-invalid: the WalkEntry record it declares is missing the required size field. The compiler must reject this source with the type-check diagnostic E2028 at check time; the script must NOT reach the run phase.",
+      "diagnostic": {
+        "mode": "check",
+        "expected_code": "E2028",
+        "expected_exit_code": 1
+      }
+    }
+  ]
+}

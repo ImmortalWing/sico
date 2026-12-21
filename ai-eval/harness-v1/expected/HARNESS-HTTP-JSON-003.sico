@@ -1,0 +1,44 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+record Http2Response:
+  field status: I64
+  field body: Bytes
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let url = ""
+  match sico.list.get(input.arguments, U64.literal(0)):
+    case ok(u):
+      set url = u
+    case error(_):
+      return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: "missing-url"))
+  end match
+  let body = sico.text.encode("{\"cmd\":\"ping\"}")
+  match sico.http2.request("POST", url, body):
+    case ok(response):
+      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat("status=", sico.i64.to_text(response.status))), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(name):
+      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat("error:", name)), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function

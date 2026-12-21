@@ -1,0 +1,86 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record ListOptions:
+  field max_entries: U64
+end record
+
+record DirEntry:
+  field name: Text
+  field kind: EntryKind
+end record
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let all_names = sico.text.split_lines("")
+  let file_names = sico.text.split_lines("")
+  match sico.fs_dir.list_entries(".", ListOptions(max_entries: U64.literal(64))):
+    case ok(entries):
+      for entry in entries:
+        set all_names = sico.list.append(all_names, entry.name)
+        match sico.fs_dir.stat(entry.name):
+          case ok(info):
+            match info.kind:
+              case EntryKind.File:
+                set file_names = sico.list.append(file_names, entry.name)
+              case EntryKind.Directory:
+                let _dir = U64.literal(0)
+              case EntryKind.Symlink:
+                let _link = U64.literal(0)
+            end match
+          case error(_):
+            let _skipped = U64.literal(0)
+        end match
+      end for
+    case error(_):
+      return error(ScriptError(code: ScriptErrorCode.DomainError, message: "list-failed"))
+  end match
+  let json = "{\"root_entries\":"
+  set json = sico.text.concat(json, sico.u64.to_text(sico.list.length(all_names)))
+  set json = sico.text.concat(json, ",\"file_entries\":")
+  set json = sico.text.concat(json, sico.u64.to_text(sico.list.length(file_names)))
+  set json = sico.text.concat(json, "}")
+  return ok(ScriptOutput(stdout: sico.text.encode(json), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function

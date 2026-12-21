@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "category": "log-json-extraction",
+  "tasks": [
+    {
+      "task_id": "HARNESS-LOG-JSON-001",
+      "grading_rule": "structured-json-match-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-LOG-JSON-001.json",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-LOG-JSON-001.sico",
+      "prompt": "Author a Sico harness script that reads app.log from the granted read root, splits its content into lines, and emits one JSON object with no whitespace reporting in this field order: total_lines, error_lines, where error_lines counts the lines that contain the literal text ERROR. Then submit the exact JSON object the script emits on the log fixture."
+    },
+    {
+      "task_id": "HARNESS-LOG-JSON-002",
+      "grading_rule": "structured-json-match-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-LOG-JSON-002.json",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-LOG-JSON-002.sico",
+      "prompt": "Author a Sico harness script that reads payload.json from the granted read root, extracts the numeric fields build and channel with the bounded JSON helper, and emits one JSON object with no whitespace reporting in this field order: build, channel. Then submit the exact JSON object the script emits on the log fixture."
+    },
+    {
+      "task_id": "HARNESS-LOG-JSON-003",
+      "grading_rule": "structured-json-match-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-LOG-JSON-003.json",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-LOG-JSON-003.sico",
+      "prompt": "Author a Sico harness script that reads access.log from the granted read root, splits it into lines, and emits one JSON object with no whitespace reporting in this field order: total_lines, get_lines, where get_lines counts the lines that start with the literal text GET. Then submit the exact JSON object the script emits on the log fixture."
+    }
+  ]
+}

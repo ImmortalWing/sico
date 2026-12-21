@@ -1,0 +1,74 @@
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record WalkOptions:
+  field max_entries: U64
+  field max_depth: U64
+  field follow_symlinks: Bool
+end record
+
+record WalkEntry:
+  field relative_path: Text
+  field kind: EntryKind
+  field size: U64
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let files = sico.text.split_lines("")
+  let dirs = sico.text.split_lines("")
+  match sico.fs_dir.walk(".", WalkOptions(max_entries: U64.literal(128), max_depth: U64.literal(8), follow_symlinks: false)):
+    case ok(items):
+      for item in items:
+        match item.kind:
+          case EntryKind.File:
+            set files = sico.list.append(files, item.relative_path)
+          case EntryKind.Directory:
+            set dirs = sico.list.append(dirs, item.relative_path)
+          case EntryKind.Symlink:
+            let _link = U64.literal(0)
+        end match
+      end for
+    case error(_):
+      return error(ScriptError(code: ScriptErrorCode.DomainError, message: "walk-failed"))
+  end match
+  let report = sico.text.concat("files=", sico.text.concat(sico.u64.to_text(sico.list.length(files)), sico.text.concat("|directories=", sico.u64.to_text(sico.list.length(dirs)))))
+  return ok(ScriptOutput(stdout: sico.text.encode(report), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
