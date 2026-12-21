@@ -266,6 +266,14 @@
         "step": "STEP-0749",
         "notes": "STEP-0203 registered the missing codegen implementation; STEP-0749 (M88) removed the checker signature so the call is refused at check with E2031 instead of passing check and failing build. No executable support is claimed until a dedicated implementation STEP lands."
       },
+      "unchecked-minus-operator": {
+        "check": false,
+        "build": false,
+        "run": false,
+        "refusal": "typed check refusal: E2001 TYPE_MISMATCH for binary `-` (every operand pair) and unary `-` on a non-literal operand — `expected I64.checked_sub or U64.checked_sub, found the - operator`; same-width I64/U64 keep the RFC-0003 `expected <T>.checked_sub, found unchecked -` refusal (the M92 check/build divergence: the lowerer previously said `unsupported core expression`)",
+        "step": "STEP-0752",
+        "notes": "The unchecked `-` operator has no IR operation, so the check channel refuses it (M92, STEP-0752) instead of passing check and failing build. `-N` on an integer literal stays the executable negative `Int` constant (folds to ConstInt, STEP-0752); the frozen corpus `I64.literal(-N)`/`U64.literal(-N)` argument form is unchanged. `*` and `/` remain lexer-rejected (UnexpectedCharacter) and are a separate class."
+      },
       "unbounded-int-at-abi": {
         "refusal": "unbounded Int parameter"
       },

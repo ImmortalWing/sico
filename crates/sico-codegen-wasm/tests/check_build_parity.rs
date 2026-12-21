@@ -8,6 +8,17 @@
 //! typed refusal at `sico check` (E2001 / E2031) with a span, so no construct
 //! passes check and fails build. The positive controls prove the supported
 //! path (`Int + Int`, `sico.text.concat`) still checks and builds.
+//!
+//! M92 (STEP-0752): the same class for binary and unary minus. The unchecked
+//! `-` operator has no IR operation, so every binary `-` form and every unary
+//! minus on a non-literal operand is a typed refusal at check; `-N` on an
+//! integer literal stays the negative `Int` constant (M88's `literal(-N)`
+//! corpus path is untouched). Review round 1 (P1-1/P1-2) tightened two more
+//! forms of the same divergence: `-N` literals are canonicalized from the
+//! parsed value and magnitudes outside i64 are refused at check (the lowerer
+//! used to emit invalid IR / out-of-probe constants), and the binary refusal
+//! no longer depends on both operands inferring a known type (an unknown
+//! operand such as an unresolved name still refuses).
 
 use sico_codegen_wasm::{compile, compile_script_program};
 use sico_ir::{CoreLowerError, lower_core};
@@ -234,6 +245,281 @@ fn text_concat_still_checks_and_builds() {
     let module = to_script_run(module);
     let bytes = compile_script_program(&module).unwrap();
     assert_eq!(bytes, compile_script_program(&module).unwrap());
+    wasmparser::Validator::new()
+        .validate_all(&bytes)
+        .expect("backend output must pass the real Wasm validator");
+}
+
+// === M92 (STEP-0752): binary and unary minus check/build parity ===
+
+const MINUS_OPERATOR_MESSAGE: &str =
+    "expected I64.checked_sub or U64.checked_sub, found the - operator";
+
+/// Asserts one `E2001` `TYPE_MISMATCH` refusal with `message` and a span, and that
+/// the build channel (`lower_core`, which runs the semantic pass first)
+/// refuses with the same typed diagnostic — so the construct no longer passes
+/// check and fails build.
+fn assert_minus_refusal(name: &str, body: &str, message: &str) {
+    let src = source(name, body);
+    let analysis = analyze(&src).unwrap();
+    assert!(!analysis.is_success(), "{name}: {:?}", analysis.diagnostics);
+    assert_eq!(
+        analysis.diagnostics.len(),
+        1,
+        "{name}: {:?}",
+        analysis.diagnostics
+    );
+    let diagnostic = &analysis.diagnostics[0];
+    assert_eq!(diagnostic.code, "E2001", "{name}");
+    assert_eq!(diagnostic.key, "TYPE_MISMATCH", "{name}");
+    assert_eq!(diagnostic.message, message, "{name}");
+    assert!(src.span(diagnostic.range).is_some(), "{name}");
+    // build agrees: the build channel runs the same semantic pass first and
+    // refuses with the same typed diagnostic.
+    assert!(
+        matches!(
+            lower_core(&src),
+            Err(CoreLowerError::Semantic(errors))
+                if errors
+                    .iter()
+                    .any(|error| error.code == "E2001" && error.key == "TYPE_MISMATCH")
+        ),
+        "{name}: lower_core must refuse with E2001"
+    );
+}
+
+#[test]
+fn binary_minus_is_refused_at_check_and_build_agrees() {
+    // The four probes the M88 reviewer recorded, plus the mixed and record
+    // operand pairs of the same divergence class.
+    for (name, body) in [
+        (
+            "text-minus.sico",
+            "function main() returns Text:\n  return \"a\" - \"b\"\nend function\n",
+        ),
+        (
+            "int-minus.sico",
+            "function main() returns Int:\n  return 5 - 3\nend function\n",
+        ),
+        (
+            "bool-minus.sico",
+            "function main() returns Bool:\n  return true - false\nend function\n",
+        ),
+        (
+            "mixed-minus.sico",
+            "function main() returns Int:\n  return 5 - \"a\"\nend function\n",
+        ),
+        (
+            "record-minus.sico",
+            "record Point:\n  field x: Int\n  field y: Int\nend record\nfunction main() returns Point:\n  return Point(x: 1, y: 2) - Point(x: 3, y: 4)\nend function\n",
+        ),
+    ] {
+        assert_minus_refusal(name, body, MINUS_OPERATOR_MESSAGE);
+    }
+}
+
+#[test]
+fn fixed_width_minus_keeps_the_checked_sub_refusal() {
+    // RFC-0003: fixed-width `-` is the unchecked form and keeps its typed
+    // refusal; only the checked `checked_sub` method runs (STEP-0134).
+    for (name, body, expected) in [
+        (
+            "u64-minus.sico",
+            "function main() returns U64:\n  return U64.literal(1) - U64.literal(2)\nend function\n",
+            "expected U64.checked_sub, found unchecked -",
+        ),
+        (
+            "i64-minus.sico",
+            "function main() returns I64:\n  return I64.literal(1) - I64.literal(2)\nend function\n",
+            "expected I64.checked_sub, found unchecked -",
+        ),
+    ] {
+        assert_minus_refusal(name, body, expected);
+    }
+}
+
+#[test]
+fn unary_minus_on_a_non_literal_operand_is_refused_at_check_and_build_agrees() {
+    // `-N` on an integer literal stays the negative `Int` constant (tested
+    // below); every other unary operand is the same divergence class.
+    for (name, body) in [
+        (
+            "unary-text-minus.sico",
+            "function main() returns Text:\n  return -\"a\"\nend function\n",
+        ),
+        (
+            "unary-bool-minus.sico",
+            "function main() returns Bool:\n  return -true\nend function\n",
+        ),
+        (
+            "unary-int-var-minus.sico",
+            "function main() returns Int:\n  let a = 1\n  return -a\nend function\n",
+        ),
+        (
+            "unary-fixed-literal-minus.sico",
+            "function main() returns I64:\n  return -I64.literal(3)\nend function\n",
+        ),
+    ] {
+        assert_minus_refusal(name, body, MINUS_OPERATOR_MESSAGE);
+    }
+}
+
+#[test]
+fn negative_int_literal_still_checks_and_builds() {
+    // `-5` folds to a negative `Int` constant and lowers through `ConstInt`
+    // (M92); the check/build divergence on the bare literal is closed on the
+    // build channel, so it stays a supported construct. Review round 1 (P1-1)
+    // additionally canonicalizes from the parsed value, so `-0`/`-00` lower to
+    // "0" and `-01`/`-007`/`-0005` to the canonical negative constant (the
+    // IR verifier's `canonical_integer` rejects a leading zero); `i64::MIN`
+    // is the largest in-range negative and stays executable.
+    for (name, literal) in [
+        ("negative-int-literal.sico", "-5"),
+        ("negative-zero.sico", "-0"),
+        ("negative-double-zero.sico", "-00"),
+        ("negative-leading-zero.sico", "-01"),
+        ("negative-007.sico", "-007"),
+        ("negative-0005.sico", "-0005"),
+        ("negative-i64-min.sico", "-9223372036854775808"),
+    ] {
+        let body = format!("function main() returns Int:\n  return {literal}\nend function\n");
+        let src = source(name, &body);
+        let analysis = analyze(&src).unwrap();
+        assert!(analysis.is_success(), "{name}: {:?}", analysis.diagnostics);
+        let module = lower_core(&src).unwrap();
+        let bytes = compile(&module).unwrap();
+        assert_eq!(bytes, compile(&module).unwrap());
+        wasmparser::Validator::new()
+            .validate_all(&bytes)
+            .expect("backend output must pass the real Wasm validator");
+    }
+}
+
+#[test]
+fn negative_int_literal_outside_i64_is_refused_at_check_and_build_agrees() {
+    // Review round 1 (P1-1): the magnitude is outside i64, so the build
+    // channel would reject the constant ("Int is outside the proven i64
+    // probe") after this check channel returned `unknown`. Refuse at check
+    // with the same typed diagnostic, so check and build agree.
+    let src = source(
+        "negative-out-of-range.sico",
+        "function main() returns Int:\n  return -9223372036854775809\nend function\n",
+    );
+    let analysis = analyze(&src).unwrap();
+    assert!(!analysis.is_success(), "{:?}", analysis.diagnostics);
+    assert_eq!(analysis.diagnostics.len(), 1, "{:?}", analysis.diagnostics);
+    let diagnostic = &analysis.diagnostics[0];
+    assert_eq!(diagnostic.code, "E2001");
+    assert_eq!(diagnostic.key, "TYPE_MISMATCH");
+    assert!(
+        diagnostic.message.contains("outside the i64 range"),
+        "{:?}",
+        diagnostic.message
+    );
+    assert!(src.span(diagnostic.range).is_some());
+    assert!(
+        matches!(
+            lower_core(&src),
+            Err(CoreLowerError::Semantic(errors))
+                if errors
+                    .iter()
+                    .any(|error| error.code == "E2001" && error.key == "TYPE_MISMATCH")
+        ),
+        "lower_core must refuse with E2001"
+    );
+}
+
+#[test]
+fn negative_out_of_range_fixed_literal_argument_keeps_its_own_refusal() {
+    // The bare `-N` form and the `I64.literal(-N)` argument form must keep
+    // distinct diagnostics: the argument form is refused by the fixed-width
+    // literal range check (`expected I64 literal in range, found ...`), which
+    // is the pre-existing frozen property the negative-literal arm must not
+    // preempt.
+    let src = source(
+        "i64-literal-out-of-range.sico",
+        "function main() returns I64:\n  return I64.literal(-9223372036854775809)\nend function\n",
+    );
+    let analysis = analyze(&src).unwrap();
+    assert!(!analysis.is_success(), "{:?}", analysis.diagnostics);
+    assert_eq!(analysis.diagnostics.len(), 1, "{:?}", analysis.diagnostics);
+    let diagnostic = &analysis.diagnostics[0];
+    assert_eq!(diagnostic.code, "E2001");
+    assert_eq!(diagnostic.key, "TYPE_MISMATCH");
+    assert_eq!(
+        diagnostic.message,
+        "expected I64 literal in range, found -9223372036854775809"
+    );
+    assert!(src.span(diagnostic.range).is_some());
+}
+
+#[test]
+fn binary_minus_with_an_unknown_operand_is_refused_at_check_and_build_agrees() {
+    // Review round 1 (P1-2): an operand that infers `unknown` (here an
+    // unresolved name) must not suppress the refusal. Binary `-` has no
+    // lowering at all, so `a - undefinedName` would otherwise pass check and
+    // fail build; the unresolved-name root cause is a separate follow-up.
+    for (name, body) in [
+        (
+            "unknown-right-minus.sico",
+            "function main() returns Int:\n  let a = 1\n  return a - undefinedName\nend function\n",
+        ),
+        (
+            "unknown-left-minus.sico",
+            "function main() returns Int:\n  return undefinedName - 3\nend function\n",
+        ),
+    ] {
+        assert_minus_refusal(name, body, MINUS_OPERATOR_MESSAGE);
+    }
+}
+
+#[test]
+fn chained_minus_reports_the_refusal_on_each_minus() {
+    // Review round 1 (P1-2) makes the binary refusal unconditional, so each
+    // top-level `-` in a chain reports its own `E2001` (previously the
+    // unknown-operand guard let the outer `-` pass silently). The invariant
+    // holds: the chain cannot pass check and fail build.
+    let src = source(
+        "chained-minus.sico",
+        "function main() returns Int:\n  let a = 10\n  let b = 4\n  let c = 2\n  return a - b - c\nend function\n",
+    );
+    let analysis = analyze(&src).unwrap();
+    assert!(!analysis.is_success(), "{:?}", analysis.diagnostics);
+    let refusals: Vec<_> = analysis
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "E2001" && d.key == "TYPE_MISMATCH")
+        .collect();
+    assert_eq!(refusals.len(), 2, "{:?}", analysis.diagnostics);
+    for diagnostic in &refusals {
+        assert_eq!(diagnostic.message, MINUS_OPERATOR_MESSAGE);
+        assert!(src.span(diagnostic.range).is_some());
+    }
+    assert!(
+        matches!(
+            lower_core(&src),
+            Err(CoreLowerError::Semantic(errors))
+                if errors
+                    .iter()
+                    .any(|error| error.code == "E2001" && error.key == "TYPE_MISMATCH")
+        ),
+        "lower_core must refuse with E2001"
+    );
+}
+
+#[test]
+fn fixed_literal_negation_argument_still_checks_and_builds() {
+    // The M88 `literal(-N)` corpus path (I64.literal(-8) as an argument) is
+    // untouched: the checker folds `-N` to an `Int` constant and the fixed
+    // literal lowering handles it, so the frozen corpus use stays executable.
+    let src = source(
+        "fixed-literal-negation.sico",
+        "function main() returns Int:\n  let d = I64.checked_sub(I64.literal(5), I64.literal(-8))\n  return 0\nend function\n",
+    );
+    let analysis = analyze(&src).unwrap();
+    assert!(analysis.is_success(), "{:?}", analysis.diagnostics);
+    let module = lower_core(&src).unwrap();
+    let bytes = compile(&module).unwrap();
     wasmparser::Validator::new()
         .validate_all(&bytes)
         .expect("backend output must pass the real Wasm validator");

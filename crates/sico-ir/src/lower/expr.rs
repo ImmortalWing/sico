@@ -269,6 +269,40 @@ impl FunctionBuilder<'_> {
                 _ => Err(unsupported_error("atomic expression", token.range)),
             };
         }
+        // M92: unary minus on an integer literal is the negative `Int`
+        // constant. `I64.literal(-N)`/`U64.literal(-N)` already lower through
+        // the fixed-literal path; this closes the bare `-5` check/build
+        // divergence (the checker folds it to a negative `Int`, the lowerer
+        // previously refused it as `unsupported core expression`). Canonicalize
+        // from the parsed value: `canonical_integer` rejects a leading zero
+        // except the literal "0", so raw text would emit invalid IR (`-0` ->
+        // "0", `-007` -> "-7"). The checker refuses magnitudes outside i64
+        // before lowering, so the parse here always succeeds for what reaches
+        // this arm; the fallback is a clean error rather than invalid IR.
+        if let [minus, integer] = tokens
+            && minus.kind == TokenKind::Minus
+            && integer.kind == TokenKind::Integer
+        {
+            let canonical = integer
+                .text
+                .parse::<i128>()
+                .ok()
+                .and_then(i128::checked_neg)
+                .map(|value| value.to_string());
+            let Some(constant) = canonical else {
+                return Err(unsupported_error(
+                    "integer literal outside the i64 range",
+                    token_range(tokens),
+                ));
+            };
+            let value = self.emit(
+                Type::Int,
+                Operation::ConstInt(constant),
+                token_range(tokens),
+                output,
+            );
+            return Ok((value, Type::Int));
+        }
         if let Some(open) = top_level_call_open(tokens) {
             return self.call(tokens, open, expected, output);
         }
