@@ -4,7 +4,7 @@
 
 **结论摘要**：
 
-- **M88 对九源整文件 pin 无任何影响**：九源整文件 pin 判决集在新 tip `32287db` 上重测为 **3 byte-exact / 6 拒绝**，与 STEP-0735（`f6475f8` 定格）的权威基线**逐位相同**——没有任何一条判决移动（没有 `byte-exact → 拒绝`、没有 `拒绝 → byte-exact`、没有拒绝码/span/首拒位置变化）。**pin 既未收窄也未拓宽**（§3）。
+- **M88 对九源整文件 pin 无任何影响**：九源整文件 pin 判决集在新 tip `32287db` 上重测为 **3 byte-exact / 6 拒绝**，与 STEP-0735（`f6475f8` 定格）的权威基线**逐位相同**——没有任何一条**所测**判决移动（没有 `byte-exact → 拒绝`、没有 `拒绝 → byte-exact`；所测的 6 条拒绝身份逐位相同）。span/首拒位置不变是**结构性论证**而非实测（§3）。**pin 既未收窄也未拓宽**（§3）。
 - **根因判定（关键发现）**：M88 只改了检查器里两个构造——非 `Int` 操作数的 `+`（`E2001 TYPE_MISMATCH`）与 `sico.text.replace`（`E2031 UNRESOLVED_CALL_TARGET`）。**九个 selfhost 源里，代码层面（去掉注释与字符串字面量后）`+` 运算符出现 0 次，`sico.text.replace` 调用 0 次**（§2）。故 M88 的判决变更对这九个源**惰性**：没有任何一个源因 M88 改变了 `sico check` 结果。
 - **两条 pin 命令全绿**：`sico_compiler_lowers_full_`（8 条整文件 pin）**exit 0**、`8 passed; 0 failed`（15.18s）；`sico_guest_arena_accommodates_full_parser_selfhost_input`（parser.sico arena guard）**exit 0**、`1 passed; 0 failed`（127.11s）（§4）。
 - **未翻任何门**：M22 overall 仍 NO-GO；门 1/5 GO、门 2 PARTIAL、门 3/6/7 NO-GO、门 4 不沿用 GO；未动门值、账本、冻结语料、`selfhost/parser.sico`、`selfhost/codegen.sico`、fuel/内存限额。
@@ -28,14 +28,14 @@
 
 **目的**：M88 只可能通过「源里真的用了它」这条路径移动 pin 判决，故先静态核对两个构造在九源里的出现次数，再运行测量。
 
-**扫描方法**：自写词法级扫描器（`/tmp/scan_plus.py`，不在仓库内），逐字符遍历每个 `selfhost/*.sico`，**跳过 `//` 行注释与 `"…"` 字符串字面量**（含 `\` 转义），只统计真正进入词法流的 `+` 字符；`sico.text.replace` 用精确标识符匹配。
+**扫描方法（可复现）**：扫描器已随本步提交为 `docs/evidence/m22/step-0751-scan-selfhost-constructs.py`，在仓库根运行 `python docs/evidence/m22/step-0751-scan-selfhost-constructs.py`（stdlib only，确定性）即可复现下述清单。它逐字符遍历每个 `selfhost/*.sico`，**跳过 `//` 行注释与 `"…"` 字符串字面量**（含 `\` 转义），只统计真正进入词法流的 `+`；`sico.text.replace` 用精确标识符匹配；另附注释内 ` + ` 与 `I64.literal(-1)` 的计数供核对（§6）。
 
 | 构造（M88 改动的面） | 九源代码层面出现次数 |
 |---|---|
-| `+`（二元加法运算符） | **0** |
+| `+`（二元加法运算符，进入词法流的） | **0** |
 | `sico.text.replace` | **0** |
 
-**唯一形似命中及其判读**：`selfhost/parser.sico:31745` 的 `if is_word(word_at(words, infix_operator_idx), "+"):` 是**字符串字面量** `"+"`（作为词法分类表被比较的操作数），不是二元加法表达式；`selfhost/parser.sico` 与 `selfhost/codegen.sico` 里其余 10 处 ` + ` 全部落在 `//` 注释内。故九源**不含任何 `+` 运算**。
+**注释/字符串内的命中（非代码，核对用）**：代码层面 `+` 为 0，但 ` + ` 在注释内出现 **19 次 / 12 行**（`codegen.sico` 10 行 / 17 次，`parser.sico` 2 行 / 2 次），注释内 `+` 字符合计 **29** 个；`I64.literal(-1)`（负字面量符号，非二元 `-`）合计 **37** 个（`compiler_lexer` 9、`formatter` 7、`compiler_parser` 4、`compiler_semantics` 15、`parser` 2）。**唯一进入词法流的 `+` 形似命中**是 `selfhost/parser.sico:31745` 的 `if is_word(word_at(words, infix_operator_idx), "+"):`——它是**字符串字面量** `"+"`（作词法分类表被比较的操作数），不是二元加法表达式。故九源**不含任何 `+` 运算**。
 
 **判读**：M88 的 `+` 分支只在「两个操作数都非 unknown 且至少一个不是 `Int`」时新增 `E2001`；`sico.text.replace` 只在检查器 stdlib 签名表删除后落 `E2031`。两个触发条件在九源里**都不成立**，故 `analyze_with_interfaces`（`lower_core` 的前置语义分析，`crates/sico-ir/src/lower.rs:293-296`）对这九个源**不产生任何新增诊断**，oracle 侧与 guest 侧都不变。这一静态判定与 §4 的实测结果一致。
 
@@ -53,9 +53,9 @@
 | `parser_driver.sico` | `sico_compiler_lowers_full_parser_driver_sico_byte_exactly` | `ERR:E-SH-IR-GWPACK-OTHER` | **`ERR:E-SH-IR-GWPACK-OTHER`**（exit 0） | 无 |
 | `codegen.sico` | `sico_compiler_lowers_full_codegen_sico_byte_exactly` | `ERR:E-SH-IR-CALL-ARGUMENT` | **`ERR:E-SH-IR-CALL-ARGUMENT`**（exit 0） | 无 |
 
-**合计 3 byte-exact / 6 拒绝**，与基线逐位相同。**没有拒绝形状移动**（拒绝码、span、首拒单元三者皆未变）；pin **既未收窄也未拓宽**——它仍是同一条判决集。
+**合计 3 byte-exact / 6 拒绝**，与基线逐位相同。**所测的 6 条拒绝身份逐位未动**（每条 `RunOutcome::Domain { code: "invalid-input", message: "ERR:E-SH-IR-<X>" }` 与其 STEP-0735 基线相同）；pin **既未收窄也未拓宽**。
 
-> 说明：拒绝型 pin 断言的是**拒绝身份**（`RunOutcome::Domain { code: "invalid-input", message: "ERR:E-SH-IR-<X>" }`），不是行号；上表的拒绝码取自 `runner/sico-runner/tests/selfhost_compiler.rs` 的断言本体（`:17742`、`:17852`、`:17974`、`:17990`、`:18005`、`:18020`），与 STEP-0735 §4 表一致。
+> **测量口径与不变量的区分**：本步**实测**的是拒绝**身份**（拒绝码），不是 span 或首拒单元位置。六条拒绝型 pin 只断言身份（`RunOutcome::Domain` message），不测行号——codegen pin 明确写「refusal type (not its line) is what this pin asserts, since the source-length-fragile byte offsets shift with the parser's own size」（`runner/sico-runner/tests/selfhost_compiler.rs:17830-17831`）。且 **`f6475f8`→`32287db` 间 selfhost 源确实变了**（`parser.sico` 197 行、`codegen.sico` 14 行，`git diff --numstat` 实测），首拒单元位置**未被重导出**。因此「span/首拒位置不变」是**结构性论证**而非实测：M88 只改了检查器的非 `Int` `+` 与 `sico.text.replace`；guest 拒绝路径（Sico 源）未被触碰；两个构造在九源里零出现（§2）——故九源在 M88 前后的拒绝行为逐位相同。上表的拒绝码取自 `runner/sico-runner/tests/selfhost_compiler.rs` 的断言本体（`:17742`、`:17852`、`:17974`、`:17990`、`:18005`、`:18020`），与 STEP-0735 §4 表一致。
 
 ## 4. 测量（命令、退出码、墙钟）
 
@@ -87,7 +87,7 @@ exit 0；`ring v0.17.14`、`wasmtime v47.0.2`、`cranelift-*` 全部在 MSVC 下
 
 | 命令 | 结果 |
 |---|---|
-| 构造面静态扫描（§2，`/tmp/scan_plus.py`） | 九源代码层面 `+` = 0、`sico.text.replace` = 0 |
+| 构造面静态扫描（§2，`docs/evidence/m22/step-0751-scan-selfhost-constructs.py`） | 代码层面 `+` = 0、`sico.text.replace` = 0；注释内 ` + ` = 19 次 / 12 行、注释 `+` 字符 = 29、`I64.literal(-1)` = 37 |
 | 冷构建 `cargo test --test selfhost_compiler --no-run`（MSVC） | `Finished … in 4m 35s`，exit 0 |
 | CMD1（8 条整文件 pin） | `8 passed; 0 failed`，15.18s，**exit 0** |
 | CMD2（parser.sico arena guard） | `1 passed; 0 failed`，127.11s，**exit 0** |
@@ -102,7 +102,7 @@ exit 0；`ring v0.17.14`、`wasmtime v47.0.2`、`cranelift-*` 全部在 MSVC 下
 - **未跑 `-Scope runner` 全量**：本步未改 runner 源码（`selfhost_compiler.rs` 与 `selfhost/` 全部未动）；只**运行**了其中的两条 pin 命令（§4）。
 - **未跑 `tools/validate-m22-s5-dev.ps1`**：单实例验证脚本按 SKILL 纪律不在本轮运行（禁止并发跑多实例，且 dev-tier 绿灯不代替出口证据）。
 - **九源整文件 pin 仍不构成自举不动点**：3 byte-exact / 6 拒绝与前轮一致；`parser.sico` arena guard 本轮**已复测**（待复测项关闭）。前沿阻塞器仍是 `codegen.sico` 的 `ERR:E-SH-IR-CALL-ARGUMENT`（STEP-0735 §4），本轮零移动。
-- **`-` 的 check/build 分歧（范围外）**：M88 未修二元/一元 `-`（STEP-0749 §3.1 已登记为独立 follow-up）。九源无 `-` 运算，故对本 pin 无影响。
+- **`-` 的 check/build 分歧（范围外）**：M88 未修二元/一元 `-`（STEP-0749 §3.1 已登记为独立 follow-up）。九源无**二元/一元 `-` 运算**；`-` 在九源里只以 `I64.literal(-1)` 负字面量符号出现（37 处：`compiler_lexer` 9、`formatter` 7、`compiler_parser` 4、`compiler_semantics` 15、`parser` 2），非减法，故对本 pin 无影响。
 
 ## 7. 验证入口结果（2026-12-21，worktree `wt-91`，`repoRoot` 由 `$PSScriptRoot` 解析到本 worktree）
 
