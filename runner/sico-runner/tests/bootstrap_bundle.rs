@@ -214,6 +214,7 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
     // `fs_dir_source.rs`, `process_source.rs`, and `ui_source.rs`.
     expected_discovered.extend(
         [
+            "m27-comment-discipline.sico",
             "m27-dogfood-contract-check.sico",
             "m27-env-s2-list-keys.sico",
             "m27-env-s3-get.sico",

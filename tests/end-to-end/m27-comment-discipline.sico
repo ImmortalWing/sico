@@ -1,0 +1,308 @@
+// M27 H4 slice 1: pure-Sico port of the selfhost comment-discipline scanner.
+//
+// Ports tools/validate-selfhost-comment-discipline.py (STEP-0508, M22 S5) to a
+// harness script with exact verdict parity on positive and injected-violation
+// corpora. The Python scanner derives its ROOT from its own file location
+// (parents[1]); this port instead scans the granted read root and takes an
+// optional root argument, defaulting to `.` (the granted read root itself).
+//
+// RFC-0060 `fs-dir` is a `/`-relative grammar under the granted read root: it
+// refuses a Windows drive prefix or backslash as `escape`, so the tree scope
+// is the runner's `--fs-read-root` grant and the root argument is a RELATIVE
+// path below it. A mutation corpus therefore points BOTH implementations at
+// the same temp tree by granting that tree as the read root (the port uses
+// `.`), while the Python copy derives ROOT from its `tools/` location.
+//
+// The rules are reproduced exactly from the Python reference:
+//
+//   * selfhost/parser.sico is lowered as a whole module, so its comments are
+//     part of the lowered input and must carry none of the words the guest's
+//     structural scans count, and must live between functions.
+//   * selfhost/codegen.sico is lowered function by function, so only comments
+//     inside a function body reach the scanner.
+//
+// fs-dir@1 usage: a single bounded list_entries probe of the `selfhost`
+// directory exercises the storage.dir grant under an explicit entry bound
+// (fail-closed authority check); the per-file verdict comes from `fs_dir.stat`
+// (typed NotFound -> "missing", matching the Python `path.exists()` branch)
+// and `sico.fs.read` under the same read grant. `walk` is deliberately not
+// used: the scanner addresses two known files, not a tree, so a walk would be
+// dead authority and is out of scope for the Python contract. No native
+// escape hatch, no new host authority, bounded entry counts.
+//
+// One documented deviation: `sico.text.split_lines` strips a trailing CR per
+// line, so this port treats `end function\r` as a closing marker whereas the
+// Python reference compares the byte-exact raw line `== "end function"`. The
+// parity test asserts every scanned corpus file is LF-only, so the deviation
+// is never exercised and is recorded in the evidence file as scoped.
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record ListOptions:
+  field max_entries: U64
+end record
+
+record DirEntry:
+  field name: Text
+  field kind: EntryKind
+end record
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+function inc(n: U64) returns U64:
+  match U64.checked_add(n, U64.literal(1)):
+    case ok(m):
+      return m
+    case error(_):
+      return n
+  end match
+end function
+
+function is_word_byte(b: I64) returns Bool:
+  if I64.less_than(I64.literal(64), b):
+    if I64.less_than(b, I64.literal(91)):
+      return true
+    end if
+  end if
+  if I64.less_than(I64.literal(96), b):
+    if I64.less_than(b, I64.literal(123)):
+      return true
+    end if
+  end if
+  if I64.equal(b, I64.literal(95)):
+    return true
+  end if
+  return false
+end function
+
+function is_forbidden(tok: Text, forbidden: List[Text]) returns Bool:
+  for word in forbidden:
+    if sico.text.compare(tok, word) == I64.literal(0):
+      return true
+    end if
+  end for
+  return false
+end function
+
+function problem_word_line(path_text: Text, number: U64, word: Text, stripped: Text) returns Text:
+  return sico.text.concat(path_text, sico.text.concat(":", sico.text.concat(sico.u64.to_text(number), sico.text.concat(": comment carries the scanned word [", sico.text.concat(word, sico.text.concat("]: ", stripped))))))
+end function
+
+function problem_body_line(path_text: Text, number: U64, stripped: Text) returns Text:
+  return sico.text.concat(path_text, sico.text.concat(":", sico.text.concat(sico.u64.to_text(number), sico.text.concat(": comment inside a function body (the guest's statement scanner reads it as source): ", stripped))))
+end function
+
+// Emit one problem per occurrence of a forbidden word as a maximal run of
+// [A-Za-z_] characters. This is verdict-identical to the Python reference's
+// `re.split(r"[^A-Za-z_][^A-Za-z0-9_]*", stripped)` because every Python
+// token that could equal a FORBIDDEN word is exactly such a maximal run (the
+// FORBIDDEN words are non-empty pure-letter tokens, and digits/punctuation
+// are split points, so digit/punctuation-bearing and empty tokens never match
+// FORBIDDEN). A multi-byte UTF-8 character has a lead byte >= 0x80, which is
+// not a word byte, so it is treated as a separator exactly as the reference
+// treats any non-[A-Za-z0-9_] code point.
+function flag_run(bytes: Bytes, run_start: U64, run_len: U64, path_text: Text, number: U64, stripped: Text, forbidden: List[Text], problems: List[Text]) returns List[Text]:
+  if U64.equal(run_len, U64.literal(0)):
+    return problems
+  end if
+  match sico.bytes.slice(bytes, run_start, run_len):
+    case ok(run_bytes):
+      let run_text = sico.bytes.utf8_decode(run_bytes)
+      if is_forbidden(run_text, forbidden):
+        return sico.list.append(problems, problem_word_line(path_text, number, run_text, stripped))
+      else:
+        return problems
+      end if
+    case error(_):
+      // unreachable: run is in range
+      return problems
+  end match
+end function
+
+function scan_words(stripped: Text, path_text: Text, number: U64, forbidden: List[Text], problems: List[Text]) returns List[Text]:
+  let bytes = sico.text.encode(stripped)
+  let length = sico.bytes.length(bytes)
+  let index = U64.literal(0)
+  let run_start = U64.literal(0)
+  let run_len = U64.literal(0)
+  let out = problems
+  while U64.less_than(index, length):
+    let b = sico.bytes.at(bytes, index, I64.literal(-1))
+    if is_word_byte(b):
+      if U64.equal(run_len, U64.literal(0)):
+        set run_start = index
+      end if
+      set run_len = inc(run_len)
+    else:
+      set out = flag_run(bytes, run_start, run_len, path_text, number, stripped, forbidden, out)
+      set run_len = U64.literal(0)
+    end if
+    set index = inc(index)
+  end while
+  return flag_run(bytes, run_start, run_len, path_text, number, stripped, forbidden, out)
+end function
+
+function scan_text(path_text: Text, text: Text, whole_module: Bool, forbidden: List[Text], problems: List[Text]) returns List[Text]:
+  let lines = sico.text.split_lines(text)
+  let out = problems
+  let count = sico.list.length(lines)
+  let index = U64.literal(0)
+  let in_body = false
+  while U64.less_than(index, count):
+    match sico.list.get(lines, index):
+      case ok(raw):
+        // Body ownership is decided before this line's own transitions,
+        // matching the Python reference's `function_spans` + `owner` pair: a
+        // span's `function ` header line is not inside its own span, while its
+        // `end function` line is.
+        let number = inc(index)
+        let stripped = sico.text.trim(raw)
+        if sico.text.starts_with(stripped, "//"):
+          if in_body:
+            set out = sico.list.append(out, problem_body_line(path_text, number, stripped))
+          else:
+            if whole_module:
+              set out = scan_words(stripped, path_text, number, forbidden, out)
+            end if
+          end if
+        end if
+        if sico.text.starts_with(raw, "function "):
+          set in_body = true
+        end if
+        if sico.text.compare(raw, "end function") == I64.literal(0):
+          set in_body = false
+        end if
+      case error(_):
+        // unreachable: index < count
+        set index = count
+    end match
+    set index = inc(index)
+  end while
+  return out
+end function
+
+function stat_verdict(err: DirError) returns Text:
+  match err:
+    case DirError.NotFound:
+      return "missing"
+    case DirError.Denied:
+      return "stat refused"
+    case DirError.Escape:
+      return "stat refused"
+    case DirError.NotDirectory:
+      return "stat refused"
+    case DirError.Exists:
+      return "stat refused"
+    case DirError.InvalidInput:
+      return "stat refused"
+    case DirError.ResourceLimit:
+      return "stat refused"
+    case DirError.Cancelled:
+      return "stat refused"
+    case DirError.Io:
+      return "stat refused"
+  end match
+end function
+
+function check_one(root: Text, relative: Text, whole_module: Bool, forbidden: List[Text], problems: List[Text]) returns List[Text]:
+  let path_text = sico.text.concat(root, sico.text.concat("/", relative))
+  let dir = sico.text.concat(root, "/selfhost")
+  // Bounded fs-dir@1 authority probe (max_entries, no follow): exercises the
+  // storage.dir grant. Deliberately verdict-neutral: the Python reference has
+  // no directory-listing gate, so a probe failure must not change the verdict;
+  // the per-file stat/read below is the authoritative outcome.
+  match sico.fs_dir.list_entries(dir, ListOptions(max_entries: U64.literal(64))):
+    case ok(_):
+      let _probe_ok = U64.literal(0)
+    case error(_):
+      let _probe_err = U64.literal(0)
+  end match
+  match sico.fs_dir.stat(path_text):
+    case error(err):
+      return sico.list.append(problems, sico.text.concat(relative, sico.text.concat(": ", stat_verdict(err))))
+    case ok(_):
+      match sico.fs.read(path_text):
+        case ok(raw):
+          if sico.bytes.is_utf8(raw):
+            return scan_text(path_text, sico.bytes.utf8_decode(raw), whole_module, forbidden, problems)
+          else:
+            // Python raises UnicodeDecodeError (uncaught, exit 1); the port
+            // fails closed with the same RED verdict. Verdict-level parity.
+            return sico.list.append(problems, sico.text.concat(relative, ": non-utf8"))
+          end if
+        case error(err):
+          return sico.list.append(problems, sico.text.concat(relative, sico.text.concat(": read refused: ", err)))
+      end match
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let root = "."
+  match sico.list.get(input.arguments, U64.literal(0)):
+    case ok(r):
+      set root = r
+    case error(_):
+      // default: the granted read root (repository root in a normal run)
+      set root = "."
+  end match
+
+  // The words the guest's structural scans count, exactly as the Python
+  // reference FORBIDDEN tuple (order is irrelevant for a membership test).
+  let forbidden = sico.text.split_words("let set match if while for return end function record enum case break continue use module")
+
+  let problems = sico.text.split_lines("")
+  set problems = check_one(root, "selfhost/parser.sico", true, forbidden, problems)
+  set problems = check_one(root, "selfhost/codegen.sico", false, forbidden, problems)
+
+  if U64.less_than(U64.literal(0), sico.list.length(problems)):
+    let err = "SELFHOST_COMMENT_DISCIPLINE_RED"
+    for problem in problems:
+      set err = sico.text.concat(err, sico.text.concat("\n  ", problem))
+    end for
+    return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(err), exit_code: I64.literal(1)))
+  else:
+    return ok(ScriptOutput(stdout: sico.text.encode("SELFHOST_COMMENT_DISCIPLINE_GREEN files=2"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+  end if
+end function
