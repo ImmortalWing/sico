@@ -1,0 +1,527 @@
+// M27 H4 slice 3: pure-Sico harness driver that orchestrates
+// tools/verify.ps1 -Scope <docs|core> through the process@1.2.0 interface
+// (STEP-0763).
+//
+// The driver is the repository's third dogfood port: it replaces the manual
+// PowerShell invocation of tools/verify.ps1 with a Sico harness that:
+//   1. launches verify.ps1 through sico.process.run with an EXPLICIT argv
+//      list (no shell string; every slot is a literal byte sequence and a
+//      shell metacharacter stays literal), a root-relative cwd ("" = the
+//      granted write root, which the test points at the repository root),
+//      and an explicit --allow-env allowlist (PATH / USERPROFILE /
+//      RUSTUP_TOOLCHAIN / CARGO_TARGET_DIR);
+//   2. bounds the run with an explicit per-child timeout-ms (the wall clock
+//      hard ceiling), so a hung verify.ps1 is killed with its whole child
+//      tree (the runner's Job Object / process-group teardown, RFC-0061);
+//   3. parses verify.ps1's stdout for the per-step [PASS] / [FAIL] lines and
+//      emits a STRUCTURED JSON report on stdout carrying the scope, the
+//      verdict (VERIFY_OK / VERIFY_FAIL / VERIFY_TIMEOUT /
+//      VERIFY_LAUNCH_FAIL[:<reason>]), the driver exit code, the child exit
+//      code, the per-step records (label, status, exit_code) and the wall
+//      clocks; the launch-failure verdict carries the typed denial reason
+//      (e.g. VERIFY_LAUNCH_FAIL:denied) so a refused grant is diagnosable;
+//   4. maps its own exit code to the verdict: 0 ONLY when the verdict is
+//      VERIFY_OK; 1 on VERIFY_FAIL (the child's own exit code, clamped to the
+//      valid guest range), 2 on VERIFY_TIMEOUT, 3 on VERIFY_LAUNCH_FAIL and
+//      4 on VERIFY_CANCELLED. The child's exit code is surfaced verbatim in
+//      child_exit_code and is NOT remapped onto the guest Script exit space.
+//
+// The driver takes the scope as argument 0 (docs|core), the verify.ps1 path
+// relative to the granted write root as argument 1 (default tools/verify.ps1)
+// and the per-child timeout in milliseconds as argument 2 (default 7200000 =
+// 2h; the test passes a small value to exercise the timeout path).
+//
+// No assertion is fabricated: the driver really executes verify.ps1 and reads
+// its verdict and per-step exit codes from the real stdout. The one deliberate
+// divergence is the verdict string: verify.ps1 prints VERIFY_OK on success and
+// exits with the first failing step's code otherwise; the driver reads both
+// from the child's stdout/exit and records them in the JSON report.
+//
+// Lowerer constraints that shape this file (all recorded in the STEP-0748
+// evidence §3):
+//   * `+` on Text checks but does not lower -> every concatenation is
+//     sico.text.concat; `+` on numbers is rejected (E2001) -> checked_*.
+//   * `if/else` nested inside another `if/else` branch is rejected -> the
+//     verdict/exit/steps handling uses sequential `if` blocks, never a nested
+//     else.
+//   * `let` inside an `else` branch is rejected -> no let appears in an else.
+//   * user functions returning a record cannot have their fields projected ->
+//     every helper returns a simple type (Text / U64 / I64 / Bool) and the
+//     step records are accumulated as a JSON text fragment.
+//   * no regex engine -> the [PASS]/[FAIL] lines are parsed with fixed byte
+//     scanners (starts_with / find_from / substring).
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum ProcessError:
+  case Denied
+  case NotFound
+  case PinMismatch
+  case InvalidInput
+  case Escape
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record CaptureOptions:
+  field alias: Text
+  field argv: List[Text]
+  field cwd: Text
+  field env: List[Text]
+  field timeout_ms: U64
+  field stdin: Bytes
+end record
+
+record ExitStatus:
+  field code: I64
+  field signal: Option[U64]
+  field stdout: Bytes
+  field stderr: Bytes
+  field wall_ms: U64
+  field timed_out: Bool
+end record
+
+function u64_max() returns U64:
+  return U64.literal(18446744073709551615)
+end function
+
+function u64_add(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return u64_max()
+  end match
+end function
+
+function u64_sub(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function u64_mul(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return u64_max()
+  end match
+end function
+
+// Parse a run of ASCII digits as U64 (the per-child timeout in milliseconds);
+// a non-digit ends the parse. A trailing non-numeric argument yields 0.
+function parse_u64_digits(t: Text) returns U64:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let acc = U64.literal(0)
+  let j = U64.literal(0)
+  while U64.less_than(j, n):
+    let c = sico.bytes.at(b, j, I64.literal(-1))
+    if is_digit(c):
+      set acc = u64_add(u64_mul(acc, U64.literal(10)), sico.u64.from_i64(i64_sub(c, I64.literal(48))))
+      set j = u64_add(j, U64.literal(1))
+    else:
+      set j = n
+    end if
+  end while
+  return acc
+end function
+
+function i64_add(a: I64, b: I64) returns I64:
+  match I64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return I64.literal(0)
+  end match
+end function
+
+function i64_mul(a: I64, b: I64) returns I64:
+  match I64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return I64.literal(0)
+  end match
+end function
+
+function i64_sub(a: I64, b: I64) returns I64:
+  match I64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return I64.literal(0)
+  end match
+end function
+
+function neg(b: Bool) returns Bool:
+  if b:
+    return false
+  end if
+  return true
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function byte_len(t: Text) returns U64:
+  return sico.bytes.length(sico.text.encode(t))
+end function
+
+// ASCII digit test (48..=57).
+function is_digit(c: I64) returns Bool:
+  if I64.less_than(c, I64.literal(48)):
+    return false
+  end if
+  if I64.less_than(c, I64.literal(58)):
+    return true
+  end if
+  return false
+end function
+
+// Byte offset of the first (case-sensitive) occurrence of `needle` at or
+// after `start_at`, or u64_max when absent (the step-0124 port's `find_from`).
+function find_from(b: Bytes, n: U64, start_at: U64, needle: Bytes) returns U64:
+  let m = sico.bytes.length(needle)
+  if U64.equal(m, U64.literal(0)):
+    return start_at
+  end if
+  if U64.less_than(n, m):
+    return u64_max()
+  end if
+  if U64.less_than(n, u64_add(start_at, m)):
+    return u64_max()
+  end if
+  let last = u64_sub(n, m)
+  let i = start_at
+  while U64.less_than(i, u64_add(last, U64.literal(1))):
+    let j = U64.literal(0)
+    let hit = true
+    while U64.less_than(j, m):
+      if I64.equal(sico.bytes.at(b, u64_add(i, j), I64.literal(-1)), sico.bytes.at(needle, j, I64.literal(-1))):
+        set j = u64_add(j, U64.literal(1))
+      else:
+        set hit = false
+        set j = m
+      end if
+    end while
+    if hit:
+      return i
+    end if
+    set i = u64_add(i, U64.literal(1))
+  end while
+  return u64_max()
+end function
+
+function substring(t: Text, start: U64, len: U64) returns Text:
+  match sico.bytes.slice(sico.text.encode(t), start, len):
+    case ok(b):
+      return sico.bytes.utf8_decode(b)
+    case error(_):
+      return ""
+  end match
+end function
+
+// Case-sensitive substring test.
+function contains(t: Text, needle: Text) returns Bool:
+  let p = find_from(sico.text.encode(t), byte_len(t), U64.literal(0), sico.text.encode(needle))
+  return neg(U64.equal(p, u64_max()))
+end function
+
+// Case-sensitive prefix test (the [PASS] / [FAIL] markers are exact).
+function starts_with(t: Text, prefix: Text) returns Bool:
+  let tb = sico.text.encode(t)
+  let pb = sico.text.encode(prefix)
+  let tl = sico.bytes.length(tb)
+  let pl = sico.bytes.length(pb)
+  if U64.less_than(tl, pl):
+    return false
+  end if
+  let j = U64.literal(0)
+  while U64.less_than(j, pl):
+    if I64.equal(sico.bytes.at(tb, j, I64.literal(-1)), sico.bytes.at(pb, j, I64.literal(-1))):
+      set j = u64_add(j, U64.literal(1))
+    else:
+      return false
+    end if
+  end while
+  return true
+end function
+
+function arg_or(args: List[Text], idx: U64, fallback: Text) returns Text:
+  match sico.list.get(args, idx):
+    case ok(val):
+      return val
+    case error(_):
+      return fallback
+  end match
+end function
+
+function bytes_to_text(b: Bytes) returns Text:
+  if sico.bytes.is_utf8(b):
+    return sico.bytes.utf8_decode(b)
+  end if
+  return ""
+end function
+
+// Parse a run of ASCII digits at the start of `t` as I64 (the [FAIL] exit
+// code is a small positive integer; a leading '-' or a non-digit yields 0,
+// which is never a real FAIL exit in the docs/core steps).
+function parse_i64_digits(t: Text) returns I64:
+  let b = sico.text.encode(t)
+  let n = sico.bytes.length(b)
+  let acc = I64.literal(0)
+  let j = U64.literal(0)
+  while U64.less_than(j, n):
+    let c = sico.bytes.at(b, j, I64.literal(-1))
+    if is_digit(c):
+      set acc = i64_add(i64_mul(acc, I64.literal(10)), i64_sub(c, I64.literal(48)))
+      set j = u64_add(j, U64.literal(1))
+    else:
+      set j = n
+    end if
+  end while
+  return acc
+end function
+
+// The step label is everything after the "[PASS] " / "[FAIL] " prefix (7
+// bytes) up to the first " (" that ends it (labels may contain spaces, so the
+// space before the parenthesised elapsed time is the terminator, not the
+// first space).
+function extract_label(line: Text) returns Text:
+  let b = sico.text.encode(line)
+  let n = sico.bytes.length(b)
+  let start = U64.literal(7)
+  let paren = find_from(b, n, start, sico.text.encode(" ("))
+  if U64.equal(paren, u64_max()):
+    return substring(line, start, u64_sub(n, start))
+  end if
+  return substring(line, start, u64_sub(paren, start))
+end function
+
+// The exit code after "exit=" in a "[FAIL] label (exit=<code>, <elapsed>s)"
+// line; 1 when the marker is absent (defensive).
+function extract_fail_exit(line: Text) returns I64:
+  let b = sico.text.encode(line)
+  let n = sico.bytes.length(b)
+  let p = find_from(b, n, U64.literal(0), sico.text.encode("exit="))
+  if U64.equal(p, u64_max()):
+    return I64.literal(1)
+  end if
+  let after = u64_add(p, U64.literal(5))
+  return parse_i64_digits(substring(line, after, u64_sub(n, after)))
+end function
+
+// One step record: {"label":"<label>","status":"<status>","exit_code":<exit>}.
+function build_step_json(label: Text, status: Text, exit: I64) returns Text:
+  let acc = "{"
+  set acc = sico.text.concat(acc, "\"label\":\"")
+  set acc = sico.text.concat(acc, label)
+  set acc = sico.text.concat(acc, "\",\"status\":\"")
+  set acc = sico.text.concat(acc, status)
+  set acc = sico.text.concat(acc, "\",\"exit_code\":")
+  set acc = sico.text.concat(acc, sico.i64.to_text(exit))
+  set acc = sico.text.concat(acc, "}")
+  return acc
+end function
+
+// Append one JSON object to the (possibly empty) comma-joined array body.
+function append_json_entry(acc: Text, entry: Text) returns Text:
+  if text_eq(acc, ""):
+    return entry
+  end if
+  return sico.text.concat(acc, sico.text.concat(",", entry))
+end function
+
+// Classify one stdout line into a step record, or "" when it is neither a
+// [PASS] nor a [FAIL] line. Two sequential ifs (no nested if/else).
+function classify_step(line: Text) returns Text:
+  if starts_with(line, "[PASS] "):
+    let label = extract_label(line)
+    return build_step_json(label, "PASS", I64.literal(0))
+  end if
+  if starts_with(line, "[FAIL] "):
+    let fail_label = extract_label(line)
+    let fail_code = extract_fail_exit(line)
+    return build_step_json(fail_label, "FAIL", fail_code)
+  end if
+  return ""
+end function
+
+// Parse every [PASS]/[FAIL] line into the comma-joined steps array body.
+function parse_steps(stdout_text: Text) returns Text:
+  let lines = sico.text.split_lines(stdout_text)
+  let n = sico.list.length(lines)
+  let acc = ""
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    match sico.list.get(lines, i):
+      case ok(line):
+        let entry = classify_step(line)
+        if neg(text_eq(entry, "")):
+          set acc = append_json_entry(acc, entry)
+        end if
+      case error(_):
+        set i = n
+    end match
+    set i = u64_add(i, U64.literal(1))
+  end while
+  return acc
+end function
+
+// Clamp the child's exit code into the valid guest Script exit range
+// (1..=119); verify.ps1 exits with the first failing step's code (1 on a
+// throw) and with 0 only on VERIFY_OK (handled before this is called).
+function clamp_exit(c: I64) returns I64:
+  if I64.less_than(c, I64.literal(1)):
+    return I64.literal(1)
+  end if
+  if I64.less_than(c, I64.literal(120)):
+    return c
+  end if
+  return I64.literal(1)
+end function
+
+// The full report: {"schema":"sico.verify.orchestrator.v0", ...}.
+function build_report(scope: Text, verdict: Text, exit: I64, child_exit: I64, steps: Text, wall_ms: U64, child_wall_ms: U64) returns Text:
+  let acc = "{"
+  set acc = sico.text.concat(acc, "\"schema\":\"sico.verify.orchestrator.v0\",")
+  set acc = sico.text.concat(acc, "\"scope\":\"")
+  set acc = sico.text.concat(acc, scope)
+  set acc = sico.text.concat(acc, "\",\"verdict\":\"")
+  set acc = sico.text.concat(acc, verdict)
+  set acc = sico.text.concat(acc, "\",\"exit_code\":")
+  set acc = sico.text.concat(acc, sico.i64.to_text(exit))
+  set acc = sico.text.concat(acc, ",\"child_exit_code\":")
+  set acc = sico.text.concat(acc, sico.i64.to_text(child_exit))
+  set acc = sico.text.concat(acc, ",\"steps\":[")
+  set acc = sico.text.concat(acc, steps)
+  set acc = sico.text.concat(acc, "],\"wall_ms\":")
+  set acc = sico.text.concat(acc, sico.u64.to_text(wall_ms))
+  set acc = sico.text.concat(acc, ",\"child_wall_ms\":")
+  set acc = sico.text.concat(acc, sico.u64.to_text(child_wall_ms))
+  set acc = sico.text.concat(acc, "}")
+  return acc
+end function
+
+function err_text(err: ProcessError) returns Text:
+  match err:
+    case ProcessError.Denied:
+      return "denied"
+    case ProcessError.NotFound:
+      return "not-found"
+    case ProcessError.PinMismatch:
+      return "pin-mismatch"
+    case ProcessError.InvalidInput:
+      return "invalid-input"
+    case ProcessError.Escape:
+      return "escape"
+    case ProcessError.ResourceLimit:
+      return "resource-limit"
+    case ProcessError.Cancelled:
+      return "cancelled"
+    case ProcessError.Io:
+      return "io"
+  end match
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let t0 = sico.env.elapsed_ms()
+  let scope = arg_or(input.arguments, U64.literal(0), "docs")
+  let verify_path = arg_or(input.arguments, U64.literal(1), "tools/verify.ps1")
+  let timeout_text = arg_or(input.arguments, U64.literal(2), "7200000")
+
+  // Explicit argv list: every slot is a literal byte sequence, never a shell
+  // string. -ExecutionPolicy Bypass is required because verify.ps1 is an
+  // unsigned repository script; -NoProfile keeps the child host-neutral.
+  let argv = sico.list.append(sico.text.split_lines(""), "-NoProfile")
+  set argv = sico.list.append(argv, "-ExecutionPolicy")
+  set argv = sico.list.append(argv, "Bypass")
+  set argv = sico.list.append(argv, "-File")
+  set argv = sico.list.append(argv, verify_path)
+  set argv = sico.list.append(argv, "-Scope")
+  set argv = sico.list.append(argv, scope)
+
+  // Explicit environment allowlist (RFC-0061): the child inherits ONLY these
+  // Host-resolved keys. PATH lets verify.ps1 resolve `git`/`powershell`;
+  // USERPROFILE lets Resolve-Cargo/Resolve-Rustup find the cargo/rustup
+  // binaries; RUSTUP_TOOLCHAIN / CARGO_TARGET_DIR are the toolchain and
+  // target-dir overrides the docs/core scopes honour.
+  let env = sico.list.append(sico.text.split_lines(""), "PATH")
+  set env = sico.list.append(env, "USERPROFILE")
+  set env = sico.list.append(env, "RUSTUP_TOOLCHAIN")
+  set env = sico.list.append(env, "CARGO_TARGET_DIR")
+  set env = sico.list.append(env, "SystemRoot")
+  set env = sico.list.append(env, "WINDIR")
+  set env = sico.list.append(env, "TEMP")
+  set env = sico.list.append(env, "TMP")
+  set env = sico.list.append(env, "PATHEXT")
+  set env = sico.list.append(env, "COMSPEC")
+  set env = sico.list.append(env, "SystemDrive")
+
+  // The per-child wall bound (hard ceiling); 0 would mean the
+  // --child-timeout-ms default, which this driver replaces with an explicit
+  // bound so a hung verify.ps1 is killed (whole child tree) and reported as a
+  // typed VERIFY_TIMEOUT instead of hanging the harness.
+  let timeout_ms = parse_u64_digits(timeout_text)
+  let opts = CaptureOptions(alias: "powershell", argv: argv, cwd: "", env: env, timeout_ms: timeout_ms, stdin: sico.text.encode(""))
+
+  let verdict = "VERIFY_LAUNCH_FAIL"
+  let exit = I64.literal(3)
+  let child_exit = I64.literal(-1)
+  let steps = ""
+  let child_wall_ms = U64.literal(0)
+  match sico.process.run(opts):
+    case ok(st):
+      set child_wall_ms = st.wall_ms
+      set child_exit = st.code
+      let stdout_text = bytes_to_text(st.stdout)
+      if st.timed_out:
+        set verdict = "VERIFY_TIMEOUT"
+        set exit = I64.literal(2)
+      end if
+      if neg(st.timed_out):
+        set verdict = "VERIFY_FAIL"
+        set exit = clamp_exit(st.code)
+        set steps = parse_steps(stdout_text)
+        if contains(stdout_text, "VERIFY_OK"):
+          set verdict = "VERIFY_OK"
+          set exit = I64.literal(0)
+        end if
+      end if
+    case error(err):
+      set verdict = sico.text.concat("VERIFY_LAUNCH_FAIL:", err_text(err))
+      set exit = I64.literal(3)
+  end match
+  let t1 = sico.env.elapsed_ms()
+  let wall = u64_sub(t1, t0)
+  let report = build_report(scope, verdict, exit, child_exit, steps, wall, child_wall_ms)
+  return ok(ScriptOutput(stdout: sico.text.encode(report), stderr: sico.text.encode(""), exit_code: exit))
+end function

@@ -238,6 +238,7 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
             "m27-harness-clock-fs-smoke.sico",
             "m27-process-basic.sico",
             "m27-process-stream.sico",
+            "m27-verify-orchestrator.sico",
             "script-ui-2-0.sico",
         ]
         .map(|file| format!("tests/end-to-end/{file}")),
