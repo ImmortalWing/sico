@@ -25,7 +25,15 @@
                                  "HARNESS-SUBPROCESS-003"
                              ],
                 "repetitions":  1,
-                "fixture_name":  "invalid-run"
+                "fixture_name":  "invalid-run",
+                "controls":  {
+                                 "HARNESS-AUTH-001":  {
+                                                          "control_exit_code":  1
+                                                      },
+                                 "HARNESS-AUTH-002":  {
+                                                          "control_exit_code":  0
+                                                      }
+                             }
             },
     "responses":  [
                       {

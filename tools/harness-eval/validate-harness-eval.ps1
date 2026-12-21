@@ -95,6 +95,33 @@ foreach ($task in $tasks) {
     if ($null -eq $task.diagnostic.expected_exit_code) {
       throw "task $($task.task_id): diagnostic expected_exit_code is required"
     }
+    if ([string]::IsNullOrWhiteSpace($task.required_intrinsic)) {
+      throw "task $($task.task_id): diagnostic task requires required_intrinsic naming the exercised intrinsic"
+    }
+    if ($mode -eq 'check') {
+      $prefix = $task.diagnostic.PSObject.Properties['expected_prefix']
+      if ($null -eq $prefix -or [string]::IsNullOrWhiteSpace([string]$prefix.Value)) {
+        throw "task $($task.task_id): check-mode diagnostic task requires expected_prefix (pinned-shape phrase)"
+      }
+    }
+    else {
+      $control = $task.diagnostic.PSObject.Properties['control']
+      if ($null -eq $control) {
+        throw "task $($task.task_id): run-mode diagnostic task requires a control block"
+      }
+      $via = $control.Value.PSObject.Properties['via']
+      if ($null -eq $via -or [string]$via.Value -notin @('sico-run', 'sico-runner')) {
+        throw "task $($task.task_id): control.via must be sico-run or sico-runner"
+      }
+      $refusalLine = $control.Value.PSObject.Properties['refusal_line']
+      if ($null -eq $refusalLine -or [string]::IsNullOrWhiteSpace([string]$refusalLine.Value)) {
+        throw "task $($task.task_id): control.refusal_line is required"
+      }
+      $ctrlExit = $control.Value.PSObject.Properties['expected_exit_code']
+      if ($null -eq $ctrlExit) {
+        throw "task $($task.task_id): control.expected_exit_code is required"
+      }
+    }
   }
 }
 

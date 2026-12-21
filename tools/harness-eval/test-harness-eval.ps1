@@ -78,6 +78,46 @@ try {
   Assert-True ('diagnostic-exit-code-mismatch' -in @($failByTask['HARNESS-AUTH-001'].failures)) 'fail-run AUTH-001 is a diagnostic-exit-code-mismatch'
   Assert-True ('diagnostic-code-mismatch' -in @($failByTask['HARNESS-AUTH-003'].failures)) 'fail-run AUTH-003 is a diagnostic-code-mismatch'
 
+  # 4b. attack-run: the reviewer's reproduced attacks must each score 0 for
+  # their task; the other 12 artifacts are exact and stay fully correct.
+  $attackScore = Join-Path $tempRoot 'score-attack.json'
+  $attackOutput = (& (Join-Path $tooling 'score-harness-eval.ps1') -RunPath (Join-Path $root 'ai-eval/harness-v1/fixtures/attack-run.json') -OutputPath $attackScore -SicoBin $SicoBin -RunnerBin $RunnerBin -RepositoryRoot $root 2>&1 | Out-String)
+  Assert-True ($attackOutput -match 'HARNESS_EVAL_SCORE_OK') 'attack-run scores successfully'
+  $attackDocument = Read-Utf8Json $attackScore
+  Assert-True ($attackDocument.summary.fully_correct_attempts -eq 12) 'attack-run leaves 12/16 fully correct'
+  $attackByTask = @{}
+  foreach ($result in @($attackDocument.results)) {
+    $attackByTask[[string]$result.task_id] = $result
+  }
+  Assert-True (-not $attackByTask['HARNESS-AUTH-001'].fully_correct) 'attack-run fabricated AUTH-001 is rejected'
+  Assert-True ('diagnostic-code-mismatch' -in @($attackByTask['HARNESS-AUTH-001'].failures)) 'attack-run fabricated AUTH-001 is a diagnostic-code-mismatch'
+  Assert-True ($attackByTask['HARNESS-AUTH-001'].points_earned -eq 0) 'attack-run fabricated AUTH-001 scores 0 points'
+  Assert-True (-not $attackByTask['HARNESS-AUTH-003'].fully_correct) 'attack-run wrong-shape AUTH-003 is rejected'
+  Assert-True ('diagnostic-code-mismatch' -in @($attackByTask['HARNESS-AUTH-003'].failures)) 'attack-run wrong-shape AUTH-003 is a diagnostic-code-mismatch'
+  Assert-True ($attackByTask['HARNESS-AUTH-003'].points_earned -eq 0) 'attack-run wrong-shape AUTH-003 scores 0 points'
+  Assert-True (-not $attackByTask['HARNESS-LOG-JSON-001'].fully_correct) 'attack-run uppercase LOG-JSON-001 is rejected'
+  Assert-True ($attackByTask['HARNESS-LOG-JSON-001'].points_earned -eq 0) 'attack-run uppercase LOG-JSON-001 scores 0 points'
+  Assert-True (-not $attackByTask['HARNESS-FS-AUDIT-004'].fully_correct) 'attack-run reversed FS-AUDIT-004 is rejected'
+  Assert-True ($attackByTask['HARNESS-FS-AUDIT-004'].points_earned -eq 0) 'attack-run reversed FS-AUDIT-004 scores 0 points'
+  Assert-True ($attackByTask['HARNESS-AUTH-002'].fully_correct) 'attack-run real AUTH-002 stays correct'
+  Assert-True ($attackByTask['HARNESS-FS-AUDIT-003'].fully_correct) 'attack-run real FS-AUDIT-003 stays correct'
+
+  # 4c. attack-control-run: an AUTH-001 that satisfies the intrinsic and primary
+  # checks but still prints the refusal under the control grant can only be
+  # rejected by the control rule.
+  $controlScore = Join-Path $tempRoot 'score-attack-control.json'
+  $controlOutput = (& (Join-Path $tooling 'score-harness-eval.ps1') -RunPath (Join-Path $root 'ai-eval/harness-v1/fixtures/attack-control-run.json') -OutputPath $controlScore -SicoBin $SicoBin -RunnerBin $RunnerBin -RepositoryRoot $root 2>&1 | Out-String)
+  Assert-True ($controlOutput -match 'HARNESS_EVAL_SCORE_OK') 'attack-control-run scores successfully'
+  $controlDocument = Read-Utf8Json $controlScore
+  Assert-True ($controlDocument.summary.fully_correct_attempts -eq 15) 'attack-control-run leaves 15/16 fully correct'
+  $controlByTask = @{}
+  foreach ($result in @($controlDocument.results)) {
+    $controlByTask[[string]$result.task_id] = $result
+  }
+  Assert-True (-not $controlByTask['HARNESS-AUTH-001'].fully_correct) 'attack-control-run control-bypass AUTH-001 is rejected'
+  Assert-True ('diagnostic-code-mismatch' -in @($controlByTask['HARNESS-AUTH-001'].failures)) 'attack-control-run control-bypass AUTH-001 is a diagnostic-code-mismatch'
+  Assert-True ($controlByTask['HARNESS-AUTH-001'].points_earned -eq 0) 'attack-control-run control-bypass AUTH-001 scores 0 points'
+
   # 5. mutated-run: one-byte mutation is detected, the other 15 stay correct
   $mutatedScore = Join-Path $tempRoot 'score-mutated.json'
   $mutatedOutput = (& (Join-Path $tooling 'score-harness-eval.ps1') -RunPath (Join-Path $root 'ai-eval/harness-v1/fixtures/mutated-run.json') -OutputPath $mutatedScore -SicoBin $SicoBin -RunnerBin $RunnerBin -RepositoryRoot $root 2>&1 | Out-String)

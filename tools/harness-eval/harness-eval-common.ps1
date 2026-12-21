@@ -98,6 +98,7 @@ function Get-HarnessTasks([string]$RepositoryRoot) {
         throw "task in $category is missing task_id"
       }
       $diagnostic = $entry.PSObject.Properties['diagnostic']
+      $requiredIntrinsic = $entry.PSObject.Properties['required_intrinsic']
       $tasks += [pscustomobject][ordered]@{
         task_id = [string]$entry.task_id
         category = $category
@@ -106,6 +107,7 @@ function Get-HarnessTasks([string]$RepositoryRoot) {
         expected_path = [string]$entry.expected
         reference_source = [string]$entry.reference_source
         diagnostic = if ($null -ne $diagnostic) { $diagnostic.Value } else { $null }
+        required_intrinsic = if ($null -ne $requiredIntrinsic) { [string]$requiredIntrinsic.Value } else { '' }
       }
     }
   }

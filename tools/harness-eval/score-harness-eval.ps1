@@ -102,6 +102,8 @@ if ((Get-ObjectProperty $document 'protocol_id' 'run document') -ne $protocol.pr
   throw 'run protocol_id does not match evaluator'
 }
 $run = Get-ObjectProperty $document 'run' 'run document'
+$controlsProperty = $run.PSObject.Properties['controls']
+$runControls = if ($null -ne $controlsProperty) { $controlsProperty.Value } else { $null }
 $runIdValue = Get-ObjectProperty $run 'run_id' 'run'
 Assert-String $runIdValue 'run.run_id'
 $runId = [string]$runIdValue
@@ -257,9 +259,19 @@ foreach ($response in $responses) {
   }
 }
 
-function Test-DiagnosticSource([object]$Task, [string]$Artifact, [string]$Root, [string]$Sico, [string]$Runner) {
+function Get-FirstDiagnosticLine([string]$Stderr) {
+  $match = [regex]::Match($Stderr, '(?m)^\s*([A-Z]\d+)(.*)$')
+  if (-not $match.Success) { return $null }
+  return [pscustomobject]@{
+    Code = $match.Groups[1].Value
+    Line = $match.Groups[0].Value
+  }
+}
+
+function Test-DiagnosticSource([object]$Task, [string]$Artifact, [string]$Root, [string]$Sico, [string]$Runner, [object]$Controls) {
   $stamp = [Guid]::NewGuid().ToString('N')
   $sourceFile = Join-Path $env:TEMP "harn-eval-src-$stamp.sico"
+  $controlWasm = $null
   $failures = @()
   try {
     Write-Utf8NoBom $sourceFile ($Artifact.TrimEnd("`n") + "`n")
@@ -268,32 +280,112 @@ function Test-DiagnosticSource([object]$Task, [string]$Artifact, [string]$Root, 
     $expectedCode = [string]$diagnostic.expected_code
     $expectedExit = [int]$diagnostic.expected_exit_code
 
+    # FIX 1(a): the artifact must actually exercise the intrinsic the task names.
+    if (-not [string]::IsNullOrWhiteSpace($Task.required_intrinsic)) {
+      if ($Artifact.IndexOf($Task.required_intrinsic, [StringComparison]::Ordinal) -lt 0) {
+        $failures += 'diagnostic-code-mismatch'
+      }
+    }
+
     if ($mode -eq 'check') {
       $result = Run-Captured $Sico @('check', $sourceFile) $Root
       if ($result.ExitCode -ne $expectedExit) {
         $failures += 'diagnostic-exit-code-mismatch'
       }
-      $codeMatch = [regex]::Match($result.Stderr, '(?m)^\s*([A-Z]\d+)')
-      $actualCode = if ($codeMatch.Success) { $codeMatch.Groups[1].Value } else { '' }
-      if ($actualCode -cne $expectedCode) {
+      # FIX 1(b): the first diagnostic line must carry the exact expected code
+      # AND the expected label prefix (the pinned-shape phrase), not merely any
+      # `^[A-Z]\d+` token.
+      $line = Get-FirstDiagnosticLine $result.Stderr
+      if ($null -eq $line) {
         $failures += 'diagnostic-code-mismatch'
+      }
+      else {
+        if ($line.Code -cne $expectedCode) {
+          $failures += 'diagnostic-code-mismatch'
+        }
+        $prefixProp = $diagnostic.PSObject.Properties['expected_prefix']
+        if ($null -ne $prefixProp -and -not [string]::IsNullOrWhiteSpace([string]$prefixProp.Value)) {
+          if (-not $line.Line.Contains([string]$prefixProp.Value)) {
+            $failures += 'diagnostic-code-mismatch'
+          }
+        }
       }
     }
     else {
-      $runArgs = @($diagnostic.run_args)
+      $runArgsProp = $diagnostic.PSObject.Properties['run_args']
+      $runArgs = if ($null -ne $runArgsProp) { @($runArgsProp.Value) } else { @() }
       $arguments = @('run', '--profile', 'harness') + $runArgs + @($sourceFile)
       $result = Run-Captured $Sico $arguments $Root
       if ($result.ExitCode -ne $expectedExit) {
         $failures += 'diagnostic-exit-code-mismatch'
       }
-      $refusal = [regex]::Match($result.Stdout, "refused\s*[:=]\s*$([regex]::Escape($expectedCode))")
-      if (-not $refusal.Success) {
+      # FIX 1(c): anchor the stdout match to the full expected refusal line.
+      $stdout = ($result.Stdout).TrimEnd("`r", "`n", " ", "`t")
+      $refusalPattern = '^' + [regex]::Escape("refused:$expectedCode") + '$'
+      if (-not [regex]::IsMatch($stdout, $refusalPattern)) {
         $failures += 'diagnostic-code-mismatch'
+      }
+      # Control: the same artifact must NOT be refused under a different grant,
+      # proving the refusal is host-enforced and not a printed string.
+      $controlProp = $diagnostic.PSObject.Properties['control']
+      if ($null -eq $controlProp) {
+        throw "run-mode diagnostic task $($Task.task_id) has no control config"
+      }
+      $control = $controlProp.Value
+      $taskControlProp = if ($null -ne $Controls) { $Controls.PSObject.Properties[$Task.task_id] } else { $null }
+      if ($null -eq $taskControlProp) {
+        throw "run document is missing control_exit_code for $($Task.task_id)"
+      }
+      $recordedExitProp = $taskControlProp.Value.PSObject.Properties['control_exit_code']
+      if ($null -eq $recordedExitProp) {
+        throw "run document controls for $($Task.task_id) are missing control_exit_code"
+      }
+      $controlExit = [int]$recordedExitProp.Value
+      $manifestExitProp = $control.PSObject.Properties['expected_exit_code']
+      if ($null -eq $manifestExitProp) {
+        throw "task $($Task.task_id): control is missing expected_exit_code"
+      }
+      if ($controlExit -ne [int]$manifestExitProp.Value) {
+        throw "run document control_exit_code for $($Task.task_id) does not match the task manifest"
+      }
+      $via = [string]$control.PSObject.Properties['via'].Value
+      if ($via -eq 'sico-run') {
+        $controlRunArgsProp = $control.PSObject.Properties['run_args']
+        $controlRunArgs = if ($null -ne $controlRunArgsProp) { @($controlRunArgsProp.Value) } else { @() }
+        $controlArgs = @('run', '--profile', 'harness') + $controlRunArgs + @($sourceFile)
+        $controlResult = Run-Captured $Sico $controlArgs $Root
+      }
+      elseif ($via -eq 'sico-runner') {
+        $controlWasm = Join-Path $env:TEMP "harn-eval-ctl-$stamp.wasm"
+        $buildResult = Run-Captured $Sico @('build', '--profile', 'script-v0', '--output', $controlWasm, $sourceFile) $Root
+        if ($buildResult.ExitCode -ne 0) {
+          $failures += 'diagnostic-code-mismatch'
+          return $failures
+        }
+        $controlRunnerArgsProp = $control.PSObject.Properties['runner_args']
+        $controlRunnerArgs = if ($null -ne $controlRunnerArgsProp) { @($controlRunnerArgsProp.Value) } else { @() }
+        $controlArgs = $controlRunnerArgs + @($controlWasm)
+        $controlResult = Run-Captured $Runner $controlArgs $Root
+      }
+      else {
+        throw "task $($Task.task_id): unsupported control.via $via"
+      }
+      if ($controlResult.ExitCode -ne $controlExit) {
+        $failures += 'diagnostic-exit-code-mismatch'
+      }
+      $controlStdout = ($controlResult.Stdout).TrimEnd("`r", "`n", " ", "`t")
+      $refusalLineProp = $control.PSObject.Properties['refusal_line']
+      if ($null -ne $refusalLineProp -and -not [string]::IsNullOrWhiteSpace([string]$refusalLineProp.Value)) {
+        $controlRefusalPattern = '^' + [regex]::Escape([string]$refusalLineProp.Value) + '$'
+        if ([regex]::IsMatch($controlStdout, $controlRefusalPattern)) {
+          $failures += 'diagnostic-code-mismatch'
+        }
       }
     }
   }
   finally {
     if (Test-Path -LiteralPath $sourceFile) { Remove-Item -LiteralPath $sourceFile -Force -ErrorAction SilentlyContinue }
+    if ($null -ne $controlWasm -and (Test-Path -LiteralPath $controlWasm)) { Remove-Item -LiteralPath $controlWasm -Force -ErrorAction SilentlyContinue }
   }
   return $failures
 }
@@ -345,27 +437,36 @@ foreach ($response in @($responses | Sort-Object task_id, repetition)) {
         if ($actualDocument -isnot [pscustomobject]) {
           throw 'artifact must be a JSON object'
         }
-        $actualProperties = @{}
-        foreach ($property in $actualDocument.PSObject.Properties) {
-          $actualProperties[$property.Name] = $property.Value
+        $expectedNames = @(foreach ($property in $expectedProperties) { $property.Name })
+        $actualNames = @(foreach ($property in $actualDocument.PSObject.Properties) { $property.Name })
+        # FIX 2: the top-level field sequence must match exactly — same names,
+        # same order, case-sensitive. The old hashtable + -notin path was
+        # case-insensitive and never compared order, so {"TOTAL_LINES":4,...}
+        # or a reversed field order scored full marks.
+        $missingNames = @($expectedNames | Where-Object { $_ -cnotin $actualNames })
+        $extraNames = @($actualNames | Where-Object { $_ -cnotin $expectedNames })
+        if ($missingNames.Count -gt 0 -or $extraNames.Count -gt 0 -or (($actualNames -join "`n") -cne ($expectedNames -join "`n"))) {
+          $earned = 0
+          if ($missingNames.Count -gt 0 -and 'structured-json-missing-field' -notin $failures) {
+            $failures += 'structured-json-missing-field'
+          }
+          if ($extraNames.Count -gt 0 -and 'structured-json-extra-field' -notin $failures) {
+            $failures += 'structured-json-extra-field'
+          }
+          if ($missingNames.Count -eq 0 -and $extraNames.Count -eq 0 -and 'structured-json-field-mismatch' -notin $failures) {
+            $failures += 'structured-json-field-mismatch'
+          }
         }
-        foreach ($property in $expectedProperties) {
-          if ($actualProperties.ContainsKey($property.Name)) {
-            if ((ConvertTo-CanonicalValue $actualProperties[$property.Name]) -ceq (ConvertTo-CanonicalValue $property.Value)) {
+        else {
+          foreach ($property in $expectedProperties) {
+            $actualValue = $actualDocument.PSObject.Properties[$property.Name].Value
+            if ((ConvertTo-CanonicalValue $actualValue) -ceq (ConvertTo-CanonicalValue $property.Value)) {
               $earned += 1
             }
             elseif ('structured-json-field-mismatch' -notin $failures) {
               $failures += 'structured-json-field-mismatch'
             }
           }
-          elseif ('structured-json-missing-field' -notin $failures) {
-            $failures += 'structured-json-missing-field'
-          }
-        }
-        $expectedNames = @($expectedProperties.Name)
-        $extraNames = @($actualProperties.Keys | Where-Object { $_ -notin $expectedNames })
-        if ($extraNames.Count -gt 0) {
-          $failures += 'structured-json-extra-field'
         }
       }
       catch {
@@ -374,7 +475,7 @@ foreach ($response in @($responses | Sort-Object task_id, repetition)) {
       }
     }
     elseif ($task.grading_rule -eq 'expected-diagnostic-code-v1') {
-      $diagnosticFailures = @(Test-DiagnosticSource $task $artifact $root $SicoBin $RunnerBin)
+      $diagnosticFailures = @(Test-DiagnosticSource $task $artifact $root $SicoBin $RunnerBin $runControls)
       if ($diagnosticFailures.Count -eq 0) {
         $earned = 1
       }

@@ -29,7 +29,11 @@
     "cost_currency": "USD",
     "cost_total": 0,
     "rate_limits": "record the applied request/token limits",
-    "prompt_packet_sha256": "lowercase SHA-256"
+    "prompt_packet_sha256": "lowercase SHA-256",
+    "controls": {
+      "HARNESS-AUTH-001": { "control_exit_code": 1 },
+      "HARNESS-AUTH-002": { "control_exit_code": 0 }
+    }
   },
   "responses": [
     {
@@ -54,4 +58,12 @@
   保留策略和评分器提交；
 - `synthetic: true` 仅允许 fixture 运行，评分结果会保持 synthetic 标记；
 - 权威边界任务（`expected-diagnostic-code-v1`）在评分时用真实工具链编译/运行提交的
-  artifact，并记录命令、退出码与诊断码。
+  artifact，并记录命令、退出码与诊断码；
+- 每个**运行模式**权威边界任务（`diagnostic.mode: run`）必须在 `run.controls` 里为
+  该 task_id 记录一次**控制运行**的期望退出码 `control_exit_code`：评分器用任务清单
+  `diagnostic.control` 里的授权配置把**同一个** artifact 再跑一次，要求观测退出码等于
+  记录的 `control_exit_code`（且与清单 `expected_exit_code` 一致），并要求控制运行
+  的 stdout **不**等于 `diagnostic.control.refusal_line`（即不再被拒绝）。缺
+  `run.controls` 条目、`control_exit_code` 与清单不一致或控制运行仍被拒绝的，按
+  `diagnostic-code-mismatch` / `diagnostic-exit-code-mismatch` 计 0 分。检查模式
+  （`diagnostic.mode: check`）的任务没有控制运行。

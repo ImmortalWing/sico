@@ -7,6 +7,8 @@
 
 本目录定义 A0、B、C 候选语法的可复现 AI 生成、理解和错误修复评测。评测核心不绑定模型供应商：仓库生成固定提示包，外部适配器调用模型并保存原始输出，仓库中的离线评分器只读取结果文件。
 
+本目录同时托管离线 Harness 评测套件（M27 H5 离线臂）：[`harness-v1/`](./harness-v1/)，协议 `sico-harness-eval-v1`，16 任务（file-tree-audit / subprocess-orchestration / log-json-extraction / http-json-check / authority-boundary）+ 确定性评分器。
+
 ## Workflow
 
 ```text

@@ -119,6 +119,9 @@ foreach ($task in $tasks) {
   $runExitCode = $null
   $runStdout = $null
   $runNote = $null
+  $controlExitCode = $null
+  $controlStdout = $null
+  $controlCommand = $null
 
   if ($task.category -eq 'file-tree-audit') {
     $run = Run-Captured $SicoBin @('run', '--profile', 'harness', '--json', '--fs-read-root', $treeRoot, $sourcePath) $root
@@ -186,6 +189,32 @@ foreach ($task in $tasks) {
     $runCommand = $run.Command
     $runExitCode = $run.ExitCode
     $runStdout = $run.Stdout
+    if ($mode -eq 'run') {
+      $controlProp = $task.diagnostic.PSObject.Properties['control']
+      if ($null -ne $controlProp) {
+        $control = $controlProp.Value
+        $via = [string]$control.PSObject.Properties['via'].Value
+        if ($via -eq 'sico-run') {
+          $controlRunArgsProp = $control.PSObject.Properties['run_args']
+          $controlRunArgs = if ($null -ne $controlRunArgsProp) { @($controlRunArgsProp.Value) } else { @() }
+          $controlArgs = @('run', '--profile', 'harness') + $controlRunArgs + @($sourcePath)
+          $controlResult = Run-Captured $SicoBin $controlArgs $root
+        }
+        elseif ($via -eq 'sico-runner') {
+          $controlWasm = Join-Path $scratchDir ($task.task_id + '.control.wasm')
+          $buildControl = Run-Captured $SicoBin @('build', '--profile', 'script-v0', '--output', $controlWasm, $sourcePath) $root
+          if ($buildControl.ExitCode -ne 0) { throw "control build failed for $($task.task_id): $($buildControl.Stderr)" }
+          $controlRunnerArgsProp = $control.PSObject.Properties['runner_args']
+          $controlRunnerArgs = if ($null -ne $controlRunnerArgsProp) { @($controlRunnerArgsProp.Value) } else { @() }
+          $controlArgs = $controlRunnerArgs + @($controlWasm)
+          $controlResult = Run-Captured $RunnerBin $controlArgs $root
+        }
+        else { throw "unsupported control.via $via for $($task.task_id)" }
+        $controlExitCode = $controlResult.ExitCode
+        $controlStdout = $controlResult.Stdout
+        $controlCommand = $controlResult.Command
+      }
+    }
   }
   else {
     throw "unsupported category: $($task.category)"
@@ -203,6 +232,9 @@ foreach ($task in $tasks) {
     exit_code = $runExitCode
     stdout = $runStdout
     note = $runNote
+    control_command = if ($controlCommand) { $controlCommand.Replace($scratchDir, '<workdir>').Replace(($scratchDir -replace '\\', '/'), '<workdir>') } else { $null }
+    control_exit_code = $controlExitCode
+    control_stdout = $controlStdout
   }
 }
 

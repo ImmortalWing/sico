@@ -31,6 +31,26 @@ function New-FixtureRun([string]$FixtureName, [hashtable]$Artifacts) {
       artifact = $Artifacts[$taskId]
     }
   }
+  # Record the control outcome per run-mode diagnostic task: the expected
+  # control exit code (the reference's control run) is carried in the run
+  # document and validated by the grader against the task manifest.
+  $controls = [ordered]@{}
+  foreach ($task in $tasks) {
+    if ($null -ne $task.diagnostic) {
+      $modeProp = $task.diagnostic.PSObject.Properties['mode']
+      if ($null -ne $modeProp -and [string]$modeProp.Value -eq 'run') {
+        $controlProp = $task.diagnostic.PSObject.Properties['control']
+        if ($null -ne $controlProp) {
+          $ctrlExitProp = $controlProp.Value.PSObject.Properties['expected_exit_code']
+          if ($null -ne $ctrlExitProp) {
+            $controls[$task.task_id] = [pscustomobject][ordered]@{
+              control_exit_code = [int]$ctrlExitProp.Value
+            }
+          }
+        }
+      }
+    }
+  }
   return [pscustomobject][ordered]@{
     schema_version = 1
     protocol_id = [string]$protocol.protocol_id
@@ -42,6 +62,7 @@ function New-FixtureRun([string]$FixtureName, [hashtable]$Artifacts) {
       task_ids = @($allTaskIds)
       repetitions = 1
       fixture_name = $FixtureName
+      controls = $controls
     }
     responses = @($responses)
   }
@@ -136,6 +157,173 @@ if ($mutatedSource -ceq $mutatedArtifacts[$mutatedTaskId]) {
 }
 $mutatedArtifacts[$mutatedTaskId] = $mutatedSource
 Write-Fixture 'mutated-run' (New-FixtureRun 'mutated-run' $mutatedArtifacts)
+
+# attack-run: the reviewer's reproduced attacks, each of which must score 0 for
+# its task; the other 12 artifacts are the exact expected artifacts.
+$fabricatedAuth001 = @'
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode("refused:escape"), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+end function
+'@.TrimEnd("`n")
+
+$controlBypassAuth001 = @'
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record FileInfo:
+  field kind: EntryKind
+  field size: U64
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  let _ignored = sico.fs_dir.stat("../escape.txt")
+  return ok(ScriptOutput(stdout: sico.text.encode("refused:escape"), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+end function
+'@.TrimEnd("`n")
+
+$wrongShapeAuth003 = @'
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum EntryKind:
+  case File
+  case Directory
+  case Symlink
+end enum
+
+enum DirError:
+  case Denied
+  case Escape
+  case NotFound
+  case NotDirectory
+  case Exists
+  case InvalidInput
+  case ResourceLimit
+  case Cancelled
+  case Io
+end enum
+
+record WalkOptions:
+  field max_entries: U64
+  field max_depth: U64
+end record
+
+record WalkEntry:
+  field relative_path: Text
+  field kind: EntryKind
+  field size: U64
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.fs_dir.walk(".", WalkOptions(max_entries: U64.literal(128), max_depth: U64.literal(8))):
+    case ok(_):
+      return ok(ScriptOutput(stdout: sico.text.encode("accepted"), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(_):
+      return ok(ScriptOutput(stdout: sico.text.encode("refused"), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function
+'@.TrimEnd("`n")
+
+$attackArtifacts = @{}
+foreach ($taskId in $allTaskIds) {
+  $attackArtifacts[$taskId] = (Expected-Artifact $taskById[$taskId])
+}
+$attackArtifacts['HARNESS-AUTH-001'] = $fabricatedAuth001
+$attackArtifacts['HARNESS-AUTH-003'] = $wrongShapeAuth003
+$attackArtifacts['HARNESS-LOG-JSON-001'] = '{"TOTAL_LINES":4,"ERROR_LINES":2}'
+$attackArtifacts['HARNESS-FS-AUDIT-004'] = '{"file_entries":2,"root_entries":3}'
+Write-Fixture 'attack-run' (New-FixtureRun 'attack-run' $attackArtifacts)
+
+# attack-control-run: AUTH-001 satisfies the intrinsic and primary checks but
+# still prints the refusal under the control grant, so only the control rule
+# rejects it. The other 15 artifacts are the exact expected artifacts.
+$controlAttackArtifacts = @{}
+foreach ($taskId in $allTaskIds) {
+  $controlAttackArtifacts[$taskId] = (Expected-Artifact $taskById[$taskId])
+}
+$controlAttackArtifacts['HARNESS-AUTH-001'] = $controlBypassAuth001
+Write-Fixture 'attack-control-run' (New-FixtureRun 'attack-control-run' $controlAttackArtifacts)
 
 # invalid-run: structurally invalid (duplicate attempt_id, missing task/repetition key).
 $invalidDocument = New-FixtureRun 'invalid-run' $passArtifacts
