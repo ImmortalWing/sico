@@ -130,7 +130,7 @@ py -3 tools/census-m22-match-sites.py --check
 | `corpus-w1/` 文件数 | 5 |
 | 自宿主 9 源 `List[` 计数 | **行数**（`grep -c 'List\['`）= 374（`parser.sico` 231 / `codegen.sico` 99 / `compiler_semantics.sico` 15 / `compiler.sico` 13 / `compiler_parser.sico` 7 / `formatter.sico` 6 / `checker.sico` 1 / `compiler_lexer.sico` 1 / `parser_driver.sico` 1）；**出现次数**（`grep -o 'List\[' | wc -l`）= 710（`parser.sico` 518 / `codegen.sico` 127 / `compiler_semantics.sico` 33 / `compiler.sico` 13 / `compiler_parser.sico` 8 / `formatter.sico` 7 / `compiler_lexer.sico` 2 / `checker.sico` 1 / `parser_driver.sico` 1）；类型实参仅 `List[Text]` 553 + `List[U64]` 154（另 3 处 `List[<scalar>]` 为注释占位符） |
 | `codegen.sico` 触发行复核 | `cg_stream_alias_section_hex` 仍在 :278、阻塞行 `:279`（与 STEP-0735 一致） |
-| `tools/verify.ps1 -Scope docs` | 见 §8（与交接刷新同批） |
+| `tools/verify.ps1 -Scope docs` | **exit 0**，6/6 `[PASS]`：`validate-step-0124`（`STEP_0124_OK`，milestones=M14-M28）、`validate-v1-version-single-source`（`V1_VERSION_SINGLE_SOURCE_OK version=0.1.0`）、`user-guide switcher`（28 文件 / 14 对）、`status-truth guard`（`STATUS_TRUTH_OK`）、`git diff --check`、`validate-release-gate-contract`（`VALIDATE_RELEASE_GATE_CONTRACT_OK requirements=38 gates=11 decisions=10`）；`VERIFY_OK scope=docs` |
 | `git diff --check`（提交前） | 干净 |
 
 **未跑（本步主动不跑，理由）**：M22 七门出口电池、独立 CI、`-Scope core`/`runner`/`ui`/`match`（`match` 由 `--check` 覆盖；其余独立轨，非本步）。
