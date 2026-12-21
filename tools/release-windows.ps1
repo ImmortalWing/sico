@@ -65,7 +65,7 @@ function Resolve-GateToolchain {
     }
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $runLines = @(& $rustup run --toolchain $toolchain rustc -vV 2>&1)
+    $runLines = @(& $rustup run $toolchain rustc -vV 2>&1)
     $runExit = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
     $hostLine = @($runLines | Where-Object { $_ -match '^host:' } | Select-Object -First 1)
