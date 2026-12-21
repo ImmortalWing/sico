@@ -13,11 +13,21 @@
 //!
 //! The reference writes a Windows text-mode `\r\n` to stdout; the port emits
 //! `\n`. `str::lines()` normalises the trailing line ending, so stdout parity
-//! is content-identical per line. On failure the reference writes a PowerShell
-//! error record to stderr and the port writes a single `STEP_0124_FAIL: <msg>`
-//! (resp. `V1_VERSION_SINGLE_SOURCE_FAIL: <msg>`) line; the record formats
-//! differ, so stderr is compared only by asserting the throw message text is
-//! present in BOTH streams.
+//! is content-identical per line.
+//!
+//! On failure the two references differ:
+//!   * `validate-step-0124.ps1` uses an uncaught `throw`, so PowerShell writes a
+//!     multi-line error record to stderr while the port writes a single
+//!     `STEP_0124_FAIL: <msg>` line. The record formats differ, so step FAIL
+//!     cases assert only that the throw message text is present in BOTH streams.
+//!   * `validate-v1-version-single-source.ps1` wraps every assertion in
+//!     `try/catch` and writes a single `V1_VERSION_SINGLE_SOURCE_FAIL: <msg>`
+//!     line (byte-identical to the port's, modulo the `\r\n`/`\n` line ending),
+//!     so v1 FAIL cases assert stderr at FULL-LINE parity.
+//!
+//! Non-UTF-8 input is an INTENTIONAL fail-closed divergence (the reference
+//! decodes with U+FFFD replacement and passes, the port fails closed) and is
+//! asserted by a dedicated fixture, not a parity case.
 //!
 //! If no PowerShell is available the tests skip: PowerShell is the parity
 //! oracle, and a host without it cannot prove parity.
@@ -239,6 +249,16 @@ fn exit_code(output: &Output) -> i64 {
     output.status.code().expect("process exited with a code") as i64
 }
 
+/// Append raw bytes to a fixture file (used to inject non-UTF-8 content).
+fn append_bytes(path: &Path, bytes: &[u8]) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .expect("open fixture file for append");
+    file.write_all(bytes).expect("append bytes");
+}
+
 /// The step-0124 corpus file list, optionally omitting one plan (so the
 /// validator's `Test-Path` fails and its missing-plan branch is exercised).
 fn step_files(exclude_plan: Option<&str>) -> Vec<&'static str> {
@@ -252,12 +272,30 @@ fn step_files(exclude_plan: Option<&str>) -> Vec<&'static str> {
     files
 }
 
+/// How a FAIL case's stderr is compared against the reference.
+enum StderrMode {
+    /// Both streams must be line-identical after `str::lines()` normalisation
+    /// (v1: the reference catches and writes a single `V1_VERSION_SINGLE_SOURCE_FAIL:`
+    /// line byte-identical to the port's).
+    FullLine,
+    /// The reference writes a multi-line PowerShell error record; only the
+    /// message text is asserted present in both streams (step-0124).
+    MessagePresent,
+}
+
 /// Verdict parity (exit + stdout lines). `str::lines()` normalises the
 /// trailing line ending and drops a stream's final newline. On a FAIL case the
-/// reference writes a PowerShell error record to stderr and the port writes a
-/// single `<NAME>_FAIL: <msg>` line; the record formats differ, so stderr is
-/// compared only by asserting the throw message text is present in BOTH.
-fn assert_parity(ps: &Output, port: &Output, case: &str, expect_exit: i64, message: Option<&str>) {
+/// stderr is compared per `StderrMode` (see the module comment): v1 at
+/// full-line parity, step by asserting the throw message text is present in
+/// both stderr streams (the record formats differ).
+fn assert_parity(
+    ps: &Output,
+    port: &Output,
+    case: &str,
+    expect_exit: i64,
+    message: Option<&str>,
+    stderr_mode: StderrMode,
+) {
     assert_eq!(exit_code(ps), expect_exit, "{case}: oracle exit code");
     assert_eq!(exit_code(port), expect_exit, "{case}: port exit code");
     assert_eq!(
@@ -268,14 +306,36 @@ fn assert_parity(ps: &Output, port: &Output, case: &str, expect_exit: i64, messa
     if let Some(msg) = message {
         let ps_err = String::from_utf8_lossy(&ps.stderr);
         let port_err = String::from_utf8_lossy(&port.stderr);
-        assert!(
-            ps_err.contains(msg),
-            "{case}: oracle stderr must contain '{msg}':\n{ps_err}"
-        );
-        assert!(
-            port_err.contains(msg),
-            "{case}: port stderr must contain '{msg}':\n{port_err}"
-        );
+        match stderr_mode {
+            StderrMode::FullLine => {
+                let ps_lines: Vec<&str> = ps_err.lines().collect();
+                let port_lines: Vec<&str> = port_err.lines().collect();
+                assert_eq!(ps_lines, port_lines, "{case}: v1 stderr full-line parity");
+                assert_eq!(
+                    ps_lines.len(),
+                    1,
+                    "{case}: oracle v1 stderr is a single FAIL line:\n{ps_err}"
+                );
+                assert!(
+                    ps_lines[0].contains(msg),
+                    "{case}: oracle v1 stderr line must contain '{msg}':\n{ps_err}"
+                );
+                assert!(
+                    port_lines[0].contains(msg),
+                    "{case}: port v1 stderr line must contain '{msg}':\n{port_err}"
+                );
+            }
+            StderrMode::MessagePresent => {
+                assert!(
+                    ps_err.contains(msg),
+                    "{case}: oracle stderr must contain '{msg}':\n{ps_err}"
+                );
+                assert!(
+                    port_err.contains(msg),
+                    "{case}: port stderr must contain '{msg}':\n{port_err}"
+                );
+            }
+        }
     } else {
         assert!(
             ps.stderr.is_empty() && port.stderr.is_empty(),
@@ -302,17 +362,31 @@ fn doc_contract_parity_real_repo() {
         false,
     );
     let port = run_port(&v1_component, &repo, &["."], V1_FUEL);
-    assert_parity(&ps, &port, "v1-real-repo", 0, None);
+    assert_parity(&ps, &port, "v1-real-repo", 0, None, StderrMode::FullLine);
 
     let ps = run_ps(&repo.join("tools/validate-step-0124.ps1"), false);
     let port = run_port(&step_component, &repo, &["."], STEP_FUEL);
-    assert_parity(&ps, &port, "step-real-repo", 0, None);
+    assert_parity(
+        &ps,
+        &port,
+        "step-real-repo",
+        0,
+        None,
+        StderrMode::MessagePresent,
+    );
 
     // -SelfTest exercises the ten in-memory route-text mutations over the real
     // repository's route texts; both implementations reject every one.
     let ps = run_ps(&repo.join("tools/validate-step-0124.ps1"), true);
     let port = run_port(&step_component, &repo, &["--self-test"], STEP_FUEL);
-    assert_parity(&ps, &port, "step-real-repo-self-test", 0, None);
+    assert_parity(
+        &ps,
+        &port,
+        "step-real-repo-self-test",
+        0,
+        None,
+        StderrMode::MessagePresent,
+    );
 }
 
 #[test]
@@ -378,7 +452,14 @@ fn doc_contract_parity_v1_mutation_corpus() {
         copy_and_mutate(&fixture, &base_files, Some((target, before, after)));
         let ps = run_ps(&fixture.base.join(oracle), false);
         let port = run_port(&component, &fixture.base, &["."], V1_FUEL);
-        assert_parity(&ps, &port, name, 1, Some(message));
+        assert_parity(
+            &ps,
+            &port,
+            name,
+            1,
+            Some(message),
+            StderrMode::FullLine,
+        );
     }
 }
 
@@ -510,6 +591,111 @@ fn doc_contract_parity_step_mutation_corpus() {
         copy_and_mutate(&fixture, &files, *mutation);
         let ps = run_ps(&fixture.base.join(oracle), false);
         let port = run_port(&component, &fixture.base, &["."], STEP_FUEL);
-        assert_parity(&ps, &port, name, 1, Some(message));
+        assert_parity(
+            &ps,
+            &port,
+            name,
+            1,
+            Some(message),
+            StderrMode::MessagePresent,
+        );
     }
+}
+
+/// The documented INTENTIONAL fail-closed divergence, which no parity
+/// assertion can cover. On a non-UTF-8 source the reference's
+/// `[IO.File]::ReadAllText(..., UTF8)` / `Get-Content -Raw -Encoding UTF8`
+/// replaces the invalid bytes with U+FFFD and returns normally (exit 0, OK
+/// line); the port rejects the bytes and fails closed (exit 1, empty stdout,
+/// one `<NAME>_FAIL:` line). The port's choice is the safe direction per
+/// AGENTS.md (untrusted input defaults to reject), so the fixture asserts the
+/// divergence itself rather than pretending parity.
+#[test]
+fn doc_contract_parity_non_utf8_divergence() {
+    let Some(prefix) = powershell_prefix() else {
+        eprintln!("SKIP: no PowerShell available to act as the parity oracle");
+        return;
+    };
+    let _ = prefix;
+    let compile = TempFixture::new("non-utf8-compile");
+    let v1_component = compile_port(&compile.base, V1_SOURCE, "v1");
+    let step_component = compile_port(&compile.base, STEP_SOURCE, "step");
+
+    // v1: corrupt a user-guide doc. Its marker survives the oracle's
+    // replacement decode, so the oracle still reports single-source.
+    let v1_oracle = "tools/validate-v1-version-single-source.ps1";
+    let v1_files: Vec<&str> = V1_FILES.iter().copied().chain([v1_oracle]).collect();
+    let fixture = TempFixture::new("non-utf8-v1");
+    copy_and_mutate(&fixture, &v1_files, None);
+    append_bytes(&fixture.base.join("docs/user-guide/INSTALLATION.md"), &[0xFF, 0xFE]);
+    let ps = run_ps(&fixture.base.join(v1_oracle), false);
+    let port = run_port(&v1_component, &fixture.base, &["."], V1_FUEL);
+    assert_eq!(
+        exit_code(&ps),
+        0,
+        "v1: oracle decodes non-UTF-8 with U+FFFD replacement and passes:\n{}",
+        String::from_utf8_lossy(&ps.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&ps.stdout).contains("V1_VERSION_SINGLE_SOURCE_OK"),
+        "v1: oracle stdout must carry the OK line:\n{}",
+        String::from_utf8_lossy(&ps.stdout)
+    );
+    assert_eq!(
+        exit_code(&port),
+        1,
+        "v1: port fails closed on non-UTF-8 (intentional divergence)"
+    );
+    assert!(
+        port.stdout.is_empty(),
+        "v1: port stdout must be empty: {}",
+        String::from_utf8_lossy(&port.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&port.stderr)
+            .contains("V1_VERSION_SINGLE_SOURCE_FAIL:"),
+        "v1: port must write a single FAIL line:\n{}",
+        String::from_utf8_lossy(&port.stderr)
+    );
+
+    // step: corrupt an Assert-CurrentRoute route text. The U+FFFD replacement
+    // keeps every route needle intact for the oracle; the port loses the whole
+    // file text and rejects on the first route check.
+    let step_oracle = "tools/validate-step-0124.ps1";
+    let mut step_corpus = step_files(None);
+    step_corpus.push(step_oracle);
+    let fixture = TempFixture::new("non-utf8-step");
+    copy_and_mutate(&fixture, &step_corpus, None);
+    append_bytes(
+        &fixture.base.join("docs/plans/strategy-review-replan-v1.md"),
+        &[0xFF, 0xFE],
+    );
+    let ps = run_ps(&fixture.base.join(step_oracle), false);
+    let port = run_port(&step_component, &fixture.base, &["."], STEP_FUEL);
+    assert_eq!(
+        exit_code(&ps),
+        0,
+        "step: oracle decodes non-UTF-8 with U+FFFD replacement and passes:\n{}",
+        String::from_utf8_lossy(&ps.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&ps.stdout).contains("STEP_0124_OK"),
+        "step: oracle stdout must carry the OK line:\n{}",
+        String::from_utf8_lossy(&ps.stdout)
+    );
+    assert_eq!(
+        exit_code(&port),
+        1,
+        "step: port fails closed on non-UTF-8 (intentional divergence)"
+    );
+    assert!(
+        port.stdout.is_empty(),
+        "step: port stdout must be empty: {}",
+        String::from_utf8_lossy(&port.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&port.stderr).contains("STEP_0124_FAIL:"),
+        "step: port must write a single FAIL line:\n{}",
+        String::from_utf8_lossy(&port.stderr)
+    );
 }

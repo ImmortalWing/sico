@@ -5,8 +5,9 @@ base `dev`）。本片把两个 PowerShell 文档契约守卫移植为纯 Sico h
 
 背景：`docs/plans/M27-harness-ai-script-orchestration.md` §H4 要求把仓库内的 PowerShell 守卫移植为
 纯 Sico harness 脚本，在显式读授权下运行，并在真实仓库与注入变异语料上达到**判决对等**（退出码 +
-stdout 行级一致；stderr 只断言消息文本同时出现在两侧——PowerShell 错误记录格式与 port 的单行
-`<NAME>_FAIL:` 不同）。两个 PowerShell 守卫（`tools/validate-step-0124.ps1`、`tools/validate-v1-version-single-source.ps1`）
+stdout 行级一致；stderr 按守卫分别断言——step 只断言消息文本同时出现在两侧（PowerShell 未捕获
+`throw` 的多行错误记录与 port 的单行 `STEP_0124_FAIL:` 不同），v1 为全行对等（参考 `catch` 写单行
+`V1_VERSION_SINGLE_SOURCE_FAIL:`，与 port 字节一致）。两个 PowerShell 守卫（`tools/validate-step-0124.ps1`、`tools/validate-v1-version-single-source.ps1`）
 **保持字节原样**作为 oracle；`tools/verify.ps1` **不改动**。
 
 范围：`tests/end-to-end/**`（新增两个 port）、`runner/sico-runner/tests/**`（新增对等测试 + bootstrap
@@ -18,9 +19,9 @@ stdout 行级一致；stderr 只断言消息文本同时出现在两侧——Pow
 
 | 文件 | 类型 | 说明 |
 |---|---|---|
-| `tests/end-to-end/m27-v1-version-single-source.sico` | 新增 | M25 v1 版本单源守卫移植（930 行 / 31,461 B），`sico check` / `sico build --profile script-v0` 全绿 |
-| `tests/end-to-end/m27-step-0124-contract.sico` | 新增 | M14–M28 应用路线图契约守卫移植（834 行 / 34,618 B），`sico check` / `sico build --profile script-v0` 全绿 |
-| `runner/sico-runner/tests/doc_contract_parity.rs` | 新增 | 3 个测试（真实仓库 + 两守卫 `-SelfTest`、v1 变异语料 5 case、step 变异语料 11 case），506 行 |
+| `tests/end-to-end/m27-v1-version-single-source.sico` | 新增 | M25 v1 版本单源守卫移植（937 行），`sico check` / `sico build --profile script-v0` 全绿 |
+| `tests/end-to-end/m27-step-0124-contract.sico` | 新增 | M14–M28 应用路线图契约守卫移植（837 行），`sico check` / `sico build --profile script-v0` 全绿 |
+| `runner/sico-runner/tests/doc_contract_parity.rs` | 新增 | 4 个测试（真实仓库 + 两守卫 `-SelfTest`、v1 变异语料 5 case、step 变异语料 11 case、非 UTF-8 偏差 fixture），701 行 |
 | `runner/sico-runner/tests/bootstrap_bundle.rs` | 修改 | 把两个 `.sico` 登记进 post-freeze 批次清单 |
 | `docs/evidence/m27/step-0748-*.md` | 新增 | 本证据 |
 
@@ -101,10 +102,23 @@ stdout 行级一致；stderr 只断言消息文本同时出现在两侧——Pow
   字面量；`(?m)^` 行首；`(?s)` DOTALL 取首次出现至串尾）。
 - **stdout 行尾**：参考在 Windows 文本模式下写 `\r\n`；port 输出 `\n`。对等测试经 `str::lines()`
   归一化（丢弃行尾与末行换行），行级一致；LF 主机上原始字节亦一致。
-- **stderr 格式**：参考写 PowerShell 错误记录（含位置/类别行）；port 写单行 `<NAME>_FAIL: <消息>`。
-  消息文本相同；对等只断言消息文本同时出现在两侧 stderr（记录格式不同，不断言逐行）。
-- **非 UTF-8 源**：参考 `[IO.File]::ReadAllText(…, UTF8)` 抛未捕获异常（exit 1）；port `is_utf8`
-  为假则 fail-closed（exit 1、stdout 空）。判决级对等；stderr 文本不同（traceback vs `_FAIL:` 行）。
+- **stderr 格式（step-0124）**：参考 `validate-step-0124.ps1` 用未捕获 `throw`，PowerShell 写多行错误记录
+  （消息 + 位置 + CategoryInfo）；port 写单行 `STEP_0124_FAIL: <消息>`。消息文本相同；step FAIL case
+  只断言消息文本同时出现在两侧 stderr（记录格式不同，不断言逐行）。
+- **stderr 格式（v1）**：参考 `validate-v1-version-single-source.ps1` 把全部断言包在 `try/catch` 里，
+  `catch` 写单行 `V1_VERSION_SINGLE_SOURCE_FAIL: <消息>`（与 port 字节一致，仅行尾 `\r\n` vs `\n`）；
+  v1 FAIL case 断言两侧 stderr **全行对等**（`str::lines()` 归一化后逐行一致、恰 1 行、含消息文本）。
+- **非 UTF-8 源（有意 fail-closed 偏差：reference 0 vs port 1）**：参考
+  `[IO.File]::ReadAllText(…, UTF8)` 与 `Get-Content -Raw -Encoding UTF8` 用 U+FFFD 替换无效字节并正常返回
+  （exit 0、OK 行）；port `is_utf8` 为假则 fail-closed（exit 1、stdout 空）。这是**有意引入的安全方向
+  判决偏差**（AGENTS.md §3：不可信输入默认拒绝），**不是对等**。已复现：v1 给
+  `docs/user-guide/INSTALLATION.md` 追加 0xFF 0xFE → 参考 exit 0 `V1_VERSION_SINGLE_SOURCE_OK …` /
+  port exit 1 `V1_VERSION_SINGLE_SOURCE_FAIL: version marker in docs/user-guide/INSTALLATION.md expected
+  exactly 1 occurrence(s), found 0`；step 给 `docs/plans/strategy-review-replan-v1.md` 追加 0xFF 0xFE →
+  参考 exit 0 `STEP_0124_OK …` / port exit 1 `STEP_0124_FAIL: M22 must follow current WP4 records
+  rebaseline and freeze new SOA expansion`。该偏差由对等测试 `doc_contract_parity_non_utf8_divergence`
+  以 fixture 断言（对等断言无法覆盖）；真实仓库 + 5 v1 + 11 step + 10 `-SelfTest` 语料全部 UTF-8，
+  对等不受影响。
 - **测试专用：`\\?\` 前缀**：Rust `canonicalize` 在 Windows 产出 `\\?\D:\…` 动词路径，PowerShell
   的 .NET `ReadAllText` 拒绝其为非法路径字符。对等测试的 `repo_root()` 剥掉 `\\?\` 前缀，使 oracle
   与 runner 都看到普通盘符路径（真实仓库 case 必需；变异语料用 `temp_dir()` 无此前缀）。
@@ -123,23 +137,30 @@ runner workspace 独立工具链（MSVC 1.100.0）；`sico` 编译链 = `$RUSTUP
 | B | `sico build --profile script-v0 --output … m27-v1-version-single-source.sico` | **EXIT 0**：组件构建成功 |
 | C | `sico check tests/end-to-end/m27-step-0124-contract.sico` | **EXIT 0**：`check ok (syntax + semantics)` |
 | D | `sico build --profile script-v0 --output … m27-step-0124-contract.sico` | **EXIT 0**：组件构建成功 |
-| E | `cargo test --test doc_contract_parity`（runner workspace） | **EXIT 0**：3/3 通过 |
+| E | `cargo test --test doc_contract_parity`（runner workspace） | **EXIT 0**：4/4 通过 |
 | F | `cargo test --test bootstrap_bundle`（runner workspace） | **EXIT 0**：4/4 通过（含新源登记完整性断言） |
 | G | PowerShell oracle 两守卫在真实仓库 | **EXIT 0**：`STEP_0124_OK …`、`V1_VERSION_SINGLE_SOURCE_OK …` |
 | H | 两守卫 `-SelfTest` 在真实仓库 | **EXIT 0**：`STEP_0124_NEGATIVE_OK …` + OK 行 |
 | I | `tools/verify.ps1 -Scope docs`（Windows PowerShell 5.1） | **VERIFY_OK**（见 §9 注） |
 
-- E 的 3 个测试：`doc_contract_parity_real_repo`（两守卫真实仓库 + step `-SelfTest`，行级对等，
+- E 的 4 个测试：`doc_contract_parity_real_repo`（两守卫真实仓库 + step `-SelfTest`，行级对等，
   预期由 oracle 推导而非硬编码）、`doc_contract_parity_v1_mutation_corpus`（5 case，每 case 独立临时树）、
-  `doc_contract_parity_step_mutation_corpus`（11 case，每 case 独立临时树）。E 编译 port 走进程内
+  `doc_contract_parity_step_mutation_corpus`（11 case，每 case 独立临时树）、
+  `doc_contract_parity_non_utf8_divergence`（非 UTF-8 fixture：断言有意 fail-closed 偏差 reference 0 vs
+  port 1，见 §5）。E 编译 port 走进程内
   `sico_cli::run`，spawn 真实 `sico-runner` 二进制；无 PowerShell 时跳过（oracle 缺席无法证明对等）。
 - F 的 `frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle` 断言每个 `tests/end-to-end/**`
   源都在冻结清单或 post-freeze 批次中——本片新源登记后全绿；若漏登记该测试即红（负控制成立）。
 
 ## 7. 判决对等表
 
-比较：退出码精确一致；stdout 经 `str::lines()` 逐行一致（归一化 `\r\n`/`\n` 与末行换行）；
-FAIL case 另断言消息文本同时出现在两侧 stderr。
+比较：退出码精确一致；stdout 经 `str::lines()` 逐行一致（归一化 `\r\n`/`\n` 与末行换行）；FAIL case 另断言
+stderr——v1 为**全行对等**（两侧同为单行 `V1_VERSION_SINGLE_SOURCE_FAIL: <消息>`），step 为消息文本同时
+出现在两侧（参考为未捕获 `throw` 的多行错误记录，格式不同，见 §5）。
+
+非 UTF-8 源**不在**本表内：那是有意的 fail-closed 偏差（reference 0 vs port 1），由
+`doc_contract_parity_non_utf8_divergence` 单独断言，不是对等 case；真实仓库 + 5 v1 + 11 step +
+10 `-SelfTest` 语料全部 UTF-8，对等不受影响。
 
 | case | 参考退出 | port 退出 | stdout | 对等 |
 |---|---|---|---|---|

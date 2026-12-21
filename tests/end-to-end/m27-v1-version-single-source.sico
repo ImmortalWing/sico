@@ -60,9 +60,13 @@
 //     the byte-level `text_replace` here; semantics (all non-overlapping
 //     occurrences, ordinal) match .NET `String.Replace`. (Unused by this
 //     validator but kept for the shared helper shape.)
-//   * The reference reads with UTF-8 and a BOM-less ASCII-safe source; this
-//     port reads bytes and fails closed (exit 1, empty stdout) on a non-UTF-8
-//     source, exactly as the reference's uncaught `ReadAllText` does.
+//   * Non-UTF-8 source: the reference's `[IO.File]::ReadAllText(..., UTF8)`
+//     decodes invalid bytes with U+FFFD replacement and returns normally
+//     (exit 0); this port reads bytes and fails closed (exit 1, empty stdout).
+//     This is an INTENTIONAL fail-closed divergence (reference 0 vs port 1) in
+//     the safe direction, per AGENTS.md (untrusted input defaults to reject);
+//     it is asserted by the doc_contract_parity non-UTF-8 fixture, not by a
+//     parity case.
 //   * On failure the reference writes a PowerShell error record to stderr; this
 //     port writes a single `V1_VERSION_SINGLE_SOURCE_FAIL: <message>` line to
 //     stderr. The message text is the reference's assertion text; the parity
@@ -712,9 +716,12 @@ function source_exists(root: Text, relative: Text) returns Bool:
   end match
 end function
 
-// Read a source file relative to `root`; "" on read failure or non-UTF-8 (the
-// reference's uncaught `ReadAllText` / `UnicodeDecodeError` fail closed). The
-// caller checks `source_exists` first for the "missing" verdict; the files this
+// Read a source file relative to `root`; "" on read failure or non-UTF-8. The
+// reference's `[IO.File]::ReadAllText(..., UTF8)` decodes invalid bytes with
+// U+FFFD replacement and returns normally, whereas this port fails closed
+// ("" -> the caller reports a FAIL): an intentional, safer divergence recorded
+// in the STEP-0748 evidence and asserted by the non-UTF-8 fixture. The caller
+// checks `source_exists` first for the "missing" verdict; the files this
 // validator reads are never legitimately empty, so "" signals a read failure.
 function read_source(root: Text, relative: Text) returns Text:
   let p = sico.text.concat(root, sico.text.concat("/", relative))

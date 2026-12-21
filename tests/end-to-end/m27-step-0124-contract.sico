@@ -51,9 +51,12 @@
 //     (and the self-test passes one field's replacement as a plain argument).
 //   * `sico.text.replace` is type-checked but not emitted by the script-v0
 //     codegen, so `.Replace` is the byte-level `text_replace` here.
-//   * The reference reads UTF-8 text; this port reads bytes and fails closed
-//     (exit 1, empty stdout) on a non-UTF-8 source, as the reference's
-//     uncaught reader does.
+//   * Non-UTF-8 source: the reference's reader decodes invalid bytes with
+//     U+FFFD replacement and returns normally (exit 0); this port reads bytes
+//     and fails closed (exit 1, empty stdout). This is an INTENTIONAL
+//     fail-closed divergence (reference 0 vs port 1) in the safe direction, per
+//     AGENTS.md (untrusted input defaults to reject); it is asserted by the
+//     doc_contract_parity non-UTF-8 fixture, not by a parity case.
 //   * On failure the reference writes a PowerShell error record to stderr;
 //     this port writes one `STEP_0124_FAIL: <message>` line. The message is
 //     the reference's throw text; parity compares exit code and stdout lines
