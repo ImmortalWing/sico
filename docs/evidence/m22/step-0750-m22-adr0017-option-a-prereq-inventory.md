@@ -6,7 +6,7 @@
 
 - **账本/前沿只读复核（轻量，本步实测）**：`py -3 tools/census-m22-match-sites.py --check` → `LEDGER_CURRENT sites=549 groups=136 epoch=sico-m22-match-harness-v1`，**exit 0**（= 0 pending / 0 陈旧）。数字所有权在 [STEP-0745](./step-0745-match-closure-remeasure.md)（549 站 / 136 组 / 0 pending / 0 陈旧），本步只复核新鲜度，未重测。
 - **九源整文件 pin（3 byte-exact / 6 拒绝）**：唯一权威测量是 [STEP-0735](./step-0735-w5-frontier-after-c1.md)（base `f6475f8`，MSVC）：`compiler_lexer` / `formatter` / `parser` byte-exact，`compiler` / `compiler_parser` / `compiler_semantics` / `checker` / `parser_driver` / `codegen` 类型化拒绝。**tip `6087c9b` 上未再复测**（STEP-0740 语义改过 `parser.sico`、f5d1fd7 注释搬迁过 `parser.sico`/`codegen.sico`）——诚实判读：7 个未改源文件的判定在 tip 仍有效（字节恒等）；`codegen.sico` 仅注释搬迁（语义不变、判定由构造保持、触发行 `:279` 复核未变）；`parser.sico` 是**唯一需要在重基线前复测**的一项（STEP-0740 语义改动后未复跑 arena guard）。
-- **记录面现状（与 RFC-0047 口径对账）**：`record` 声明 + `field name: Type` + 具名字面量**已在 4 个源文件使用**（`checker.sico`、`compiler.sico`、`formatter.sico`、`parser_driver.sico` 的 ABI 边界记录 `ScriptInput`/`ScriptOutput`/`ScriptError` + `enum ScriptErrorCode`）——即**记录值（record-as-value）已是可执行面**；**`List[record]` 缺席**（9 文件无任何 `List[<记录类型>]`，仅 `List[Text]`/`List[U64]` 等标量列）。SOA 平行列现状：9 源合计 **374 处 `List[`**（`parser.sico` 231、`codegen.sico` 99、`compiler_semantics.sico` 15、`compiler.sico` 13、`compiler_parser.sico` 7、`formatter.sico` 6、`checker`/`compiler_lexer`/`parser_driver` 各 1）；`compiler_semantics.sico` 的语义表以**并行 `List[Text]` 列**模拟记录（`parameter_type(owners,names,types,…)`、`record_field_type(owners,names,types,…)`、`is_versioned_record(record_names,field_owners,field_names,field_types,…)`、`versioned_payloads_for(…7 列)`）。
+- **记录面现状（与 RFC-0047 口径对账）**：`record` 声明 + `field name: Type` + 具名字面量**已在 4 个源文件使用**（`checker.sico`、`compiler.sico`、`formatter.sico`、`parser_driver.sico` 的 ABI 边界记录 `ScriptInput`/`ScriptOutput`/`ScriptError` + `enum ScriptErrorCode`）——即**记录值（record-as-value）已是可执行面**；**`List[record]` 缺席**（9 文件无任何 `List[<记录类型>]`，仅 `List[Text]`/`List[U64]` 标量列）。SOA 平行列现状：9 源含 `List[` 的**行数**合计 **374**（`grep -c 'List\['`；`parser.sico` 231、`codegen.sico` 99、`compiler_semantics.sico` 15、`compiler.sico` 13、`compiler_parser.sico` 7、`formatter.sico` 6、`checker`/`compiler_lexer`/`parser_driver` 各 1），`List[` **出现次数**合计 **710**（`grep -o 'List\[' | wc -l`）；`compiler_semantics.sico` 的语义表以**并行 `List[Text]` 列**模拟记录（`parameter_type(owners,names,types,…)`、`record_field_type(owners,names,types,…)`、`is_versioned_record(record_names,field_owners,field_names,field_types,…)`、`versioned_payloads_for(…7 列)`）。
 - **前置清单（有界）**：R1 记录面（Rust oracle：parser/HIR/semantics/IR/verifier/codegen/formatter + `List[record]`）→ R2 自宿主源重基线（SOA 平行列 → 真记录）→ R3 canary/账本重冻结。各片可移动的门与判据见 §4。
 - **现在禁止**：新 SOA 功能扩张、fuel/内存/local 限额上调、七门门值、ADR-0015 `A==B==C`、证据等级标签、冻结语料（`corpus-v0.json` 235 条 + `corpus-w1/` 5 条，`DIVERGENCE_WAIVER` 保持 0）、`parser.sico`/`codegen.sico` 双写、多实例 `validate-m22-s5-dev.ps1`。**开工触发**：v1.0 路线门闭合（ADR-0017 调度注 STEP-0547/0548：parked 至 M25 v1.0 完成审计后）+ 单独登记的 ADR-0017 Option A 实施片（有入口门 + 有界出口测试）+ RFC-0033 四段证据（explicit desugar、source-map identity、formatter idempotence、typed diagnostics）+ 实测消费者。
 
@@ -63,9 +63,9 @@ py -3 tools/census-m22-match-sites.py --check
 
 即 **RFC-0047 D1/D2 的声明与字面量语法已在可执行面**（记录值 + 点访问 + 具名构造），用于 guest 入口 ABI；**这与 M22 计划 §3.2「S3 以 struct-of-arrays 为过渡形状、`List[record]` 保持在可执行集之外」并不矛盾**——`record`（值）已可执行，`List[record]`（类型化记录列表）仍在外。
 
-**`List[record]` 缺席确认**：9 源无任何 `List[<记录类型>]`；`List[` 374 处全部为 `List[Text]` / `List[U64]` 等**标量列**（`Text`/`U64`/`Bytes`/`Bool`/`I64`），无 `List[Script…]` 或类似。故重基线的「`List[record]` 可执行化」（RFC-0047 D5）是**真新增面**，非现状追认。
+**`List[record]` 缺席确认**：9 源无任何 `List[<记录类型>]`；`List[` 全部为**标量列**。类型实参去重（`grep -o 'List\[[^]]*\]' | sort -u`）后**只有 `List[Text]` 与 `List[U64]`**（无 `List[Bytes]`/`List[Bool]`/`List[I64]`；另有 3 处 `List[<scalar>]` 为 `parser.sico:14494/14514/14516` 的**注释占位符**，非真实类型实参）。故重基线的「`List[record]` 可执行化」（RFC-0047 D5）是**真新增面**，非现状追认。
 
-**SOA 平行列现状（重基线要替换的形状）**：9 源 `List[` 分布 = `parser.sico` 231、`codegen.sico` 99、`compiler_semantics.sico` 15、`compiler.sico` 13、`compiler_parser.sico` 7、`formatter.sico` 6、`checker.sico` 1、`compiler_lexer.sico` 1、`parser_driver.sico` 1（合计 374）。`compiler_semantics.sico` 的语义表用并行列模拟记录：
+**SOA 平行列现状（重基线要替换的形状）**：9 源含 `List[` 的行数分布（`grep -c 'List\['`）= `parser.sico` 231、`codegen.sico` 99、`compiler_semantics.sico` 15、`compiler.sico` 13、`compiler_parser.sico` 7、`formatter.sico` 6、`checker.sico` 1、`compiler_lexer.sico` 1、`parser_driver.sico` 1（**合计 374 行**）；`List[` **出现次数**（`grep -o 'List\[' | wc -l`）= **710 处**（`parser.sico` 518、`codegen.sico` 127、`compiler_semantics.sico` 33、`compiler.sico` 13、`compiler_parser.sico` 8、`formatter.sico` 7、`compiler_lexer.sico` 2、`checker.sico` 1、`parser_driver.sico` 1）。两数口径不同：**374 是「含 `List[` 的行数」，710 是「`List[` 出现次数」**，验证者须用对应命令复现。`compiler_semantics.sico` 的语义表用并行列模拟记录：
 
 - `parameter_type(owners: List[Text], names: List[Text], types: List[Text], …)` — 3 平行列（参数属主/名/型）
 - `record_has_field` / `record_lacks_field(owners, names, …)` — 2 平行列
@@ -106,7 +106,7 @@ py -3 tools/census-m22-match-sites.py --check
 
 **开工触发（全部满足才可实施 R1）**：
 
-1. **v1.0 路线门闭合**：ADR-0017 调度注（STEP-0547/0548，2026-10-26）——Option A 重基线 parked **至 M25 v1.0 完成审计后**；不因本清单改变该日期（不改 Decision / Revisit 条件，只 re-date）。
+1. **v1.0 路线门闭合**：ADR-0017 调度注（STEP-0547/0548，2026-10-26）——Option A 重基线 parked **至 M25 v1.0 完成审计后**。本清单**只引用**该既有调度注：**不修改** ADR-0017 的 Decision / Revisit 条件，**也不修改**其日期（调度注已把执行 re-date 至 M25 后，本步不重定日期）。
 2. **单独登记的 ADR-0017 Option A 实施片**：按 STEP 取号纪律（入口门满足 + 有界出口测试），不预分配、不「顺取」交接单里的历史 W5 工作。
 3. **RFC-0033 四段证据**：explicit desugar、source-map identity、formatter idempotence、typed diagnostics（RFC-0047 接受链，STEP-0270）。
 4. **实测消费者**：EC-4 冻结列形普查表（自宿主语料 + 应用画像语料），记录实施前投影的 authored-size 缩减。
@@ -128,7 +128,7 @@ py -3 tools/census-m22-match-sites.py --check
 | `py -3 tools/census-m22-match-sites.py --check` | `LEDGER_CURRENT sites=549 groups=136 epoch=sico-m22-match-harness-v1`，**exit 0** |
 | 冻结语料核对（`corpus-v0.json`） | `entry_count=235`，`schema=sico.m22.corpus.v0`，`roots=[semantic-cases, syntax-candidates, tests/end-to-end]` |
 | `corpus-w1/` 文件数 | 5 |
-| 自宿主 9 源 `List[` 计数 | 合计 374（`parser.sico` 231 / `codegen.sico` 99 / `compiler_semantics.sico` 15 / `compiler.sico` 13 / `compiler_parser.sico` 7 / `formatter.sico` 6 / `checker.sico` 1 / `compiler_lexer.sico` 1 / `parser_driver.sico` 1） |
+| 自宿主 9 源 `List[` 计数 | **行数**（`grep -c 'List\['`）= 374（`parser.sico` 231 / `codegen.sico` 99 / `compiler_semantics.sico` 15 / `compiler.sico` 13 / `compiler_parser.sico` 7 / `formatter.sico` 6 / `checker.sico` 1 / `compiler_lexer.sico` 1 / `parser_driver.sico` 1）；**出现次数**（`grep -o 'List\[' | wc -l`）= 710（`parser.sico` 518 / `codegen.sico` 127 / `compiler_semantics.sico` 33 / `compiler.sico` 13 / `compiler_parser.sico` 8 / `formatter.sico` 7 / `compiler_lexer.sico` 2 / `checker.sico` 1 / `parser_driver.sico` 1）；类型实参仅 `List[Text]` 553 + `List[U64]` 154（另 3 处 `List[<scalar>]` 为注释占位符） |
 | `codegen.sico` 触发行复核 | `cg_stream_alias_section_hex` 仍在 :278、阻塞行 `:279`（与 STEP-0735 一致） |
 | `tools/verify.ps1 -Scope docs` | 见 §8（与交接刷新同批） |
 | `git diff --check`（提交前） | 干净 |
