@@ -501,7 +501,7 @@ M27 Harness-AI script & orchestration profile (fs-dir@1 + process@1 + env@1 + ha
 M28 Native UI interaction, motion engine & extended controls (non-spinning wait + 120ms–180ms toggleable motion + roles/focus/disabled + text_input/toggle/slider/card/scroll/tabs)
 
 External projects (PRJ-xxxx; not M25 release gates):
-M17 vision packages / M18 applications / M26 Sico Prism v1 (GUI converter) / M26 PDF tools
+M17 vision packages / M18 applications / M26 Sico Prism v1 (GUI converter) / M26 PDF tools / numeric & tabular data packages (NumPy/Pandas-equivalent, planned: docs/plans/data-array-dataframe-ecosystem.md)
 ```
 
 2026-11-19 与 2026-11-28 owner 裁决：① M17 vision 包、M18/M24 GUI 转换器与 M26 PDF 工具移出里程碑发布链，改由独立 `PRJ-xxxx` 项目承载；② M24 原生 UI 库机制直属 M14/M15 之下（与 M16 自动化权限隔离、无依赖）；③ M25 v1.0 发布 GO 依赖语言核心（M23 语言批、M24 原生 UI 库机制、Core contract optimization / batch 4）与 M19 发布工程，**不再被 M22 自举阻塞**；M22 作为并行/后置自举轨推进。 2026-12-14 增补：M24 重定为 sico 侧 UI 基础能力；GUI 项目（设计系统、参考应用、galaxy 演示、参考帧）归 Sico Prism（M26），转换器参考应用已由 STEP-0718 迁至 `Sico Prism/apps/converter/`（外部 PRJ，非发布门）。

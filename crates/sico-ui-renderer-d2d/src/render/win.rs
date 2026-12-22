@@ -214,6 +214,7 @@ impl TextFormats {
 /// persistent render target so drawing a tree performs zero brush COM
 /// allocations per node.
 struct PaletteBrushes {
+    palette: crate::theme::ThemePalette,
     text_primary: ID2D1SolidColorBrush,
     text_secondary: ID2D1SolidColorBrush,
     text_on_accent: ID2D1SolidColorBrush,
@@ -228,19 +229,23 @@ struct PaletteBrushes {
 }
 
 impl PaletteBrushes {
-    fn new(render_target: &ID2D1RenderTarget) -> Result<Self, UiBackendError> {
+    fn new(
+        render_target: &ID2D1RenderTarget,
+        palette: crate::theme::ThemePalette,
+    ) -> Result<Self, UiBackendError> {
         Ok(Self {
-            text_primary: solid_brush(render_target, tokens::color::TEXT_PRIMARY)?,
-            text_secondary: solid_brush(render_target, tokens::color::TEXT_SECONDARY)?,
-            text_on_accent: solid_brush(render_target, tokens::color::TEXT_ON_ACCENT)?,
-            accent: solid_brush(render_target, tokens::color::ACCENT)?,
-            accent_border: solid_brush(render_target, tokens::color::ACCENT_BORDER)?,
-            control_fill: solid_brush(render_target, tokens::color::CONTROL_FILL)?,
-            control_border: solid_brush(render_target, tokens::color::CONTROL_BORDER)?,
-            border_strong: solid_brush(render_target, tokens::color::BORDER_STRONG)?,
-            surface_subtle: solid_brush(render_target, tokens::color::SURFACE_SUBTLE)?,
-            image_placeholder: solid_brush(render_target, tokens::color::IMAGE_PLACEHOLDER)?,
-            progress_track: solid_brush(render_target, tokens::color::PROGRESS_TRACK)?,
+            text_primary: solid_brush(render_target, palette.text_primary)?,
+            text_secondary: solid_brush(render_target, palette.text_secondary)?,
+            text_on_accent: solid_brush(render_target, palette.text_on_accent)?,
+            accent: solid_brush(render_target, palette.accent)?,
+            accent_border: solid_brush(render_target, palette.accent_border)?,
+            control_fill: solid_brush(render_target, palette.surface)?,
+            control_border: solid_brush(render_target, palette.control_border)?,
+            border_strong: solid_brush(render_target, palette.border_strong)?,
+            surface_subtle: solid_brush(render_target, palette.surface_subtle)?,
+            image_placeholder: solid_brush(render_target, palette.surface_subtle)?,
+            progress_track: solid_brush(render_target, palette.surface_subtle)?,
+            palette,
         })
     }
 }
@@ -520,7 +525,8 @@ impl D2dRenderContext {
             let render_target: ID2D1RenderTarget = dc_target
                 .cast()
                 .map_err(|error| render_error("ID2D1RenderTarget cast", &error))?;
-            let brushes = PaletteBrushes::new(&render_target)?;
+            let palette = crate::theme::active_theme().resolve();
+            let brushes = PaletteBrushes::new(&render_target, palette)?;
             Ok(Self {
                 factory,
                 formats,
@@ -566,6 +572,10 @@ impl D2dRenderContext {
         height: u32,
         overlay: &PresentationOverlay,
     ) -> Result<Frame, UiBackendError> {
+        let desired_theme = crate::theme::active_theme();
+        if self.brushes.palette.spec != desired_theme {
+            self.brushes = PaletteBrushes::new(&self.render_target, desired_theme.resolve())?;
+        }
         // Compute layout before entering BeginDraw so any refusal returns
         // cleanly without touching the render target state.
         let boxes = crate::layout::compute(tree, width, height)?;
@@ -586,7 +596,7 @@ impl D2dRenderContext {
                 .SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             self.render_target.BeginDraw();
             self.render_target
-                .Clear(Some(&color(tokens::color::BACKGROUND)));
+                .Clear(Some(&color(self.brushes.palette.background)));
 
             if let Err(error) = draw_tree(
                 tree,
@@ -705,7 +715,7 @@ fn draw_tree(
             let fade_brush = if (fade - 1.0).abs() > f32::EPSILON {
                 Some(solid_brush_rgba(
                     render_target,
-                    tokens::color::ACCENT,
+                    brushes.palette.accent,
                     fade,
                 )?)
             } else {
@@ -742,17 +752,17 @@ fn draw_tree(
                 (
                     Some(solid_brush_rgba(
                         render_target,
-                        tokens::color::CONTROL_FILL,
+                        brushes.palette.surface,
                         fade,
                     )?),
                     Some(solid_brush_rgba(
                         render_target,
-                        tokens::color::BORDER_STRONG,
+                        brushes.palette.border_strong,
                         fade,
                     )?),
                     Some(solid_brush_rgba(
                         render_target,
-                        tokens::color::TEXT_PRIMARY,
+                        brushes.palette.text_primary,
                         fade,
                     )?),
                 )
@@ -875,8 +885,8 @@ fn draw_node(
             };
             let transient_fill = if state_t > 0.0 {
                 let rgb = lerp_rgb(
-                    tokens::color::CONTROL_FILL,
-                    tokens::color::SURFACE_SUBTLE,
+                    brushes.palette.surface,
+                    brushes.palette.surface_subtle,
                     state_t,
                 );
                 Some(solid_brush(render_target, rgb)?)
@@ -960,8 +970,8 @@ fn draw_node(
             };
             let transient_knob = if state_t > 0.0 {
                 let rgb = lerp_rgb(
-                    tokens::color::CONTROL_FILL,
-                    tokens::color::SURFACE_SUBTLE,
+                    brushes.palette.surface,
+                    brushes.palette.surface_subtle,
                     state_t,
                 );
                 Some(solid_brush(render_target, rgb)?)
@@ -1037,8 +1047,8 @@ fn draw_node(
             };
             let transient_knob = if state_t > 0.0 {
                 let rgb = lerp_rgb(
-                    tokens::color::CONTROL_FILL,
-                    tokens::color::SURFACE_SUBTLE,
+                    brushes.palette.surface,
+                    brushes.palette.surface_subtle,
                     state_t,
                 );
                 Some(solid_brush(render_target, rgb)?)
@@ -1067,8 +1077,8 @@ fn draw_node(
             };
             let transient_fill = if state_t > 0.0 {
                 let rgb = lerp_rgb(
-                    tokens::color::CONTROL_FILL,
-                    tokens::color::SURFACE_SUBTLE,
+                    brushes.palette.surface,
+                    brushes.palette.surface_subtle,
                     state_t,
                 );
                 Some(solid_brush(render_target, rgb)?)
@@ -1134,6 +1144,69 @@ fn draw_node(
             unsafe {
                 render_target.FillRectangle(&raw const rect, &brushes.surface_subtle);
             }
+            let count = node.children.len().max(1);
+            #[allow(clippy::cast_precision_loss)]
+            let seg_w = (bar.width / count as f32).max(1.0);
+            for (index, child_handle) in node.children.iter().enumerate() {
+                #[allow(clippy::cast_precision_loss)]
+                let seg_x = bar.x + seg_w * index as f32;
+                let seg = LayoutBox {
+                    x: seg_x,
+                    y: bar.y,
+                    width: if index + 1 == count {
+                        (bar.x + bar.width - seg_x).max(1.0)
+                    } else {
+                        seg_w
+                    },
+                    height: bar.height,
+                };
+                let is_active = index == node.active_tab;
+                if is_active {
+                    let active_rect = seg.to_rect();
+                    let indicator = D2D_RECT_F {
+                        left: seg.x,
+                        top: seg.y + seg.height - 2.0,
+                        right: seg.x + seg.width,
+                        bottom: seg.y + seg.height,
+                    };
+                    unsafe {
+                        render_target.FillRectangle(&raw const active_rect, &brushes.control_fill);
+                        render_target.FillRectangle(&raw const indicator, &brushes.accent);
+                    }
+                } else {
+                    let bottom_line = D2D_RECT_F {
+                        left: seg.x,
+                        top: seg.y + seg.height - 1.0,
+                        right: seg.x + seg.width,
+                        bottom: seg.y + seg.height,
+                    };
+                    unsafe {
+                        render_target.FillRectangle(&raw const bottom_line, &brushes.control_border);
+                    }
+                }
+                let label_owned;
+                let label = match tree.node(*child_handle) {
+                    Some(child) if !child.text.is_empty() => child.text.as_str(),
+                    _ => {
+                        label_owned = format!("Tab {}", index + 1);
+                        label_owned.as_str()
+                    }
+                };
+                let label_brush = if is_active {
+                    &brushes.text_primary
+                } else {
+                    &brushes.text_secondary
+                };
+                draw_text(
+                    render_target,
+                    formats,
+                    label,
+                    TextRole::Body,
+                    seg,
+                    label_brush,
+                    true,
+                );
+            }
         }
         NodeKind::Text => {
             draw_text(
@@ -1162,9 +1235,12 @@ fn draw_node(
                 None
             } else if node.role == ButtonRole::Primary {
                 if hover_t > 0.0 || press_t > 0.0 {
-                    let hovered_rgb =
-                        lerp_rgb(tokens::color::ACCENT, tokens::color::ACCENT_HOVER, hover_t);
-                    let rgb = lerp_rgb(hovered_rgb, tokens::color::ACCENT_PRESSED, press_t);
+                    let hovered_rgb = lerp_rgb(
+                        brushes.palette.accent,
+                        brushes.palette.accent_hover,
+                        hover_t,
+                    );
+                    let rgb = lerp_rgb(hovered_rgb, brushes.palette.accent_pressed, press_t);
                     Some(solid_brush(render_target, rgb)?)
                 } else {
                     None
@@ -1230,8 +1306,8 @@ fn draw_node(
             };
             let transient_fill = if state_t > 0.0 {
                 let rgb = lerp_rgb(
-                    tokens::color::CONTROL_FILL,
-                    tokens::color::SURFACE_SUBTLE,
+                    brushes.palette.surface,
+                    brushes.palette.surface_subtle,
                     state_t,
                 );
                 Some(solid_brush(render_target, rgb)?)

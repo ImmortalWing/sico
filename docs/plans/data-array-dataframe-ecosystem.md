@@ -1,0 +1,66 @@
+# 数值与表格数据生态规划（NumPy / Pandas 对标包）
+
+> - status: `planned`（仅规划文档；**不占核心 `M` 编号、不预留 `STEP` 号**）
+> - governance: 依据 `ROADMAP.md` 2026-11-19 owner 裁决，数据科学/表格/数值包属于版本化包与外部生态轨（与 M17 vision 包同层），不进入语言核心语法，不阻塞 M25 v1.0 发布门。
+> - relation: 复用 M14 的 Python oracle 验收模式与 M17 §2.3 的大二进制包/限额约束；与 `Sico Prism` / `ui@2` 保持单向消费关系。
+
+## 1. 目标
+
+在 Sico 的**能力安全沙箱 + Wasm Component 版本化包生态**之上，提供轻量、确定性、内存有界的数值数组（类 NumPy）与列式表格（类 Pandas）包，使 Sico 能承接常见的 ETL、评测汇总、日志分析、科学预处理与原生桌面数据查看场景，而不把动态类型或隐式 I/O 引入核心语言。
+
+## 2. 核心设计约束（对齐 Sico 铁律）
+
+1. **不进核心语法**：`NDArray`、`DataFrame`、`Series`/`Column` 均为版本化包接口（如 `sico:user/ndarray@1`、`sico:user/dataframe@1`、`sico:user/csv-io@1`），不新增核心语言关键字或编译器特例。
+2. **零隐式 I/O 权限**：计算包默认**无**文件系统、网络、环境变量或时钟权限；CSV/二进制字节流由调用方显式读入后传入，避免“读 CSV 顺带拥有全局 FS 权限”。
+3. **确定性与显式类型**：
+   - 同输入字节 + 同包版本 → 跨平台逐字节一致（固定归约顺序，禁止无序并行浮点相加）。
+   - 仅支持显式 `dtype`（`i64` / `u64` / `f64` / `bool` / `text`）与显式缺失值位图（`validity` bitmap），拒绝 Pandas 式隐式 `object` 混杂列和静默类型提升。
+   - 默认拒绝隐式广播、链式就地修改副作用和静默 `NaN` 吞错；所有 `shape` 不匹配、除以零/非法域、维度溢出与 `limit+1`（行数/列数/字节数）均在分配前类型化拒绝。
+4. **Python Oracle 验收模式**：
+   - 复用 M14/M17 验收纪律：固定 Python `numpy` / `pandas` 版本仅作只读对比 oracle。
+   - 每个算子配内容断言（而非只断言行数/shape）与显式容差标签（`exact-int` 或声明 `abs-tol`/`ulp`）。
+
+## 3. 前置入口门（Entry gate）
+
+| # | 条件 | 当前状态 |
+|---|---|---|
+| 1 | M14 应用级语言基线 GO | **已满足**（STEP-0141） |
+| 2 | 包生态能安全携带中等规模二进制/数据资产（尺寸上限、分块摘要、有界加载，对齐 M17 §2.3） | **PARTIAL**（仅合同级，实施前需实测 STEP） |
+| 3 | D0 数据布局与错误合同 RFC 经 owner 审阅接受 | **未开始** |
+| 4 | 可选加速 Host provider 需独立 ADR 与实机证据 | **按设计延后**（不影响纯 Sico 参考包） |
+
+## 4. 分阶段规划
+
+### Phase D0：数据合同 RFC 冻结
+
+- **`sico:user/ndarray@1` 合同**：行主序（row-major）连续缓冲区、`shape`、`stride`、显式 `dtype`、分配上限（`elements * bytes_per_elem <= max_bytes` 溢出检查）。
+- **`sico:user/dataframe@1` 合同**：不可变列式存储（`schema` + 命名 `Column` + `validity` bitmap），显式区分 `null` 与 `NaN`/空串。
+- **拒绝矩阵**：维度溢出、负数/越界切片、`shape` 不一致、重复列名、超限行数/列数/字节数、`limit+1`。
+
+### Phase D1：轻量数值核心（`sico:user/ndarray@1`）
+
+- 构造与视图：`zeros`、`ones`、`arange`、`from_bytes`、`reshape`、`transpose`、`slice`。
+- 逐元素运算：显式同形算术与比较（`add`/`sub`/`mul`/`div`/`eq`/`lt`），可选显式 `broadcast_to` 替代隐式广播。
+- 线性代数与归约：`sum`、`mean`、`min`、`max`、`std`、`dot`、`matmul`（固定累加顺序）。
+- 退出证据：与固定 `numpy` oracle 对账（内容断言 + 容差标注）及 hostile `shape`/`limit+1` 全拒绝。
+
+### Phase D2：轻量表格核心（`sico:user/dataframe@1` + `sico:user/csv-io@1`）
+
+- 严格 RFC 4180 CSV 解析/编码：拒绝非法 UTF-8、未闭合引号、列数不一致、超限单格/总字节数。
+- 核心算子：`select`、`filter`、`with_column`、`sort`、`group_by`（`count`/`sum`/`mean`/`min`/`max`）、`join`（`inner`/`left`）、显式缺失值处理（`drop_null`/`fill_null`）。
+- 退出证据：与固定 `pandas` oracle 对账（含边界空表、重复键、缺失值、中文列名/内容）。
+
+### Phase D3：可选加速 Provider（ADR，按需）
+
+- 若实测纯 Wasm 性能不足，参考 M17 §3.3 通过独立 ADR 引入隔离的 SIMD/BLAS/Arrow/Polars 风格 Host provider。
+- 强制要求：显式授权、宿主侧预算执行、与纯 Sico 参考实现容差对照；未实测硬件不宣称加速。
+
+### Phase D4：桌面数据应用联动（外部消费者）
+
+- 在外部消费仓库（如 `Sico_Prism` 或独立 `PRJ-xxxx`）基于 `ui@2`（`Tabs`/`Scroll`/`Card`/`TextInput`/`Slider`）构建轻量 CSV 查看器与统计看板，验证“数据计算 + 原生 UI”全链路。
+
+## 5. 非目标
+
+- 不复刻 NumPy / Pandas 全量数百个 API，不追求完整 SciPy 生态。
+- 不把动态类型、隐式 I/O、自动联网下载数据或隐式 C/DLL 依赖引入 Sico。
+- 不在缺乏实机基准与同口径对比前宣称与 NumPy/Pandas/Polars 性能持平或更快。

@@ -78,6 +78,21 @@ fn run() -> i32 {
             show_window = true;
         } else if argument == "--disable-motion" {
             disable_motion = true;
+        } else if argument == "--theme" {
+            let Some(name) = args.next() else {
+                return diagnostic(json, "cli", "--theme requires a value");
+            };
+            let Some(spec) = sico_ui_renderer_d2d::theme::ThemeSpec::parse(&name) else {
+                return diagnostic(
+                    json,
+                    "cli",
+                    &format!(
+                        "unknown --theme '{name}'; expected one of: {}",
+                        sico_ui_renderer_d2d::theme::SUPPORTED_THEME_NAMES
+                    ),
+                );
+            };
+            sico_ui_renderer_d2d::theme::set_active_theme(spec);
         } else if argument == "--dump-frame" {
             let Some(path) = args.next() else {
                 return diagnostic(json, "cli", "--dump-frame requires a path");
