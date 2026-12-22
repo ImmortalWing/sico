@@ -1,6 +1,6 @@
 # 数值与表格数据生态规划（NumPy / Pandas 对标包）
 
-> - status: `planned`（仅规划文档；**不占核心 `M` 编号、不预留 `STEP` 号**）
+> - status: `in progress`（Phase D0 合同草案 `RFC-0066` 已入库待 owner 审阅，Phase D1 `sico:user/ndarray@1.0.0` `i64`/`u64`/`bool` 子集已在工作区落地并通过 NumPy 2.5.1 oracle 对账；**不占核心 `M` 编号、不预留 `STEP` 号**）
 > - governance: 依据 `ROADMAP.md` 2026-11-19 owner 裁决，数据科学/表格/数值包属于版本化包与外部生态轨（与 M17 vision 包同层），不进入语言核心语法，不阻塞 M25 v1.0 发布门。
 > - relation: 复用 M14 的 Python oracle 验收模式与 M17 §2.3 的大二进制包/限额约束；与 `Sico Prism` / `ui@2` 保持单向消费关系。
 
@@ -25,24 +25,30 @@
 | # | 条件 | 当前状态 |
 |---|---|---|
 | 1 | M14 应用级语言基线 GO | **已满足**（STEP-0141） |
-| 2 | 包生态能安全携带中等规模二进制/数据资产（尺寸上限、分块摘要、有界加载，对齐 M17 §2.3） | **PARTIAL**（仅合同级，实施前需实测 STEP） |
-| 3 | D0 数据布局与错误合同 RFC 经 owner 审阅接受 | **未开始** |
+| 2 | 包生态能安全携带中等规模二进制/数据资产（尺寸上限、分块摘要、有界加载，对齐 M17 §2.3） | **PARTIAL**（`crates/sico-package/tests/binary_carrying.rs` `internal-fixture` 已通过；跨宿主实测待补） |
+| 3 | D0 数据布局与错误合同 RFC 经 owner 审阅接受 | **草案已就绪（`proposed`）** — [`RFC-0066`](../rfc/RFC-0066-data-array-dataframe-contract-v0.md) 待 owner 接受 |
 | 4 | 可选加速 Host provider 需独立 ADR 与实机证据 | **按设计延后**（不影响纯 Sico 参考包） |
 
 ## 4. 分阶段规划
 
-### Phase D0：数据合同 RFC 冻结
+### Phase D0：数据合同 RFC 草案（已入库，待 owner 审阅）
 
-- **`sico:user/ndarray@1` 合同**：行主序（row-major）连续缓冲区、`shape`、`stride`、显式 `dtype`、分配上限（`elements * bytes_per_elem <= max_bytes` 溢出检查）。
-- **`sico:user/dataframe@1` 合同**：不可变列式存储（`schema` + 命名 `Column` + `validity` bitmap），显式区分 `null` 与 `NaN`/空串。
-- **拒绝矩阵**：维度溢出、负数/越界切片、`shape` 不一致、重复列名、超限行数/列数/字节数、`limit+1`。
+- 已起草并登记 [`RFC-0066`](../rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed`）：
+  - **`sico:user/ndarray@1.0.0` 合同**：规范 `SND1` 文本/字节线格式、行主序、`dtype`（`i64`/`u64`/`bool`，`f64` 显式保留并拒绝 `ndarray.unsupported-dtype`）、预分配上限（`MAX_NDIM=8`、`MAX_ELEMENTS=65536`、`MAX_BYTES=1048576`）。
+  - **`sico:user/dataframe@1.0.0` 合同**：不可变列式 `SDF1` 格式（`schema` + 命名列 + `validity` 位图，区分 `null` 与空串）与预分配上限。
+  - **拒绝矩阵**：维度溢出、`limit+1`、越界切片、`shape`/`dtype` 不匹配、除以零、空归约与非法输入。
 
-### Phase D1：轻量数值核心（`sico:user/ndarray@1`）
+### Phase D1：轻量数值核心（`sico:user/ndarray@1.0.0`，`i64`/`u64`/`bool` 已在工作区落地）
 
-- 构造与视图：`zeros`、`ones`、`arange`、`from_bytes`、`reshape`、`transpose`、`slice`。
-- 逐元素运算：显式同形算术与比较（`add`/`sub`/`mul`/`div`/`eq`/`lt`），可选显式 `broadcast_to` 替代隐式广播。
-- 线性代数与归约：`sum`、`mean`、`min`、`max`、`std`、`dot`、`matmul`（固定累加顺序）。
-- 退出证据：与固定 `numpy` oracle 对账（内容断言 + 容差标注）及 hostile `shape`/`limit+1` 全拒绝。
+- 纯 Sico 包 [`packages/ndarray/ndarray.sico`](../../packages/ndarray/ndarray.sico)（零宿主权限、零递归、零编译器/Runtime 补丁），导出 19 个平坦标量/字节/文本函数（`RFC-0039` E8017）：
+  - 构造与校验：`zeros`、`ones`、`arange`、`from_csv`、`validate`。
+  - 视图与切片：`reshape`、`transpose`（2D）、`slice_1d`（1D 半开区间）。
+  - 逐元素运算：`add`、`sub`、`mul`、`div`（向零截断）、`eq`、`lt`（无隐式广播与静默提升，全部 checked 算术）。
+  - 归约与线性代数：`sum`、`min`、`max`、`dot`、`matmul`（确定性左到右行主序累加）。
+- 端到端消费与验证证据（`internal-fixture` + `clean-room-consumer` 级组件消费，未提交）：
+  - [`tests/end-to-end/data-ndarray-consumer.sico`](../../tests/end-to-end/data-ndarray-consumer.sico) + [`crates/sico-cli/tests/ndarray_package.rs`](../../crates/sico-cli/tests/ndarray_package.rs)（双次编译逐字节一致 + `.sapp` 验签 + 真实 `sico build` + `sico-runner` 运行通过）。
+  - [`tools/verify-ndarray-numpy-oracle.py`](../../tools/verify-ndarray-numpy-oracle.py)：`NDARRAY_NUMPY_ORACLE_OK numpy=2.5.1 tolerance=exact-int positive=50 negative=30`。
+- **诚实延后项**：`f64`、`mean`、`std` 因当前 `sico-codegen-wasm` 尚未发射 `Float64` 而显式保留并拒绝（`ndarray.unsupported-dtype`），待编译器支持 `Float64` 后增补。
 
 ### Phase D2：轻量表格核心（`sico:user/dataframe@1` + `sico:user/csv-io@1`）
 

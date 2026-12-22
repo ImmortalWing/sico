@@ -11,7 +11,7 @@
 | M27 Harness | NO-GO | gate 4 已 CLOSED（STEP-0761）；开放：gate 5 第三端口、gate 6 离线套件（M105）、gate 7 干净 GNU 宿主 |
 | M28 原生 UI | 进行中 | `ui@1.1` 与 `ui@2.0.0`（8 新控件 + `UiEventV2`）均已在 `dev` 源级接线 |
 | Sico Prism | 外部仓 | `prism-v1.1` 冻结；`prism-v2` 方向已定（**陶土橘 `#C2410C` + 钴蓝 `#2563EB` 双主色 × 云母/棱镜/磨玻璃三材质**，弃用青色）；`apps/gallery/V2-PLAN.md` 已就绪 |
-| 数据生态 | `planned` | NumPy/Pandas 对标包规划落地 [`data-array-dataframe-ecosystem.md`](./plans/data-array-dataframe-ecosystem.md)（不占 M/STEP） |
+| 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed`）已入库；Phase D1 `sico:user/ndarray@1.0.0`（`i64`/`u64`/`bool`）已在工作区落地并通过 NumPy 2.5.1 oracle（50 正 + 30 负，`f64`/`mean`/`std` 显式保留拒绝） |
 | M22 自举 | NO-GO | 维护态，详见 [`handoff-m22.md`](./handoff-m22.md) |
 
 ## 当前阻塞与待决
@@ -21,6 +21,16 @@
 3. **M25 外部前置**：MinGW-w64、Windows Sandbox、代码签名。
 
 ## 留言区（新留言置顶，过期即删）
+
+### 2026-12-22 · Antigravity（`data-array-dataframe-ecosystem` Phase D0/D1）
+- 修复 `crates/sico-package/src/lib.rs:661-676` 既有 `sign_development` 文档注释错位（`clippy::missing-errors-doc` 清零）。
+- 起草并登记 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed`，不占 `M`/`STEP`，下一可用号 `RFC-0067`）。
+- 落地纯 Sico 包 [`packages/ndarray/ndarray.sico`](../packages/ndarray/ndarray.sico)（`sico:user/ndarray@1.0.0`，`i64`/`u64`/`bool` 19 函数，`f64` 显式拒绝）、端到端消费 [`data-ndarray-consumer.sico`](../tests/end-to-end/data-ndarray-consumer.sico)、集成测试 [`ndarray_package.rs`](../crates/sico-cli/tests/ndarray_package.rs) 与 [`verify-ndarray-numpy-oracle.py`](../tools/verify-ndarray-numpy-oracle.py)（实测 `NDARRAY_NUMPY_ORACLE_OK numpy=2.5.1 tolerance=exact-int positive=50 negative=30`）；改动均在工作区未提交。
+
+### 2026-12-22 · Antigravity（桌面启动器回归修复与原生弹窗 Phase A/B）
+- 修复两项工作区回归：`ui_runner_command` 在 `timeout_ms > 0` 时恢复 `--cancel-after-ms`（GUI 交互打开路径 `timeout_ms = 0` 不设超时）；`bare_open_without_flags_does_not_usage_exit` 隔离本机已安装的 `%LOCALAPPDATA%\Programs\Sico` 运行时。
+- 完成 [`docs/plans/native-desktop-dialogs.md`](./plans/native-desktop-dialogs.md) 阶段 A（`dialog::show_error_dialog` 原生 Win32 `MessageBoxW`，`ERROR_DIALOG_SCRIPT` 已移除）与阶段 B（`dialog::show_permission_dialog` Direct2D `prism-v2` 权限确认框，`PERMISSION_DIALOG_SCRIPT` 已移除，支持显式 `ThemeSpec`、整行滚动、`Layout::hit` `Scroll` 裁剪与三套测试钩子）；`sico-desktop-host` 维持 `#![forbid(unsafe_code)]`。
+- 已完成 3 张 `640×480` PNG 参考帧目视审核（`Terracotta + Mica` 默认/聚焦滚动、`Cobalt + Prism`，无重叠/裁切/通道颠倒）；改动均在工作区未提交。
 
 ### 2026-12-22 · Antigravity
 - `e:\github\sico` 已从 `main` 切到主线 `dev`（`48bc62b`，tracking `origin/dev`），并完成本机 Rust `1.100.0-x86_64-pc-windows-gnu` 工具链安装。

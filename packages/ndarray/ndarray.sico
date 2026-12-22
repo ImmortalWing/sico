@@ -1,0 +1,1589 @@
+// RFC-0066: pure-Sico `sico:user/ndarray@1.0.0` numeric array package.
+// Zero host authority, zero imports, zero recursion, bounded before allocation.
+// Supports exact `i64`, `u64`, and `bool` arrays in canonical `SND1` wire format.
+// `f64` is explicitly reserved and refused with `ndarray.unsupported-dtype`
+// until compiler `Float64` codegen lands.
+
+// ---- Bounds ----
+
+function max_ndim() returns U64:
+  return U64.literal(8)
+end function
+
+function max_elements() returns U64:
+  return U64.literal(65536)
+end function
+
+function max_bytes() returns U64:
+  return U64.literal(1048576)
+end function
+
+// ---- Primitive helpers ----
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function neg_i64(x: I64) returns Result[I64, Text]:
+  match I64.checked_sub(I64.literal(0), x):
+    case ok(v):
+      return ok(v)
+    case error(_):
+      return error("ndarray.overflow")
+  end match
+end function
+
+function b_at(data: Bytes, idx: U64) returns U64:
+  let v = sico.bytes.at(data, idx, I64.literal(256))
+  if I64.less_than(v, I64.literal(0)):
+    return U64.literal(256)
+  end if
+  return sico.u64.from_i64(v)
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function slice_text(data: Bytes, start: U64, len: U64) returns Result[Text, Text]:
+  let part = b_slice(data, start, len)
+  if sico.bytes.is_utf8(part):
+    return ok(sico.bytes.utf8_decode(part))
+  end if
+  return error("ndarray.invalid-input")
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function get_text(items: List[Text], idx: U64) returns Text:
+  match sico.list.get(items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return ""
+  end match
+end function
+
+function get_u64(items: List[U64], idx: U64) returns U64:
+  match sico.list.get[U64](items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function get_i64(items: List[I64], idx: U64) returns I64:
+  match sico.list.get[I64](items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return I64.literal(0)
+  end match
+end function
+
+function is_digit(c: U64) returns Bool:
+  if U64.less_than(c, U64.literal(48)):
+    return false
+  end if
+  if U64.less_than(U64.literal(57), c):
+    return false
+  end if
+  return true
+end function
+
+function digit_to_i64(c: U64) returns I64:
+  if U64.equal(c, U64.literal(48)):
+    return I64.literal(0)
+  end if
+  if U64.equal(c, U64.literal(49)):
+    return I64.literal(1)
+  end if
+  if U64.equal(c, U64.literal(50)):
+    return I64.literal(2)
+  end if
+  if U64.equal(c, U64.literal(51)):
+    return I64.literal(3)
+  end if
+  if U64.equal(c, U64.literal(52)):
+    return I64.literal(4)
+  end if
+  if U64.equal(c, U64.literal(53)):
+    return I64.literal(5)
+  end if
+  if U64.equal(c, U64.literal(54)):
+    return I64.literal(6)
+  end if
+  if U64.equal(c, U64.literal(55)):
+    return I64.literal(7)
+  end if
+  if U64.equal(c, U64.literal(56)):
+    return I64.literal(8)
+  end if
+  return I64.literal(9)
+end function
+
+// ---- Dtype validation ----
+
+function check_dtype(dtype: Text) returns Result[Text, Text]:
+  if text_eq(dtype, "i64"):
+    return ok("i64")
+  end if
+  if text_eq(dtype, "u64"):
+    return ok("u64")
+  end if
+  if text_eq(dtype, "bool"):
+    return ok("bool")
+  end if
+  if text_eq(dtype, "f64"):
+    return error("ndarray.unsupported-dtype")
+  end if
+  return error("ndarray.invalid-input")
+end function
+
+function check_numeric_dtype(dtype: Text) returns Result[Text, Text]:
+  if text_eq(dtype, "i64"):
+    return ok("i64")
+  end if
+  if text_eq(dtype, "u64"):
+    return ok("u64")
+  end if
+  if text_eq(dtype, "bool"):
+    return error("ndarray.unsupported-dtype")
+  end if
+  if text_eq(dtype, "f64"):
+    return error("ndarray.unsupported-dtype")
+  end if
+  return error("ndarray.invalid-input")
+end function
+
+// ---- Strict canonical number parsers ----
+
+function parse_u64_strict(s: Text) returns Result[U64, Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, U64.literal(0)):
+    return error("ndarray.invalid-input")
+  end if
+  if U64.less_than(U64.literal(1), n):
+    if U64.equal(b_at(raw, U64.literal(0)), U64.literal(48)):
+      return error("ndarray.invalid-input")
+    end if
+  end if
+  let acc = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if is_digit(c):
+      let d = sub_u64(c, U64.literal(48))
+      match U64.checked_mul(acc, U64.literal(10)):
+        case ok(scaled):
+          match U64.checked_add(scaled, d):
+            case ok(next_acc):
+              set acc = next_acc
+            case error(_):
+              return error("ndarray.overflow")
+          end match
+        case error(_):
+          return error("ndarray.overflow")
+      end match
+      set i = add_u64(i, U64.literal(1))
+    else:
+      return error("ndarray.invalid-input")
+    end if
+  end while
+  return ok(acc)
+end function
+
+function parse_i64_strict(s: Text) returns Result[I64, Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, U64.literal(0)):
+    return error("ndarray.invalid-input")
+  end if
+  let negative = false
+  let start = U64.literal(0)
+  if U64.equal(b_at(raw, U64.literal(0)), U64.literal(45)):
+    set negative = true
+    set start = U64.literal(1)
+  end if
+  if U64.equal(start, n):
+    return error("ndarray.invalid-input")
+  end if
+  let first = b_at(raw, start)
+  if U64.equal(first, U64.literal(48)):
+    if negative:
+      // Reject `-0` and `-0...`
+      return error("ndarray.invalid-input")
+    end if
+    if U64.less_than(add_u64(start, U64.literal(1)), n):
+      // Reject leading zeros like `01`
+      return error("ndarray.invalid-input")
+    end if
+  end if
+  let acc = I64.literal(0)
+  let i = start
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if is_digit(c):
+      let d = digit_to_i64(c)
+      match I64.checked_mul(acc, I64.literal(10)):
+        case ok(scaled):
+          if negative:
+            match I64.checked_sub(scaled, d):
+              case ok(next_acc):
+                set acc = next_acc
+              case error(_):
+                return error("ndarray.overflow")
+            end match
+          else:
+            match I64.checked_add(scaled, d):
+              case ok(next_acc):
+                set acc = next_acc
+              case error(_):
+                return error("ndarray.overflow")
+            end match
+          end if
+        case error(_):
+          return error("ndarray.overflow")
+      end match
+      set i = add_u64(i, U64.literal(1))
+    else:
+      return error("ndarray.invalid-input")
+    end if
+  end while
+  return ok(acc)
+end function
+
+function parse_bool_strict(s: Text) returns Result[I64, Text]:
+  if text_eq(s, "0"):
+    return ok(I64.literal(0))
+  end if
+  if text_eq(s, "1"):
+    return ok(I64.literal(1))
+  end if
+  return error("ndarray.invalid-input")
+end function
+
+// ---- CSV splitting (strict, zero empty segments unless whole input empty) ----
+
+function split_csv_strict(s: Text, allow_empty_whole: Bool) returns Result[List[Text], Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  let out = sico.text.split_lines("")
+  if U64.equal(n, U64.literal(0)):
+    if allow_empty_whole:
+      return ok(out)
+    end if
+    return error("ndarray.invalid-input")
+  end if
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if U64.equal(c, U64.literal(44)):
+      let seg_len = sub_u64(i, start)
+      if U64.equal(seg_len, U64.literal(0)):
+        return error("ndarray.invalid-input")
+      end if
+      match slice_text(raw, start, seg_len):
+        case ok(seg):
+          set out = sico.list.append(out, seg)
+        case error(e):
+          return error(e)
+      end match
+      set start = add_u64(i, U64.literal(1))
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  let tail_len = sub_u64(n, start)
+  if U64.equal(tail_len, U64.literal(0)):
+    return error("ndarray.invalid-input")
+  end if
+  match slice_text(raw, start, tail_len):
+    case ok(seg):
+      set out = sico.list.append(out, seg)
+    case error(e):
+      return error(e)
+  end match
+  return ok(out)
+end function
+
+// ---- Shape parsing and validation ----
+
+function parse_shape_dims(shape_csv: Text) returns Result[List[U64], Text]:
+  match split_csv_strict(shape_csv, false):
+    case error(_):
+      return error("ndarray.invalid-shape")
+    case ok(parts):
+      let ndim = sico.list.length(parts)
+      if U64.equal(ndim, U64.literal(0)):
+        return error("ndarray.invalid-shape")
+      end if
+      if U64.less_than(max_ndim(), ndim):
+        return error("ndarray.resource-limit")
+      end if
+      let dims = sico.list.empty[U64]()
+      let i = U64.literal(0)
+      while U64.less_than(i, ndim):
+        let seg = get_text(parts, i)
+        match parse_u64_strict(seg):
+          case ok(d):
+            set dims = sico.list.append[U64](dims, d)
+          case error(_):
+            return error("ndarray.invalid-shape")
+        end match
+        set i = add_u64(i, U64.literal(1))
+      end while
+      return ok(dims)
+  end match
+end function
+
+function shape_product(dims: List[U64]) returns Result[U64, Text]:
+  let ndim = sico.list.length[U64](dims)
+  let has_zero = false
+  let i = U64.literal(0)
+  while U64.less_than(i, ndim):
+    if U64.equal(get_u64(dims, i), U64.literal(0)):
+      set has_zero = true
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  if has_zero:
+    return ok(U64.literal(0))
+  end if
+  let prod = U64.literal(1)
+  set i = U64.literal(0)
+  while U64.less_than(i, ndim):
+    let d = get_u64(dims, i)
+    match U64.checked_mul(prod, d):
+      case ok(next_prod):
+        if U64.less_than(max_elements(), next_prod):
+          return error("ndarray.resource-limit")
+        end if
+        set prod = next_prod
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(prod)
+end function
+
+function format_shape(dims: List[U64]) returns Text:
+  let parts = sico.text.split_lines("")
+  let n = sico.list.length[U64](dims)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    set parts = sico.list.append(parts, sico.u64.to_text(get_u64(dims, i)))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return sico.text.join(parts, ",")
+end function
+
+function pack_snd1(dtype: Text, shape_csv: Text, data_csv: Text) returns Result[Bytes, Text]:
+  let header = sico.text.concat("SND1\ndtype=", dtype)
+  let with_shape = sico.text.concat(sico.text.concat(header, "\nshape="), shape_csv)
+  let full = sico.text.concat(sico.text.concat(with_shape, "\ndata="), data_csv)
+  let out = sico.text.encode(full)
+  if U64.less_than(max_bytes(), sico.bytes.length(out)):
+    return error("ndarray.resource-limit")
+  end if
+  return ok(out)
+end function
+
+// ---- SND1 header/line parser ----
+
+function strip_prefix(text: Text, prefix: Text) returns Result[Text, Text]:
+  let tb = sico.text.encode(text)
+  let pb = sico.text.encode(prefix)
+  let tn = sico.bytes.length(tb)
+  let pn = sico.bytes.length(pb)
+  if U64.less_than(tn, pn):
+    return error("ndarray.invalid-input")
+  end if
+  if sico.bytes.equal(b_slice(tb, U64.literal(0), pn), pb):
+    return slice_text(tb, pn, sub_u64(tn, pn))
+  end if
+  return error("ndarray.invalid-input")
+end function
+
+// Strictly splits `arr` into exactly 4 LF-separated lines (rejects CR and trailing LF).
+function split_snd1_lines(arr: Bytes) returns Result[List[Text], Text]:
+  let n = sico.bytes.length(arr)
+  if U64.less_than(max_bytes(), n):
+    return error("ndarray.resource-limit")
+  end if
+  let lines = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(arr, i)
+    if U64.equal(c, U64.literal(13)):
+      return error("ndarray.invalid-input")
+    end if
+    if U64.equal(c, U64.literal(10)):
+      if U64.less_than(U64.literal(3), sico.list.length(lines)):
+        return error("ndarray.invalid-input")
+      end if
+      match slice_text(arr, start, sub_u64(i, start)):
+        case ok(line):
+          set lines = sico.list.append(lines, line)
+        case error(e):
+          return error(e)
+      end match
+      set start = add_u64(i, U64.literal(1))
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  match slice_text(arr, start, sub_u64(n, start)):
+    case ok(last):
+      set lines = sico.list.append(lines, last)
+    case error(e):
+      return error(e)
+  end match
+  if U64.equal(sico.list.length(lines), U64.literal(4)):
+    return ok(lines)
+  end if
+  return error("ndarray.invalid-input")
+end function
+
+// Returns validated 3-element list: [dtype, shape_csv, data_csv].
+function decode_snd1_parts(arr: Bytes) returns Result[List[Text], Text]:
+  match split_snd1_lines(arr):
+    case error(e):
+      return error(e)
+    case ok(lines):
+      if text_eq(get_text(lines, U64.literal(0)), "SND1"):
+        match strip_prefix(get_text(lines, U64.literal(1)), "dtype="):
+          case error(e):
+            return error(e)
+          case ok(raw_dtype):
+            match check_dtype(raw_dtype):
+              case error(e):
+                return error(e)
+              case ok(dtype):
+                match strip_prefix(get_text(lines, U64.literal(2)), "shape="):
+                  case error(e):
+                    return error(e)
+                  case ok(shape_csv):
+                    match strip_prefix(get_text(lines, U64.literal(3)), "data="):
+                      case error(e):
+                        return error(e)
+                      case ok(data_csv):
+                        let out = sico.text.split_lines("")
+                        set out = sico.list.append(out, dtype)
+                        set out = sico.list.append(out, shape_csv)
+                        set out = sico.list.append(out, data_csv)
+                        return ok(out)
+                    end match
+                end match
+            end match
+        end match
+      end if
+      return error("ndarray.invalid-input")
+  end match
+end function
+
+function parse_i64_values(data_csv: Text, expected: U64) returns Result[List[I64], Text]:
+  match split_csv_strict(data_csv, true):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      if U64.equal(sico.list.length(parts), expected):
+        let out = sico.list.empty[I64]()
+        let i = U64.literal(0)
+        while U64.less_than(i, expected):
+          match parse_i64_strict(get_text(parts, i)):
+            case ok(v):
+              set out = sico.list.append[I64](out, v)
+            case error(e):
+              return error(e)
+          end match
+          set i = add_u64(i, U64.literal(1))
+        end while
+        return ok(out)
+      end if
+      return error("ndarray.invalid-input")
+  end match
+end function
+
+function parse_u64_values(data_csv: Text, expected: U64) returns Result[List[U64], Text]:
+  match split_csv_strict(data_csv, true):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      if U64.equal(sico.list.length(parts), expected):
+        let out = sico.list.empty[U64]()
+        let i = U64.literal(0)
+        while U64.less_than(i, expected):
+          match parse_u64_strict(get_text(parts, i)):
+            case ok(v):
+              set out = sico.list.append[U64](out, v)
+            case error(e):
+              return error(e)
+          end match
+          set i = add_u64(i, U64.literal(1))
+        end while
+        return ok(out)
+      end if
+      return error("ndarray.invalid-input")
+  end match
+end function
+
+function parse_bool_values(data_csv: Text, expected: U64) returns Result[List[I64], Text]:
+  match split_csv_strict(data_csv, true):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      if U64.equal(sico.list.length(parts), expected):
+        let out = sico.list.empty[I64]()
+        let i = U64.literal(0)
+        while U64.less_than(i, expected):
+          match parse_bool_strict(get_text(parts, i)):
+            case ok(v):
+              set out = sico.list.append[I64](out, v)
+            case error(e):
+              return error(e)
+          end match
+          set i = add_u64(i, U64.literal(1))
+        end while
+        return ok(out)
+      end if
+      return error("ndarray.invalid-input")
+  end match
+end function
+
+function validate_values(dtype: Text, data_csv: Text, expected: U64) returns Result[Text, Text]:
+  if text_eq(dtype, "i64"):
+    match parse_i64_values(data_csv, expected):
+      case ok(vals):
+        let parts_i = sico.text.split_lines("")
+        let i_i = U64.literal(0)
+        while U64.less_than(i_i, expected):
+          set parts_i = sico.list.append(parts_i, sico.i64.to_text(get_i64(vals, i_i)))
+          set i_i = add_u64(i_i, U64.literal(1))
+        end while
+        return ok(sico.text.join(parts_i, ","))
+      case error(e):
+        return error(e)
+    end match
+  end if
+  if text_eq(dtype, "u64"):
+    match parse_u64_values(data_csv, expected):
+      case ok(vals):
+        let parts_u = sico.text.split_lines("")
+        let i_u = U64.literal(0)
+        while U64.less_than(i_u, expected):
+          set parts_u = sico.list.append(parts_u, sico.u64.to_text(get_u64(vals, i_u)))
+          set i_u = add_u64(i_u, U64.literal(1))
+        end while
+        return ok(sico.text.join(parts_u, ","))
+      case error(e):
+        return error(e)
+    end match
+  end if
+  match parse_bool_values(data_csv, expected):
+    case ok(vals):
+      let parts_b = sico.text.split_lines("")
+      let i_b = U64.literal(0)
+      while U64.less_than(i_b, expected):
+        set parts_b = sico.list.append(parts_b, sico.i64.to_text(get_i64(vals, i_b)))
+        set i_b = add_u64(i_b, U64.literal(1))
+      end while
+      return ok(sico.text.join(parts_b, ","))
+    case error(e):
+      return error(e)
+  end match
+end function
+
+function format_i64_list(vals: List[I64]) returns Text:
+  let parts = sico.text.split_lines("")
+  let n = sico.list.length[I64](vals)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    set parts = sico.list.append(parts, sico.i64.to_text(get_i64(vals, i)))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return sico.text.join(parts, ",")
+end function
+
+function format_u64_list(vals: List[U64]) returns Text:
+  let parts = sico.text.split_lines("")
+  let n = sico.list.length[U64](vals)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    set parts = sico.list.append(parts, sico.u64.to_text(get_u64(vals, i)))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return sico.text.join(parts, ",")
+end function
+
+function fill_const(dtype: Text, shape_csv: Text, fill: Text) returns Result[Bytes, Text]:
+  match check_dtype(dtype):
+    case error(e):
+      return error(e)
+    case ok(dt):
+      match parse_shape_dims(shape_csv):
+        case error(e):
+          return error(e)
+        case ok(dims):
+          match shape_product(dims):
+            case error(e):
+              return error(e)
+            case ok(count):
+              let parts = sico.text.split_lines("")
+              let i = U64.literal(0)
+              while U64.less_than(i, count):
+                set parts = sico.list.append(parts, fill)
+                set i = add_u64(i, U64.literal(1))
+              end while
+              return pack_snd1(dt, format_shape(dims), sico.text.join(parts, ","))
+          end match
+      end match
+  end match
+end function
+
+// ---- Exported constructors & inspection ----
+
+function zeros(dtype: Text, shape_csv: Text) returns Result[Bytes, Text]:
+  return fill_const(dtype, shape_csv, "0")
+end function
+
+function ones(dtype: Text, shape_csv: Text) returns Result[Bytes, Text]:
+  return fill_const(dtype, shape_csv, "1")
+end function
+
+function arange(start: I64, stop: I64, step: I64) returns Result[Bytes, Text]:
+  if I64.equal(step, I64.literal(0)):
+    return error("ndarray.invalid-input")
+  end if
+  let vals = sico.list.empty[I64]()
+  let cur = start
+  let count = U64.literal(0)
+  let positive = I64.less_than(I64.literal(0), step)
+  let running = true
+  while running:
+    if positive:
+      if I64.less_than(cur, stop):
+        if U64.equal(count, max_elements()):
+          return error("ndarray.resource-limit")
+        end if
+        set vals = sico.list.append[I64](vals, cur)
+        set count = add_u64(count, U64.literal(1))
+        match I64.checked_add(cur, step):
+          case ok(next_cur):
+            set cur = next_cur
+          case error(_):
+            // Adding a positive step overflowed I64::MAX, which is past any representable stop.
+            set running = false
+        end match
+      else:
+        set running = false
+      end if
+    else:
+      if I64.less_than(stop, cur):
+        if U64.equal(count, max_elements()):
+          return error("ndarray.resource-limit")
+        end if
+        set vals = sico.list.append[I64](vals, cur)
+        set count = add_u64(count, U64.literal(1))
+        match I64.checked_add(cur, step):
+          case ok(next_cur):
+            set cur = next_cur
+          case error(_):
+            // Adding a negative step underflowed I64::MIN, which is past any representable stop.
+            set running = false
+        end match
+      else:
+        set running = false
+      end if
+    end if
+  end while
+  return pack_snd1("i64", sico.u64.to_text(count), format_i64_list(vals))
+end function
+
+function from_csv(dtype: Text, shape_csv: Text, data_csv: Text) returns Result[Bytes, Text]:
+  match check_dtype(dtype):
+    case error(e):
+      return error(e)
+    case ok(dt):
+      match parse_shape_dims(shape_csv):
+        case error(e):
+          return error(e)
+        case ok(dims):
+          match shape_product(dims):
+            case error(e):
+              return error(e)
+            case ok(count):
+              match validate_values(dt, data_csv, count):
+                case error(e):
+                  return error(e)
+                case ok(canon_data):
+                  return pack_snd1(dt, format_shape(dims), canon_data)
+              end match
+          end match
+      end match
+  end match
+end function
+
+function validate(arr: Bytes) returns Result[Text, Text]:
+  match decode_snd1_parts(arr):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      let dt = get_text(parts, U64.literal(0))
+      let shape_csv = get_text(parts, U64.literal(1))
+      let data_csv = get_text(parts, U64.literal(2))
+      match parse_shape_dims(shape_csv):
+        case error(e):
+          return error(e)
+        case ok(dims):
+          match shape_product(dims):
+            case error(e):
+              return error(e)
+            case ok(count):
+              match validate_values(dt, data_csv, count):
+                case error(e):
+                  return error(e)
+                case ok(_):
+                  let s1 = sico.text.concat(dt, ";")
+                  let s2 = sico.text.concat(s1, format_shape(dims))
+                  let s3 = sico.text.concat(s2, ";")
+                  return ok(sico.text.concat(s3, sico.u64.to_text(count)))
+              end match
+          end match
+      end match
+  end match
+end function
+
+// ---- Views & indexing ----
+
+function reshape(arr: Bytes, new_shape_csv: Text) returns Result[Bytes, Text]:
+  match decode_snd1_parts(arr):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      let dt = get_text(parts, U64.literal(0))
+      let old_shape_csv = get_text(parts, U64.literal(1))
+      let data_csv = get_text(parts, U64.literal(2))
+      match parse_shape_dims(old_shape_csv):
+        case error(e):
+          return error(e)
+        case ok(old_dims):
+          match shape_product(old_dims):
+            case error(e):
+              return error(e)
+            case ok(old_count):
+              match validate_values(dt, data_csv, old_count):
+                case error(e):
+                  return error(e)
+                case ok(canon_data):
+                  match parse_shape_dims(new_shape_csv):
+                    case error(e):
+                      return error(e)
+                    case ok(new_dims):
+                      match shape_product(new_dims):
+                        case error(e):
+                          return error(e)
+                        case ok(new_count):
+                          if U64.equal(old_count, new_count):
+                            return pack_snd1(dt, format_shape(new_dims), canon_data)
+                          end if
+                          return error("ndarray.shape-mismatch")
+                      end match
+                  end match
+              end match
+          end match
+      end match
+  end match
+end function
+
+function transpose_texts(parts: List[Text], rows: U64, cols: U64) returns Text:
+  let out = sico.text.split_lines("")
+  let c = U64.literal(0)
+  while U64.less_than(c, cols):
+    let r = U64.literal(0)
+    while U64.less_than(r, rows):
+      let idx = add_u64(mul_u64_sat(r, cols), c)
+      set out = sico.list.append(out, get_text(parts, idx))
+      set r = add_u64(r, U64.literal(1))
+    end while
+    set c = add_u64(c, U64.literal(1))
+  end while
+  return sico.text.join(out, ",")
+end function
+
+function mul_u64_sat(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function transpose(arr: Bytes) returns Result[Bytes, Text]:
+  match decode_snd1_parts(arr):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      let dt = get_text(parts, U64.literal(0))
+      let shape_csv = get_text(parts, U64.literal(1))
+      let data_csv = get_text(parts, U64.literal(2))
+      match parse_shape_dims(shape_csv):
+        case error(e):
+          return error(e)
+        case ok(dims):
+          if U64.equal(sico.list.length[U64](dims), U64.literal(2)):
+            match shape_product(dims):
+              case error(e):
+                return error(e)
+              case ok(count):
+                match validate_values(dt, data_csv, count):
+                  case error(e):
+                    return error(e)
+                  case ok(canon_data):
+                    match split_csv_strict(canon_data, true):
+                      case error(e):
+                        return error(e)
+                      case ok(vals):
+                        let rows = get_u64(dims, U64.literal(0))
+                        let cols = get_u64(dims, U64.literal(1))
+                        let new_shape = sico.text.concat(sico.text.concat(sico.u64.to_text(cols), ","), sico.u64.to_text(rows))
+                        return pack_snd1(dt, new_shape, transpose_texts(vals, rows, cols))
+                    end match
+                end match
+            end match
+          end if
+          return error("ndarray.shape-mismatch")
+      end match
+  end match
+end function
+
+function slice_1d(arr: Bytes, start: I64, stop: I64) returns Result[Bytes, Text]:
+  match decode_snd1_parts(arr):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      let dt = get_text(parts, U64.literal(0))
+      let shape_csv = get_text(parts, U64.literal(1))
+      let data_csv = get_text(parts, U64.literal(2))
+      match parse_shape_dims(shape_csv):
+        case error(e):
+          return error(e)
+        case ok(dims):
+          if U64.equal(sico.list.length[U64](dims), U64.literal(1)):
+            let len = get_u64(dims, U64.literal(0))
+            if U64.less_than(max_elements(), len):
+              return error("ndarray.resource-limit")
+            end if
+            if I64.less_than(start, I64.literal(0)):
+              return error("ndarray.out-of-bounds")
+            end if
+            if I64.less_than(stop, start):
+              return error("ndarray.out-of-bounds")
+            end if
+            let s_u = sico.u64.from_i64(start)
+            let e_u = sico.u64.from_i64(stop)
+            if U64.less_than(len, e_u):
+              return error("ndarray.out-of-bounds")
+            end if
+            match validate_values(dt, data_csv, len):
+              case error(e):
+                return error(e)
+              case ok(canon_data):
+                match split_csv_strict(canon_data, true):
+                  case error(e):
+                    return error(e)
+                  case ok(vals):
+                    let out = sico.text.split_lines("")
+                    let i = s_u
+                    while U64.less_than(i, e_u):
+                      set out = sico.list.append(out, get_text(vals, i))
+                      set i = add_u64(i, U64.literal(1))
+                    end while
+                    let out_len = sub_u64(e_u, s_u)
+                    return pack_snd1(dt, sico.u64.to_text(out_len), sico.text.join(out, ","))
+                end match
+            end match
+          end if
+          return error("ndarray.shape-mismatch")
+      end match
+  end match
+end function
+
+// ---- Elementwise binary helpers ----
+
+function check_same_dtype_and_shape(pa: List[Text], pb: List[Text]) returns Result[U64, Text]:
+  let dt_a = get_text(pa, U64.literal(0))
+  let dt_b = get_text(pb, U64.literal(0))
+  if text_eq(dt_a, dt_b):
+    match parse_shape_dims(get_text(pa, U64.literal(1))):
+      case error(e):
+        return error(e)
+      case ok(da):
+        match parse_shape_dims(get_text(pb, U64.literal(1))):
+          case error(e):
+            return error(e)
+          case ok(db):
+            let sa = format_shape(da)
+            let sb = format_shape(db)
+            if text_eq(sa, sb):
+              return shape_product(da)
+            end if
+            return error("ndarray.shape-mismatch")
+        end match
+    end match
+  end if
+  return error("ndarray.dtype-mismatch")
+end function
+
+// op codes: 0=add, 1=sub, 2=mul, 3=div, 4=eq, 5=lt
+function apply_i64_op(op: U64, x: I64, y: I64) returns Result[Text, Text]:
+  if U64.equal(op, U64.literal(0)):
+    match I64.checked_add(x, y):
+      case ok(v):
+        return ok(sico.i64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(1)):
+    match I64.checked_sub(x, y):
+      case ok(v):
+        return ok(sico.i64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(2)):
+    match I64.checked_mul(x, y):
+      case ok(v):
+        return ok(sico.i64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(3)):
+    if I64.equal(y, I64.literal(0)):
+      return error("ndarray.div-by-zero")
+    end if
+    match I64.checked_div(x, y):
+      case ok(v):
+        return ok(sico.i64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(4)):
+    if I64.equal(x, y):
+      return ok("1")
+    end if
+    return ok("0")
+  end if
+  if I64.less_than(x, y):
+    return ok("1")
+  end if
+  return ok("0")
+end function
+
+function apply_u64_op(op: U64, x: U64, y: U64) returns Result[Text, Text]:
+  if U64.equal(op, U64.literal(0)):
+    match U64.checked_add(x, y):
+      case ok(v):
+        return ok(sico.u64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(1)):
+    match U64.checked_sub(x, y):
+      case ok(v):
+        return ok(sico.u64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(2)):
+    match U64.checked_mul(x, y):
+      case ok(v):
+        return ok(sico.u64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(3)):
+    if U64.equal(y, U64.literal(0)):
+      return error("ndarray.div-by-zero")
+    end if
+    match U64.checked_div(x, y):
+      case ok(v):
+        return ok(sico.u64.to_text(v))
+      case error(_):
+        return error("ndarray.overflow")
+    end match
+  end if
+  if U64.equal(op, U64.literal(4)):
+    if U64.equal(x, y):
+      return ok("1")
+    end if
+    return ok("0")
+  end if
+  if U64.less_than(x, y):
+    return ok("1")
+  end if
+  return ok("0")
+end function
+
+function binary_op(a: Bytes, b: Bytes, op: U64) returns Result[Bytes, Text]:
+  match decode_snd1_parts(a):
+    case error(e):
+      return error(e)
+    case ok(pa):
+      match decode_snd1_parts(b):
+        case error(e):
+          return error(e)
+        case ok(pb):
+          match check_same_dtype_and_shape(pa, pb):
+            case error(e):
+              return error(e)
+            case ok(count):
+              let dt = get_text(pa, U64.literal(0))
+              let shape_out = get_text(pa, U64.literal(1))
+              let da_csv = get_text(pa, U64.literal(2))
+              let db_csv = get_text(pb, U64.literal(2))
+              if text_eq(dt, "bool"):
+                if U64.equal(op, U64.literal(4)):
+                  match parse_bool_values(da_csv, count):
+                    case error(e):
+                      return error(e)
+                    case ok(va):
+                      match parse_bool_values(db_csv, count):
+                        case error(e):
+                          return error(e)
+                        case ok(vb):
+                          let out_b = sico.text.split_lines("")
+                          let i_b = U64.literal(0)
+                          while U64.less_than(i_b, count):
+                            if I64.equal(get_i64(va, i_b), get_i64(vb, i_b)):
+                              set out_b = sico.list.append(out_b, "1")
+                            else:
+                              set out_b = sico.list.append(out_b, "0")
+                            end if
+                            set i_b = add_u64(i_b, U64.literal(1))
+                          end while
+                          return pack_snd1("bool", shape_out, sico.text.join(out_b, ","))
+                      end match
+                  end match
+                end if
+                return error("ndarray.unsupported-dtype")
+              end if
+              let out_dt = dt
+              if U64.less_than(U64.literal(3), op):
+                set out_dt = "bool"
+              end if
+              if text_eq(dt, "i64"):
+                match parse_i64_values(da_csv, count):
+                  case error(e):
+                    return error(e)
+                  case ok(va):
+                    match parse_i64_values(db_csv, count):
+                      case error(e):
+                        return error(e)
+                      case ok(vb):
+                        let out_i = sico.text.split_lines("")
+                        let i_i = U64.literal(0)
+                        while U64.less_than(i_i, count):
+                          match apply_i64_op(op, get_i64(va, i_i), get_i64(vb, i_i)):
+                            case ok(tok):
+                              set out_i = sico.list.append(out_i, tok)
+                            case error(e):
+                              return error(e)
+                          end match
+                          set i_i = add_u64(i_i, U64.literal(1))
+                        end while
+                        return pack_snd1(out_dt, shape_out, sico.text.join(out_i, ","))
+                    end match
+                end match
+              end if
+              match parse_u64_values(da_csv, count):
+                case error(e):
+                  return error(e)
+                case ok(va):
+                  match parse_u64_values(db_csv, count):
+                    case error(e):
+                      return error(e)
+                    case ok(vb):
+                      let out_u = sico.text.split_lines("")
+                      let i_u = U64.literal(0)
+                      while U64.less_than(i_u, count):
+                        match apply_u64_op(op, get_u64(va, i_u), get_u64(vb, i_u)):
+                          case ok(tok):
+                            set out_u = sico.list.append(out_u, tok)
+                          case error(e):
+                            return error(e)
+                        end match
+                        set i_u = add_u64(i_u, U64.literal(1))
+                      end while
+                      return pack_snd1(out_dt, shape_out, sico.text.join(out_u, ","))
+                  end match
+              end match
+          end match
+      end match
+  end match
+end function
+
+function add(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  return binary_op(a, b, U64.literal(0))
+end function
+
+function sub(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  return binary_op(a, b, U64.literal(1))
+end function
+
+function mul(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  return binary_op(a, b, U64.literal(2))
+end function
+
+function div(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  return binary_op(a, b, U64.literal(3))
+end function
+
+function eq(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  return binary_op(a, b, U64.literal(4))
+end function
+
+function lt(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  return binary_op(a, b, U64.literal(5))
+end function
+
+// ---- Reductions ----
+
+function sum(arr: Bytes) returns Result[Text, Text]:
+  match decode_snd1_parts(arr):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      match check_numeric_dtype(get_text(parts, U64.literal(0))):
+        case error(e):
+          return error(e)
+        case ok(dt):
+          match parse_shape_dims(get_text(parts, U64.literal(1))):
+            case error(e):
+              return error(e)
+            case ok(dims):
+              match shape_product(dims):
+                case error(e):
+                  return error(e)
+                case ok(count):
+                  let data_csv = get_text(parts, U64.literal(2))
+                  if text_eq(dt, "i64"):
+                    match parse_i64_values(data_csv, count):
+                      case error(e):
+                        return error(e)
+                      case ok(vals):
+                        let acc_i = I64.literal(0)
+                        let i_i = U64.literal(0)
+                        while U64.less_than(i_i, count):
+                          match I64.checked_add(acc_i, get_i64(vals, i_i)):
+                            case ok(v):
+                              set acc_i = v
+                            case error(_):
+                              return error("ndarray.overflow")
+                          end match
+                          set i_i = add_u64(i_i, U64.literal(1))
+                        end while
+                        return ok(sico.i64.to_text(acc_i))
+                    end match
+                  end if
+                  match parse_u64_values(data_csv, count):
+                    case error(e):
+                      return error(e)
+                    case ok(vals):
+                      let acc_u = U64.literal(0)
+                      let i_u = U64.literal(0)
+                      while U64.less_than(i_u, count):
+                        match U64.checked_add(acc_u, get_u64(vals, i_u)):
+                          case ok(v):
+                            set acc_u = v
+                          case error(_):
+                            return error("ndarray.overflow")
+                        end match
+                        set i_u = add_u64(i_u, U64.literal(1))
+                      end while
+                      return ok(sico.u64.to_text(acc_u))
+                  end match
+              end match
+          end match
+      end match
+  end match
+end function
+
+function reduce_extremum(arr: Bytes, want_max: Bool) returns Result[Text, Text]:
+  match decode_snd1_parts(arr):
+    case error(e):
+      return error(e)
+    case ok(parts):
+      match check_numeric_dtype(get_text(parts, U64.literal(0))):
+        case error(e):
+          return error(e)
+        case ok(dt):
+          match parse_shape_dims(get_text(parts, U64.literal(1))):
+            case error(e):
+              return error(e)
+            case ok(dims):
+              match shape_product(dims):
+                case error(e):
+                  return error(e)
+                case ok(count):
+                  if U64.equal(count, U64.literal(0)):
+                    return error("ndarray.empty-reduction")
+                  end if
+                  let data_csv = get_text(parts, U64.literal(2))
+                  if text_eq(dt, "i64"):
+                    match parse_i64_values(data_csv, count):
+                      case error(e):
+                        return error(e)
+                      case ok(vals):
+                        let best_i = get_i64(vals, U64.literal(0))
+                        let i_i = U64.literal(1)
+                        while U64.less_than(i_i, count):
+                          let v_i = get_i64(vals, i_i)
+                          if want_max:
+                            if I64.less_than(best_i, v_i):
+                              set best_i = v_i
+                            end if
+                          else:
+                            if I64.less_than(v_i, best_i):
+                              set best_i = v_i
+                            end if
+                          end if
+                          set i_i = add_u64(i_i, U64.literal(1))
+                        end while
+                        return ok(sico.i64.to_text(best_i))
+                    end match
+                  end if
+                  match parse_u64_values(data_csv, count):
+                    case error(e):
+                      return error(e)
+                    case ok(vals):
+                      let best_u = get_u64(vals, U64.literal(0))
+                      let i_u = U64.literal(1)
+                      while U64.less_than(i_u, count):
+                        let v_u = get_u64(vals, i_u)
+                        if want_max:
+                          if U64.less_than(best_u, v_u):
+                            set best_u = v_u
+                          end if
+                        else:
+                          if U64.less_than(v_u, best_u):
+                            set best_u = v_u
+                          end if
+                        end if
+                        set i_u = add_u64(i_u, U64.literal(1))
+                      end while
+                      return ok(sico.u64.to_text(best_u))
+                  end match
+              end match
+          end match
+      end match
+  end match
+end function
+
+function min(arr: Bytes) returns Result[Text, Text]:
+  return reduce_extremum(arr, false)
+end function
+
+function max(arr: Bytes) returns Result[Text, Text]:
+  return reduce_extremum(arr, true)
+end function
+
+// ---- Linear algebra ----
+
+function dot(a: Bytes, b: Bytes) returns Result[Text, Text]:
+  match decode_snd1_parts(a):
+    case error(e):
+      return error(e)
+    case ok(pa):
+      match decode_snd1_parts(b):
+        case error(e):
+          return error(e)
+        case ok(pb):
+          let dt_a = get_text(pa, U64.literal(0))
+          let dt_b = get_text(pb, U64.literal(0))
+          if text_eq(dt_a, dt_b):
+            match check_numeric_dtype(dt_a):
+              case error(e):
+                return error(e)
+              case ok(dt):
+                match parse_shape_dims(get_text(pa, U64.literal(1))):
+                  case error(e):
+                    return error(e)
+                  case ok(da):
+                    match parse_shape_dims(get_text(pb, U64.literal(1))):
+                      case error(e):
+                        return error(e)
+                      case ok(db):
+                        if U64.equal(sico.list.length[U64](da), U64.literal(1)):
+                          if U64.equal(sico.list.length[U64](db), U64.literal(1)):
+                            let len_a = get_u64(da, U64.literal(0))
+                            let len_b = get_u64(db, U64.literal(0))
+                            if U64.equal(len_a, len_b):
+                              if U64.less_than(max_elements(), len_a):
+                                return error("ndarray.resource-limit")
+                              end if
+                              if text_eq(dt, "i64"):
+                                match parse_i64_values(get_text(pa, U64.literal(2)), len_a):
+                                  case error(e):
+                                    return error(e)
+                                  case ok(va):
+                                    match parse_i64_values(get_text(pb, U64.literal(2)), len_a):
+                                      case error(e):
+                                        return error(e)
+                                      case ok(vb):
+                                        let acc_i = I64.literal(0)
+                                        let i_i = U64.literal(0)
+                                        while U64.less_than(i_i, len_a):
+                                          match I64.checked_mul(get_i64(va, i_i), get_i64(vb, i_i)):
+                                            case ok(prod):
+                                              match I64.checked_add(acc_i, prod):
+                                                case ok(next_acc):
+                                                  set acc_i = next_acc
+                                                case error(_):
+                                                  return error("ndarray.overflow")
+                                              end match
+                                            case error(_):
+                                              return error("ndarray.overflow")
+                                          end match
+                                          set i_i = add_u64(i_i, U64.literal(1))
+                                        end while
+                                        return ok(sico.i64.to_text(acc_i))
+                                    end match
+                                end match
+                              end if
+                              match parse_u64_values(get_text(pa, U64.literal(2)), len_a):
+                                case error(e):
+                                  return error(e)
+                                case ok(va):
+                                  match parse_u64_values(get_text(pb, U64.literal(2)), len_a):
+                                    case error(e):
+                                      return error(e)
+                                    case ok(vb):
+                                      let acc_u = U64.literal(0)
+                                      let i_u = U64.literal(0)
+                                      while U64.less_than(i_u, len_a):
+                                        match U64.checked_mul(get_u64(va, i_u), get_u64(vb, i_u)):
+                                          case ok(prod):
+                                            match U64.checked_add(acc_u, prod):
+                                              case ok(next_acc):
+                                                set acc_u = next_acc
+                                              case error(_):
+                                                return error("ndarray.overflow")
+                                            end match
+                                          case error(_):
+                                            return error("ndarray.overflow")
+                                        end match
+                                        set i_u = add_u64(i_u, U64.literal(1))
+                                      end while
+                                      return ok(sico.u64.to_text(acc_u))
+                                  end match
+                              end match
+                            end if
+                            return error("ndarray.shape-mismatch")
+                          end if
+                          return error("ndarray.shape-mismatch")
+                        end if
+                        return error("ndarray.shape-mismatch")
+                    end match
+                end match
+            end match
+          end if
+          return error("ndarray.dtype-mismatch")
+      end match
+  end match
+end function
+
+function matmul_i64(va: List[I64], vb: List[I64], m: U64, k: U64, n: U64) returns Result[Text, Text]:
+  let out = sico.text.split_lines("")
+  let i = U64.literal(0)
+  while U64.less_than(i, m):
+    let j = U64.literal(0)
+    while U64.less_than(j, n):
+      let acc = I64.literal(0)
+      let p = U64.literal(0)
+      while U64.less_than(p, k):
+        let a_idx = add_u64(mul_u64_sat(i, k), p)
+        let b_idx = add_u64(mul_u64_sat(p, n), j)
+        match I64.checked_mul(get_i64(va, a_idx), get_i64(vb, b_idx)):
+          case ok(prod):
+            match I64.checked_add(acc, prod):
+              case ok(next_acc):
+                set acc = next_acc
+              case error(_):
+                return error("ndarray.overflow")
+            end match
+          case error(_):
+            return error("ndarray.overflow")
+        end match
+        set p = add_u64(p, U64.literal(1))
+      end while
+      set out = sico.list.append(out, sico.i64.to_text(acc))
+      set j = add_u64(j, U64.literal(1))
+    end while
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(sico.text.join(out, ","))
+end function
+
+function matmul_u64(va: List[U64], vb: List[U64], m: U64, k: U64, n: U64) returns Result[Text, Text]:
+  let out = sico.text.split_lines("")
+  let i = U64.literal(0)
+  while U64.less_than(i, m):
+    let j = U64.literal(0)
+    while U64.less_than(j, n):
+      let acc = U64.literal(0)
+      let p = U64.literal(0)
+      while U64.less_than(p, k):
+        let a_idx = add_u64(mul_u64_sat(i, k), p)
+        let b_idx = add_u64(mul_u64_sat(p, n), j)
+        match U64.checked_mul(get_u64(va, a_idx), get_u64(vb, b_idx)):
+          case ok(prod):
+            match U64.checked_add(acc, prod):
+              case ok(next_acc):
+                set acc = next_acc
+              case error(_):
+                return error("ndarray.overflow")
+            end match
+          case error(_):
+            return error("ndarray.overflow")
+        end match
+        set p = add_u64(p, U64.literal(1))
+      end while
+      set out = sico.list.append(out, sico.u64.to_text(acc))
+      set j = add_u64(j, U64.literal(1))
+    end while
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(sico.text.join(out, ","))
+end function
+
+function matmul(a: Bytes, b: Bytes) returns Result[Bytes, Text]:
+  match decode_snd1_parts(a):
+    case error(e):
+      return error(e)
+    case ok(pa):
+      match decode_snd1_parts(b):
+        case error(e):
+          return error(e)
+        case ok(pb):
+          let dt_a = get_text(pa, U64.literal(0))
+          let dt_b = get_text(pb, U64.literal(0))
+          if text_eq(dt_a, dt_b):
+            match check_numeric_dtype(dt_a):
+              case error(e):
+                return error(e)
+              case ok(dt):
+                match parse_shape_dims(get_text(pa, U64.literal(1))):
+                  case error(e):
+                    return error(e)
+                  case ok(da):
+                    match parse_shape_dims(get_text(pb, U64.literal(1))):
+                      case error(e):
+                        return error(e)
+                      case ok(db):
+                        if U64.equal(sico.list.length[U64](da), U64.literal(2)):
+                          if U64.equal(sico.list.length[U64](db), U64.literal(2)):
+                            let m = get_u64(da, U64.literal(0))
+                            let k = get_u64(da, U64.literal(1))
+                            let k2 = get_u64(db, U64.literal(0))
+                            let n = get_u64(db, U64.literal(1))
+                            if U64.equal(k, k2):
+                              match shape_product(da):
+                                case error(e):
+                                  return error(e)
+                                case ok(count_a):
+                                  match shape_product(db):
+                                    case error(e):
+                                      return error(e)
+                                    case ok(count_b):
+                                      match U64.checked_mul(m, n):
+                                        case error(_):
+                                          return error("ndarray.overflow")
+                                        case ok(out_count):
+                                          if U64.less_than(max_elements(), out_count):
+                                            return error("ndarray.resource-limit")
+                                          end if
+                                          let out_shape = sico.text.concat(sico.text.concat(sico.u64.to_text(m), ","), sico.u64.to_text(n))
+                                          if text_eq(dt, "i64"):
+                                            match parse_i64_values(get_text(pa, U64.literal(2)), count_a):
+                                              case error(e):
+                                                return error(e)
+                                              case ok(va):
+                                                match parse_i64_values(get_text(pb, U64.literal(2)), count_b):
+                                                  case error(e):
+                                                    return error(e)
+                                                  case ok(vb):
+                                                    match matmul_i64(va, vb, m, k, n):
+                                                      case error(e):
+                                                        return error(e)
+                                                      case ok(data_csv):
+                                                        return pack_snd1(dt, out_shape, data_csv)
+                                                    end match
+                                                end match
+                                            end match
+                                          end if
+                                          match parse_u64_values(get_text(pa, U64.literal(2)), count_a):
+                                            case error(e):
+                                              return error(e)
+                                            case ok(va):
+                                              match parse_u64_values(get_text(pb, U64.literal(2)), count_b):
+                                                case error(e):
+                                                  return error(e)
+                                                case ok(vb):
+                                                  match matmul_u64(va, vb, m, k, n):
+                                                    case error(e):
+                                                      return error(e)
+                                                    case ok(data_csv):
+                                                      return pack_snd1(dt, out_shape, data_csv)
+                                                  end match
+                                              end match
+                                          end match
+                                      end match
+                                  end match
+                              end match
+                            end if
+                            return error("ndarray.shape-mismatch")
+                          end if
+                          return error("ndarray.shape-mismatch")
+                        end if
+                        return error("ndarray.shape-mismatch")
+                    end match
+                end match
+            end match
+          end if
+          return error("ndarray.dtype-mismatch")
+      end match
+  end match
+end function

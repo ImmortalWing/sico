@@ -1,0 +1,370 @@
+// RFC-0066 / Phase D1: real end-to-end consumer importing `sico:user/ndarray@1.0.0`
+// via `sico-lock.json` with zero host authority and zero compiler/runtime patches.
+//
+// Single-array ops read `SND1` bytes from stdin.
+// Two-array binary ops (`add`, `sub`, `mul`, `div`, `eq`, `lt`, `dot`, `matmul`)
+// split stdin on the sentinel delimiter `\n---\n`.
+//
+// Exit codes: 0 = ok (stdout payload), 1 = package refusal (stderr class string), 2 = usage.
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+interface Ndarray version 1:
+  function zeros(dtype: Text, shape_csv: Text) returns Result[Bytes, Text]
+  function ones(dtype: Text, shape_csv: Text) returns Result[Bytes, Text]
+  function arange(start: I64, stop: I64, step: I64) returns Result[Bytes, Text]
+  function from_csv(dtype: Text, shape_csv: Text, data_csv: Text) returns Result[Bytes, Text]
+  function validate(arr: Bytes) returns Result[Text, Text]
+  function reshape(arr: Bytes, new_shape_csv: Text) returns Result[Bytes, Text]
+  function transpose(arr: Bytes) returns Result[Bytes, Text]
+  function slice_1d(arr: Bytes, start: I64, stop: I64) returns Result[Bytes, Text]
+  function add(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+  function sub(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+  function mul(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+  function div(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+  function eq(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+  function lt(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+  function sum(arr: Bytes) returns Result[Text, Text]
+  function min(arr: Bytes) returns Result[Text, Text]
+  function max(arr: Bytes) returns Result[Text, Text]
+  function dot(a: Bytes, b: Bytes) returns Result[Text, Text]
+  function matmul(a: Bytes, b: Bytes) returns Result[Bytes, Text]
+end interface
+
+use pkg ndarray version 1 expose Ndarray
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function arg(input: ScriptInput, idx: U64) returns Result[Text, Text]:
+  match sico.list.get(input.arguments, idx):
+    case ok(v):
+      return ok(v)
+    case error(_):
+      return error("missing-argument")
+  end match
+end function
+
+function ok_bytes(data: Bytes) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: data, stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+
+function ok_text(text: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(text), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+
+function fail(reason: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(reason), exit_code: I64.literal(1)))
+end function
+
+function usage(msg: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(msg), exit_code: I64.literal(2)))
+end function
+
+function reply_bytes(res: Result[Bytes, Text]) returns Result[ScriptOutput, ScriptError]:
+  match res:
+    case ok(data):
+      return ok_bytes(data)
+    case error(reason):
+      return fail(reason)
+  end match
+end function
+
+function reply_text(res: Result[Text, Text]) returns Result[ScriptOutput, ScriptError]:
+  match res:
+    case ok(text):
+      return ok_text(text)
+    case error(reason):
+      return fail(reason)
+  end match
+end function
+
+function parse_i64_arg(s: Text) returns Result[I64, Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, U64.literal(0)):
+    return error("bad-int-arg")
+  end if
+  let negative = false
+  let start = U64.literal(0)
+  let first_b = sico.bytes.at(raw, U64.literal(0), I64.literal(0))
+  if I64.equal(first_b, I64.literal(45)):
+    set negative = true
+    set start = U64.literal(1)
+  end if
+  if U64.equal(start, n):
+    return error("bad-int-arg")
+  end if
+  let acc = I64.literal(0)
+  let i = start
+  while U64.less_than(i, n):
+    let b = sico.bytes.at(raw, i, I64.literal(-1))
+    if I64.less_than(b, I64.literal(48)):
+      return error("bad-int-arg")
+    end if
+    if I64.less_than(I64.literal(57), b):
+      return error("bad-int-arg")
+    end if
+    match I64.checked_sub(b, I64.literal(48)):
+      case error(_):
+        return error("bad-int-arg")
+      case ok(d):
+        match I64.checked_mul(acc, I64.literal(10)):
+          case error(_):
+            return error("bad-int-arg")
+          case ok(scaled):
+            if negative:
+              match I64.checked_sub(scaled, d):
+                case ok(next_acc):
+                  set acc = next_acc
+                case error(_):
+                  return error("bad-int-arg")
+              end match
+            else:
+              match I64.checked_add(scaled, d):
+                case ok(next_acc):
+                  set acc = next_acc
+                case error(_):
+                  return error("bad-int-arg")
+              end match
+            end if
+        end match
+    end match
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(acc)
+end function
+
+// Splits stdin on the first `\n---\n` (5 bytes).
+function find_sep(data: Bytes) returns Result[U64, Text]:
+  let sep = sico.text.encode("\n---\n")
+  let sep_len = sico.bytes.length(sep)
+  let n = sico.bytes.length(data)
+  if U64.less_than(n, sep_len):
+    return error("missing-separator")
+  end if
+  let limit = sub_u64(n, sep_len)
+  let i = U64.literal(0)
+  while U64.less_than(i, add_u64(limit, U64.literal(1))):
+    if sico.bytes.equal(b_slice(data, i, sep_len), sep):
+      return ok(i)
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return error("missing-separator")
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match arg(input, U64.literal(0)):
+    case error(_):
+      return usage("usage: <op> [args...]")
+    case ok(op):
+      if text_eq(op, "zeros"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(dt):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(shape):
+                return reply_bytes(ndarray.zeros(dt, shape))
+            end match
+        end match
+      end if
+      if text_eq(op, "ones"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(dt):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(shape):
+                return reply_bytes(ndarray.ones(dt, shape))
+            end match
+        end match
+      end if
+      if text_eq(op, "arange"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(a1):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(a2):
+                match arg(input, U64.literal(3)):
+                  case error(e):
+                    return usage(e)
+                  case ok(a3):
+                    match parse_i64_arg(a1):
+                      case error(e):
+                        return usage(e)
+                      case ok(start):
+                        match parse_i64_arg(a2):
+                          case error(e):
+                            return usage(e)
+                          case ok(stop):
+                            match parse_i64_arg(a3):
+                              case error(e):
+                                return usage(e)
+                              case ok(step):
+                                return reply_bytes(ndarray.arange(start, stop, step))
+                            end match
+                        end match
+                    end match
+                end match
+            end match
+        end match
+      end if
+      if text_eq(op, "from-csv"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(dt):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(shape):
+                match arg(input, U64.literal(3)):
+                  case error(e):
+                    return usage(e)
+                  case ok(data_csv):
+                    return reply_bytes(ndarray.from_csv(dt, shape, data_csv))
+                end match
+            end match
+        end match
+      end if
+      if text_eq(op, "validate"):
+        return reply_text(ndarray.validate(input.stdin))
+      end if
+      if text_eq(op, "reshape"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(new_shape):
+            return reply_bytes(ndarray.reshape(input.stdin, new_shape))
+        end match
+      end if
+      if text_eq(op, "transpose"):
+        return reply_bytes(ndarray.transpose(input.stdin))
+      end if
+      if text_eq(op, "slice-1d"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(a1):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(a2):
+                match parse_i64_arg(a1):
+                  case error(e):
+                    return usage(e)
+                  case ok(start):
+                    match parse_i64_arg(a2):
+                      case error(e):
+                        return usage(e)
+                      case ok(stop):
+                        return reply_bytes(ndarray.slice_1d(input.stdin, start, stop))
+                    end match
+                end match
+            end match
+        end match
+      end if
+      if text_eq(op, "sum"):
+        return reply_text(ndarray.sum(input.stdin))
+      end if
+      if text_eq(op, "min"):
+        return reply_text(ndarray.min(input.stdin))
+      end if
+      if text_eq(op, "max"):
+        return reply_text(ndarray.max(input.stdin))
+      end if
+
+      match find_sep(input.stdin):
+        case error(e):
+          return usage(e)
+        case ok(pos):
+          let a = b_slice(input.stdin, U64.literal(0), pos)
+          let b_start = add_u64(pos, U64.literal(5))
+          let b_len = sub_u64(sico.bytes.length(input.stdin), b_start)
+          let b = b_slice(input.stdin, b_start, b_len)
+          if text_eq(op, "add"):
+            return reply_bytes(ndarray.add(a, b))
+          end if
+          if text_eq(op, "sub"):
+            return reply_bytes(ndarray.sub(a, b))
+          end if
+          if text_eq(op, "mul"):
+            return reply_bytes(ndarray.mul(a, b))
+          end if
+          if text_eq(op, "div"):
+            return reply_bytes(ndarray.div(a, b))
+          end if
+          if text_eq(op, "eq"):
+            return reply_bytes(ndarray.eq(a, b))
+          end if
+          if text_eq(op, "lt"):
+            return reply_bytes(ndarray.lt(a, b))
+          end if
+          if text_eq(op, "dot"):
+            return reply_text(ndarray.dot(a, b))
+          end if
+          if text_eq(op, "matmul"):
+            return reply_bytes(ndarray.matmul(a, b))
+          end if
+          return usage("unknown-op")
+      end match
+  end match
+end function
