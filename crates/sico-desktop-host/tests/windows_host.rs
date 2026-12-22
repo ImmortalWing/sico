@@ -2,7 +2,7 @@ use std::{
     ffi::OsString,
     fmt::Write as _,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -94,6 +94,29 @@ fn association_plan_is_per_user_and_passes_one_quoted_path() {
 }
 
 #[test]
+fn association_plan_uses_launcher_exe_name_and_sibling_icon() {
+    let root = test_directory();
+    fs::create_dir_all(&root).unwrap();
+    let launcher = root.join("sico-desktop-launcher.exe");
+    fs::write(&launcher, b"placeholder").unwrap();
+    let plan = windows_association_plan(&launcher).unwrap();
+    let supported = plan
+        .iter()
+        .find(|operation| operation.key.ends_with("\\SupportedTypes"))
+        .unwrap();
+    assert_eq!(
+        supported.key,
+        r"HKCU\Software\Classes\Applications\sico-desktop-launcher.exe\SupportedTypes"
+    );
+    let icon = plan
+        .iter()
+        .find(|operation| operation.key.ends_with("\\DefaultIcon"))
+        .unwrap();
+    assert!(icon.value.ends_with("sico-desktop-host.ico"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn typed_ui_preview_validates_without_starting_a_window() {
     let root = test_directory();
     fs::create_dir_all(&root).unwrap();
@@ -148,12 +171,15 @@ fn bare_open_without_flags_does_not_usage_exit() {
     // `--permission allow-persistent`, so the code refutes the dialog path
     // here. The hang's actual cause remains unidentified; the child-seam spawn
     // is hardening, not a demonstrated root-cause fix.
-    let (status, _output, error) = invoke_child(vec![
-        "open".into(),
-        package_path.as_os_str().into(),
-        "--permission".into(),
-        "allow-persistent".into(),
-    ]);
+    let (status, _output, error) = invoke_child_isolated(
+        vec![
+            "open".into(),
+            package_path.as_os_str().into(),
+            "--permission".into(),
+            "allow-persistent".into(),
+        ],
+        &root,
+    );
     assert!(
         !error.contains("required arguments were not provided"),
         "bare open must not usage-exit; got: {error}"
@@ -161,6 +187,31 @@ fn bare_open_without_flags_does_not_usage_exit() {
     assert_eq!(status, EXIT_ERROR, "{error}");
     assert!(error.contains("no Wasmtime runtime found"), "{error}");
 
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn launcher_without_arguments_uses_native_error_dialog_seam() {
+    let root = test_directory();
+    fs::create_dir_all(&root).unwrap();
+    let capture = root.join("error-dialog.txt");
+    let output = Command::new(env!("CARGO_BIN_EXE_sico-desktop-launcher"))
+        .env("SICO_TEST_ERROR_DIALOG_CAPTURE", &capture)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("sico-desktop-launcher launches");
+    assert_eq!(output.status.code(), Some(EXIT_ERROR));
+    let captured = fs::read_to_string(&capture).expect("error dialog capture file written");
+    assert!(
+        captured.contains("Sico Application Error"),
+        "expected title in capture: {captured}"
+    );
+    assert!(
+        captured.contains("Usage:"),
+        "expected usage message in capture: {captured}"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -196,15 +247,14 @@ fn invoke(args: Vec<OsString>) -> (i32, String, String) {
     )
 }
 
-/// Spawns the `sico-desktop-host` binary as a child process so the headless
-/// permission seam (`SICO_TEST_PERMISSION_CHOICE`) can be injected into the
-/// child: the workspace forbids mutating this process's environment, so the
-/// seam has to go into a separate process. The child spawn also keeps the
-/// regression non-interactive.
-fn invoke_child(args: Vec<OsString>) -> (i32, String, String) {
+/// Spawns the `sico-desktop-host` binary isolated from any host-installed
+/// Wasmtime runtime (`SICO_WASMTIME` or `%LOCALAPPDATA%\Programs\Sico`).
+fn invoke_child_isolated(args: Vec<OsString>, local_app_data: &Path) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))
         .args(args)
         .env("SICO_TEST_PERMISSION_CHOICE", "allow-persistent")
+        .env("LOCALAPPDATA", local_app_data)
+        .env_remove("SICO_WASMTIME")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

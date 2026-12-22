@@ -696,14 +696,22 @@ fn ui_runner_command(
         ));
     }
     let mut command = Command::new(resolve_ui_runner()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
     command
         .arg("--grant-ui")
         .arg("--show-window")
         .arg("--fuel")
         .arg(limits.fuel.to_string())
-        .arg("--cancel-after-ms")
-        .arg(limits.timeout_ms.to_string())
-        .stdin(Stdio::inherit());
+        .stdin(Stdio::null());
+    if limits.timeout_ms > 0 {
+        command
+            .arg("--cancel-after-ms")
+            .arg(limits.timeout_ms.to_string());
+    }
     command.arg(path);
     if !guest_arguments.is_empty() {
         command.arg("--");

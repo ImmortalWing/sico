@@ -21,5 +21,6 @@
 - [M26](./M26-pdf-document-processing.md) · [M27](./M27-harness-ai-script-orchestration.md) · [M28](./M28-native-ui-interaction-motion-controls.md)
 - [语言 v1 batch 4](./language-v1-batch4-option-variant-match.md) · [核心合同优化](./core-contract-optimization.md) · [M22 重启评估（历史输入）](./M22-restart-assessment-v1.md)
 - [数值与表格数据生态规划（NumPy / Pandas 对标包，planned）](./data-array-dataframe-ecosystem.md)
+- [原生桌面弹窗演进方案（替换 PowerShell WinForms，planned）](./native-desktop-dialogs.md)
 
 旧 M22–M26 执行队列已废弃并删除；需要旧文本时引用归档提交，不恢复为现行计划。

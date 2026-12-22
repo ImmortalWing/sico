@@ -18,8 +18,8 @@ use clap::{Arg, ArgAction, ArgMatches, Command, error::ErrorKind};
 use serde_json::{Value, json};
 use sico_package::{
     AuthorizedPackage, BuildInput, BuildScriptInput, RuntimeLimits, TrustPolicy, TrustStatus,
-    authorize, build_script_v1, build_unsigned, sha256_hex, sign_development, verify,
-    verify_trusted,
+    authorize, build_script_v1, build_unsigned, development_public_key_hex, sha256_hex,
+    sign_development, verify, verify_trusted,
 };
 use sico_runtime::{
     AppStorage, FaultClass, HostLimits, PackageRuntimeError, PackageRuntimeOutput, prepare_storage,
@@ -86,6 +86,13 @@ fn command() -> Command {
                 .arg(app_id_arg())
                 .arg(app_version_arg())
                 .arg(sign_key_arg())
+                .arg(
+                    Arg::new("dev-sign")
+                        .long("dev-sign")
+                        .help("Sign with the per-user local development key (created on first use; override path with SICO_DEV_SIGN_KEY)")
+                        .conflicts_with("sign-key")
+                        .action(ArgAction::SetTrue),
+                )
                 .arg(
                     Arg::new("script")
                         .long("script")
@@ -300,39 +307,117 @@ fn run_pack(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Write
             return EXIT_TOOL_ERROR;
         }
     };
-    let package = match matches.get_one::<String>("sign-key") {
-        Some(path) => {
-            let seed = match read_hex_key::<32>(Path::new(path), "development signing seed") {
-                Ok(seed) => seed,
-                Err(message) => {
-                    let _ = writeln!(stderr, "{message}");
-                    return EXIT_TOOL_ERROR;
-                }
-            };
-            match sign_development(&unsigned, &seed) {
-                Ok(package) => package,
-                Err(error) => {
-                    let _ = writeln!(stderr, "sico-app: cannot sign package: {error}");
-                    return EXIT_TOOL_ERROR;
-                }
+    let (package, signer_key) = if let Some(path) = matches.get_one::<String>("sign-key") {
+        let seed = match read_hex_key::<32>(Path::new(path), "development signing seed") {
+            Ok(seed) => seed,
+            Err(message) => {
+                let _ = writeln!(stderr, "{message}");
+                return EXIT_TOOL_ERROR;
+            }
+        };
+        match sign_development(&unsigned, &seed) {
+            Ok(package) => (package, Some(development_public_key_hex(&seed))),
+            Err(error) => {
+                let _ = writeln!(stderr, "sico-app: cannot sign package: {error}");
+                return EXIT_TOOL_ERROR;
             }
         }
-        None => unsigned,
+    } else if matches.get_flag("dev-sign") {
+        let seed = match load_or_create_dev_signing_seed() {
+            Ok(seed) => seed,
+            Err(message) => {
+                let _ = writeln!(stderr, "{message}");
+                return EXIT_TOOL_ERROR;
+            }
+        };
+        match sign_development(&unsigned, &seed) {
+            Ok(package) => (package, Some(development_public_key_hex(&seed))),
+            Err(error) => {
+                let _ = writeln!(stderr, "sico-app: cannot sign package: {error}");
+                return EXIT_TOOL_ERROR;
+            }
+        }
+    } else {
+        (unsigned, None)
     };
     let output = matches
         .get_one::<String>("output")
         .map_or_else(|| input.with_extension("sapp"), PathBuf::from);
     match write_new_artifact(&output, &package) {
-        Ok(()) if writeln!(stdout, "packed {}", output.display()).is_ok() => EXIT_SUCCESS,
         Ok(()) => {
-            let _ = fs::remove_file(output);
-            EXIT_TOOL_ERROR
+            let ok = if let Some(key) = signer_key {
+                writeln!(stdout, "packed {}\nsigner-key={key}", output.display()).is_ok()
+            } else {
+                writeln!(stdout, "packed {}", output.display()).is_ok()
+            };
+            if ok {
+                EXIT_SUCCESS
+            } else {
+                let _ = fs::remove_file(output);
+                EXIT_TOOL_ERROR
+            }
         }
         Err(message) => {
             let _ = writeln!(stderr, "{message}");
             EXIT_TOOL_ERROR
         }
     }
+}
+
+fn default_dev_signing_key_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("SICO_DEV_SIGN_KEY") {
+        return PathBuf::from(path);
+    }
+    #[cfg(windows)]
+    {
+        let local =
+            std::env::var_os("LOCALAPPDATA").map_or_else(|| PathBuf::from("."), PathBuf::from);
+        local.join("Sico").join("dev-signing-key.hex")
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
+        home.join(".local")
+            .join("share")
+            .join("sico")
+            .join("dev-signing-key.hex")
+    }
+}
+
+fn load_or_create_dev_signing_seed() -> Result<[u8; 32], String> {
+    let path = default_dev_signing_key_path();
+    if path.is_file() {
+        return read_hex_key::<32>(&path, "development signing seed");
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "sico-app: cannot create dev signing key directory {}: {error}",
+                parent.display()
+            )
+        })?;
+    }
+    // Derive a local-only development seed from per-process entropy without
+    // adding external dependencies. Not for production release signing.
+    let mut material = Vec::new();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0_u128, |duration| duration.as_nanos());
+    material.extend_from_slice(&now.to_le_bytes());
+    material.extend_from_slice(&std::process::id().to_le_bytes());
+    let random_state = std::collections::hash_map::RandomState::new();
+    let hash_value = std::hash::BuildHasher::hash_one(&random_state, path.as_os_str());
+    material.extend_from_slice(&hash_value.to_le_bytes());
+    let digest = sha256_hex(&material);
+    fs::write(&path, format!("{digest}\n")).map_err(|error| {
+        format!(
+            "sico-app: cannot write dev signing key {}: {error}",
+            path.display()
+        )
+    })?;
+    read_hex_key::<32>(&path, "development signing seed")
 }
 
 fn run_compose(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {

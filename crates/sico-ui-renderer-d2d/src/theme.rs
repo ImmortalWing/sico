@@ -24,8 +24,7 @@ pub const THEME_V2_VERSION: &str = "prism-v2-draft";
 static ACTIVE_THEME_CODE: AtomicU8 = AtomicU8::new(0);
 
 /// List of valid CLI/API theme names accepted by [`ThemeSpec::parse`].
-pub const SUPPORTED_THEME_NAMES: &str =
-    "v1, prism-v1.1, terracotta-mica, terracotta-prism, terracotta-glass, cobalt-mica, cobalt-prism, cobalt-glass";
+pub const SUPPORTED_THEME_NAMES: &str = "v1, prism-v1.1, terracotta-mica, terracotta-prism, terracotta-glass, cobalt-mica, cobalt-prism, cobalt-glass";
 
 const fn encode_theme(spec: ThemeSpec) -> u8 {
     let accent = match spec.accent {
@@ -203,55 +202,44 @@ impl ThemeSpec {
                 ),
             };
 
-        let (background, surface, surface_subtle, control_border, glass_blur_px) =
-            match self.material {
-                ThemeMaterial::Mica => match self.accent {
-                    ThemeAccent::LegacyTeal => (
-                        warm_bg,
-                        v1::SURFACE,
-                        v1::SURFACE_SUBTLE,
-                        v1::CONTROL_BORDER,
-                        0,
-                    ),
-                    ThemeAccent::Terracotta => {
-                        (0x00F4_F1EC, 0x00FC_FBFA, 0x00EC_E7DF, 0x00D6_D1C8, 0)
-                    }
-                    ThemeAccent::Cobalt => {
-                        (0x00F1_F4F8, 0x00FA_FCFE, 0x00E6_EBF1, 0x00CD_D5DF, 0)
-                    }
-                },
-                ThemeMaterial::Prism => match self.accent {
-                    ThemeAccent::LegacyTeal => (
-                        warm_bg,
-                        v1::SURFACE,
-                        v1::SURFACE_SUBTLE,
-                        v1::CONTROL_BORDER,
-                        0,
-                    ),
-                    ThemeAccent::Terracotta => {
-                        (warm_bg, v1::SURFACE, 0x00F0_ECE6, 0x00D0_CBC3, 0)
-                    }
-                    ThemeAccent::Cobalt => {
-                        (warm_bg, v1::SURFACE, 0x00EA_EEF4, 0x00C8_D0DA, 0)
-                    }
-                },
-                // Honest opaque fallback until real D2D backdrop blur is implemented.
-                ThemeMaterial::Glass => match self.accent {
-                    ThemeAccent::LegacyTeal => (
-                        warm_bg,
-                        v1::SURFACE,
-                        v1::SURFACE_SUBTLE,
-                        v1::CONTROL_BORDER,
-                        16,
-                    ),
-                    ThemeAccent::Terracotta => {
-                        (warm_bg, 0x00FF_FFFF, 0x00F2_EEE8, 0x00CF_C9C0, 16)
-                    }
-                    ThemeAccent::Cobalt => {
-                        (warm_bg, 0x00FF_FFFF, 0x00EB_EFF5, 0x00C9_D2DC, 16)
-                    }
-                },
-            };
+        let (background, surface, surface_subtle, control_border, glass_blur_px) = match self
+            .material
+        {
+            ThemeMaterial::Mica => match self.accent {
+                ThemeAccent::LegacyTeal => (
+                    warm_bg,
+                    v1::SURFACE,
+                    v1::SURFACE_SUBTLE,
+                    v1::CONTROL_BORDER,
+                    0,
+                ),
+                ThemeAccent::Terracotta => (0x00F4_F1EC, 0x00FC_FBFA, 0x00EC_E7DF, 0x00D6_D1C8, 0),
+                ThemeAccent::Cobalt => (0x00F1_F4F8, 0x00FA_FCFE, 0x00E6_EBF1, 0x00CD_D5DF, 0),
+            },
+            ThemeMaterial::Prism => match self.accent {
+                ThemeAccent::LegacyTeal => (
+                    warm_bg,
+                    v1::SURFACE,
+                    v1::SURFACE_SUBTLE,
+                    v1::CONTROL_BORDER,
+                    0,
+                ),
+                ThemeAccent::Terracotta => (warm_bg, v1::SURFACE, 0x00F0_ECE6, 0x00D0_CBC3, 0),
+                ThemeAccent::Cobalt => (warm_bg, v1::SURFACE, 0x00EA_EEF4, 0x00C8_D0DA, 0),
+            },
+            // Honest opaque fallback until real D2D backdrop blur is implemented.
+            ThemeMaterial::Glass => match self.accent {
+                ThemeAccent::LegacyTeal => (
+                    warm_bg,
+                    v1::SURFACE,
+                    v1::SURFACE_SUBTLE,
+                    v1::CONTROL_BORDER,
+                    16,
+                ),
+                ThemeAccent::Terracotta => (warm_bg, 0x00FF_FFFF, 0x00F2_EEE8, 0x00CF_C9C0, 16),
+                ThemeAccent::Cobalt => (warm_bg, 0x00FF_FFFF, 0x00EB_EFF5, 0x00C9_D2DC, 16),
+            },
+        };
 
         let (control_radius_px, panel_radius_px) = match self.accent {
             ThemeAccent::LegacyTeal => (4, 6),

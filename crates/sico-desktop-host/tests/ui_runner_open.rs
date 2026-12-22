@@ -72,6 +72,10 @@ fn open_routes_a_granted_ui_package_to_the_script_runner_and_reuses_the_persiste
     assert_eq!(status, 0, "{error}");
     let first = fs::read_to_string(&capture).expect("the runner wrote its args");
     assert!(first.contains("--grant-ui"), "first open: {first}");
+    assert!(
+        !first.contains("--cancel-after-ms"),
+        "interactive desktop GUI open must omit --cancel-after-ms: {first}"
+    );
 
     // Bare double-click: no --grant, no --permission. The persisted decision
     // must be reused — there is no implicit auto-grant.
@@ -79,6 +83,10 @@ fn open_routes_a_granted_ui_package_to_the_script_runner_and_reuses_the_persiste
     assert_eq!(status, 0, "{error}");
     let second = fs::read_to_string(&capture).expect("the runner wrote its args");
     assert!(second.contains("--grant-ui"), "bare double-click: {second}");
+    assert!(
+        !second.contains("--cancel-after-ms"),
+        "interactive desktop GUI bare open must omit --cancel-after-ms: {second}"
+    );
 
     // An explicit `--permission deny` is never bypassed by the persisted
     // allow-persistent decision: the open fails closed and the runner is not
@@ -102,6 +110,132 @@ fn open_routes_a_granted_ui_package_to_the_script_runner_and_reuses_the_persiste
         "the runner must not be launched under an explicit deny"
     );
 
+    fs::remove_dir_all(&root).unwrap();
+}
+
+fn run_permission_case(
+    seed: &[u8; 32],
+    label: &str,
+    choice: &str,
+    extra_args: &[&str],
+) -> (i32, String, bool, PathBuf) {
+    let root = test_dir();
+    fs::create_dir_all(&root).unwrap();
+    let package = root.join(format!("{label}.sapp"));
+    let store = root.join("store");
+    let key_file = root.join("key.hex");
+    let capture = root.join("runner-args.txt");
+    let fake = root.join("fake-ui-runner.cmd");
+    fs::write(&package, signed_ui_package(seed)).unwrap();
+    fs::write(
+        &key_file,
+        format!(
+            "{}\n",
+            hex(SigningKey::from_bytes(seed).verifying_key().as_bytes())
+        ),
+    )
+    .unwrap();
+    fs::write(
+        &fake,
+        "@echo off\r\necho %* > \"%FAKE_RUNNER_CAPTURE%\"\r\nexit /b 0\r\n",
+    )
+    .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"));
+    command
+        .arg("open")
+        .arg(&package)
+        .arg("--store")
+        .arg(&store)
+        .arg("--trusted-key")
+        .arg(&key_file)
+        .env("SICO_RUNNER", &fake)
+        .env("FAKE_RUNNER_CAPTURE", &capture)
+        .env("SICO_TEST_PERMISSION_CHOICE", choice)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for flag in extra_args {
+        command.arg(flag);
+    }
+    let output = command.output().expect("sico-desktop-host launches");
+    let code = output.status.code().unwrap_or(-1);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let ran = capture.exists();
+    (code, stderr, ran, root)
+}
+
+#[test]
+fn permission_choice_seam_covers_deny_allow_once_and_allow_persistent() {
+    let seed = [73_u8; 32];
+
+    // 1. `deny` fails closed without launching the runner.
+    let (code, stderr, ran, root) = run_permission_case(&seed, "deny", "deny", &[]);
+    assert_ne!(code, 0, "deny must fail closed");
+    assert!(stderr.contains("permission denied"), "stderr={stderr}");
+    assert!(!ran, "deny must not launch runner");
+    fs::remove_dir_all(&root).unwrap();
+
+    // 2. `allow-once` launches once, then a second bare open with `deny` must NOT be persisted.
+    let (code, stderr, ran, root) = run_permission_case(&seed, "once", "allow-once", &[]);
+    assert_eq!(code, 0, "allow-once failed: {stderr}");
+    assert!(ran, "allow-once must launch runner");
+    let second_capture = root.join("second-args.txt");
+    let second = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))
+        .arg("open")
+        .arg(root.join("once.sapp"))
+        .arg("--store")
+        .arg(root.join("store"))
+        .arg("--trusted-key")
+        .arg(root.join("key.hex"))
+        .env("SICO_RUNNER", root.join("fake-ui-runner.cmd"))
+        .env("FAKE_RUNNER_CAPTURE", &second_capture)
+        .env("SICO_TEST_PERMISSION_CHOICE", "deny")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .expect("sico-desktop-host launches");
+    assert_ne!(
+        second.status.code().unwrap_or(-1),
+        0,
+        "allow-once must not persist"
+    );
+    assert!(
+        !second_capture.exists(),
+        "allow-once must not bypass second deny"
+    );
+    fs::remove_dir_all(&root).unwrap();
+
+    // 3. `allow-persistent` persists so a second bare open succeeds without re-prompting.
+    let (code, stderr, ran, root) = run_permission_case(&seed, "persist", "allow-persistent", &[]);
+    assert_eq!(code, 0, "allow-persistent failed: {stderr}");
+    assert!(ran, "allow-persistent must launch runner");
+    let second_capture = root.join("second-args.txt");
+    let second = Command::new(env!("CARGO_BIN_EXE_sico-desktop-host"))
+        .arg("open")
+        .arg(root.join("persist.sapp"))
+        .arg("--store")
+        .arg(root.join("store"))
+        .arg("--trusted-key")
+        .arg(root.join("key.hex"))
+        .env("SICO_RUNNER", root.join("fake-ui-runner.cmd"))
+        .env("FAKE_RUNNER_CAPTURE", &second_capture)
+        .env(
+            "SICO_TEST_PERMISSION_CHOICE",
+            "invalid-would-fail-if-prompted",
+        )
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .expect("sico-desktop-host launches");
+    assert_eq!(
+        second.status.code().unwrap_or(-1),
+        0,
+        "allow-persistent must reuse persisted decision without re-prompting: {}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert!(second_capture.exists(), "persisted open must launch runner");
     fs::remove_dir_all(&root).unwrap();
 }
 

@@ -40,7 +40,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE,
+    SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
@@ -684,12 +687,17 @@ impl WinShell {
 
     pub(crate) fn new_with_mode(mode: PresentationMode) -> Result<Self, UiBackendError> {
         let _ = register_class()?;
-        // Best-effort DPI-unawareness so the client area stays in the 96-DPI
-        // logical pixels the frozen token table uses. If the process already
-        // pinned a different awareness this fails and that awareness wins; no
-        // coordinate-determinism claim is made in that case.
+        // Interactive live windows opt into Per-Monitor V2 DPI awareness so
+        // Windows does not bitmap-stretch 96-DPI text on high-DPI displays.
+        // Headless/offline modes stay DPI-unaware for deterministic 96-DPI
+        // coordinate frames.
+        let awareness = if mode == PresentationMode::Interactive {
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        } else {
+            DPI_AWARENESS_CONTEXT_UNAWARE
+        };
         unsafe {
-            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+            let _ = SetProcessDpiAwarenessContext(awareness);
         }
         let reduced_motion = if mode == PresentationMode::Interactive {
             query_reduced_motion()

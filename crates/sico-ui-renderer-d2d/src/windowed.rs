@@ -48,6 +48,7 @@ use crate::presentation::{
 };
 use crate::render;
 use crate::shell::{MAX_TITLE_BYTES, MotionConfig, PresentationMode, WindowShell};
+use crate::theme::ThemeSpec;
 use crate::tree::{ButtonRole, UiTree};
 
 /// The accepted client-size range in 96-DPI logical pixels. Mirrors the tree's
@@ -228,6 +229,7 @@ impl TransitionChannel {
 struct InteractiveMotionState {
     mode: PresentationMode,
     motion_config: MotionConfig,
+    theme: Option<ThemeSpec>,
     reduced_motion: bool,
     last_step: Option<Instant>,
     cached: Option<(UiTree, u32, u32, Layout)>,
@@ -246,10 +248,16 @@ struct InteractiveMotionState {
 }
 
 impl InteractiveMotionState {
-    fn new(mode: PresentationMode, motion_config: MotionConfig, reduced_motion: bool) -> Self {
+    fn new(
+        mode: PresentationMode,
+        motion_config: MotionConfig,
+        theme: Option<ThemeSpec>,
+        reduced_motion: bool,
+    ) -> Self {
         Self {
             mode,
             motion_config,
+            theme,
             reduced_motion,
             last_step: None,
             cached: None,
@@ -548,7 +556,12 @@ impl InteractiveMotionState {
             return Ok(());
         }
         let overlay = self.current_overlay();
-        let frame = render::render_frame_overlay(tree, width, height, &overlay)?;
+        let frame = match self.theme {
+            Some(theme) => {
+                render::render_frame_overlay_with_theme(tree, width, height, &overlay, theme)?
+            }
+            None => render::render_frame_overlay(tree, width, height, &overlay)?,
+        };
         shell.present_frame(&frame)
     }
 }
@@ -629,6 +642,7 @@ fn shell_thread(
     reply_tx: &Sender<ShellReply>,
     mode: PresentationMode,
     motion_config: MotionConfig,
+    theme: Option<ThemeSpec>,
 ) {
     let _render_guard = ShellRenderGuard;
     // The window class registration and the DPI-awareness request are process
@@ -641,7 +655,7 @@ fn shell_thread(
         }
     };
     let reduced_motion = shell.reduced_motion();
-    let mut motion = InteractiveMotionState::new(mode, motion_config, reduced_motion);
+    let mut motion = InteractiveMotionState::new(mode, motion_config, theme, reduced_motion);
     if reply_tx
         .send(ShellReply::Ready(Ok(reduced_motion)))
         .is_err()
@@ -665,11 +679,34 @@ fn shell_thread(
                 motion.sync_guest_state(tree, width, height, &overlay);
                 let effective = motion.current_overlay();
                 let result = if let Some((ref cached_tree, w, h, _)) = motion.cached {
-                    render::render_frame_overlay(cached_tree, w, h, &effective)
-                        .and_then(|frame| shell.present_frame(&frame))
+                    match theme {
+                        Some(spec) => render::render_frame_overlay_with_theme(
+                            cached_tree,
+                            w,
+                            h,
+                            &effective,
+                            spec,
+                        ),
+                        None => render::render_frame_overlay(cached_tree, w, h, &effective),
+                    }
+                    .and_then(|frame| shell.present_frame(&frame))
                 } else {
-                    render::render_frame_overlay(&UiTree::default(), width, height, &effective)
-                        .and_then(|frame| shell.present_frame(&frame))
+                    match theme {
+                        Some(spec) => render::render_frame_overlay_with_theme(
+                            &UiTree::default(),
+                            width,
+                            height,
+                            &effective,
+                            spec,
+                        ),
+                        None => render::render_frame_overlay(
+                            &UiTree::default(),
+                            width,
+                            height,
+                            &effective,
+                        ),
+                    }
+                    .and_then(|frame| shell.present_frame(&frame))
                 };
                 ShellReply::Present(result)
             }
@@ -731,7 +768,11 @@ impl ShellClient {
     /// Returns [`UiBackendError::UnsupportedPlatform`] on a non-Windows host,
     /// [`UiBackendError::RenderFailed`] when the thread cannot start or the
     /// shell refuses to initialize.
-    fn start(mode: PresentationMode, motion_config: MotionConfig) -> Result<Self, UiBackendError> {
+    fn start(
+        mode: PresentationMode,
+        motion_config: MotionConfig,
+        theme: Option<ThemeSpec>,
+    ) -> Result<Self, UiBackendError> {
         if !cfg!(windows) {
             return Err(UiBackendError::UnsupportedPlatform);
         }
@@ -739,7 +780,7 @@ impl ShellClient {
         let (reply_tx, reply_rx) = channel();
         let join = std::thread::Builder::new()
             .name("sico-ui-shell".to_owned())
-            .spawn(move || shell_thread(&cmd_rx, &reply_tx, mode, motion_config))
+            .spawn(move || shell_thread(&cmd_rx, &reply_tx, mode, motion_config, theme))
             .map_err(|error| UiBackendError::RenderFailed {
                 detail: format!("shell thread spawn: {error}"),
             })?;
@@ -919,6 +960,7 @@ pub struct WindowedUiBackend {
     shell: ShellClient,
     mode: PresentationMode,
     motion: MotionConfig,
+    theme: Option<ThemeSpec>,
     reduced_motion_override: std::sync::atomic::AtomicBool,
     has_reduced_override: std::sync::atomic::AtomicBool,
 }
@@ -952,13 +994,35 @@ impl WindowedUiBackend {
         mode: PresentationMode,
         motion: MotionConfig,
     ) -> Result<Self, UiBackendError> {
+        Self::with_optional_theme(mode, motion, None)
+    }
+
+    /// Creates a windowed backend pinned to an explicit [`ThemeSpec`] without
+    /// mutating the process-global active theme.
+    ///
+    /// # Errors
+    /// Returns `UnsupportedPlatform` or a typed shell-thread initialization failure.
+    pub fn with_presentation_motion_and_theme(
+        mode: PresentationMode,
+        motion: MotionConfig,
+        theme: ThemeSpec,
+    ) -> Result<Self, UiBackendError> {
+        Self::with_optional_theme(mode, motion, Some(theme))
+    }
+
+    fn with_optional_theme(
+        mode: PresentationMode,
+        motion: MotionConfig,
+        theme: Option<ThemeSpec>,
+    ) -> Result<Self, UiBackendError> {
         let tree = D2dUiBackend::new()?;
-        let shell = ShellClient::start(mode, motion)?;
+        let shell = ShellClient::start(mode, motion, theme)?;
         Ok(Self {
             tree,
             shell,
             mode,
             motion,
+            theme,
             reduced_motion_override: std::sync::atomic::AtomicBool::new(false),
             has_reduced_override: std::sync::atomic::AtomicBool::new(false),
         })
@@ -1349,7 +1413,12 @@ impl WindowedUiBackend {
                 normalized.overlay_fade_t = 1.0;
             }
         }
-        let frame = self.tree.render_frame_overlay(&normalized)?;
+        let frame = match self.theme {
+            Some(theme) => self
+                .tree
+                .render_frame_overlay_with_theme(&normalized, theme)?,
+            None => self.tree.render_frame_overlay(&normalized)?,
+        };
         self.shell.present(frame)?;
         Ok(true)
     }

@@ -10,6 +10,10 @@ publish.workspace = true
 name = "sico-desktop-host"
 path = "src/main.rs"
 
+[[bin]]
+name = "sico-desktop-launcher"
+path = "src/bin/sico-desktop-launcher.rs"
+
 [dependencies]
 clap.workspace = true
 serde.workspace = true
@@ -17,6 +21,7 @@ serde_json.workspace = true
 sico-host-core = { path = "../sico-host-core" }
 sico-package = { path = "../sico-package" }
 sico-runtime = { path = "../sico-runtime" }
+sico-ui-renderer-d2d = { path = "../sico-ui-renderer-d2d" }
 
 [dev-dependencies]
 ed25519-dalek.workspace = true

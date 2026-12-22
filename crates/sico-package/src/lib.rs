@@ -90,6 +90,7 @@ pub const SCRIPT_STDIO_CAPABILITY: &str = "script.stdio";
 /// Exact versioned host-provider UI interface (RFC-0052 A1, STEP-0628).
 pub const SCRIPT_UI_INTERFACE_V1: &str = "sico:script/ui@1.0.0";
 pub const SCRIPT_UI_INTERFACE_V1_1: &str = "sico:script/ui@1.1.0";
+pub const SCRIPT_UI_INTERFACE_V2: &str = "sico:script/ui@2.0.0";
 /// Stable M4 capability for the `sico:script/ui@1.0.0` import (STEP-0713).
 pub const SCRIPT_UI_CAPABILITY: &str = "script.ui";
 /// Frozen capability name for the `sico:script/fs-dir@1.2.0` import
@@ -657,6 +658,13 @@ pub fn verify(bytes: &[u8]) -> Result<VerifiedPackage, PackageError> {
     })
 }
 
+/// Derives the lowercase-hex Ed25519 verifying key for a development signing seed.
+#[must_use]
+pub fn development_public_key_hex(signing_seed: &[u8; 32]) -> String {
+    let signing_key = SigningKey::from_bytes(signing_seed);
+    encode_hex(signing_key.verifying_key().as_bytes())
+}
+
 /// Adds a deterministic domain-separated Ed25519 development signature.
 ///
 /// The 32-byte signing seed remains caller-owned. Only its public key and the
@@ -780,12 +788,13 @@ pub fn authorize(
     if imported != requested {
         return Err(PackageError::ImportManifestMismatch);
     }
-    // A v1 Script package must be an actual command: a non-command (scalar or
-    // UI-only) Component derives an import closure that cannot receive guest
-    // arguments, so a Script identity must still carry the args capability.
-    // This is an authorize-time gate — a non-command Component can be packed
-    // structurally, but it is never a legal Script package.
-    if trusted.package.manifest.script.is_some() && !imported.contains(SCRIPT_ARGS_CAPABILITY) {
+    // A v1 Script package must either be a WASI command (carrying `script.args`)
+    // or a native UI Script component (carrying `script.ui`, which runs under
+    // the in-process Script runner rather than the WASI command adapter).
+    if trusted.package.manifest.script.is_some()
+        && !imported.contains(SCRIPT_ARGS_CAPABILITY)
+        && !imported.contains(SCRIPT_UI_CAPABILITY)
+    {
         return Err(PackageError::ImportManifestMismatch);
     }
     let missing: Vec<_> = requested.difference(host_grants).cloned().collect();
@@ -856,7 +865,10 @@ pub fn capabilities_for_imports(imports: &[String]) -> Result<BTreeSet<String>, 
                 SCRIPT_PROCESS_SPAWN_CAPABILITY
             } else if import == "sico:script/env@1.2.0" {
                 SCRIPT_ENV_READ_CAPABILITY
-            } else if import == SCRIPT_UI_INTERFACE_V1 || import == SCRIPT_UI_INTERFACE_V1_1 {
+            } else if import == SCRIPT_UI_INTERFACE_V1
+                || import == SCRIPT_UI_INTERFACE_V1_1
+                || import == SCRIPT_UI_INTERFACE_V2
+            {
                 SCRIPT_UI_CAPABILITY
             } else {
                 return Err(PackageError::UnknownCapability(import.clone()));

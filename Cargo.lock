@@ -634,6 +634,7 @@ dependencies = [
  "sico-package",
  "sico-runtime",
  "sico-source",
+ "sico-ui-renderer-d2d",
  "wasm-encoder",
 ]
 

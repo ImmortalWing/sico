@@ -170,11 +170,19 @@ fn open_command(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn W
             // runner (`sico-runner --grant-ui`); Wasmtime cannot serve the
             // `sico:script/ui@1.0.0` host imports, and a missing runner stays a
             // typed refusal rather than a silent wasmtime fallback.
+            let limits = if requires_ui_runner(&opened.package) {
+                HostLimits {
+                    timeout_ms: 0,
+                    ..HostLimits::default()
+                }
+            } else {
+                HostLimits::default()
+            };
             let output = run_authorized_package_with_arguments(
                 &runtime,
                 &opened.package,
                 storage.as_ref(),
-                &HostLimits::default(),
+                &limits,
                 &[],
             );
             match output {
@@ -211,21 +219,30 @@ fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error
     if matches.get_one::<String>("permission").map(String::as_str) == Some("deny") {
         return Err("permission denied".into());
     }
-    let store = HostStore::open(&resolve_store(matches))?;
-    let keys = resolve_trust(matches)?;
-    let installed = store.install_path(
-        path_arg(matches, "package"),
-        &keys,
-        InstallOptions::default(),
-    )?;
+    let store = HostStore::open(&resolve_store(matches))
+        .map_err(|error| format!("host store open failed: {error}"))?;
+    let keys = resolve_trust(matches, store.root())
+        .map_err(|error| format!("trust resolution failed: {error}"))?;
+    let installed = store
+        .install_path(
+            path_arg(matches, "package"),
+            &keys,
+            InstallOptions::default(),
+        )
+        .map_err(|error| format!("package install failed: {error}"))?;
     let grants: BTreeSet<String> = matches
         .get_many::<String>("grant")
         .into_iter()
         .flatten()
         .cloned()
         .collect();
-    let opened = open_with_persisted_decisions(&store, &installed, &keys, &grants)?;
-    apply_permissions(matches, &store, &opened)?;
+    let (opened, already_prompted) =
+        open_with_persisted_decisions(matches, &store, &installed, &keys, &grants)
+            .map_err(|error| format!("package open failed: {error}"))?;
+    if !already_prompted {
+        apply_permissions(matches, &store, &opened)
+            .map_err(|error| format!("permission apply failed: {error}"))?;
+    }
     let limits = HostLimits::default();
     let storage = if opened
         .package
@@ -260,30 +277,41 @@ fn prepare_open(matches: &ArgMatches) -> Result<PreparedOpen, Box<dyn std::error
 /// auto-grant: the decision was made by the user in a previous run and is
 /// bound to the package's capability fingerprint.
 fn open_with_persisted_decisions(
+    matches: &ArgMatches,
     store: &HostStore,
     installed: &InstalledRevision,
     keys: &BTreeSet<[u8; 32]>,
     grants: &BTreeSet<String>,
-) -> Result<OpenedPackage, Box<dyn std::error::Error>> {
+) -> Result<(OpenedPackage, bool), Box<dyn std::error::Error>> {
     match store.open_installed(
         &installed.app_identity,
         &installed.revision_digest,
         keys,
         grants,
     ) {
-        Ok(opened) => Ok(opened),
+        Ok(opened) => Ok((opened, false)),
         Err(HostError::Package(PackageError::HostDenied(_))) => {
             let persisted = persisted_decisions(store, installed, keys)?;
             let mut merged = grants.clone();
             merged.extend(persisted);
-            store
-                .open_installed(
-                    &installed.app_identity,
-                    &installed.revision_digest,
-                    keys,
-                    &merged,
-                )
-                .map_err(Into::into)
+            match store.open_installed(
+                &installed.app_identity,
+                &installed.revision_digest,
+                keys,
+                &merged,
+            ) {
+                Ok(opened) => Ok((opened, false)),
+                Err(HostError::Package(PackageError::HostDenied(_))) if grants.is_empty() => {
+                    // Bare double-click with no `--grant` and no prior persisted
+                    // decision: prompt the user for the package's full requested
+                    // capabilities right here instead of failing before
+                    // `apply_permissions` is ever reached.
+                    let full = full_request_opened(store, installed, keys)?;
+                    apply_permissions(matches, store, &full)?;
+                    Ok((full, true))
+                }
+                Err(error) => Err(error.into()),
+            }
         }
         Err(error) => Err(error.into()),
     }
@@ -413,7 +441,42 @@ fn resolve_runtime(matches: &ArgMatches) -> Result<OsString, Box<dyn std::error:
 /// signer before anything is installed. The dialog offers to trust an already
 /// verified signer; it never bypasses signature verification. Unsigned or
 /// malformed packages are refused without a dialog.
-fn resolve_trust(matches: &ArgMatches) -> Result<BTreeSet<[u8; 32]>, Box<dyn std::error::Error>> {
+const TRUSTED_SIGNERS_FILE: &str = "trusted-signers.json";
+
+fn load_trusted_signers(store_root: &Path) -> Result<BTreeSet<String>, Box<dyn std::error::Error>> {
+    let path = store_root.join(TRUSTED_SIGNERS_FILE);
+    if !path.exists() {
+        return Ok(BTreeSet::new());
+    }
+    let bytes = fs::read(&path)?;
+    let list: Vec<String> = serde_json::from_slice(&bytes)?;
+    let mut keys = BTreeSet::new();
+    for entry in list {
+        let _ = decode_hex_32(&entry)?;
+        keys.insert(entry.to_ascii_lowercase());
+    }
+    Ok(keys)
+}
+
+fn save_trusted_signer(
+    store_root: &Path,
+    public_key_hex: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut keys = load_trusted_signers(store_root)?;
+    keys.insert(public_key_hex.to_ascii_lowercase());
+    let encoded = serde_json::to_vec_pretty(&keys.into_iter().collect::<Vec<_>>())?;
+    fs::create_dir_all(store_root)?;
+    let path = store_root.join(TRUSTED_SIGNERS_FILE);
+    let tmp = store_root.join(format!("{TRUSTED_SIGNERS_FILE}.{}.tmp", std::process::id()));
+    fs::write(&tmp, encoded)?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+fn resolve_trust(
+    matches: &ArgMatches,
+    store_root: &Path,
+) -> Result<BTreeSet<[u8; 32]>, Box<dyn std::error::Error>> {
     if let Some(key) = matches.get_one::<String>("trusted-key") {
         return Ok(BTreeSet::from([read_key(Path::new(key))?]));
     }
@@ -425,14 +488,21 @@ fn resolve_trust(matches: &ArgMatches) -> Result<BTreeSet<[u8; 32]>, Box<dyn std
             return Err("unsigned packages cannot be opened without --trusted-key".into());
         }
     };
+    let signer_hex = hex_lower(&public_key);
+    let trusted = load_trusted_signers(store_root)?;
+    if trusted.contains(&signer_hex) {
+        return Ok(BTreeSet::from([public_key]));
+    }
     let prompt = pre_install_prompt(&verified, &public_key, &sha256_hex(&bytes));
-    let choice = matches
-        .get_one::<String>("permission")
-        .map(|choice| parse_choice(choice))
-        .transpose()?
-        .unwrap_or(native_permission_dialog(&prompt)?);
+    let choice = match matches.get_one::<String>("permission") {
+        Some(choice) => parse_choice(choice)?,
+        None => native_permission_dialog(&prompt)?,
+    };
     if choice == PermissionChoice::Deny {
         return Err("package signer was not trusted".into());
+    }
+    if choice == PermissionChoice::AllowPersistent {
+        save_trusted_signer(store_root, &signer_hex)?;
     }
     Ok(BTreeSet::from([public_key]))
 }
@@ -504,11 +574,10 @@ fn apply_permissions(
         return Ok(());
     }
     let prompt = PermissionStore::prompt(opened);
-    let choice = matches
-        .get_one::<String>("permission")
-        .map(|choice| parse_choice(choice))
-        .transpose()?
-        .unwrap_or(native_permission_dialog(&prompt)?);
+    let choice = match matches.get_one::<String>("permission") {
+        Some(choice) => parse_choice(choice)?,
+        None => native_permission_dialog(&prompt)?,
+    };
     let decisions: BTreeMap<_, _> = prompt
         .capabilities
         .iter()
@@ -675,6 +744,12 @@ pub fn windows_association_plan(
     }
     let quoted = format!("\"{}\" open \"%1\"", executable.display());
     let icon = executable.with_file_name("sico-desktop-host.ico");
+    let exe_name = executable
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or("sico-desktop-host.exe");
+    let supported_types_key =
+        format!(r"HKCU\Software\Classes\Applications\{exe_name}\SupportedTypes");
     Ok(vec![
         operation(
             r"HKCU\Software\Classes\.sapp\OpenWithProgids",
@@ -696,11 +771,7 @@ pub fn windows_association_plan(
             "",
             &quoted,
         ),
-        operation(
-            r"HKCU\Software\Classes\Applications\sico-desktop-host.exe\SupportedTypes",
-            ".sapp",
-            "",
-        ),
+        operation(&supported_types_key, ".sapp", ""),
     ])
 }
 
@@ -749,6 +820,7 @@ fn remove_windows_association() -> Result<(), Box<dyn std::error::Error>> {
     for key in [
         r"HKCU\Software\Classes\Sico.Sapp",
         r"HKCU\Software\Classes\Applications\sico-desktop-host.exe",
+        r"HKCU\Software\Classes\Applications\sico-desktop-launcher.exe",
     ] {
         let _ = Command::new("reg.exe")
             .args(["delete", key, "/f"])
@@ -766,38 +838,40 @@ fn remove_windows_association() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[cfg(windows)]
+fn apply_no_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(windows)]
 fn native_permission_dialog(
     prompt: &sico_host_core::PermissionPrompt,
 ) -> Result<PermissionChoice, Box<dyn std::error::Error>> {
     if let Ok(choice) = std::env::var("SICO_TEST_PERMISSION_CHOICE") {
         return parse_choice(&choice);
     }
-    let text = format!(
-        "Application: {} {}\r\nSigner: {}\r\nPackage: {}\r\n\r\nCapabilities:\r\n{}",
-        prompt.app_id,
-        prompt.app_version,
-        prompt.signer_fingerprint,
-        prompt.package_digest,
-        prompt.capabilities.join("\r\n")
-    );
-    let status = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-STA",
-            "-Command",
-            PERMISSION_DIALOG_SCRIPT,
-        ])
-        .env("SICO_PERMISSION_TEXT", text)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    match status.code() {
-        Some(11) => Ok(PermissionChoice::AllowOnce),
-        Some(12) => Ok(PermissionChoice::AllowPersistent),
-        Some(13) => Ok(PermissionChoice::Deny),
-        _ => Err("native permission dialog failed".into()),
+    let data = sico_ui_renderer_d2d::dialog::PermissionPromptData {
+        app_id: prompt.app_id.clone(),
+        app_version: prompt.app_version.clone(),
+        signer_fingerprint: prompt.signer_fingerprint.clone(),
+        package_digest: prompt.package_digest.clone(),
+        capabilities: prompt.capabilities.clone(),
+    };
+    let decision = sico_ui_renderer_d2d::dialog::show_permission_dialog(
+        &data,
+        sico_ui_renderer_d2d::theme::ThemeSpec::default(),
+    )?;
+    match decision {
+        sico_ui_renderer_d2d::dialog::PermissionDialogDecision::AllowOnce => {
+            Ok(PermissionChoice::AllowOnce)
+        }
+        sico_ui_renderer_d2d::dialog::PermissionDialogDecision::AllowPersistent => {
+            Ok(PermissionChoice::AllowPersistent)
+        }
+        sico_ui_renderer_d2d::dialog::PermissionDialogDecision::Deny => Ok(PermissionChoice::Deny),
     }
 }
 
@@ -805,25 +879,11 @@ fn native_permission_dialog(
 fn native_permission_dialog(
     _prompt: &sico_host_core::PermissionPrompt,
 ) -> Result<PermissionChoice, Box<dyn std::error::Error>> {
+    if let Ok(choice) = std::env::var("SICO_TEST_PERMISSION_CHOICE") {
+        return parse_choice(&choice);
+    }
     Err("native permission dialog is unavailable".into())
 }
-
-#[cfg(windows)]
-const PERMISSION_DIALOG_SCRIPT: &str = r"
-Add-Type -AssemblyName System.Windows.Forms
-$form = New-Object System.Windows.Forms.Form
-$form.Text = 'Sico permission request'
-$form.Width = 720; $form.Height = 480; $form.StartPosition = 'CenterScreen'
-$text = New-Object System.Windows.Forms.TextBox
-$text.Multiline = $true; $text.ReadOnly = $true; $text.ScrollBars = 'Vertical'
-$text.SetBounds(20,20,660,330); $text.Text = $env:SICO_PERMISSION_TEXT
-$once = New-Object System.Windows.Forms.Button; $once.Text = 'Allow once'; $once.SetBounds(230,370,130,36)
-$always = New-Object System.Windows.Forms.Button; $always.Text = 'Always allow'; $always.SetBounds(370,370,130,36)
-$deny = New-Object System.Windows.Forms.Button; $deny.Text = 'Deny'; $deny.SetBounds(510,370,130,36)
-$once.Add_Click({$form.Tag=11;$form.Close()}); $always.Add_Click({$form.Tag=12;$form.Close()}); $deny.Add_Click({$form.Tag=13;$form.Close()})
-$form.Controls.AddRange(@($text,$once,$always,$deny)); [void]$form.ShowDialog()
-if ($null -eq $form.Tag) { exit 13 } else { exit $form.Tag }
-";
 
 #[cfg(windows)]
 fn show_native_ui_preview(plan: &RenderPlan) -> Result<(), Box<dyn std::error::Error>> {
@@ -833,7 +893,9 @@ fn show_native_ui_preview(plan: &RenderPlan) -> Result<(), Box<dyn std::error::E
         .filter_map(|node| node.escaped_text.as_deref())
         .collect::<Vec<_>>()
         .join("\r\n");
-    let status = Command::new("powershell.exe")
+    let mut command = Command::new("powershell.exe");
+    apply_no_window(&mut command);
+    let status = command
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -850,6 +912,22 @@ fn show_native_ui_preview(plan: &RenderPlan) -> Result<(), Box<dyn std::error::E
         Ok(())
     } else {
         Err("native UI preview failed".into())
+    }
+}
+
+/// Shows a native error dialog without flashing a console window or launching
+/// PowerShell.
+///
+/// Falls back to stderr when native dialogs are unavailable (non-Windows) or
+/// fail to display.
+pub fn show_native_error_dialog(message: &str) {
+    let bounded = sico_ui_renderer_d2d::dialog::bound_dialog_message(
+        message,
+        sico_ui_renderer_d2d::dialog::MAX_DIALOG_MESSAGE_BYTES,
+    );
+    if sico_ui_renderer_d2d::dialog::show_error_dialog("Sico Application Error", &bounded).is_err()
+    {
+        eprintln!("sico-desktop-launcher: {message}");
     }
 }
 

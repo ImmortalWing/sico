@@ -415,13 +415,17 @@ fn script_import_mapping_is_exact_and_fails_closed() {
         capabilities_for_imports(&["sico:script/http@0.1.0".to_owned()]).unwrap(),
         BTreeSet::from(["network.connect".to_owned()])
     );
+    assert_eq!(
+        capabilities_for_imports(&["sico:script/ui@2.0.0".to_owned()]).unwrap(),
+        BTreeSet::from([sico_package::SCRIPT_UI_CAPABILITY.to_owned()])
+    );
     for unknown in [
         "wasi:cli/environment@0.2.6".to_owned(),
         "wasi:cli/environment@0.3.0".to_owned(),
         "wasi:cli/sockets@0.2.12".to_owned(),
         "sico:script/types@0.2.0".to_owned(),
         "sico:script/ui@0.9.0".to_owned(),
-        "sico:script/ui@2.0.0".to_owned(),
+        "sico:script/ui@3.0.0".to_owned(),
         "sico:script/ui".to_owned(),
     ] {
         assert_eq!(

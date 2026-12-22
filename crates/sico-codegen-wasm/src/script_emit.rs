@@ -4046,7 +4046,26 @@ fn emit_ui_poll_event(
             body.instruction(&Instruction::I64Load(mem(16, 3)));
             body.instruction(&Instruction::LocalSet(payload_slots[0]));
             body.instruction(&Instruction::Else);
-            body.instruction(&Instruction::Unreachable);
+            if emit.ui_version == canonical::UiVersion::V2_0 {
+                // Valid `UiEventV2` wire tags `4..=8` (text-change, text-submit,
+                // toggle, slider-change, tab-change) cannot yet be bound into
+                // the pinned 4-variant guest `ui_event` enum because `user_enums`
+                // lacks mixed I32/I64 payload slots. Map known v2 extension
+                // tags to `none` instead of trapping; anything outside `0..=8`
+                // still traps (fail-closed).
+                body.instruction(&Instruction::LocalGet(return_area));
+                body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                body.instruction(&Instruction::I32Const(9));
+                body.instruction(&Instruction::I32LtU);
+                body.instruction(&Instruction::If(BlockType::Empty));
+                body.instruction(&Instruction::I32Const(none_tag));
+                body.instruction(&Instruction::LocalSet(tag_slot));
+                body.instruction(&Instruction::Else);
+                body.instruction(&Instruction::Unreachable);
+                body.instruction(&Instruction::End);
+            } else {
+                body.instruction(&Instruction::Unreachable);
+            }
             body.instruction(&Instruction::End);
         } else {
             body.instruction(&Instruction::Unreachable);

@@ -21,6 +21,7 @@
 //! client coordinates and no `click(handle)` is delivered. No M24 §3 gate is
 //! flipped by this crate.
 
+pub mod dialog;
 pub mod events;
 pub mod layout;
 pub mod picker;

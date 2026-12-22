@@ -874,3 +874,86 @@ fn ui_script_package() -> Vec<u8> {
     })
     .expect("the UI script package builds")
 }
+
+#[test]
+fn pack_dev_sign_creates_and_reuses_per_user_key() {
+    let component = temp("dev-sign.wasm");
+    let first = temp("dev-sign-1.sapp");
+    let second = temp("dev-sign-2.sapp");
+    let key_file = temp("dev-signing-key.hex");
+    let _ = fs::remove_file(&key_file);
+    fs::write(&component, scalar_component()).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_sico-app");
+    let out1 = Command::new(bin)
+        .env("SICO_DEV_SIGN_KEY", &key_file)
+        .args([
+            "pack",
+            "--dev-sign",
+            "--output",
+            path(&first),
+            path(&component),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out1.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    assert!(key_file.is_file());
+    let stdout1 = String::from_utf8_lossy(&out1.stdout);
+    let key_line1 = stdout1
+        .lines()
+        .find(|line| line.starts_with("signer-key="))
+        .expect("signer-key output");
+
+    let out2 = Command::new(bin)
+        .env("SICO_DEV_SIGN_KEY", &key_file)
+        .args([
+            "pack",
+            "--dev-sign",
+            "--output",
+            path(&second),
+            path(&component),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    let stdout2 = String::from_utf8_lossy(&out2.stdout);
+    let key_line2 = stdout2
+        .lines()
+        .find(|line| line.starts_with("signer-key="))
+        .expect("signer-key output");
+    assert_eq!(key_line1, key_line2);
+    assert!(
+        verify(&fs::read(&first).unwrap())
+            .unwrap()
+            .signature
+            .is_some()
+    );
+
+    let conflict = Command::new(bin)
+        .env("SICO_DEV_SIGN_KEY", &key_file)
+        .args([
+            "pack",
+            "--dev-sign",
+            "--sign-key",
+            path(&key_file),
+            "--output",
+            path(&second),
+            path(&component),
+        ])
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+
+    let _ = fs::remove_file(component);
+    let _ = fs::remove_file(first);
+    let _ = fs::remove_file(second);
+    let _ = fs::remove_file(key_file);
+}

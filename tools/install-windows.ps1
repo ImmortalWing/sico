@@ -207,14 +207,22 @@ try {
     Update-PersistentPath -BinDirectory $binDirectory -TargetScope $Scope -Add $true
     Publish-EnvironmentChange
 
+    $iconSource = Join-Path $installRoot 'assets/desktop/sico-desktop-host.ico'
+    $iconDest = Join-Path $binDirectory 'sico-desktop-host.ico'
+    if ((Test-Path -LiteralPath $iconSource -PathType Leaf) -and -not (Test-Path -LiteralPath $iconDest -PathType Leaf)) {
+        Copy-Item -LiteralPath $iconSource -Destination $iconDest -Force
+    }
+
+    $launcherExe = Join-Path $binDirectory 'sico-desktop-launcher.exe'
     $hostExe = Join-Path $binDirectory 'sico-desktop-host.exe'
+    $associationExe = if (Test-Path -LiteralPath $launcherExe -PathType Leaf) { $launcherExe } else { $hostExe }
     if (Test-Path -LiteralPath $hostExe -PathType Leaf) {
         try {
-            & $hostExe association-apply --executable $hostExe | Out-Null
+            & $hostExe association-apply --executable $associationExe | Out-Null
             if ($LASTEXITCODE -ne 0) {
-                Write-Warning "Installed Sico, but could not register the .sapp file association (exit $LASTEXITCODE). Double-click may not work; re-run '$hostExe association-apply --executable $hostExe' to retry."
+                Write-Warning "Installed Sico, but could not register the .sapp file association (exit $LASTEXITCODE). Double-click may not work; re-run '$hostExe association-apply --executable $associationExe' to retry."
             } else {
-                Write-Host 'Registered .sapp file association for the current user.'
+                Write-Host "Registered .sapp file association for the current user ($associationExe)."
             }
         } catch {
             Write-Warning "Installed Sico, but could not register the .sapp file association: $($_.Exception.Message)"

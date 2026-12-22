@@ -202,12 +202,29 @@ impl Layout {
                 continue;
             };
             if entry.rect.contains(px, py)
+                && self.within_scroll_ancestors(index as u64 + 1, px, py)
                 && best.is_none_or(|(best_depth, _)| entry.depth > best_depth)
             {
                 best = Some((entry.depth, index as u64 + 1));
             }
         }
         best.map_or(Hit::Miss, |(_, handle)| Hit::Node(handle))
+    }
+
+    fn within_scroll_ancestors(&self, handle: u64, px: f32, py: f32) -> bool {
+        let mut current = self.entry(handle).map_or(0, |entry| entry.parent);
+        let mut remaining = self.entries.len();
+        while current != 0 && remaining > 0 {
+            let Some(ancestor) = self.entry(current) else {
+                break;
+            };
+            if ancestor.kind == NodeKind::Scroll && !ancestor.rect.contains(px, py) {
+                return false;
+            }
+            current = ancestor.parent;
+            remaining -= 1;
+        }
+        true
     }
 
     /// The canonical SHA-256 digest of the laid-out rectangles.

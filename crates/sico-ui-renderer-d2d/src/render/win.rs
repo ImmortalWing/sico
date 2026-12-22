@@ -562,17 +562,23 @@ impl D2dRenderContext {
 
     #[cfg(test)]
     fn render(&mut self, tree: &UiTree, width: u32, height: u32) -> Result<Frame, UiBackendError> {
-        self.render_with_overlay(tree, width, height, &PresentationOverlay::default())
+        self.render_with_overlay_and_theme(
+            tree,
+            width,
+            height,
+            &PresentationOverlay::default(),
+            crate::theme::active_theme(),
+        )
     }
 
-    fn render_with_overlay(
+    fn render_with_overlay_and_theme(
         &mut self,
         tree: &UiTree,
         width: u32,
         height: u32,
         overlay: &PresentationOverlay,
+        desired_theme: crate::theme::ThemeSpec,
     ) -> Result<Frame, UiBackendError> {
-        let desired_theme = crate::theme::active_theme();
         if self.brushes.palette.spec != desired_theme {
             self.brushes = PaletteBrushes::new(&self.render_target, desired_theme.resolve())?;
         }
@@ -655,13 +661,23 @@ pub(crate) fn render_frame_with_overlay(
     height: u32,
     overlay: &PresentationOverlay,
 ) -> Result<Frame, UiBackendError> {
+    render_frame_with_overlay_and_theme(tree, width, height, overlay, crate::theme::active_theme())
+}
+
+pub(crate) fn render_frame_with_overlay_and_theme(
+    tree: &UiTree,
+    width: u32,
+    height: u32,
+    overlay: &PresentationOverlay,
+    theme: crate::theme::ThemeSpec,
+) -> Result<Frame, UiBackendError> {
     RENDER_CONTEXT.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
             *slot = Some(D2dRenderContext::new()?);
         }
         let result = match slot.as_mut() {
-            Some(ctx) => ctx.render_with_overlay(tree, width, height, overlay),
+            Some(ctx) => ctx.render_with_overlay_and_theme(tree, width, height, overlay, theme),
             None => Err(UiBackendError::RenderFailed {
                 detail: "render context missing after initialization".to_owned(),
             }),
@@ -1181,7 +1197,8 @@ fn draw_node(
                         bottom: seg.y + seg.height,
                     };
                     unsafe {
-                        render_target.FillRectangle(&raw const bottom_line, &brushes.control_border);
+                        render_target
+                            .FillRectangle(&raw const bottom_line, &brushes.control_border);
                     }
                 }
                 let label_owned;

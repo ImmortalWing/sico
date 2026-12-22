@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::error::UiBackendError;
 use crate::frame::Frame;
 use crate::presentation::PresentationOverlay;
+use crate::theme::ThemeSpec;
 use crate::tree::{ButtonRole, NodeKind, UiTree};
 use crate::{render, tokens};
 
@@ -421,6 +422,24 @@ impl D2dUiBackend {
             (state.tree.clone(), window)
         };
         render::render_frame_overlay(&tree, window.width, window.height, overlay)
+    }
+
+    /// Renders the current tree with an explicit overlay and theme override
+    /// without mutating the process-global active theme.
+    ///
+    /// # Errors
+    /// Returns `NoWindow` or the platform renderer's typed failure.
+    pub fn render_frame_overlay_with_theme(
+        &self,
+        overlay: &PresentationOverlay,
+        theme: ThemeSpec,
+    ) -> Result<Frame, UiBackendError> {
+        let (tree, window) = {
+            let state = self.lock()?;
+            let window = state.window.clone().ok_or(UiBackendError::NoWindow)?;
+            (state.tree.clone(), window)
+        };
+        render::render_frame_overlay_with_theme(&tree, window.width, window.height, overlay, theme)
     }
 
     /// The frozen token-set identity this renderer draws with.
