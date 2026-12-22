@@ -8,7 +8,7 @@
 | 轨道 | 状态 | 一句话现状 |
 |---|---|---|
 | M25 发布 | NO-GO | 缺 MinGW-w64 真 `gcc.exe`+`dlltool.exe`、Windows Sandbox D1–D3、Authenticode 签名 |
-| M27 Harness | NO-GO | gate 4 已 CLOSED（STEP-0761）；开放：gate 5 第三端口、gate 6 离线套件（M105）、gate 7 干净 GNU 宿主 |
+| M27 Harness | NO-GO | gate 4 CLOSED（STEP-0761）、gate 6 离线臂 CLOSED（M105）、gate 5 三端口已合入（M106，docs+core 绿，待门复审）；开放：gate 7 干净 GNU 宿主 |
 | M28 原生 UI | 进行中 | `ui@1.1` 与 `ui@2.0.0`（8 新控件 + `UiEventV2`）均已在 `dev` 源级接线 |
 | Sico Prism | 外部仓 | `prism-v1.1` 冻结；`prism-v2` 方向已定（**陶土橘 `#C2410C` + 钴蓝 `#2563EB` 双主色 × 云母/棱镜/磨玻璃三材质**，弃用青色）；`apps/gallery/V2-PLAN.md` 已就绪 |
 | 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed`）已入库；Phase D1 `sico:user/ndarray@1.0.0`（`i64`/`u64`/`bool`）已在工作区落地并通过 NumPy 2.5.1 oracle（50 正 + 30 负，`f64`/`mean`/`std` 显式保留拒绝） |
