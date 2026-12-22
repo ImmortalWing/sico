@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory = $true)]
   [string]$RunPath,
   [Parameter(Mandatory = $true)]
@@ -52,13 +52,15 @@ function Quote-Argument([string]$Argument) {
 
 function Run-Captured([string]$Exe, [string[]]$Arguments, [string]$WorkDir) {
   $stamp = [Guid]::NewGuid().ToString('N')
+  $inFile = Join-Path $env:TEMP "harn-eval-in-$stamp.txt"
   $outFile = Join-Path $env:TEMP "harn-eval-out-$stamp.txt"
   $errFile = Join-Path $env:TEMP "harn-eval-err-$stamp.txt"
+  [IO.File]::WriteAllBytes($inFile, [byte[]]@())
   $argumentText = (@($Arguments | ForEach-Object { Quote-Argument $_ }) -join ' ')
   try {
     $process = Start-Process -FilePath $Exe -ArgumentList $argumentText -WorkingDirectory $WorkDir `
       -NoNewWindow -Wait -PassThru `
-      -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+      -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile
     $exitCode = $process.ExitCode
     return [pscustomobject]@{
       ExitCode = $exitCode
@@ -67,6 +69,7 @@ function Run-Captured([string]$Exe, [string[]]$Arguments, [string]$WorkDir) {
     }
   }
   finally {
+    if (Test-Path -LiteralPath $inFile) { Remove-Item -LiteralPath $inFile -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $errFile) { Remove-Item -LiteralPath $errFile -Force -ErrorAction SilentlyContinue }
   }

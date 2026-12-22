@@ -3,7 +3,7 @@
 > 状态真源只看 [`docs/STATUS.md`](./STATUS.md) 与实际测试；规范细节看 accepted RFC/ADR。
 > **使用规则**：只留当前状态、活阻塞与最新留言；已闭环或已被取代的历史记录直接删掉（完整历史在 Git log / `docs/evidence/`）。
 
-## 当前看板（2026-12-22 · `main`/`dev` `67f0e56`）
+## 当前看板（2026-12-22 · `main`/`dev` `1d4813a`）
 
 | 轨道 | 状态 | 一句话现状 |
 |---|---|---|
@@ -11,7 +11,7 @@
 | M27 Harness | NO-GO | gate 4 CLOSED（STEP-0761）、gate 6 离线臂 CLOSED（M105）、gate 5 三端口已合入（M106，docs+core 绿，待门复审）；开放：gate 7 干净 GNU 宿主 |
 | M28 原生 UI | 进行中 | `ui@1.1` 与 `ui@2.0.0`（8 新控件 + `UiEventV2`）均已在 `dev` 源级接线 |
 | Sico Prism | 外部仓 | `prism-v1.1` 冻结；`prism-v2` 方向已定（**陶土橘 `#C2410C` + 钴蓝 `#2563EB` 双主色 × 云母/棱镜/磨玻璃三材质**，弃用青色）；`apps/gallery/V2-PLAN.md` 已就绪 |
-| 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed`）已入库；Phase D1 `sico:user/ndarray@1.0.0` 已提交 `b5e59bc`（NumPy 2.5.1 oracle 50+30）；Phase D2 `sico:user/csv-io@1.0.0` + `sico:user/dataframe@1.0.0` 已落地通过集成测试与 Python stdlib CSV 参考 oracle（27+16，`f64`/`mean`/`std` 显式延后） |
+| 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed`）；Phase D1 `ndarray@1.0.0`（`b5e59bc`，NumPy 2.5.1 50+30）；Phase D2 `csv-io@1.0.0` + `dataframe@1.0.0`（`1d4813a`，stdlib CSV oracle 27+16）；Phase D4 `Sico_Prism/apps/data-viewer/` 已落地并通过 3 张双进程确定性 PNG 目视审核 |
 | M22 自举 | NO-GO | 维护态，详见 [`handoff-m22.md`](./handoff-m22.md) |
 
 ## 当前阻塞与待决
@@ -22,7 +22,12 @@
 
 ## 留言区（新留言置顶，过期即删）
 
-### 2026-12-22 · Antigravity（`data-array-dataframe-ecosystem` Phase D2）
+### 2026-12-22 · Antigravity（`score-harness-eval.ps1` stdin EOF 修复 + `gallery-v2` 5 页签 + 数据生态 Phase D4）
+- 修复 [`tools/harness-eval/score-harness-eval.ps1`](../tools/harness-eval/score-harness-eval.ps1) `Run-Captured` 缺失 `-RedirectStandardInput` 导致的非交互 shell `sico.exe run` stdin EOF 挂起；无外部重定向下实测 `pass-run.json` 16/16 `score=1`。
+- 同步更新 [`docs/plans/README.md`](./plans/README.md) 与 [`docs/plans/native-desktop-dialogs.md`](./plans/native-desktop-dialogs.md) 的已提交状态。
+- 外部消费仓 `Sico_Prism` 完成 `gallery-v2` 完整 5 页签（6 张双进程确定性 `960×640` PNG 目视审核）与 Phase D4 `apps/data-viewer/`（`csv-io@1.0.0` + `dataframe@1.0.0` + `ui@2.0.0`，default-deny `exit=121`，3 张确定性 PNG 目视审核）。
+
+### 2026-12-22 · Antigravity（`data-array-dataframe-ecosystem` Phase D2，已提交 `1d4813a`）
 - 落地纯 Sico 包 [`packages/csv-io/csv_io.sico`](../packages/csv-io/csv_io.sico)（`sico:user/csv-io@1.0.0`，5 函数，`row_count`/`col_count` 返回 `Result[Text, Text]` 对齐 `RFC-0066` 跨包返回面）与 [`packages/dataframe/dataframe.sico`](../packages/dataframe/dataframe.sico)（`sico:user/dataframe@1.0.0`，`SDF1` 列式格式，12 函数，零宿主权限、零编译器/Runtime 补丁）。
 - 端到端消费 [`data-dataframe-consumer.sico`](../tests/end-to-end/data-dataframe-consumer.sico) + [`dataframe_package.rs`](../crates/sico-cli/tests/dataframe_package.rs)（双次编译逐字节一致 + `.sapp` 验签 + 真实 `sico build` + `sico-runner` 运行通过，1 passed / 1 ignored）与 [`verify-dataframe-oracle.py`](../tools/verify-dataframe-oracle.py)（`DATAFRAME_ORACLE_OK oracle=python-stdlib-csv-reference tolerance=exact-int positive=27 negative=16`；本机未装 `pandas`，诚实标注为 stdlib CSV 参考实现）。
 - 注：已用空 stdin 重定向跑通 M105/M106 合入后的 `tools/harness-eval/test-harness-eval.ps1`（`HARNESS_EVAL_TEST_OK assertions=56`，确定性哈希 `d0c98a02...`），`67f0e56` 已推送至 `origin/main` 与 `origin/dev`。

@@ -1,6 +1,6 @@
 # 数值与表格数据生态规划（NumPy / Pandas 对标包）
 
-> - status: `in progress`（Phase D0 合同草案 `RFC-0066` 已入库待 owner 审阅；Phase D1 `sico:user/ndarray@1.0.0` 已提交 `b5e59bc` 并通过 NumPy 2.5.1 oracle 对账；Phase D2 `sico:user/csv-io@1.0.0` + `sico:user/dataframe@1.0.0` 已落地并通过集成测试与 Python stdlib CSV 参考 oracle 对账；**不占核心 `M` 编号、不预留 `STEP` 号**）
+> - status: `in progress`（Phase D0 合同草案 `RFC-0066` 已入库待 owner 审阅；Phase D1 `sico:user/ndarray@1.0.0` 已提交 `b5e59bc`；Phase D2 `sico:user/csv-io@1.0.0` + `sico:user/dataframe@1.0.0` 已提交 `1d4813a`；Phase D4 外部桌面数据查看器 `Sico_Prism/apps/data-viewer/` 已落地并完成 3 张双进程确定性 PNG 目视审核；**不占核心 `M` 编号、不预留 `STEP` 号**）
 > - governance: 依据 `ROADMAP.md` 2026-11-19 owner 裁决，数据科学/表格/数值包属于版本化包与外部生态轨（与 M17 vision 包同层），不进入语言核心语法，不阻塞 M25 v1.0 发布门。
 > - relation: 复用 M14 的 Python oracle 验收模式与 M17 §2.3 的大二进制包/限额约束；与 `Sico Prism` / `ui@2` 保持单向消费关系。
 
@@ -67,9 +67,11 @@
 - 若实测纯 Wasm 性能不足，参考 M17 §3.3 通过独立 ADR 引入隔离的 SIMD/BLAS/Arrow/Polars 风格 Host provider。
 - 强制要求：显式授权、宿主侧预算执行、与纯 Sico 参考实现容差对照；未实测硬件不宣称加速。
 
-### Phase D4：桌面数据应用联动（外部消费者）
+### Phase D4：桌面数据应用联动（外部消费者，已落地）
 
-- 在外部消费仓库（如 `Sico_Prism` 或独立 `PRJ-xxxx`）基于 `ui@2`（`Tabs`/`Scroll`/`Card`/`TextInput`/`Slider`）构建轻量 CSV 查看器与统计看板，验证“数据计算 + 原生 UI”全链路。
+- 已在外部消费仓库 `Sico_Prism` 新增 `apps/data-viewer/`（单向消费关系：`sico` 主仓库零反向依赖 `Sico_Prism`）：
+  - 通过 `sico-lock.json` 固定签名包 `pkgs/csv_io.sapp` 与 `pkgs/dataframe.sapp` 的 SHA-256，在 `ui@2.0.0` 原生 Direct2D 三页签界面（`数据概览` / `分组统计` / `原始与校验`）与 fail-closed 错误视图中实时调用 `csv_io.validate`/`row_count`/`col_count`/`canonical_emit` 与 `dataframe.from_csv`/`validate`/`drop_null`/`filter_gt`/`sort`/`group_by`（零硬编码统计值、零宿主 I/O 权限）。
+  - 由 `Sico_Prism/tools/export-data-viewer.ps1` 验证 default-deny（无 `--grant-ui` 实测 `exit=121`），并导出 3 张双进程 BGRA8 逐字节一致的 `960×640` 参考帧（`tab0-overview-terracotta-mica.png`、`tab1-grouped-cobalt-prism.png`、`error-invalid-csv.png`），均已完成目视审核。
 
 ## 5. 非目标
 

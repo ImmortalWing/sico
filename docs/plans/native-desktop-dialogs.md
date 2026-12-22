@@ -1,6 +1,6 @@
-# 原生桌面弹窗演进方案（`implemented — Phase A & B, uncommitted`）
+# 原生桌面弹窗演进方案（`implemented — Phase A & B, committed 9f274f9`）
 
-> 状态：阶段 A 与阶段 B 已在工作区实现并完成单元测试、无头集成测试与 PNG 目视审核（未提交；不预占 `M`/`STEP` 号）
+> 状态：阶段 A 与阶段 B 已实现并完成单元测试、无头集成测试与 PNG 目视审核（已提交 `9f274f9`；不预占 `M`/`STEP` 号）
 > 日期：2026-12-22
 > 关联代码：[`crates/sico-ui-renderer-d2d/src/dialog/`](../../crates/sico-ui-renderer-d2d/src/dialog/)、[`crates/sico-desktop-host/src/lib.rs`](../../crates/sico-desktop-host/src/lib.rs)、[`crates/sico-desktop-host/src/bin/sico-desktop-launcher.rs`](../../crates/sico-desktop-host/src/bin/sico-desktop-launcher.rs)
 

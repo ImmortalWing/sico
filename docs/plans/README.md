@@ -20,7 +20,7 @@
 - [M22](./M22-compiler-self-host.md) · [M23](./M23-language-v1-batch-3.md) · [M24](./M24-vision-closure-gui-application-pilot.md) · [M25](./M25-release-v1-completion.md)
 - [M26](./M26-pdf-document-processing.md) · [M27](./M27-harness-ai-script-orchestration.md) · [M28](./M28-native-ui-interaction-motion-controls.md)
 - [语言 v1 batch 4](./language-v1-batch4-option-variant-match.md) · [核心合同优化](./core-contract-optimization.md) · [M22 重启评估（历史输入）](./M22-restart-assessment-v1.md)
-- [数值与表格数据生态规划（NumPy / Pandas 对标包，planned）](./data-array-dataframe-ecosystem.md)
-- [原生桌面弹窗演进方案（替换 PowerShell WinForms，planned）](./native-desktop-dialogs.md)
+- [数值与表格数据生态规划（NumPy / Pandas 对标包，Phase D0–D2 已落地，D4 外部消费者推进中）](./data-array-dataframe-ecosystem.md)
+- [原生桌面弹窗演进方案（替换 PowerShell WinForms，Phase A & B 已落地，9f274f9）](./native-desktop-dialogs.md)
 
 旧 M22–M26 执行队列已废弃并删除；需要旧文本时引用归档提交，不恢复为现行计划。
