@@ -37,10 +37,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const V1_SOURCE: &str =
-    include_str!("../../../tests/end-to-end/m27-v1-version-single-source.sico");
-const STEP_SOURCE: &str =
-    include_str!("../../../tests/end-to-end/m27-step-0124-contract.sico");
+const V1_SOURCE: &str = include_str!("../../../tests/end-to-end/m27-v1-version-single-source.sico");
+const STEP_SOURCE: &str = include_str!("../../../tests/end-to-end/m27-step-0124-contract.sico");
 
 /// Fuel budgets for the port runs. The v1 port is a small fixed-tree scanner
 /// (measured need ≈5e7 for the real-repo pass; 5e8 gives 10× headroom); the
@@ -221,11 +219,7 @@ impl Drop for TempFixture {
 
 /// Copy the repo-relative `files` into `dst` (creating parents), then apply
 /// one literal mutation `(target, before, after)` to a copied file.
-fn copy_and_mutate(
-    fixture: &TempFixture,
-    files: &[&str],
-    mutation: Option<(&str, &str, &str)>,
-) {
+fn copy_and_mutate(fixture: &TempFixture, files: &[&str], mutation: Option<(&str, &str, &str)>) {
     for relative in files {
         let src = repo_root().join(relative);
         let dst = fixture.base.join(relative);
@@ -299,8 +293,12 @@ fn assert_parity(
     assert_eq!(exit_code(ps), expect_exit, "{case}: oracle exit code");
     assert_eq!(exit_code(port), expect_exit, "{case}: port exit code");
     assert_eq!(
-        String::from_utf8_lossy(&ps.stdout).lines().collect::<Vec<_>>(),
-        String::from_utf8_lossy(&port.stdout).lines().collect::<Vec<_>>(),
+        String::from_utf8_lossy(&ps.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        String::from_utf8_lossy(&port.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
         "{case}: stdout parity"
     );
     if let Some(msg) = message {
@@ -452,14 +450,7 @@ fn doc_contract_parity_v1_mutation_corpus() {
         copy_and_mutate(&fixture, &base_files, Some((target, before, after)));
         let ps = run_ps(&fixture.base.join(oracle), false);
         let port = run_port(&component, &fixture.base, &["."], V1_FUEL);
-        assert_parity(
-            &ps,
-            &port,
-            name,
-            1,
-            Some(message),
-            StderrMode::FullLine,
-        );
+        assert_parity(&ps, &port, name, 1, Some(message), StderrMode::FullLine);
     }
 }
 
@@ -475,7 +466,13 @@ fn doc_contract_parity_step_mutation_corpus() {
     let component = compile_port(&compile.base, STEP_SOURCE, "step");
 
     // (name, excluded plan, mutation(target, before, after), expected message)
-    let cases: &[(&str, Option<&str>, Option<(&str, &str, &str)>, &str)] = &[
+    type MutationCase<'a> = (
+        &'a str,
+        Option<&'a str>,
+        Option<(&'a str, &'a str, &'a str)>,
+        &'a str,
+    );
+    let cases: &[MutationCase<'_>] = &[
         (
             "plan-deleted",
             Some("docs/plans/M27-harness-ai-script-orchestration.md"),
@@ -627,7 +624,10 @@ fn doc_contract_parity_non_utf8_divergence() {
     let v1_files: Vec<&str> = V1_FILES.iter().copied().chain([v1_oracle]).collect();
     let fixture = TempFixture::new("non-utf8-v1");
     copy_and_mutate(&fixture, &v1_files, None);
-    append_bytes(&fixture.base.join("docs/user-guide/INSTALLATION.md"), &[0xFF, 0xFE]);
+    append_bytes(
+        &fixture.base.join("docs/user-guide/INSTALLATION.md"),
+        &[0xFF, 0xFE],
+    );
     let ps = run_ps(&fixture.base.join(v1_oracle), false);
     let port = run_port(&v1_component, &fixture.base, &["."], V1_FUEL);
     assert_eq!(
@@ -652,8 +652,7 @@ fn doc_contract_parity_non_utf8_divergence() {
         String::from_utf8_lossy(&port.stdout)
     );
     assert!(
-        String::from_utf8_lossy(&port.stderr)
-            .contains("V1_VERSION_SINGLE_SOURCE_FAIL:"),
+        String::from_utf8_lossy(&port.stderr).contains("V1_VERSION_SINGLE_SOURCE_FAIL:"),
         "v1: port must write a single FAIL line:\n{}",
         String::from_utf8_lossy(&port.stderr)
     );

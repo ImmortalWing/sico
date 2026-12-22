@@ -113,6 +113,8 @@ pub(crate) struct Model {
     /// True when the module calls any `ui@1.1` intrinsic (`button_role`,
     /// `set_enabled`, `set_focus`, `wait_event`), matching `script_emit`.
     pub(crate) uses_ui_1_1: bool,
+    /// True when the module calls any `ui@2.0` extended widget intrinsic.
+    pub(crate) uses_ui_2_0: bool,
 }
 
 /// One user WIT interface's check-time shape (RFC-0039 §2.4, STEP-0147).

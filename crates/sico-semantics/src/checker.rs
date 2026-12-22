@@ -3022,13 +3022,19 @@ pub(crate) fn infer_call(
 
     if let Some(value) = infer_stdlib_call(&callee, &values, range, diagnostics) {
         if callee == "sico.ui.poll_event" {
-            if model.uses_ui_1_1 {
+            if model.uses_ui_2_0 {
+                check_ui_2_0_event_shape(model, diagnostics, range);
+            } else if model.uses_ui_1_1 {
                 check_ui_1_1_event_shape(model, diagnostics, range);
             } else {
                 check_ui_event_shape(model, diagnostics, range);
             }
         } else if callee == "sico.ui.wait_event" {
-            check_ui_1_1_event_shape(model, diagnostics, range);
+            if model.uses_ui_2_0 {
+                check_ui_2_0_event_shape(model, diagnostics, range);
+            } else {
+                check_ui_1_1_event_shape(model, diagnostics, range);
+            }
         } else if callee == "sico.ui.button_role" {
             check_ui_role_shape(model, diagnostics, range);
         } else if callee == "sico.env.get" {
@@ -3171,7 +3177,7 @@ pub(crate) fn check_ui_event_shape(
     diagnostics: &mut Vec<SemanticDiagnostic>,
     range: TextRange,
 ) {
-    check_ui_event_shape_impl(model, diagnostics, range, false);
+    check_ui_event_shape_impl(model, diagnostics, range, false, false);
 }
 
 fn check_ui_1_1_event_shape(
@@ -3179,7 +3185,15 @@ fn check_ui_1_1_event_shape(
     diagnostics: &mut Vec<SemanticDiagnostic>,
     range: TextRange,
 ) {
-    check_ui_event_shape_impl(model, diagnostics, range, true);
+    check_ui_event_shape_impl(model, diagnostics, range, true, false);
+}
+
+fn check_ui_2_0_event_shape(
+    model: &Model,
+    diagnostics: &mut Vec<SemanticDiagnostic>,
+    range: TextRange,
+) {
+    check_ui_event_shape_impl(model, diagnostics, range, true, true);
 }
 
 fn check_ui_event_shape_impl(
@@ -3187,6 +3201,7 @@ fn check_ui_event_shape_impl(
     diagnostics: &mut Vec<SemanticDiagnostic>,
     range: TextRange,
     extended: bool,
+    allow_v2: bool,
 ) {
     const V1: [(&str, &[&str]); 3] = [
         ("click", &["U64"]),
@@ -3199,8 +3214,18 @@ fn check_ui_event_shape_impl(
         ("closed", &[]),
         ("focus", &["U64"]),
     ];
-    let pinned: &[(&str, &[&str])] = if extended { &V1_1 } else { &V1 };
-    let valid = match model.types.get("ui_event") {
+    const V2_0: [(&str, &[&str]); 9] = [
+        ("click", &["U64"]),
+        ("select", &["U64", "U64"]),
+        ("closed", &[]),
+        ("focus", &["U64"]),
+        ("text_change", &["Text"]),
+        ("text_submit", &["Text"]),
+        ("toggle", &["U64"]),
+        ("slider_change", &["I64"]),
+        ("tab_change", &["U64"]),
+    ];
+    let matches_shape = |pinned: &[(&str, &[&str])]| match model.types.get("ui_event") {
         Some(TypeDefinition::Enum { variants }) => {
             variants.len() == pinned.len()
                 && variants
@@ -3216,12 +3241,22 @@ fn check_ui_event_shape_impl(
         }
         _ => false,
     };
+    let valid = if allow_v2 {
+        matches_shape(&V2_0) || matches_shape(&V1_1)
+    } else if extended {
+        matches_shape(&V1_1)
+    } else {
+        matches_shape(&V1)
+    };
     if !valid {
         push_diagnostic(
             diagnostics,
             "E2028",
             "HOST_ENUM_SHAPE_MISMATCH",
-            if extended {
+            if allow_v2 {
+                "enum ui_event must be declared with the pinned ui@1.1 (4-variant) or ui@2.0 (9-variant) host shape"
+                    .to_owned()
+            } else if extended {
                 "enum ui_event must be declared with the pinned ui@1.1 host shape: \
                  case click(id: U64), case select(handle: U64, index: U64), case closed, case focus(id: U64)"
                     .to_owned()

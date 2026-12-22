@@ -26,8 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const PORT_SOURCE: &str =
-    include_str!("../../../tests/end-to-end/m27-verify-orchestrator.sico");
+const PORT_SOURCE: &str = include_str!("../../../tests/end-to-end/m27-verify-orchestrator.sico");
 
 /// The ceiling constant in `src/main.rs` (`MAX_RUN_TIMEOUT_MS`), duplicated
 /// here so a drift between the two is caught by `timeout_ms_above_ceiling_is_refused`.
@@ -131,6 +130,7 @@ fn compile_port(dir: &Path) -> PathBuf {
 struct DriverReport {
     verdict: String,
     exit_code: i64,
+    #[allow(dead_code)]
     child_exit_code: i64,
     steps: Vec<serde_json::Value>,
     child_wall_ms: u64,
@@ -265,17 +265,31 @@ fn timeout_ms_invalid_values_are_refused_typed() {
     let compile = TempFixture::new("invalid-compile");
     let component = compile_port(&compile.base);
     let cases: &[(&[&str], &str)] = &[
-        (&["--timeout-ms", "0"], "--timeout-ms expects a positive integer"),
-        (&["--timeout-ms", "-5"], "--timeout-ms expects a positive integer"),
-        (&["--timeout-ms", "abc"], "--timeout-ms expects a positive integer"),
+        (
+            &["--timeout-ms", "0"],
+            "--timeout-ms expects a positive integer",
+        ),
+        (
+            &["--timeout-ms", "-5"],
+            "--timeout-ms expects a positive integer",
+        ),
+        (
+            &["--timeout-ms", "abc"],
+            "--timeout-ms expects a positive integer",
+        ),
     ];
     for (flags, expected) in cases {
         let out = run_runner(&component, flags);
-        assert_eq!(out.status.code(), Some(121), "refusal exit code for {flags:?}");
+        assert_eq!(
+            out.status.code(),
+            Some(121),
+            "refusal exit code for {flags:?}"
+        );
         let diag = cli_diagnostic(&out);
         assert_eq!(diag.class, "cli", "typed refusal class for {flags:?}");
         assert_eq!(
-            diag.detail.as_str(), *expected,
+            diag.detail.as_str(),
+            *expected,
             "stable refusal message for {flags:?}"
         );
         assert_eq!(diag.exit, 121, "reported exit for {flags:?}");

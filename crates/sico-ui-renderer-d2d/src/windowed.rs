@@ -516,7 +516,9 @@ impl InteractiveMotionState {
             WindowEvent::Closed
             | WindowEvent::Paint
             | WindowEvent::KeyDown { .. }
-            | WindowEvent::FocusLost => false,
+            | WindowEvent::FocusLost
+            | WindowEvent::CharInput(_)
+            | WindowEvent::MouseWheel { .. } => false,
         }
     }
 
@@ -963,6 +965,16 @@ pub struct WindowedUiBackend {
     theme: Option<ThemeSpec>,
     reduced_motion_override: std::sync::atomic::AtomicBool,
     has_reduced_override: std::sync::atomic::AtomicBool,
+}
+
+impl std::fmt::Debug for WindowedUiBackend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WindowedUiBackend")
+            .field("mode", &self.mode)
+            .field("motion", &self.motion)
+            .field("theme", &self.theme)
+            .finish_non_exhaustive()
+    }
 }
 
 impl WindowedUiBackend {

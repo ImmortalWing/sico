@@ -18,6 +18,7 @@
 //!     corpus with `tools/verify.ps1` + `tools/validate-step-0124.ps1` but
 //!     NO `docs/` directory, so step 1 fails deterministically and proves the
 //!     driver reports failure rather than success.
+//!
 //! In both cases the compared facts are the verdict (VERIFY_OK vs
 //! VERIFY_FAIL), the exit code, and the per-step records (label, status,
 //! exit code). The verdict is derived from the oracle, never hard-coded:
@@ -35,11 +36,10 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-const PORT_SOURCE: &str =
-    include_str!("../../../tests/end-to-end/m27-verify-orchestrator.sico");
+const PORT_SOURCE: &str = include_str!("../../../tests/end-to-end/m27-verify-orchestrator.sico");
 
 /// Serializes the tests that execute the real `tools/verify.ps1` against this
 /// repository's own tree. They share `target/verify-logs/` and spawn nested
@@ -139,8 +139,7 @@ fn powershell_prefix() -> Option<Vec<&'static str>> {
 /// alias must name (RFC-0061: the alias resolves to a real file; the Host
 /// never does PATH resolution for the child).
 fn powershell_path() -> String {
-    let preferred =
-        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+    let preferred = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
     if Path::new(preferred).is_file() {
         return preferred.to_owned();
     }
@@ -257,10 +256,7 @@ fn run_driver(component: &Path, root: &Path, scope: &str, timeout_ms: &str) -> O
 }
 
 fn exit_code(output: &Output) -> i64 {
-    output
-        .status
-        .code()
-        .expect("process exited with a code") as i64
+    output.status.code().expect("process exited with a code") as i64
 }
 
 /// One per-step record as verify.ps1 prints it and the driver reports it.
@@ -336,8 +332,7 @@ struct RawReport {
 
 /// Parse the driver's JSON report and lift its steps into the comparison shape.
 fn parse_driver(stdout: &[u8]) -> DriverReport {
-    let raw: RawReport =
-        serde_json::from_slice(stdout).expect("driver stdout must be valid JSON");
+    let raw: RawReport = serde_json::from_slice(stdout).expect("driver stdout must be valid JSON");
     let steps = raw
         .steps
         .into_iter()
@@ -363,7 +358,10 @@ fn parse_driver(stdout: &[u8]) -> DriverReport {
 /// records for one run pair.
 fn assert_orchestrator_parity(oracle: &Output, driver: &Output, case: &str) {
     let report = parse_driver(&driver.stdout);
-    assert_eq!(report.schema, "sico.verify.orchestrator.v0", "{case}: schema");
+    assert_eq!(
+        report.schema, "sico.verify.orchestrator.v0",
+        "{case}: schema"
+    );
     let oracle_exit = exit_code(oracle);
     assert_eq!(
         exit_code(driver),
@@ -372,8 +370,7 @@ fn assert_orchestrator_parity(oracle: &Output, driver: &Output, case: &str) {
         exit_code(driver)
     );
     assert_eq!(
-        report.exit_code,
-        oracle_exit,
+        report.exit_code, oracle_exit,
         "{case}: reported exit_code parity"
     );
     let expected_verdict = if oracle_exit == 0 {
@@ -430,8 +427,11 @@ fn verify_orchestrator_parity_real_repo_docs() {
     assert_orchestrator_parity(&oracle, &driver, "real-repo-docs");
     let report = parse_driver(&driver.stdout);
     // The docs scope has exactly six steps, in verify.ps1's fixed order.
-    let labels: Vec<&str> =
-        report.steps.iter().map(|step| step.label.as_str()).collect();
+    let labels: Vec<&str> = report
+        .steps
+        .iter()
+        .map(|step| step.label.as_str())
+        .collect();
     assert_eq!(labels, DOCS_STEPS, "real-repo-docs: step labels");
 }
 
@@ -478,7 +478,11 @@ fn verify_orchestrator_parity_negative_mutation() {
         "negative: the driver must report failure, not success"
     );
     assert_ne!(report.exit_code, 0, "negative: exit code must be non-zero");
-    assert_eq!(report.steps.len(), 1, "negative: one step ran before the exit");
+    assert_eq!(
+        report.steps.len(),
+        1,
+        "negative: one step ran before the exit"
+    );
     assert_eq!(report.steps[0].label, "validate-step-0124");
     assert_eq!(report.steps[0].status, "FAIL");
     assert_eq!(report.steps[0].exit_code, 1);
@@ -508,15 +512,15 @@ fn verify_orchestrator_timeout_is_typed_and_tears_down_the_child_tree() {
         "the bounded run must not hang"
     );
     let report = parse_driver(&driver.stdout);
-    assert_eq!(
-        report.verdict, "VERIFY_TIMEOUT",
-        "timeout: typed verdict"
-    );
+    assert_eq!(report.verdict, "VERIFY_TIMEOUT", "timeout: typed verdict");
     assert_eq!(report.exit_code, 2, "timeout: driver exit code 2");
-    assert_eq!(report.steps, Vec::<StepRecord>::new(), "timeout: no step verdicts");
+    assert_eq!(
+        report.steps,
+        Vec::<StepRecord>::new(),
+        "timeout: no step verdicts"
+    );
     assert!(
-        report.child_wall_ms <= u64::from_str_radix(CHILD_TIMEOUT_TINY_MS, 10).unwrap()
-            + 500,
+        report.child_wall_ms <= CHILD_TIMEOUT_TINY_MS.parse::<u64>().unwrap() + 500,
         "timeout: the child wall is inside the bound ({} ms)",
         report.child_wall_ms
     );
@@ -554,7 +558,11 @@ fn verify_orchestrator_launch_failure_is_typed() {
         report.verdict
     );
     assert_eq!(report.exit_code, 3, "launch failure: driver exit code 3");
-    assert_eq!(report.steps, Vec::<StepRecord>::new(), "launch failure: no steps");
+    assert_eq!(
+        report.steps,
+        Vec::<StepRecord>::new(),
+        "launch failure: no steps"
+    );
     assert_eq!(
         report.child_exit_code, -1,
         "launch failure: no child ran, so the child code stays unset"

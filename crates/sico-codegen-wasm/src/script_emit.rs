@@ -1631,21 +1631,9 @@ fn inferred_local_layout(
             let shift = if let (Some(abi), Type::Named(enum_name)) = (script, &instruction.ty)
                 && let Some(enumeration) = abi.user_enums.get(enum_name)
             {
-                let widest = enumeration
-                    .cases
-                    .iter()
-                    .map(|case| case.payload.len())
-                    .max()
-                    .unwrap_or(0);
-                if let Some(widest_case) = enumeration
-                    .cases
-                    .iter()
-                    .find(|case| case.payload.len() == widest)
-                {
-                    layout
-                        .types
-                        .extend(widest_case.payload.iter().copied().map(flat_local_type));
-                }
+                layout
+                    .types
+                    .extend(enumeration.payload_types().into_iter().map(flat_local_type));
                 1
             } else if let (Some(abi), Type::Result { ok, error }) = (script, &instruction.ty) {
                 match (result_ok_flat(abi, ok), abi.flat_ir_types(error)) {
@@ -1679,21 +1667,9 @@ fn inferred_local_layout(
                     && let Some(enumeration) = abi.user_enums.get(inner_name)
                 {
                     layout.types.push(ValType::I32);
-                    let widest = enumeration
-                        .cases
-                        .iter()
-                        .map(|case| case.payload.len())
-                        .max()
-                        .unwrap_or(0);
-                    if let Some(widest_case) = enumeration
-                        .cases
-                        .iter()
-                        .find(|case| case.payload.len() == widest)
-                    {
-                        layout
-                            .types
-                            .extend(widest_case.payload.iter().copied().map(flat_local_type));
-                    }
+                    layout
+                        .types
+                        .extend(enumeration.payload_types().into_iter().map(flat_local_type));
                 }
                 1
             } else {
@@ -1826,16 +1802,11 @@ fn apply_option_fields(layout: &mut ValueLayout, script: Option<&ScriptAbi>, ty:
         && let Some(enumeration) = abi.user_enums.get(name)
     {
         // `some` projects the whole inner enum value: discriminant slot
-        // plus the widest payload.
-        let widest = enumeration
-            .cases
-            .iter()
-            .map(|case| case.payload.len())
-            .max()
-            .unwrap_or(0);
+        // plus the union payload slots.
+        let payload_len = enumeration.payload_types().len();
         layout
             .fields
-            .insert("some".to_owned(), (1..=(1 + widest)).collect());
+            .insert("some".to_owned(), (1..=(1 + payload_len)).collect());
     }
 }
 /// Adds the RFC-0056 D3 bare-case field maps to a user-enum value layout so
@@ -1852,12 +1823,11 @@ fn apply_enum_fields(layout: &mut ValueLayout, script: Option<&ScriptAbi>, ty: &
             }
             layout
                 .fields
-                .insert(case.name.clone(), (1..=case.payload.len()).collect());
-            for (index, _) in case.payload.iter().enumerate() {
-                layout.fields.insert(
-                    format!("{}.{index}", case.name),
-                    (1 + index..2 + index).collect(),
-                );
+                .insert(case.name.clone(), case.payload_slots.clone());
+            for (index, slots) in case.field_slots.iter().enumerate() {
+                layout
+                    .fields
+                    .insert(format!("{}.{index}", case.name), slots.clone());
             }
         }
     }
@@ -2560,41 +2530,67 @@ fn compile_instructions(
                     variant_tags.get(&function.name, name)?,
                 ));
                 body.instruction(&Instruction::LocalSet(*tag));
-                let mut payload_len = 0;
-                for value in payload {
-                    payload_len += layout.get(&function.name, *value)?.len();
-                }
-                // Full-width Result layouts right-align the error payload and
-                // left-align the ok payload; inactive regions are zero-filled
-                // so every slot of the declared flat signature is defined.
-                let start = if destination.len() > payload_len && name == "error" {
-                    destination.len() - payload_len
-                } else {
-                    0
-                };
                 let destination_types = &value_layout.types[1..];
-                for (slot, ty) in destination[..start].iter().zip(destination_types) {
-                    zero_local(body, *slot, *ty);
-                }
-                let mut offset = start;
-                for value in payload {
-                    let source = layout.get(&function.name, *value)?;
-                    let end = offset + source.len();
-                    copy_slots(
-                        &function.name,
-                        body,
-                        source,
-                        destination
-                            .get(offset..end)
-                            .ok_or_else(|| unsupported(&function.name, "variant payload layout"))?,
-                    )?;
-                    offset = end;
-                }
-                for (slot, ty) in destination[offset..]
-                    .iter()
-                    .zip(&destination_types[offset..])
+                if let (Some(emit), Type::Named(enum_name)) = (context.script, &instruction.ty)
+                    && let Some(enumeration) = emit.abi.user_enums.get(enum_name)
+                    && let Some(case_name) = name.rsplit('.').next()
+                    && let Some(case_layout) = enumeration.case(case_name)
                 {
-                    zero_local(body, *slot, *ty);
+                    for (slot, ty) in destination.iter().zip(destination_types) {
+                        zero_local(body, *slot, *ty);
+                    }
+                    if payload.len() != case_layout.field_slots.len() {
+                        return Err(unsupported(&function.name, "variant payload layout"));
+                    }
+                    for (value, target_indices) in payload.iter().zip(&case_layout.field_slots) {
+                        let source = layout.get(&function.name, *value)?;
+                        if source.len() != target_indices.len() {
+                            return Err(unsupported(&function.name, "variant payload layout"));
+                        }
+                        for (src_slot, one_based) in source.iter().zip(target_indices) {
+                            let dst_slot = destination.get(*one_based - 1).ok_or_else(|| {
+                                unsupported(&function.name, "variant payload layout")
+                            })?;
+                            body.instruction(&Instruction::LocalGet(*src_slot));
+                            body.instruction(&Instruction::LocalSet(*dst_slot));
+                        }
+                    }
+                } else {
+                    let mut payload_len = 0;
+                    for value in payload {
+                        payload_len += layout.get(&function.name, *value)?.len();
+                    }
+                    // Full-width Result layouts right-align the error payload and
+                    // left-align the ok payload; inactive regions are zero-filled
+                    // so every slot of the declared flat signature is defined.
+                    let start = if destination.len() > payload_len && name == "error" {
+                        destination.len() - payload_len
+                    } else {
+                        0
+                    };
+                    for (slot, ty) in destination[..start].iter().zip(destination_types) {
+                        zero_local(body, *slot, *ty);
+                    }
+                    let mut offset = start;
+                    for value in payload {
+                        let source = layout.get(&function.name, *value)?;
+                        let end = offset + source.len();
+                        copy_slots(
+                            &function.name,
+                            body,
+                            source,
+                            destination.get(offset..end).ok_or_else(|| {
+                                unsupported(&function.name, "variant payload layout")
+                            })?,
+                        )?;
+                        offset = end;
+                    }
+                    for (slot, ty) in destination[offset..]
+                        .iter()
+                        .zip(&destination_types[offset..])
+                    {
+                        zero_local(body, *slot, *ty);
+                    }
                 }
             }
             _ => return Err(unsupported(&function.name, "operation")),
@@ -2738,22 +2734,10 @@ fn lower_local_types(
                 && let Some(enumeration) = abi.user_enums.get(name)
             {
                 // The inner enum value carries its own discriminant: the
-                // cell is `[option tag, enum tag, widest payload...]`.
+                // cell is `[option tag, enum tag, union payload...]`.
                 types.push(ValType::I32);
-                let widest = enumeration
-                    .cases
-                    .iter()
-                    .map(|case| case.payload.len())
-                    .max()
-                    .unwrap_or(0);
-                if let Some(widest_case) = enumeration
-                    .cases
-                    .iter()
-                    .find(|case| case.payload.len() == widest)
-                {
-                    types.extend(widest_case.payload.iter().copied().map(flat_local_type));
-                    return Ok(types);
-                }
+                types.extend(enumeration.payload_types().into_iter().map(flat_local_type));
+                return Ok(types);
             }
             Err(unsupported(function, "non-scalar local"))
         }
@@ -2765,19 +2749,7 @@ fn lower_local_types(
                 && let Some(enumeration) = abi.user_enums.get(name)
             {
                 let mut types = vec![ValType::I32];
-                let widest = enumeration
-                    .cases
-                    .iter()
-                    .map(|case| case.payload.len())
-                    .max()
-                    .unwrap_or(0);
-                if let Some(widest_case) = enumeration
-                    .cases
-                    .iter()
-                    .find(|case| case.payload.len() == widest)
-                {
-                    types.extend(widest_case.payload.iter().copied().map(flat_local_type));
-                }
+                types.extend(enumeration.payload_types().into_iter().map(flat_local_type));
                 return Ok(types);
             }
             if let Some(abi) = script
@@ -4047,22 +4019,118 @@ fn emit_ui_poll_event(
             body.instruction(&Instruction::LocalSet(payload_slots[0]));
             body.instruction(&Instruction::Else);
             if emit.ui_version == canonical::UiVersion::V2_0 {
-                // Valid `UiEventV2` wire tags `4..=8` (text-change, text-submit,
-                // toggle, slider-change, tab-change) cannot yet be bound into
-                // the pinned 4-variant guest `ui_event` enum because `user_enums`
-                // lacks mixed I32/I64 payload slots. Map known v2 extension
-                // tags to `none` instead of trapping; anything outside `0..=8`
-                // still traps (fail-closed).
-                body.instruction(&Instruction::LocalGet(return_area));
-                body.instruction(&Instruction::I32Load8U(mem(8, 0)));
-                body.instruction(&Instruction::I32Const(9));
-                body.instruction(&Instruction::I32LtU);
-                body.instruction(&Instruction::If(BlockType::Empty));
-                body.instruction(&Instruction::I32Const(none_tag));
-                body.instruction(&Instruction::LocalSet(tag_slot));
-                body.instruction(&Instruction::Else);
-                body.instruction(&Instruction::Unreachable);
-                body.instruction(&Instruction::End);
+                if let (
+                    Ok(text_change),
+                    Ok(text_submit),
+                    Ok(toggle),
+                    Ok(slider_change),
+                    Ok(tab_change),
+                ) = (
+                    context
+                        .variant_tags
+                        .get(&function.name, "ui_event.text_change"),
+                    context
+                        .variant_tags
+                        .get(&function.name, "ui_event.text_submit"),
+                    context.variant_tags.get(&function.name, "ui_event.toggle"),
+                    context
+                        .variant_tags
+                        .get(&function.name, "ui_event.slider_change"),
+                    context
+                        .variant_tags
+                        .get(&function.name, "ui_event.tab_change"),
+                ) && payload_slots.len() >= 4
+                {
+                    let i64_slot = payload_slots[0];
+                    let text_ptr = payload_slots[2];
+                    let text_len = payload_slots[3];
+                    // text-change (4): (ptr, len) @16..24
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                    body.instruction(&Instruction::I32Const(4));
+                    body.instruction(&Instruction::I32Eq);
+                    body.instruction(&Instruction::If(BlockType::Empty));
+                    body.instruction(&Instruction::I32Const(text_change));
+                    body.instruction(&Instruction::LocalSet(inner_tag_slot));
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load(mem(16, 2)));
+                    body.instruction(&Instruction::LocalSet(text_ptr));
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load(mem(20, 2)));
+                    body.instruction(&Instruction::LocalSet(text_len));
+                    body.instruction(&Instruction::Else);
+                    // text-submit (5): (ptr, len) @16..24
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                    body.instruction(&Instruction::I32Const(5));
+                    body.instruction(&Instruction::I32Eq);
+                    body.instruction(&Instruction::If(BlockType::Empty));
+                    body.instruction(&Instruction::I32Const(text_submit));
+                    body.instruction(&Instruction::LocalSet(inner_tag_slot));
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load(mem(16, 2)));
+                    body.instruction(&Instruction::LocalSet(text_ptr));
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load(mem(20, 2)));
+                    body.instruction(&Instruction::LocalSet(text_len));
+                    body.instruction(&Instruction::Else);
+                    // toggle (6): u64 @16
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                    body.instruction(&Instruction::I32Const(6));
+                    body.instruction(&Instruction::I32Eq);
+                    body.instruction(&Instruction::If(BlockType::Empty));
+                    body.instruction(&Instruction::I32Const(toggle));
+                    body.instruction(&Instruction::LocalSet(inner_tag_slot));
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I64Load(mem(16, 3)));
+                    body.instruction(&Instruction::LocalSet(i64_slot));
+                    body.instruction(&Instruction::Else);
+                    // slider-change (7): s64 @16
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                    body.instruction(&Instruction::I32Const(7));
+                    body.instruction(&Instruction::I32Eq);
+                    body.instruction(&Instruction::If(BlockType::Empty));
+                    body.instruction(&Instruction::I32Const(slider_change));
+                    body.instruction(&Instruction::LocalSet(inner_tag_slot));
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I64Load(mem(16, 3)));
+                    body.instruction(&Instruction::LocalSet(i64_slot));
+                    body.instruction(&Instruction::Else);
+                    // tab-change (8): u64 @16
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                    body.instruction(&Instruction::I32Const(8));
+                    body.instruction(&Instruction::I32Eq);
+                    body.instruction(&Instruction::If(BlockType::Empty));
+                    body.instruction(&Instruction::I32Const(tab_change));
+                    body.instruction(&Instruction::LocalSet(inner_tag_slot));
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I64Load(mem(16, 3)));
+                    body.instruction(&Instruction::LocalSet(i64_slot));
+                    body.instruction(&Instruction::Else);
+                    body.instruction(&Instruction::Unreachable);
+                    body.instruction(&Instruction::End);
+                    body.instruction(&Instruction::End);
+                    body.instruction(&Instruction::End);
+                    body.instruction(&Instruction::End);
+                    body.instruction(&Instruction::End);
+                } else {
+                    // Valid `UiEventV2` wire tags `4..=8` with a pinned 4-variant
+                    // `ui_event` enum fold to `none` instead of trapping; anything
+                    // outside `0..=8` still traps (fail-closed).
+                    body.instruction(&Instruction::LocalGet(return_area));
+                    body.instruction(&Instruction::I32Load8U(mem(8, 0)));
+                    body.instruction(&Instruction::I32Const(9));
+                    body.instruction(&Instruction::I32LtU);
+                    body.instruction(&Instruction::If(BlockType::Empty));
+                    body.instruction(&Instruction::I32Const(none_tag));
+                    body.instruction(&Instruction::LocalSet(tag_slot));
+                    body.instruction(&Instruction::Else);
+                    body.instruction(&Instruction::Unreachable);
+                    body.instruction(&Instruction::End);
+                }
             } else {
                 body.instruction(&Instruction::Unreachable);
             }

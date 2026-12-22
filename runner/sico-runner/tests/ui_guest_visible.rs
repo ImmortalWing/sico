@@ -223,6 +223,8 @@ impl UiRenderer for ReadbackBackend {
                 | Ok(Some(WindowEvent::Resized { .. }))
                 | Ok(Some(WindowEvent::Paint))
                 | Ok(Some(WindowEvent::KeyDown { .. }))
+                | Ok(Some(WindowEvent::CharInput(_)))
+                | Ok(Some(WindowEvent::MouseWheel { .. }))
                 | Ok(Some(WindowEvent::FocusLost)) => {}
                 Ok(None) | Err(_) => return None,
             }

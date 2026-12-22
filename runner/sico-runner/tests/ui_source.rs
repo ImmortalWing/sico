@@ -471,3 +471,193 @@ mod real_backend {
         teardown(&renderer);
     }
 }
+
+mod ui_v2_events {
+    use super::*;
+    use sico_runner::ui::{UiErrorV2, UiEventV2};
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    struct ScriptedUiV2 {
+        events: Mutex<VecDeque<UiEventV2>>,
+    }
+
+    impl ScriptedUiV2 {
+        fn new(events: Vec<UiEventV2>) -> Arc<Self> {
+            Arc::new(Self {
+                events: Mutex::new(events.into_iter().collect()),
+            })
+        }
+    }
+
+    impl UiRenderer for ScriptedUiV2 {
+        fn window(&self, _title: &str, _w: i64, _h: i64) -> Result<u64, UiError> {
+            Ok(1)
+        }
+        fn column(&self, _parent: u64) -> Result<u64, UiError> {
+            Ok(2)
+        }
+        fn row(&self, _parent: u64) -> Result<u64, UiError> {
+            Ok(3)
+        }
+        fn text(&self, _parent: u64, _content: &str) -> Result<u64, UiError> {
+            Ok(4)
+        }
+        fn button(&self, _parent: u64, _label: &str) -> Result<u64, UiError> {
+            Ok(5)
+        }
+        fn dropdown(&self, _parent: u64, _options: &[String]) -> Result<u64, UiError> {
+            Ok(6)
+        }
+        fn image_preview(&self, _parent: u64, _w: u64, _h: u64) -> Result<u64, UiError> {
+            Ok(7)
+        }
+        fn progress(&self, _parent: u64) -> Result<u64, UiError> {
+            Ok(8)
+        }
+        fn set_text(&self, _h: u64, _c: &str) -> Result<bool, UiError> {
+            Ok(true)
+        }
+        fn set_progress(&self, _h: u64, _d: u64, _o: u64) -> Result<bool, UiError> {
+            Ok(true)
+        }
+        fn draw_image(&self, _h: u64, _w: u64, _ht: u64, _p: &[u8]) -> Result<bool, UiError> {
+            Ok(true)
+        }
+        fn poll_event(&self) -> Option<UiEvent> {
+            None
+        }
+        fn poll_event_v2(&self) -> Option<UiEventV2> {
+            self.events.lock().ok()?.pop_front()
+        }
+        fn run(&self) -> Result<bool, UiError> {
+            Ok(true)
+        }
+        fn tabs(&self, _parent: u64) -> Result<u64, UiErrorV2> {
+            Ok(9)
+        }
+        fn checkbox(&self, _parent: u64, _label: &str) -> Result<u64, UiErrorV2> {
+            Ok(10)
+        }
+        fn slider(&self, _parent: u64, _min: i64, _max: i64, _val: i64) -> Result<u64, UiErrorV2> {
+            Ok(11)
+        }
+        fn text_input(&self, _parent: u64, _placeholder: &str) -> Result<u64, UiErrorV2> {
+            Ok(12)
+        }
+    }
+
+    const UI_V2_SOURCE: &str = r#"
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+enum ui_event:
+  case click(id: U64)
+  case select(handle: U64, index: U64)
+  case closed
+  case focus(id: U64)
+  case text_change(text: Text)
+  case text_submit(text: Text)
+  case toggle(id: U64)
+  case slider_change(value: I64)
+  case tab_change(index: U64)
+end enum
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.ui.window("UiV2Events", I64.literal(400), I64.literal(300)):
+    case ok(w):
+      let _t = sico.ui.tabs(w)
+      let _c = sico.ui.checkbox(w, "ok")
+      let _s = sico.ui.slider(w, I64.literal(0), I64.literal(10), I64.literal(1))
+      let _i = sico.ui.text_input(w, "hint")
+      let log = ""
+      let keep = true
+      while keep:
+        match sico.ui.poll_event():
+          case some(ev):
+            match ev:
+              case ui_event.toggle(id):
+                set log = sico.text.concat(log, sico.text.concat("toggle:", sico.text.concat(sico.u64.to_text(id), "|")))
+              case ui_event.slider_change(v):
+                set log = sico.text.concat(log, sico.text.concat("slider:", sico.text.concat(sico.i64.to_text(v), "|")))
+              case ui_event.tab_change(idx):
+                set log = sico.text.concat(log, sico.text.concat("tab:", sico.text.concat(sico.u64.to_text(idx), "|")))
+              case ui_event.text_change(txt):
+                set log = sico.text.concat(log, sico.text.concat("chg:", sico.text.concat(txt, "|")))
+              case ui_event.text_submit(txt):
+                set log = sico.text.concat(log, sico.text.concat("sub:", sico.text.concat(txt, "|")))
+              case ui_event.closed:
+                set log = sico.text.concat(log, "closed")
+                set keep = false
+              case ui_event.click(_):
+                set log = sico.text.concat(log, "click|")
+              case ui_event.select(_, _):
+                set log = sico.text.concat(log, "select|")
+              case ui_event.focus(_):
+                set log = sico.text.concat(log, "focus|")
+            end match
+          case none:
+            set keep = false
+        end match
+      end while
+      return ok(ScriptOutput(stdout: sico.text.encode(log), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(e):
+      return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function
+"#;
+
+    #[test]
+    fn ui_2_0_source_receives_all_nine_typed_events() {
+        let component = compile_source_text(UI_V2_SOURCE);
+        let backend = ScriptedUiV2::new(vec![
+            UiEventV2::Toggle(UiHandle { id: 10 }),
+            UiEventV2::SliderChange(7),
+            UiEventV2::TabChange(1),
+            UiEventV2::TextChange("你好".to_owned()),
+            UiEventV2::TextSubmit("你好".to_owned()),
+            UiEventV2::Closed,
+        ]);
+        let runner = Runner::new()
+            .expect("runner builds")
+            .with_ui_backend(UiGrants { window: true }, backend);
+        let prepared = runner
+            .prepare_program_with_net(&component, &FsGrants::default(), &NetGrants::default())
+            .expect("ui@2 component links");
+        let outcome = prepared
+            .run(
+                &ScriptInput {
+                    arguments: Vec::new(),
+                    stdin: Vec::new(),
+                },
+                &RunnerLimits::default(),
+                &CancelToken::new(),
+            )
+            .expect("the run completes");
+        assert_eq!(
+            decode_stdout(&outcome),
+            "toggle:10|slider:7|tab:1|chg:你好|sub:你好|closed"
+        );
+        assert_exit_code(&outcome, 0);
+    }
+}

@@ -258,6 +258,7 @@ struct Prepared {
 
 /// Validates alias identity, digest pin, argv bounds, cwd scope and env
 /// allowlist. Returns the typed refusal without creating any process.
+#[allow(clippy::too_many_arguments)]
 fn validate(
     exec: &ExecGrants,
     default_timeout_ms: u64,
@@ -800,15 +801,16 @@ pub(crate) fn link_process(
     let spawn_config = config.clone();
     let spawn_fs = fs.clone();
     let spawn_env = env.clone();
+    type SpawnArgs = (
+        SpawnOptionsWit,
+        Option<Resource<HostInputStream>>,
+        Option<Resource<HostOutputStream>>,
+        Option<Resource<HostOutputStream>>,
+    );
     instance.func_wrap(
         "spawn",
         move |mut store: wasmtime::StoreContextMut<'_, RunState>,
-              (options, stdin, stdout, stderr): (
-            SpawnOptionsWit,
-            Option<Resource<HostInputStream>>,
-            Option<Resource<HostOutputStream>>,
-            Option<Resource<HostOutputStream>>,
-        )|
+              (options, stdin, stdout, stderr): SpawnArgs|
               -> ProcessOutcome<Resource<HostChild>> {
             spawn_stream(
                 &mut store,
@@ -1190,10 +1192,10 @@ fn spawn_stream(
         // ChildStdin left in the `Spawned` would stay open until the child
         // is reaped, and a child that reads to EOF would block until its
         // timeout instead of seeing the EOF.
-        if let Ok(child) = store.data_mut().table.get_mut(&rep) {
-            if let Some(spawned) = child.spawned.as_mut() {
-                drop(spawned.child.stdin.take());
-            }
+        if let Ok(child) = store.data_mut().table.get_mut(&rep)
+            && let Some(spawned) = child.spawned.as_mut()
+        {
+            drop(spawned.child.stdin.take());
         }
     }
     {
@@ -1215,10 +1217,10 @@ fn stream_destination(
 ) -> Option<StreamDest> {
     let handle = handle?;
     let stream = store.data().table.get(&handle).ok()?;
-    if let Some(file) = &stream.file {
-        if let Ok(shared) = file.try_clone() {
-            return Some(StreamDest::File(shared));
-        }
+    if let Some(file) = &stream.file
+        && let Ok(shared) = file.try_clone()
+    {
+        return Some(StreamDest::File(shared));
     }
     Some(StreamDest::Process {
         stderr: stream.stderr,
@@ -1676,7 +1678,11 @@ mod tests {
         candidate
     }
 
-    fn test_config(alias: &str, program: &PathBuf, max_child_procs: usize) -> ProcessHostConfig {
+    fn test_config(
+        alias: &str,
+        program: &std::path::Path,
+        max_child_procs: usize,
+    ) -> ProcessHostConfig {
         let mut exec = ExecGrants::default();
         exec.grant(alias, program.to_str().expect("utf-8 path"))
             .expect("grant");

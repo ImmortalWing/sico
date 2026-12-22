@@ -116,7 +116,11 @@ fn compile_component(spec: &PackageSpec) -> Vec<u8> {
         .expect("package compiles to a Component");
     let second = compile_package_component(&ir, spec.interface, 1, spec.exports)
         .expect("package compiles to a Component (2nd)");
-    assert_eq!(first, second, "{} compilation must be byte-identical", spec.name);
+    assert_eq!(
+        first, second,
+        "{} compilation must be byte-identical",
+        spec.name
+    );
     first
 }
 
@@ -178,7 +182,9 @@ fn emit_stdlib_package_artifacts() {
 }
 
 fn committed_artifact(spec: &PackageSpec) -> Vec<u8> {
-    let path = committed_e2e().join("pkgs").join(format!("{}.sapp", spec.name));
+    let path = committed_e2e()
+        .join("pkgs")
+        .join(format!("{}.sapp", spec.name));
     std::fs::read(&path).unwrap_or_else(|_| {
         panic!(
             "committed artifact {} is missing; run `cargo test emit_stdlib_package_artifacts -- --ignored` with SICO_EMIT_STDLIB_SAPP=1",
@@ -197,8 +203,7 @@ fn build_committed_consumer() -> Vec<u8> {
         dir.join("consumer.sico"),
     )
     .expect("consumer script exists");
-    std::fs::copy(e2e.join("sico-lock.json"), dir.join("sico-lock.json"))
-        .expect("lock exists");
+    std::fs::copy(e2e.join("sico-lock.json"), dir.join("sico-lock.json")).expect("lock exists");
     let pkgs = dir.join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
     for spec in PACKAGES {
@@ -399,8 +404,7 @@ fn four_rfc0063_packages_are_published_and_consumed_cleanly() {
     );
     assert_eq!((code, err.as_str()), (0, ""), "diff");
     assert_eq!(
-        stdout,
-        "SDD1\nadded=1\nremoved=1\ncommon=3\nhunks=1\n@@ -2,1 +2,1 @@\n-b\n+B\n",
+        stdout, "SDD1\nadded=1\nremoved=1\ncommon=3\nhunks=1\n@@ -2,1 +2,1 @@\n-b\n+B\n",
         "diff"
     );
 
@@ -428,7 +432,10 @@ fn four_rfc0063_packages_are_published_and_consumed_cleanly() {
     for (label, args, stdin, stderr_prefix) in refusals {
         let (code, stdout, err) = run_case(&prepared, args, stdin);
         assert_eq!(code, 1, "{label} (stderr={err:?})");
-        assert!(stdout.is_empty(), "{label}: a refusal must not produce stdout");
+        assert!(
+            stdout.is_empty(),
+            "{label}: a refusal must not produce stdout"
+        );
         assert!(
             err.starts_with(stderr_prefix),
             "{label}: expected refusal prefix {stderr_prefix:?}, got {err:?}"
@@ -446,7 +453,10 @@ fn four_rfc0063_packages_are_published_and_consumed_cleanly() {
         &["regex", "a*a*a*a*a*a*a*a*a*a*b", &huge_input],
         b"",
     );
-    assert_eq!(code, 1, "pathological pattern must be bounded (stderr={err:?})");
+    assert_eq!(
+        code, 1,
+        "pathological pattern must be bounded (stderr={err:?})"
+    );
     assert!(out.is_empty(), "a bound refusal must not produce stdout");
     assert_eq!(err, "regex-lite.resource-limit", "measured step bound");
 }

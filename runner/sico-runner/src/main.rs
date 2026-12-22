@@ -382,10 +382,12 @@ fn run() -> i32 {
     // default-deny unless `--allow-exec` was supplied; the per-child bounds
     // default to the frozen constants (`limits.rs`). The capability is probed
     // at prepare time and refused (fail-closed) if containment is unavailable.
-    let mut process_config = sico_runner::ProcessHostConfig::default();
-    process_config.exec = exec;
-    process_config.high_integrity = high_integrity;
-    process_config.trusted_host_tools = trusted_host_tools;
+    let mut process_config = sico_runner::ProcessHostConfig {
+        exec,
+        high_integrity,
+        trusted_host_tools,
+        ..Default::default()
+    };
     if let Some(count) = max_child_procs {
         process_config.max_child_procs = count;
     }

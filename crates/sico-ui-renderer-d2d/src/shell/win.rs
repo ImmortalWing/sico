@@ -53,9 +53,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IsWindow, LoadCursorW, MSG,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW,
     SPI_GETCLIENTAREAANIMATION, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW,
-    ShowWindow, SystemParametersInfoW, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_KEYDOWN,
-    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
-    WM_QUIT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    ShowWindow, SystemParametersInfoW, TranslateMessage, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE,
+    WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_QUIT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -188,11 +188,13 @@ impl ShellState {
                     self.overflow = true;
                 }
             }
-            // A click/release/key/focus-lost cannot coalesce; a full queue is
-            // reported (never silent).
+            // A click/release/key/char/wheel/focus-lost cannot coalesce; a full
+            // queue is reported (never silent).
             WindowEvent::Clicked { .. }
             | WindowEvent::LeftButtonUp { .. }
             | WindowEvent::KeyDown { .. }
+            | WindowEvent::CharInput(_)
+            | WindowEvent::MouseWheel { .. }
             | WindowEvent::FocusLost => {
                 self.overflow = true;
             }
@@ -544,6 +546,34 @@ unsafe extern "system" fn wnd_proc(
                 });
                 LRESULT(0)
             }
+            WM_CHAR => {
+                with_state(hwnd, |state| {
+                    if let Some(event) = translate(RawMessage::CharInput {
+                        codepoint: wparam.0 as u32,
+                    }) {
+                        state.push(event);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) as u16) as i16;
+                let mut pt = POINT {
+                    x: i32::from(low_word(lparam.0) as u16 as i16),
+                    y: i32::from(high_word(lparam.0) as u16 as i16),
+                };
+                let _ = ScreenToClient(hwnd, &raw mut pt);
+                with_state(hwnd, |state| {
+                    if let Some(event) = translate(RawMessage::MouseWheel {
+                        x: pt.x,
+                        y: pt.y,
+                        delta,
+                    }) {
+                        state.push(event);
+                    }
+                });
+                LRESULT(0)
+            }
             WM_KILLFOCUS => {
                 with_state(hwnd, |state| state.push(WindowEvent::FocusLost));
                 DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -742,6 +772,12 @@ impl WinShell {
             RawMessage::MouseLeave => (WM_MOUSELEAVE, WPARAM(0), LPARAM(0)),
             RawMessage::KeyDown { key, .. } => (WM_KEYDOWN, WPARAM(key as usize), LPARAM(0)),
             RawMessage::FocusLost => (WM_KILLFOCUS, WPARAM(0), LPARAM(0)),
+            RawMessage::CharInput { codepoint } => (WM_CHAR, WPARAM(codepoint as usize), LPARAM(0)),
+            RawMessage::MouseWheel { x, y, delta } => (
+                WM_MOUSEWHEEL,
+                WPARAM((u32::from(delta.cast_unsigned()) << 16) as usize),
+                pack_point(x, y),
+            ),
             RawMessage::Resize { .. } => {
                 return Err(UiBackendError::InvalidArgument {
                     which: "raw-message",

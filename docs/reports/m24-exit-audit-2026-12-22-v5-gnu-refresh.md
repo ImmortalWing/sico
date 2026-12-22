@@ -31,3 +31,28 @@
 
 - **M24 本地 GNU 技术验证门已全部通过（Gate 2/3/4/5/6 = `GO`，Gate 1 = `scope-out`）**。
 - 严格遵循“不粉饰外部 CI 缺失”原则，**M24 overall 保持 `NO-GO`**，唯一剩余动作：**owner 在 Git 托管平台对本次推送的精确 SHA 触发 E4 独立 CI `workflow_dispatch`**。
+
+## 4. v5.1 增补（2026-12-22，质量债务清零 + P0/P1 交互与 `UiEventV2` 源码绑定）
+
+> 在 `d0162eb` 之后完成一轮修复并同步至 GitHub 与 AtomGit，不改变 Gate 1–6 裁决与 Gate 7 的 E4 `m22-w1-ci.yml` 手动 dispatch 要求：
+
+1. **质量债务清零**：
+   - `crates/sico-ui-renderer-d2d/src/windowed.rs` 为 `WindowedUiBackend` 实现 `std::fmt::Debug`（输出 `mode`/`motion`/`theme` 并 `finish_non_exhaustive()`）。
+   - `runner/sico-runner`（含全部 `--all-targets` 测试目标与 `bin`）`cargo fmt --check` 与 `cargo clippy --offline --all-targets -- -D warnings` **零警告通过**（修复 `ui.rs`、`env_host.rs`、`process_host.rs`、`lib.rs`、`grants.rs`、`main.rs` 及 `verify_orchestrator_parity`/`process_abi_proof`/`env_corpus`/`comment_discipline_parity`/`doc_contract_parity`/`process_corpus`/`run_timeout_knob` 等 lint）。
+2. **Win32 真实交互补全（`crates/sico-ui-renderer-d2d` + `runner/sico-runner`）**：
+   - `events.rs` 新增 `RawMessage`/`WindowEvent` 的 `CharInput` 与 `MouseWheel`（线格式追加标签 `9`/`10`，既有 `0..=8` 冻结标签未变；过滤非法控制字符、`0x7F` 与 `delta == 0`）。
+   - `shell/win.rs` 接入 `WM_CHAR` 与 `WM_MOUSEWHEEL`（`ScreenToClient` 坐标转换），`ShellState::push` 队满显式置 `overflow = true`（不静默丢弃），同步补全 `classify_window_event`、`ui_guest_visible`、`ui_frame_determinism` 穷尽分支。
+   - `runner/sico-runner/src/ui.rs` 支持 `TextInput` 点击聚焦 + `CharInput`（ASCII/CJK/Backspace + `MAX_TEXT_BYTES` 拒绝）、`Slider` `PointerMoved` 拖拽（`LeftButtonUp`/`FocusLost` 清除）及 `MouseWheel` 有界滚动步进（`STEP = 32`）。
+3. **编译器 `UiEventV2` 9 变体源码绑定（`sico-semantics` + `sico-codegen-wasm`）**：
+   - `sico-semantics` 检测 `uses_ui_2_0` 并在 `poll_event`/`wait_event` 接受 4 变体 `v1.1` 或 9 变体 `v2.0` `ui_event`（`click`/`select`/`closed`/`focus`/`text_change`/`text_submit`/`toggle`/`slider_change`/`tab_change`）。
+   - `sico-codegen-wasm` 升级混合槽位 `EnumLayout::payload_types()` / `EnumCaseLayout`（`[I64, I64, I32, I32]`，单类型枚举与 4 变体 `ui_event` 保持 `[I64, I64]`），并在 `emit_ui_poll_event` 中解码 `UiEventV2` tag `4..=8`。
+   - 新增端到端测试 `ui_v2_events::ui_2_0_source_receives_all_nine_typed_events`。
+4. **v5.1 实测计数（`1.100.0-x86_64-pc-windows-gnu`，零 `ENV_LIMIT`）**：
+   - `sico-codegen-wasm`：**57 passed / 0 failed / 1 ignored**（`unit` 10、`backend` 13、`check_build_parity` 19、`intrinsic_probe` 1、`package_compile` 4、`script_abi` 8、`ui_error_table_parity` 2）。
+   - `sico-semantics`：**28 passed / 0 failed**（`unit` 12、`semantic_properties` 16）。
+   - `sico-ui-renderer-d2d`：**79 passed / 0 failed / 3 ignored**（`unit` 48、`event_corpus` 5、`frame_corpus` 10、`layout_corpus` 7、`motion_and_pointer` 4、`native_dialogs` 5；冻结摘要未变）。
+   - `runner/sico-runner` `ui::tests`：**14 passed / 0 failed**（+3：字符输入/退格、滑块拖拽、滚轮有界滚动）。
+   - `runner/sico-runner` `ui_idle_wait`：**7 passed / 0 failed**；`ui_motion`：**6 passed / 0 failed**。
+   - `tools/verify.ps1 -Scope ui`：**`VERIFY_OK scope=ui`**（**29/29**：`ui_authority` 7、`ui_click_routing` 4、`ui_frame_determinism` 4、`ui_guest_visible` 3、`ui_source` 11）。
+   - 外部 `Sico_Prism`（`clean-room-consumer`）：`gallery-v2.sico` 与 `data-viewer.sico` 升级为 9 变体 `ui_event` 真实交互循环；`export-gallery-v2.ps1` **6/6**、`export-data-viewer.ps1` **3/3**（全部 `two_process_match=true`、`default-deny exit=121`，PNG 字节未变）；`test-run-app.ps1` **7/7**；`verify-converter.ps1` **9/9**；`check-token-parity.ps1` **16/16**；`check-contrast.ps1` **16/16**。
+5. **E4 独立 CI 现状**：已添加 `github` remote（`https://github.com/ImmortalWing/sico.git`）并推送 `main`/`dev`，自动触发 `linux-build.yml`（`Sico Linux build gate`）；`m22-w1-ci.yml`（`windows-gnu` 全仓 CI）按 STEP-0566 / D14 仅保留 `workflow_dispatch`，需在 GitHub Actions 页面对精确 SHA 手动触发。

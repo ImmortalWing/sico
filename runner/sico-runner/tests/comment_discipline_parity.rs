@@ -41,13 +41,17 @@ const CLEAN_PARSER: &[u8] =
 
 const CLEAN_CODEGEN: &[u8] = b"// A note carrying a scanned word is safe here: this file is lowered one\n// function at a time, so only body comments reach the statement scanner.\nfunction cg_one():\n  return 3\nend function\n";
 
-const INSIDE_BODY_PARSER: &[u8] = b"// top-level note\nfunction top():\n  // a body comment\n  return 1\nend function\n";
+const INSIDE_BODY_PARSER: &[u8] =
+    b"// top-level note\nfunction top():\n  // a body comment\n  return 1\nend function\n";
 
-const INSIDE_BODY_CODEGEN: &[u8] = b"// top-level note\nfunction cg():\n  // a body comment\n  return 1\nend function\n";
+const INSIDE_BODY_CODEGEN: &[u8] =
+    b"// top-level note\nfunction cg():\n  // a body comment\n  return 1\nend function\n";
 
-const WORD_PARSER: &[u8] = b"// the return value of the helper\nfunction top():\n  return 1\nend function\n";
+const WORD_PARSER: &[u8] =
+    b"// the return value of the helper\nfunction top():\n  return 1\nend function\n";
 
-const WORD_CODEGEN_OUTSIDE: &[u8] = b"// the return value of the helper\nfunction cg():\n  return 1\nend function\n";
+const WORD_CODEGEN_OUTSIDE: &[u8] =
+    b"// the return value of the helper\nfunction cg():\n  return 1\nend function\n";
 
 const WORD_TWICE_PARSER: &[u8] = b"// if if the arm\nfunction top():\n  return 1\nend function\n";
 
@@ -71,11 +75,7 @@ fn normalise(text: &str) -> Vec<String> {
 }
 
 fn python_prefix() -> Option<Vec<&'static str>> {
-    for candidate in [
-        vec!["python3"],
-        vec!["python"],
-        vec!["py", "-3"],
-    ] {
+    for candidate in [vec!["python3"], vec!["python"], vec!["py", "-3"]] {
         let ok = Command::new(candidate[0])
             .args(&candidate[1..])
             .arg("-c")
@@ -184,11 +184,7 @@ impl Drop for TempFixture {
 
 /// Write a corpus tree: `tools/validate-selfhost-comment-discipline.py` plus
 /// the given `selfhost` files (relative path -> bytes). Asserts LF-only.
-fn write_corpus(
-    fixture: &TempFixture,
-    scanner_source: &[u8],
-    files: &[(&str, &[u8])],
-) -> PathBuf {
+fn write_corpus(fixture: &TempFixture, scanner_source: &[u8], files: &[(&str, &[u8])]) -> PathBuf {
     let tools = fixture.base.join("tools");
     std::fs::create_dir_all(&tools).expect("create tools");
     let selfhost = fixture.base.join("selfhost");
@@ -268,34 +264,37 @@ fn comment_discipline_parity_mutation_corpus() {
 
     // The scanner source is the byte-exact reference implementation (read
     // from the repository; it must stay untouched by this mission).
-    let scanner_source = std::fs::read(
-        repo_root().join("tools/validate-selfhost-comment-discipline.py"),
-    )
-    .expect("read reference scanner");
+    let scanner_source =
+        std::fs::read(repo_root().join("tools/validate-selfhost-comment-discipline.py"))
+            .expect("read reference scanner");
 
     // Compiled once and reused: the corpus fixtures are per-case below.
     let compile_fixture = TempFixture::new("mutation-compile");
     let component = compile_port(&compile_fixture.base);
 
-    let cases: &[(&str, &[(&str, &[u8])], i64)] = &[
+    type MutationCase<'a> = (&'a str, &'a [(&'a str, &'a [u8])], i64);
+    let cases: &[MutationCase<'_>] = &[
         // Positive corpus: a clean tree is GREEN on both.
         (
             "clean",
-            &[
-                (PARSER_PATH, CLEAN_PARSER),
-                (CODEGEN_PATH, CLEAN_CODEGEN),
-            ],
+            &[(PARSER_PATH, CLEAN_PARSER), (CODEGEN_PATH, CLEAN_CODEGEN)],
             0,
         ),
         // Per-rule violations. The body rule applies to both files.
         (
             "inside-body-parser",
-            &[(PARSER_PATH, INSIDE_BODY_PARSER), (CODEGEN_PATH, CLEAN_CODEGEN)],
+            &[
+                (PARSER_PATH, INSIDE_BODY_PARSER),
+                (CODEGEN_PATH, CLEAN_CODEGEN),
+            ],
             1,
         ),
         (
             "inside-body-codegen",
-            &[(PARSER_PATH, CLEAN_PARSER), (CODEGEN_PATH, INSIDE_BODY_CODEGEN)],
+            &[
+                (PARSER_PATH, CLEAN_PARSER),
+                (CODEGEN_PATH, INSIDE_BODY_CODEGEN),
+            ],
             1,
         ),
         // The word rule applies to parser.sico (whole module).
@@ -307,21 +306,23 @@ fn comment_discipline_parity_mutation_corpus() {
         // The word rule does NOT apply to codegen.sico outside bodies.
         (
             "word-codegen-outside",
-            &[(PARSER_PATH, CLEAN_PARSER), (CODEGEN_PATH, WORD_CODEGEN_OUTSIDE)],
+            &[
+                (PARSER_PATH, CLEAN_PARSER),
+                (CODEGEN_PATH, WORD_CODEGEN_OUTSIDE),
+            ],
             0,
         ),
         // One comment line with two forbidden tokens -> two problem lines.
         (
             "word-parser-twice",
-            &[(PARSER_PATH, WORD_TWICE_PARSER), (CODEGEN_PATH, CLEAN_CODEGEN)],
+            &[
+                (PARSER_PATH, WORD_TWICE_PARSER),
+                (CODEGEN_PATH, CLEAN_CODEGEN),
+            ],
             1,
         ),
         // Missing file -> "selfhost/parser.sico: missing".
-        (
-            "missing-parser",
-            &[(CODEGEN_PATH, CLEAN_CODEGEN)],
-            1,
-        ),
+        ("missing-parser", &[(CODEGEN_PATH, CLEAN_CODEGEN)], 1),
     ];
 
     for (name, files, expected_exit) in cases {
@@ -336,7 +337,8 @@ fn comment_discipline_parity_mutation_corpus() {
 
         // Assert the oracle verdict itself so the corpus is meaningful.
         assert_eq!(
-            exit_code(&python_out), *expected_exit,
+            exit_code(&python_out),
+            *expected_exit,
             "{name}: Python oracle exit code (corpus must trigger the rule)"
         );
         assert_verdict_parity(&python_out, &port_out, name);
@@ -349,7 +351,10 @@ fn comment_discipline_parity_mutation_corpus() {
     let scanner_path = write_corpus(
         &fixture,
         &scanner_source,
-        &[(PARSER_PATH, NON_UTF8_PARSER), (CODEGEN_PATH, CLEAN_CODEGEN)],
+        &[
+            (PARSER_PATH, NON_UTF8_PARSER),
+            (CODEGEN_PATH, CLEAN_CODEGEN),
+        ],
     );
     let python_out = run_python(&scanner_path);
     let port_out = run_port(&component, &fixture.base);
@@ -374,8 +379,7 @@ fn comment_discipline_parity_mutation_corpus() {
     std::fs::create_dir_all(fixture.base.join("tools")).expect("create tools");
     std::fs::create_dir_all(fixture.base.join(PARSER_PATH))
         .expect("create parser.sico as a directory");
-    std::fs::write(fixture.base.join(CODEGEN_PATH), CLEAN_CODEGEN)
-        .expect("write codegen.sico");
+    std::fs::write(fixture.base.join(CODEGEN_PATH), CLEAN_CODEGEN).expect("write codegen.sico");
     let scanner_path = fixture
         .base
         .join("tools/validate-selfhost-comment-discipline.py");
@@ -407,10 +411,9 @@ fn comment_discipline_explicit_root_argument_is_honoured() {
 
     let fixture = TempFixture::new("explicit-root");
     let component = compile_port(&fixture.base);
-    let scanner_source = std::fs::read(
-        repo_root().join("tools/validate-selfhost-comment-discipline.py"),
-    )
-    .expect("read reference scanner");
+    let scanner_source =
+        std::fs::read(repo_root().join("tools/validate-selfhost-comment-discipline.py"))
+            .expect("read reference scanner");
     let scanner_path = write_corpus(
         &fixture,
         &scanner_source,

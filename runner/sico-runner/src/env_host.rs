@@ -145,7 +145,6 @@ impl Default for EnvClockState {
 /// paths are testable against the real decode without `unsafe`
 /// (`std::env::set_var` is unsafe in edition 2024 and the workspace forbids
 /// `unsafe_code`).
-#[must_use]
 pub fn decode_env_value(
     raw: std::result::Result<OsString, VarError>,
 ) -> Result<Option<String>, EnvError> {

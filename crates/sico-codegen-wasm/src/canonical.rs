@@ -1089,24 +1089,46 @@ pub(crate) struct EnumLayout {
 }
 
 impl EnumLayout {
+    pub(crate) fn payload_types(&self) -> Vec<Flat> {
+        let mut max_i64 = 0_usize;
+        let mut max_i32 = 0_usize;
+        for case in &self.cases {
+            let mut n_i64 = 0_usize;
+            let mut n_i32 = 0_usize;
+            for flat in &case.payload {
+                match flat {
+                    Flat::I64 => n_i64 += 1,
+                    Flat::I32 => n_i32 += 1,
+                }
+            }
+            max_i64 = max_i64.max(n_i64);
+            max_i32 = max_i32.max(n_i32);
+        }
+        let mut out = Vec::with_capacity(max_i64 + max_i32);
+        out.extend(std::iter::repeat_n(Flat::I64, max_i64));
+        out.extend(std::iter::repeat_n(Flat::I32, max_i32));
+        out
+    }
+
     pub(crate) fn flat_types(&self) -> Vec<Flat> {
         let mut flat = vec![Flat::I32];
-        let widest = self
-            .cases
-            .iter()
-            .map(|case| case.payload.len())
-            .max()
-            .unwrap_or(0);
-        if let Some(widest_case) = self.cases.iter().find(|case| case.payload.len() == widest) {
-            flat.extend(widest_case.payload.iter().copied());
-        }
+        flat.extend(self.payload_types());
         flat
+    }
+
+    pub(crate) fn case(&self, name: &str) -> Option<&EnumCaseLayout> {
+        self.cases.iter().find(|case| case.name == name)
     }
 }
 
 pub(crate) struct EnumCaseLayout {
     pub name: String,
     pub payload: Vec<Flat>,
+    /// 1-based slot indices (relative to the enum value's discriminant slot 0)
+    /// for each flat slot of this case's payload, in field order.
+    pub payload_slots: Vec<usize>,
+    /// Per-field 1-based slot indices (a `Text`/`Bytes` field owns 2 slots).
+    pub field_slots: Vec<Vec<usize>>,
 }
 
 impl ScriptAbi {
@@ -1221,11 +1243,14 @@ impl ScriptAbi {
             }
             let mut flattenable = true;
             let mut cases = Vec::new();
+            let mut raw_fields: Vec<Vec<Vec<Flat>>> = Vec::new();
             for variant in variants {
                 let mut payload = Vec::new();
+                let mut fields = Vec::new();
                 for ty in &variant.payload {
                     if let Some(flat) = self.flat_ir_types(ty) {
                         payload.extend(flat.iter().copied());
+                        fields.push(flat);
                     } else {
                         flattenable = false;
                         break;
@@ -1234,13 +1259,43 @@ impl ScriptAbi {
                 if !flattenable {
                     break;
                 }
+                raw_fields.push(fields);
                 cases.push(EnumCaseLayout {
                     name: variant.name.clone(),
                     payload,
+                    payload_slots: Vec::new(),
+                    field_slots: Vec::new(),
                 });
             }
             if flattenable {
-                self.user_enums.insert(name.clone(), EnumLayout { cases });
+                let mut layout = EnumLayout { cases };
+                let payload_union = layout.payload_types();
+                let i64_count = payload_union
+                    .iter()
+                    .filter(|flat| matches!(flat, Flat::I64))
+                    .count();
+                for (case, fields) in layout.cases.iter_mut().zip(raw_fields) {
+                    let mut next_i64 = 1_usize;
+                    let mut next_i32 = 1 + i64_count;
+                    for field in fields {
+                        let mut slots = Vec::with_capacity(field.len());
+                        for flat in field {
+                            match flat {
+                                Flat::I64 => {
+                                    slots.push(next_i64);
+                                    next_i64 += 1;
+                                }
+                                Flat::I32 => {
+                                    slots.push(next_i32);
+                                    next_i32 += 1;
+                                }
+                            }
+                        }
+                        case.payload_slots.extend_from_slice(&slots);
+                        case.field_slots.push(slots);
+                    }
+                }
+                self.user_enums.insert(name.clone(), layout);
             }
         }
     }

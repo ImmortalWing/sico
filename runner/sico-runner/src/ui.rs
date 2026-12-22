@@ -441,6 +441,13 @@ pub trait UiRenderer: Send + Sync {
 struct PresentationState {
     overlay: sico_ui_renderer_d2d::presentation::PresentationOverlay,
     pending: std::collections::VecDeque<UiEventV11>,
+    dragging_slider: Option<u64>,
+}
+
+fn slider_value_at_x(min: i64, max: i64, rect: sico_ui_renderer_d2d::layout::Rect, x: i32) -> i64 {
+    let frac = ((x as f32 - rect.x) / rect.width).clamp(0.0, 1.0);
+    let value = min + ((max - min) as f64 * f64::from(frac)).round() as i64;
+    value.clamp(min, max)
 }
 
 pub struct D2dUiRenderer {
@@ -617,6 +624,8 @@ fn classify_window_event(event: WindowEvent) -> Option<UiEvent> {
         | WindowEvent::Resized { .. }
         | WindowEvent::Paint
         | WindowEvent::KeyDown { .. }
+        | WindowEvent::CharInput(_)
+        | WindowEvent::MouseWheel { .. }
         | WindowEvent::FocusLost => None,
     }
 }
@@ -1047,6 +1056,7 @@ impl D2dUiRenderer {
                 if let Ok(mut state) = self.presentation.lock() {
                     state.overlay.open_dropdown = None;
                     state.overlay.focused = None;
+                    state.dragging_slider = None;
                 }
                 None
             }
@@ -1124,14 +1134,20 @@ impl D2dUiRenderer {
                                 && max > min
                                 && rect.width > 0.0
                             {
-                                let frac = ((x as f32 - rect.x) / rect.width).clamp(0.0, 1.0);
-                                let value =
-                                    min + ((max - min) as f64 * f64::from(frac)).round() as i64;
-                                let clamped = value.clamp(min, max);
+                                if let Ok(mut state) = self.presentation.lock() {
+                                    state.dragging_slider = Some(id);
+                                }
+                                let clamped = slider_value_at_x(min, max, rect, x);
                                 let _ = self.backend.set_value(id, clamped);
                                 return Some(UiEventV2::SliderChange(clamped));
                             }
                             return None;
+                        }
+                        NodeKind::TextInput => {
+                            if let Ok(mut state) = self.presentation.lock() {
+                                state.overlay.focused = Some(id);
+                            }
+                            return Some(UiEventV2::Focus(UiHandle { id }));
                         }
                         NodeKind::Tabs => {
                             if let Some(rect) = layout.rect(id)
@@ -1189,6 +1205,92 @@ impl D2dUiRenderer {
                 }
                 self.deliver_event_v11(WindowEvent::KeyDown { key, shift })
                     .map(UiEventV2::from)
+            }
+            WindowEvent::PointerMoved { x, y: _ } => {
+                let dragging = self
+                    .presentation
+                    .lock()
+                    .ok()
+                    .and_then(|s| s.dragging_slider);
+                if let Some(id) = dragging
+                    && let Ok((width, height, tree)) = self.backend.layout_input()
+                    && let Ok(layout) = layout_compute(&tree, width, height)
+                    && let Some(node) = tree.node(id)
+                    && node.enabled
+                    && node.kind == NodeKind::Slider
+                    && let (Some((min, max)), Some(rect)) = (node.slider_range, layout.rect(id))
+                    && max > min
+                    && rect.width > 0.0
+                {
+                    let clamped = slider_value_at_x(min, max, rect, x);
+                    if clamped != node.slider_value {
+                        let _ = self.backend.set_value(id, clamped);
+                        return Some(UiEventV2::SliderChange(clamped));
+                    }
+                    return None;
+                }
+                self.deliver_event_v11(event).map(UiEventV2::from)
+            }
+            WindowEvent::LeftButtonUp { .. } => {
+                if let Ok(mut state) = self.presentation.lock() {
+                    state.dragging_slider = None;
+                }
+                self.deliver_event_v11(event).map(UiEventV2::from)
+            }
+            WindowEvent::CharInput(ch) => {
+                let focused = self.presentation.lock().ok()?.overlay.focused?;
+                let (_, _, tree) = self.backend.layout_input().ok()?;
+                let node = tree.node(focused)?;
+                if !node.enabled || node.kind != NodeKind::TextInput {
+                    return None;
+                }
+                let mut next = node.text.clone();
+                if ch == '\u{0008}' {
+                    next.pop()?;
+                } else {
+                    if next.len() + ch.len_utf8() > sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES {
+                        return None;
+                    }
+                    next.push(ch);
+                }
+                self.backend.set_text(focused, &next).ok()?;
+                Some(UiEventV2::TextChange(next))
+            }
+            WindowEvent::MouseWheel { x, y, delta } => {
+                let (width, height, tree) = self.backend.layout_input().ok()?;
+                let layout = layout_compute(&tree, width, height).ok()?;
+                let Hit::Node(mut cur) = layout.hit(x, y) else {
+                    return None;
+                };
+                let mut scroll_id = None;
+                while cur != 0 {
+                    if layout.kind(cur) == Some(NodeKind::Scroll) {
+                        scroll_id = Some(cur);
+                        break;
+                    }
+                    cur = layout.parent(cur).unwrap_or(0);
+                }
+                let scroll_id = scroll_id?;
+                let node = tree.node(scroll_id)?;
+                let scroll_rect = layout.rect(scroll_id)?;
+                let (cur_x, cur_y) = node.scroll_offset;
+                let max_bottom = node
+                    .children
+                    .iter()
+                    .filter_map(|child| layout.rect(*child))
+                    .map(|r| r.y + r.height + cur_y as f32 - scroll_rect.y)
+                    .fold(0.0_f32, f32::max);
+                let max_scroll_y = (max_bottom - scroll_rect.height).max(0.0).ceil() as u64;
+                const STEP: u64 = 32;
+                let next_y = if delta > 0 {
+                    cur_y.saturating_sub(STEP)
+                } else {
+                    cur_y.saturating_add(STEP).min(max_scroll_y)
+                };
+                if next_y != cur_y {
+                    let _ = self.backend.set_scroll_offset(scroll_id, cur_x, next_y);
+                }
+                None
             }
             other => self.deliver_event_v11(other).map(UiEventV2::from),
         }
@@ -1309,129 +1411,130 @@ fn guarded_v11_direct<T>(
 pub(crate) fn link_ui(
     linker: &mut wasmtime::component::Linker<RunState>,
 ) -> Result<(), wasmtime::Error> {
-    let mut ui = linker.instance(UI_INTERFACE)?;
+    {
+        let mut ui = linker.instance(UI_INTERFACE)?;
 
-    ui.func_wrap(
-        "window",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (title, width, height): (String, i64, i64)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| {
-                renderer.window(&title, width, height).map(handle)
-            })
-        },
-    )?;
-    ui.func_wrap(
-        "column",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (parent,): (UiHandle,)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| renderer.column(parent.id).map(handle))
-        },
-    )?;
-    ui.func_wrap(
-        "row",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (parent,): (UiHandle,)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| renderer.row(parent.id).map(handle))
-        },
-    )?;
-    ui.func_wrap(
-        "text",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (parent, content): (UiHandle, String)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| {
-                renderer.text(parent.id, &content).map(handle)
-            })
-        },
-    )?;
-    ui.func_wrap(
-        "button",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (parent, label): (UiHandle, String)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| {
-                renderer.button(parent.id, &label).map(handle)
-            })
-        },
-    )?;
-    ui.func_wrap(
-        "dropdown",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (parent, options): (UiHandle, Vec<String>)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| {
-                renderer.dropdown(parent.id, &options).map(handle)
-            })
-        },
-    )?;
-    ui.func_wrap(
-        "image-preview",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (parent, width, height): (UiHandle, u64, u64)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| {
-                renderer.image_preview(parent.id, width, height).map(handle)
-            })
-        },
-    )?;
-    ui.func_wrap(
-        "progress",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (parent,): (UiHandle,)|
-         -> UiOutcome<UiHandle> {
-            guarded(&store, |renderer| renderer.progress(parent.id).map(handle))
-        },
-    )?;
-    ui.func_wrap(
-        "set-text",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (node, content): (UiHandle, String)|
-         -> UiOutcome<bool> {
-            guarded(&store, |renderer| renderer.set_text(node.id, &content))
-        },
-    )?;
-    ui.func_wrap(
-        "set-progress",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (node, done, of): (UiHandle, u64, u64)|
-         -> UiOutcome<bool> {
-            guarded(&store, |renderer| renderer.set_progress(node.id, done, of))
-        },
-    )?;
-    ui.func_wrap(
-        "draw-image",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (node, width, height, pixels): (UiHandle, u64, u64, Vec<u8>)|
-         -> UiOutcome<bool> {
-            guarded(&store, |renderer| {
-                renderer.draw_image(node.id, width, height, &pixels)
-            })
-        },
-    )?;
-    ui.func_wrap(
-        "poll-event",
-        |store: wasmtime::StoreContextMut<'_, RunState>,
-         (): ()|
-         -> Result<(Option<UiEvent>,), wasmtime::Error> {
-            if !store.data().ui.allows() {
-                return Ok((None,));
-            }
-            let Some(renderer) = store.data().ui.backend() else {
-                return Ok((None,));
-            };
-            Ok((renderer.poll_event(),))
-        },
-    )?;
-    ui.func_wrap(
-        "run",
-        |store: wasmtime::StoreContextMut<'_, RunState>, (): ()| -> UiOutcome<bool> {
-            guarded(&store, |renderer| renderer.run())
-        },
-    )?;
-    drop(ui);
+        ui.func_wrap(
+            "window",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (title, width, height): (String, i64, i64)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| {
+                    renderer.window(&title, width, height).map(handle)
+                })
+            },
+        )?;
+        ui.func_wrap(
+            "column",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (parent,): (UiHandle,)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| renderer.column(parent.id).map(handle))
+            },
+        )?;
+        ui.func_wrap(
+            "row",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (parent,): (UiHandle,)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| renderer.row(parent.id).map(handle))
+            },
+        )?;
+        ui.func_wrap(
+            "text",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (parent, content): (UiHandle, String)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| {
+                    renderer.text(parent.id, &content).map(handle)
+                })
+            },
+        )?;
+        ui.func_wrap(
+            "button",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (parent, label): (UiHandle, String)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| {
+                    renderer.button(parent.id, &label).map(handle)
+                })
+            },
+        )?;
+        ui.func_wrap(
+            "dropdown",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (parent, options): (UiHandle, Vec<String>)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| {
+                    renderer.dropdown(parent.id, &options).map(handle)
+                })
+            },
+        )?;
+        ui.func_wrap(
+            "image-preview",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (parent, width, height): (UiHandle, u64, u64)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| {
+                    renderer.image_preview(parent.id, width, height).map(handle)
+                })
+            },
+        )?;
+        ui.func_wrap(
+            "progress",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (parent,): (UiHandle,)|
+             -> UiOutcome<UiHandle> {
+                guarded(&store, |renderer| renderer.progress(parent.id).map(handle))
+            },
+        )?;
+        ui.func_wrap(
+            "set-text",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (node, content): (UiHandle, String)|
+             -> UiOutcome<bool> {
+                guarded(&store, |renderer| renderer.set_text(node.id, &content))
+            },
+        )?;
+        ui.func_wrap(
+            "set-progress",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (node, done, of): (UiHandle, u64, u64)|
+             -> UiOutcome<bool> {
+                guarded(&store, |renderer| renderer.set_progress(node.id, done, of))
+            },
+        )?;
+        ui.func_wrap(
+            "draw-image",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (node, width, height, pixels): (UiHandle, u64, u64, Vec<u8>)|
+             -> UiOutcome<bool> {
+                guarded(&store, |renderer| {
+                    renderer.draw_image(node.id, width, height, &pixels)
+                })
+            },
+        )?;
+        ui.func_wrap(
+            "poll-event",
+            |store: wasmtime::StoreContextMut<'_, RunState>,
+             (): ()|
+             -> Result<(Option<UiEvent>,), wasmtime::Error> {
+                if !store.data().ui.allows() {
+                    return Ok((None,));
+                }
+                let Some(renderer) = store.data().ui.backend() else {
+                    return Ok((None,));
+                };
+                Ok((renderer.poll_event(),))
+            },
+        )?;
+        ui.func_wrap(
+            "run",
+            |store: wasmtime::StoreContextMut<'_, RunState>, (): ()| -> UiOutcome<bool> {
+                guarded(&store, |renderer| renderer.run())
+            },
+        )?;
+    }
     link_ui_v11(linker)?;
     link_ui_v2(linker)?;
 
@@ -2171,6 +2274,123 @@ mod tests {
             renderer.poll_event_v11(),
             Some(UiEventV11::Focus(UiHandle { id: btn }))
         );
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    fn text_input_char_input_and_backspace_emit_text_change() {
+        if !cfg!(windows) {
+            return;
+        }
+        let renderer = D2dUiRenderer::new().unwrap();
+        let win = renderer.window("TextInputChars", 360, 200).unwrap();
+        let col = renderer.column(win).unwrap();
+        let input = renderer.text_input(col, "hint").unwrap();
+        let (width, height, tree) = renderer.backend.layout_input().unwrap();
+        let layout = layout_compute(&tree, width, height).unwrap();
+        let (ix, iy) = layout.rect(input).unwrap().center();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: ix as i32,
+                y: iy as i32
+            }),
+            Some(UiEventV2::Focus(UiHandle { id: input }))
+        );
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::CharInput('A')),
+            Some(UiEventV2::TextChange("A".to_owned()))
+        );
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::CharInput('中')),
+            Some(UiEventV2::TextChange("A中".to_owned()))
+        );
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::CharInput('\u{0008}')),
+            Some(UiEventV2::TextChange("A".to_owned()))
+        );
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::KeyDown {
+                key: 0x0D,
+                shift: false
+            }),
+            Some(UiEventV2::TextSubmit("A".to_owned()))
+        );
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    fn slider_pointer_drag_updates_value_and_clears_on_release() {
+        if !cfg!(windows) {
+            return;
+        }
+        let renderer = D2dUiRenderer::new().unwrap();
+        let win = renderer.window("SliderDrag", 360, 200).unwrap();
+        let col = renderer.column(win).unwrap();
+        let slider = renderer.slider(col, 0, 100, 10).unwrap();
+        let (width, height, tree) = renderer.backend.layout_input().unwrap();
+        let layout = layout_compute(&tree, width, height).unwrap();
+        let rect = layout.rect(slider).unwrap();
+        let sy = rect.center().1 as i32;
+        let x25 = (rect.x + rect.width * 0.25) as i32;
+        let x75 = (rect.x + rect.width * 0.75) as i32;
+        let x90 = (rect.x + rect.width * 0.90) as i32;
+
+        assert!(matches!(
+            renderer.deliver_event_v2(WindowEvent::Clicked { x: x25, y: sy }),
+            Some(UiEventV2::SliderChange(v)) if (20..=30).contains(&v)
+        ));
+        assert!(matches!(
+            renderer.deliver_event_v2(WindowEvent::PointerMoved { x: x75, y: sy }),
+            Some(UiEventV2::SliderChange(v)) if (70..=80).contains(&v)
+        ));
+        let _ = renderer.deliver_event_v2(WindowEvent::LeftButtonUp { x: x75, y: sy });
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::PointerMoved { x: x90, y: sy }),
+            None
+        );
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    fn scroll_mouse_wheel_updates_scroll_offset_bounded_to_extent() {
+        if !cfg!(windows) {
+            return;
+        }
+        let renderer = D2dUiRenderer::new().unwrap();
+        let win = renderer.window("ScrollWheel", 400, 300).unwrap();
+        let col = renderer.column(win).unwrap();
+        let scroll = renderer.scroll(col, 300, 80).unwrap();
+        for i in 0..8 {
+            renderer.text(scroll, &format!("Row {i}")).unwrap();
+        }
+        let (width, height, tree) = renderer.backend.layout_input().unwrap();
+        let layout = layout_compute(&tree, width, height).unwrap();
+        let (sx, sy) = layout.rect(scroll).unwrap().center();
+
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::MouseWheel {
+                x: sx as i32,
+                y: sy as i32,
+                delta: -120
+            }),
+            None
+        );
+        let (_, _, tree_after) = renderer.backend.layout_input().unwrap();
+        assert_eq!(tree_after.node(scroll).unwrap().scroll_offset, (0, 32));
+
+        // Scroll back up clamps at 0.
+        let _ = renderer.deliver_event_v2(WindowEvent::MouseWheel {
+            x: sx as i32,
+            y: sy as i32,
+            delta: 120,
+        });
+        let _ = renderer.deliver_event_v2(WindowEvent::MouseWheel {
+            x: sx as i32,
+            y: sy as i32,
+            delta: 120,
+        });
+        let (_, _, tree_top) = renderer.backend.layout_input().unwrap();
+        assert_eq!(tree_top.node(scroll).unwrap().scroll_offset, (0, 0));
         renderer.close().unwrap();
     }
 }

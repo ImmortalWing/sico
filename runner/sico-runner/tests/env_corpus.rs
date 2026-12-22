@@ -672,6 +672,7 @@ fn guest_module() -> Vec<u8> {
 
 /// Reads the result of one `get` call into a digit + optional value.
 /// Locals: tag, opt, value ptr, value len, digit; cursor is the write cursor.
+#[allow(clippy::too_many_arguments)]
 fn push_get_digit(
     instructions: &mut Vec<Instruction<'static>>,
     area: u32,
@@ -1338,7 +1339,7 @@ fn run_wires_registered_secret_names_before_any_prepare() {
     let directory = std::env::temp_dir().join(unique);
     std::fs::create_dir_all(&directory).expect("the temp directory is created");
     let component = directory.join("env-secret-wire.component.wasm");
-    std::fs::write(&component, &env_fixture_component())
+    std::fs::write(&component, env_fixture_component())
         .expect("the env fixture component is written");
     let secret_file = directory.join("secrets.json");
     std::fs::write(

@@ -115,6 +115,7 @@ fn write_root() -> PathBuf {
 }
 
 /// One captured `run` through the full typed path.
+#[allow(clippy::too_many_arguments)]
 fn run(
     config: &ProcessHostConfig,
     fs: &FsGrants,
@@ -187,7 +188,7 @@ fn exec_grant_refusals_are_typed_and_never_store() {
     // A directory path is InvalidPath (a directory "executable" is never
     // startable).
     assert_eq!(
-        grants.grant("dir", &write_root().to_str().unwrap()),
+        grants.grant("dir", write_root().to_str().unwrap()),
         Err(ExecGrantError::InvalidPath)
     );
     // A valid grant stores exactly one sorted entry.

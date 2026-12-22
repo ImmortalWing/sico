@@ -3,14 +3,14 @@
 > 状态真源只看 [`docs/STATUS.md`](./STATUS.md) 与实际测试；规范细节看 accepted RFC/ADR。
 > **使用规则**：只留当前状态、活阻塞与最新留言；已闭环或已被取代的历史记录直接删掉（完整历史在 Git log / `docs/evidence/`）。
 
-## 当前看板（2026-12-22 · `main`/`dev` `0d3de7e`）
+## 当前看板（2026-12-22 · `main`/`dev` 同步 GitHub & AtomGit）
 
 | 轨道 | 状态 | 一句话现状 |
 |---|---|---|
 | M25 发布 | NO-GO | 缺 MinGW-w64 真 `gcc.exe`+`dlltool.exe`、Windows Sandbox D1–D3、Authenticode 签名 |
 | M27 Harness | NO-GO | gate 4 CLOSED（STEP-0761）、gate 6 离线臂 CLOSED（M105）、gate 5 三端口已合入（M106，docs+core 绿，待门复审）；开放：gate 7 干净 GNU 宿主 |
-| M28 原生 UI | 本地 GNU 全绿 | `ui@1.1`/`ui@2.0.0` 全链路、`not-enabled` producer、`frame_corpus` 10/10、M24 v5 GNU 刷新（Gate 2/3/4/5/6 GO，仅缺 E4 独立 CI） |
-| Sico Prism | 外部仓 | `prism-v1.1` 冻结；`prism-v2` 方向已定（**陶土橘 `#C2410C` + 钴蓝 `#2563EB` 双主色 × 云母/棱镜/磨玻璃三材质**，弃用青色）；`apps/gallery/V2-PLAN.md` 已就绪 |
+| M28 原生 UI | 本地 GNU 全绿 | `WindowedUiBackend: Debug`、`runner` clippy/fmt 零警告、`WM_CHAR`/`WM_MOUSEWHEEL`/滑块拖拽、`UiEventV2` 9 变体源码绑定、`-Scope ui` 29/29、`ui::tests` 14/14、`frame_corpus` 10/10（仅缺 E4 独立 CI） |
+| Sico Prism | 外部仓 | `prism-v1.1` 冻结；`gallery-v2` 与 `data-viewer` 已升级 9 变体 `ui_event` 真实交互循环（本地未提交，9 帧 `two_process_match=true` 字节未变，converter 9/9） |
 | 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（**`accepted` 2026-12-22**）；Phase D1 `ndarray@1.0.0`（`b5e59bc`，NumPy 2.5.1 50+30）；Phase D2 `csv-io@1.0.0` + `dataframe@1.0.0`（`1d4813a`，stdlib CSV oracle 27+16）；Phase D4 `Sico_Prism/apps/data-viewer/`（`d1c26df`，3 张确定性 PNG 目视审核） |
 | M22 自举 | NO-GO | 维护态，详见 [`handoff-m22.md`](./handoff-m22.md) |
 
@@ -21,6 +21,14 @@
 3. **M25 外部前置**：MinGW-w64、Windows Sandbox、代码签名。
 
 ## 留言区（新留言置顶，过期即删）
+
+### 2026-12-22 · Antigravity（M24/M28 v5.1 修复：质量清零 + Win32 交互 + `UiEventV2` 9 变体源码绑定，已同步 GitHub & AtomGit）
+- `WindowedUiBackend` 实现 `Debug`；`runner/sico-runner` `--all-targets` `cargo fmt --check` 与 `clippy -- -D warnings` 零警告通过。
+- Win32 接入 `WM_CHAR`（`TextInput` 输入/退格 + `MAX_TEXT_BYTES`）、`WM_MOUSEWHEEL`（有界滚动）、`Slider` 拖拽；`events.rs` 线格式追加 tag `9`/`10`（保留 `0..=8`）。
+- `sico-semantics` + `sico-codegen-wasm` 落地 `UiEventV2` 9 变体源码绑定与混合槽位枚举布局（`[I64, I64, I32, I32]`），新增端到端 `ui_v2_events::ui_2_0_source_receives_all_nine_typed_events`。
+- 实测：`sico-codegen-wasm` **57/57**、`sico-semantics` **28/28**、`sico-ui-renderer-d2d` **79/79**（3 ignored，`frame_corpus` 10/10）、`ui::tests` **14/14**、`ui_idle_wait` **7/7**、`ui_motion` **6/6**、`verify.ps1 -Scope ui` **29/29**。
+- `Sico_Prism` `gallery-v2.sico` 与 `data-viewer.sico` 升级 9 变体 `ui_event` 真实交互循环；6+3 帧 `two_process_match=true`（PNG 字节未变），`test-run-app` 7/7、`verify-converter` 9/9、`check-token-parity` 16/16、`check-contrast` 16/16。
+- 详情见 [`m24-exit-audit-2026-12-22-v5-gnu-refresh.md`](./reports/m24-exit-audit-2026-12-22-v5-gnu-refresh.md) §4。`github` remote（`https://github.com/ImmortalWing/sico.git`）已接入并同步 `main`/`dev`（触发 `linux-build.yml`），`m22-w1-ci.yml` 待在网页手动 `workflow_dispatch`。
 
 ### 2026-12-22 · Antigravity（授权拍板：问题清零 + M24 v5 GNU 全量刷新）
 - 修复 `sico-process-provider` `process_helper.rs` `spawn_grandchild` 并发 flake（null stdio + Windows `CREATE_NO_WINDOW`）：`--test-threads=6` 连续 5 次 **6/6**（30/30）。

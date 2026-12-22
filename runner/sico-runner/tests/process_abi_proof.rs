@@ -1054,7 +1054,7 @@ fn run_guest(
 
 /// The positive `run` through the linked component: a granted alias, real
 /// argv that crosses the ABI into the child, and the child's captured stdout
-/// + exit status that cross back byte-exact. This is the real `func_wrap`
+/// and exit status that cross back byte-exact. This is the real `func_wrap`
 /// Lift/Lower — `run_captured_for_corpus` is never called here.
 #[test]
 fn granted_alias_run_lifts_and_lowers_captured_stdout_and_exit_status() {

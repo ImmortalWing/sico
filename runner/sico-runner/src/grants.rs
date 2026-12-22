@@ -1041,18 +1041,21 @@ mod absolute_picker_tests {
         let input = root.join("input.png");
         std::fs::write(&input, b"png").unwrap();
         let input_text = input.to_string_lossy().into_owned();
-        assert_eq!(resolve_read(&[root.clone()], &input_text).unwrap(), input);
+        assert_eq!(
+            resolve_read(std::slice::from_ref(&root), &input_text).unwrap(),
+            input
+        );
 
         let output = root.join("output.png");
         let output_text = output.to_string_lossy().into_owned();
         assert_eq!(
-            resolve_write(&[root.clone()], &output_text).unwrap(),
+            resolve_write(std::slice::from_ref(&root), &output_text).unwrap(),
             output
         );
 
         let outside = base.join("outside.png");
         let outside_text = outside.to_string_lossy().into_owned();
-        assert!(resolve_write(&[root.clone()], &outside_text).is_err());
+        assert!(resolve_write(std::slice::from_ref(&root), &outside_text).is_err());
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

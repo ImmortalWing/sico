@@ -1804,6 +1804,7 @@ impl Runner {
     /// # Errors
     ///
     /// Returns a typed [`RunOutcome::Launch`]/`Incompatible` failure.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare_program_with_debug_packages(
         &self,
         component: &[u8],
@@ -2017,6 +2018,7 @@ impl Runner {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn prepare_program_inner(
         &self,
         component: &[u8],

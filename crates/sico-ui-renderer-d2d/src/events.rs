@@ -75,6 +75,20 @@ pub enum RawMessage {
         shift: bool,
     },
     FocusLost,
+    /// A translated character or backspace (`WM_CHAR`).
+    CharInput {
+        /// Unicode scalar value or `0x0008` (backspace).
+        codepoint: u32,
+    },
+    /// A vertical mouse wheel notch (`WM_MOUSEWHEEL`), in client coordinates.
+    MouseWheel {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+        /// Signed wheel delta (120 per detent; positive = up).
+        delta: i16,
+    },
 }
 
 /// One delivered window event.
@@ -124,6 +138,17 @@ pub enum WindowEvent {
         shift: bool,
     },
     FocusLost,
+    /// A translated printable character or backspace (`\u{0008}`).
+    CharInput(char),
+    /// A vertical mouse wheel event in client coordinates.
+    MouseWheel {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+        /// Signed wheel delta (120 per detent; positive = up).
+        delta: i16,
+    },
 }
 
 /// Maps one raw OS message to the delivered event.
@@ -166,6 +191,16 @@ pub fn translate(message: RawMessage) -> Option<WindowEvent> {
         RawMessage::MouseLeave => Some(WindowEvent::PointerLeft),
         RawMessage::KeyDown { key, shift } => Some(WindowEvent::KeyDown { key, shift }),
         RawMessage::FocusLost => Some(WindowEvent::FocusLost),
+        RawMessage::CharInput { codepoint } => char::from_u32(codepoint)
+            .filter(|c| *c == '\u{0008}' || (!c.is_control() && *c != '\u{007f}'))
+            .map(WindowEvent::CharInput),
+        RawMessage::MouseWheel { x, y, delta } => {
+            if delta == 0 {
+                None
+            } else {
+                Some(WindowEvent::MouseWheel { x, y, delta })
+            }
+        }
     }
 }
 
@@ -220,6 +255,16 @@ fn serialize(events: &[WindowEvent]) -> Vec<u8> {
                 out.extend_from_slice(&y.to_le_bytes());
             }
             WindowEvent::PointerLeft => out.push(8),
+            WindowEvent::CharInput(c) => {
+                out.push(9);
+                out.extend_from_slice(&(*c as u32).to_le_bytes());
+            }
+            WindowEvent::MouseWheel { x, y, delta } => {
+                out.push(10);
+                out.extend_from_slice(&x.to_le_bytes());
+                out.extend_from_slice(&y.to_le_bytes());
+                out.extend_from_slice(&delta.to_le_bytes());
+            }
         }
     }
     out
@@ -271,6 +316,48 @@ mod tests {
         assert_eq!(
             translate(RawMessage::MouseLeave),
             Some(WindowEvent::PointerLeft)
+        );
+        // CharInput: ASCII, CJK, backspace pass; control chars filtered.
+        assert_eq!(
+            translate(RawMessage::CharInput {
+                codepoint: 'a' as u32
+            }),
+            Some(WindowEvent::CharInput('a'))
+        );
+        assert_eq!(
+            translate(RawMessage::CharInput {
+                codepoint: '中' as u32
+            }),
+            Some(WindowEvent::CharInput('中'))
+        );
+        assert_eq!(
+            translate(RawMessage::CharInput { codepoint: 0x0008 }),
+            Some(WindowEvent::CharInput('\u{0008}'))
+        );
+        assert_eq!(translate(RawMessage::CharInput { codepoint: 0x000D }), None);
+        assert_eq!(translate(RawMessage::CharInput { codepoint: 0x000A }), None);
+        assert_eq!(translate(RawMessage::CharInput { codepoint: 0x001B }), None);
+        assert_eq!(translate(RawMessage::CharInput { codepoint: 0x007F }), None);
+        // MouseWheel: zero delta filtered, non-zero passes.
+        assert_eq!(
+            translate(RawMessage::MouseWheel {
+                x: 10,
+                y: 20,
+                delta: 0
+            }),
+            None
+        );
+        assert_eq!(
+            translate(RawMessage::MouseWheel {
+                x: 10,
+                y: 20,
+                delta: -120
+            }),
+            Some(WindowEvent::MouseWheel {
+                x: 10,
+                y: 20,
+                delta: -120
+            })
         );
     }
 
