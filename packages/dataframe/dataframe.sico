@@ -1,0 +1,1906 @@
+// RFC-0066: pure-Sico `sico:user/dataframe@1.0.0` immutable columnar table package.
+// Canonical `SDF1` wire format with explicit `validity` bitmaps separating `null` from `""`.
+// Zero host authority, zero imports, zero recursion, bounded before allocation.
+
+// ---- Bounds ----
+
+function max_df_bytes() returns U64:
+  return U64.literal(1048576)
+end function
+
+function max_df_rows() returns U64:
+  return U64.literal(65536)
+end function
+
+function max_df_cols() returns U64:
+  return U64.literal(256)
+end function
+
+function max_cell_bytes() returns U64:
+  return U64.literal(65536)
+end function
+
+// ---- Primitive helpers ----
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function mul_u64_sat(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function b_at(data: Bytes, idx: U64) returns U64:
+  let v = sico.bytes.at(data, idx, I64.literal(256))
+  if I64.less_than(v, I64.literal(0)):
+    return U64.literal(256)
+  end if
+  return sico.u64.from_i64(v)
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function slice_text(data: Bytes, start: U64, len: U64) returns Result[Text, Text]:
+  let part = b_slice(data, start, len)
+  if sico.bytes.is_utf8(part):
+    return ok(sico.bytes.utf8_decode(part))
+  end if
+  return error("dataframe.invalid-utf8")
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function get_text(items: List[Text], idx: U64) returns Text:
+  match sico.list.get(items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return ""
+  end match
+end function
+
+function get_u64(items: List[U64], idx: U64) returns U64:
+  match sico.list.get[U64](items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function is_digit(c: U64) returns Bool:
+  if U64.less_than(c, U64.literal(48)):
+    return false
+  end if
+  if U64.less_than(U64.literal(57), c):
+    return false
+  end if
+  return true
+end function
+
+function digit_to_i64(c: U64) returns I64:
+  if U64.equal(c, U64.literal(48)):
+    return I64.literal(0)
+  end if
+  if U64.equal(c, U64.literal(49)):
+    return I64.literal(1)
+  end if
+  if U64.equal(c, U64.literal(50)):
+    return I64.literal(2)
+  end if
+  if U64.equal(c, U64.literal(51)):
+    return I64.literal(3)
+  end if
+  if U64.equal(c, U64.literal(52)):
+    return I64.literal(4)
+  end if
+  if U64.equal(c, U64.literal(53)):
+    return I64.literal(5)
+  end if
+  if U64.equal(c, U64.literal(54)):
+    return I64.literal(6)
+  end if
+  if U64.equal(c, U64.literal(55)):
+    return I64.literal(7)
+  end if
+  if U64.equal(c, U64.literal(56)):
+    return I64.literal(8)
+  end if
+  return I64.literal(9)
+end function
+
+// ---- Percent escaping for SDF1 values ----
+
+function escape_sdf_val(val: Text) returns Text:
+  let raw = sico.text.encode(val)
+  let n = sico.bytes.length(raw)
+  let parts = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    let repl = ""
+    let hit = false
+    if U64.equal(c, U64.literal(37)):
+      set repl = "%25"
+      set hit = true
+    end if
+    if U64.equal(c, U64.literal(124)):
+      set repl = "%7C"
+      set hit = true
+    end if
+    if U64.equal(c, U64.literal(44)):
+      set repl = "%2C"
+      set hit = true
+    end if
+    if U64.equal(c, U64.literal(10)):
+      set repl = "%0A"
+      set hit = true
+    end if
+    if U64.equal(c, U64.literal(13)):
+      set repl = "%0D"
+      set hit = true
+    end if
+    if hit:
+      set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(i, start))))
+      set parts = sico.list.append(parts, repl)
+      set start = add_u64(i, U64.literal(1))
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(n, start))))
+  return sico.text.join(parts, "")
+end function
+
+function unescape_sdf_val(enc: Text) returns Result[Text, Text]:
+  let raw = sico.text.encode(enc)
+  let n = sico.bytes.length(raw)
+  let parts = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(b_at(raw, i), U64.literal(37)):
+      if U64.less_than(sub_u64(n, i), U64.literal(3)):
+        return error("dataframe.invalid-input")
+      end if
+      let code = sico.bytes.utf8_decode(b_slice(raw, add_u64(i, U64.literal(1)), U64.literal(2)))
+      let decoded = ""
+      if text_eq(code, "25"):
+        set decoded = "%"
+      else:
+        if text_eq(code, "7C"):
+          set decoded = "|"
+        else:
+          if text_eq(code, "2C"):
+            set decoded = ","
+          else:
+            if text_eq(code, "0A"):
+              set decoded = "\n"
+            else:
+              if text_eq(code, "0D"):
+                set decoded = "\r"
+              else:
+                return error("dataframe.invalid-input")
+              end if
+            end if
+          end if
+        end if
+      end if
+      match slice_text(raw, start, sub_u64(i, start)):
+        case error(e):
+          return error(e)
+        case ok(seg):
+          set parts = sico.list.append(parts, seg)
+      end match
+      set parts = sico.list.append(parts, decoded)
+      set i = add_u64(i, U64.literal(3))
+      set start = i
+    else:
+      set i = add_u64(i, U64.literal(1))
+    end if
+  end while
+  match slice_text(raw, start, sub_u64(n, start)):
+    case error(e):
+      return error(e)
+    case ok(tail):
+      set parts = sico.list.append(parts, tail)
+  end match
+  return ok(sico.text.join(parts, ""))
+end function
+
+// ---- CSV escaping (for to_csv) ----
+
+function needs_csv_quoting(cell: Text) returns Bool:
+  let raw = sico.text.encode(cell)
+  let n = sico.bytes.length(raw)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if U64.equal(c, U64.literal(44)):
+      return true
+    end if
+    if U64.equal(c, U64.literal(34)):
+      return true
+    end if
+    if U64.equal(c, U64.literal(10)):
+      return true
+    end if
+    if U64.equal(c, U64.literal(13)):
+      return true
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return false
+end function
+
+function double_quotes(cell: Text) returns Text:
+  let raw = sico.text.encode(cell)
+  let n = sico.bytes.length(raw)
+  let parts = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(b_at(raw, i), U64.literal(34)):
+      set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(i, start))))
+      set parts = sico.list.append(parts, "\"\"")
+      set start = add_u64(i, U64.literal(1))
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(n, start))))
+  return sico.text.join(parts, "")
+end function
+
+function undouble_quotes(inner: Text) returns Text:
+  let raw = sico.text.encode(inner)
+  let n = sico.bytes.length(raw)
+  let parts = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(b_at(raw, i), U64.literal(34)):
+      let next_i = add_u64(i, U64.literal(1))
+      if U64.less_than(next_i, n):
+        if U64.equal(b_at(raw, next_i), U64.literal(34)):
+          set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(i, start))))
+          set parts = sico.list.append(parts, "\"")
+          set i = add_u64(i, U64.literal(2))
+          set start = i
+        else:
+          set i = next_i
+        end if
+      else:
+        set i = next_i
+      end if
+    else:
+      set i = add_u64(i, U64.literal(1))
+    end if
+  end while
+  set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(n, start))))
+  return sico.text.join(parts, "")
+end function
+
+function escape_csv_cell(cell: Text) returns Text:
+  if needs_csv_quoting(cell):
+    return sico.text.concat(sico.text.concat("\"", double_quotes(cell)), "\"")
+  end if
+  return cell
+end function
+
+// ---- Validation helpers ----
+
+function check_dtype(dtype: Text) returns Result[Text, Text]:
+  if text_eq(dtype, "i64"):
+    return ok("i64")
+  end if
+  if text_eq(dtype, "u64"):
+    return ok("u64")
+  end if
+  if text_eq(dtype, "bool"):
+    return ok("bool")
+  end if
+  if text_eq(dtype, "text"):
+    return ok("text")
+  end if
+  if text_eq(dtype, "f64"):
+    return error("dataframe.unsupported-dtype")
+  end if
+  return error("dataframe.invalid-schema")
+end function
+
+function check_col_name(name: Text) returns Result[Text, Text]:
+  let raw = sico.text.encode(name)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, U64.literal(0)):
+    return error("dataframe.invalid-schema")
+  end if
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if U64.equal(c, U64.literal(124)):
+      return error("dataframe.invalid-schema")
+    end if
+    if U64.equal(c, U64.literal(10)):
+      return error("dataframe.invalid-schema")
+    end if
+    if U64.equal(c, U64.literal(13)):
+      return error("dataframe.invalid-schema")
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(name)
+end function
+
+function parse_u64_strict(s: Text) returns Result[U64, Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, U64.literal(0)):
+    return error("dataframe.invalid-input")
+  end if
+  if U64.less_than(U64.literal(1), n):
+    if U64.equal(b_at(raw, U64.literal(0)), U64.literal(48)):
+      return error("dataframe.invalid-input")
+    end if
+  end if
+  let acc = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if is_digit(c):
+      let d = sub_u64(c, U64.literal(48))
+      match U64.checked_mul(acc, U64.literal(10)):
+        case error(_):
+          return error("dataframe.overflow")
+        case ok(scaled):
+          match U64.checked_add(scaled, d):
+            case error(_):
+              return error("dataframe.overflow")
+            case ok(next_acc):
+              set acc = next_acc
+          end match
+      end match
+      set i = add_u64(i, U64.literal(1))
+    else:
+      return error("dataframe.invalid-input")
+    end if
+  end while
+  return ok(acc)
+end function
+
+function parse_i64_strict(s: Text) returns Result[I64, Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, U64.literal(0)):
+    return error("dataframe.invalid-input")
+  end if
+  let negative = false
+  let start = U64.literal(0)
+  if U64.equal(b_at(raw, U64.literal(0)), U64.literal(45)):
+    set negative = true
+    set start = U64.literal(1)
+  end if
+  if U64.equal(start, n):
+    return error("dataframe.invalid-input")
+  end if
+  if U64.equal(b_at(raw, start), U64.literal(48)):
+    if negative:
+      return error("dataframe.invalid-input")
+    end if
+    if U64.less_than(add_u64(start, U64.literal(1)), n):
+      return error("dataframe.invalid-input")
+    end if
+  end if
+  let acc = I64.literal(0)
+  let i = start
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if is_digit(c):
+      let d = digit_to_i64(c)
+      match I64.checked_mul(acc, I64.literal(10)):
+        case error(_):
+          return error("dataframe.overflow")
+        case ok(scaled):
+          if negative:
+            match I64.checked_sub(scaled, d):
+              case error(_):
+                return error("dataframe.overflow")
+              case ok(next_acc):
+                set acc = next_acc
+            end match
+          else:
+            match I64.checked_add(scaled, d):
+              case error(_):
+                return error("dataframe.overflow")
+              case ok(next_acc):
+                set acc = next_acc
+            end match
+          end if
+      end match
+      set i = add_u64(i, U64.literal(1))
+    else:
+      return error("dataframe.invalid-input")
+    end if
+  end while
+  return ok(acc)
+end function
+
+function validate_scalar(dtype: Text, val: Text) returns Result[Text, Text]:
+  if U64.less_than(max_cell_bytes(), sico.bytes.length(sico.text.encode(val))):
+    return error("dataframe.resource-limit")
+  end if
+  if text_eq(dtype, "text"):
+    return ok(val)
+  end if
+  if text_eq(dtype, "i64"):
+    match parse_i64_strict(val):
+      case error(e):
+        return error(e)
+      case ok(v):
+        return ok(sico.i64.to_text(v))
+    end match
+  end if
+  if text_eq(dtype, "u64"):
+    match parse_u64_strict(val):
+      case error(e):
+        return error(e)
+      case ok(v):
+        return ok(sico.u64.to_text(v))
+    end match
+  end if
+  if text_eq(val, "0"):
+    return ok("0")
+  end if
+  if text_eq(val, "1"):
+    return ok("1")
+  end if
+  return error("dataframe.invalid-input")
+end function
+
+function compare_scalar(dtype: Text, a: Text, b: Text) returns I64:
+  if text_eq(dtype, "i64"):
+    match parse_i64_strict(a):
+      case ok(ia):
+        match parse_i64_strict(b):
+          case ok(ib):
+            if I64.less_than(ia, ib):
+              return I64.literal(-1)
+            end if
+            if I64.less_than(ib, ia):
+              return I64.literal(1)
+            end if
+            return I64.literal(0)
+          case error(_):
+            return I64.literal(0)
+        end match
+      case error(_):
+        return I64.literal(0)
+    end match
+  end if
+  if text_eq(dtype, "u64"):
+    match parse_u64_strict(a):
+      case ok(ua):
+        match parse_u64_strict(b):
+          case ok(ub):
+            if U64.less_than(ua, ub):
+              return I64.literal(-1)
+            end if
+            if U64.less_than(ub, ua):
+              return I64.literal(1)
+            end if
+            return I64.literal(0)
+          case error(_):
+            return I64.literal(0)
+        end match
+      case error(_):
+        return I64.literal(0)
+    end match
+  end if
+  return sico.text.compare(a, b)
+end function
+
+// ---- Splitting helpers ----
+
+function split_on_byte(s: Text, sep_byte: U64, allow_empty_whole: Bool) returns List[Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  let out = sico.text.split_lines("")
+  if U64.equal(n, U64.literal(0)):
+    if allow_empty_whole:
+      return out
+    end if
+    return sico.list.append(out, "")
+  end if
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(b_at(raw, i), sep_byte):
+      set out = sico.list.append(out, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(i, start))))
+      set start = add_u64(i, U64.literal(1))
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  set out = sico.list.append(out, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(n, start))))
+  return out
+end function
+
+function strip_prefix(text: Text, prefix: Text) returns Result[Text, Text]:
+  let tb = sico.text.encode(text)
+  let pb = sico.text.encode(prefix)
+  let tn = sico.bytes.length(tb)
+  let pn = sico.bytes.length(pb)
+  if U64.less_than(tn, pn):
+    return error("dataframe.invalid-input")
+  end if
+  if sico.bytes.equal(b_slice(tb, U64.literal(0), pn), pb):
+    return slice_text(tb, pn, sub_u64(tn, pn))
+  end if
+  return error("dataframe.invalid-input")
+end function
+
+// ---- Strict SDF1 representation helpers ----
+// A parsed table is stored in a flat List[Text]:
+//   [rows_text, cols_text, col0_line, col1_line, ...]
+// where each col_line is canonical `name|dtype|validity_bits|escaped_values`.
+// We also extract individual column fields on demand using split_on_byte(..., 124).
+
+function make_col_line(name: Text, dtype: Text, validity: Text, raw_vals: List[Text]) returns Text:
+  let enc_parts = sico.text.split_lines("")
+  let n = sico.list.length(raw_vals)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    set enc_parts = sico.list.append(enc_parts, escape_sdf_val(get_text(raw_vals, i)))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  let s1 = sico.text.concat(name, "|")
+  let s2 = sico.text.concat(s1, dtype)
+  let s3 = sico.text.concat(s2, "|")
+  let s4 = sico.text.concat(s3, validity)
+  let s5 = sico.text.concat(s4, "|")
+  return sico.text.concat(s5, sico.text.join(enc_parts, ","))
+end function
+
+function pack_sdf1(rows: U64, col_lines: List[Text]) returns Result[Bytes, Text]:
+  let cols = sico.list.length(col_lines)
+  let lines = sico.text.split_lines("")
+  set lines = sico.list.append(lines, "SDF1")
+  set lines = sico.list.append(lines, sico.text.concat("rows=", sico.u64.to_text(rows)))
+  set lines = sico.list.append(lines, sico.text.concat("cols=", sico.u64.to_text(cols)))
+  let i = U64.literal(0)
+  while U64.less_than(i, cols):
+    set lines = sico.list.append(lines, sico.text.concat("col=", get_text(col_lines, i)))
+    set i = add_u64(i, U64.literal(1))
+  end while
+  let out = sico.text.encode(sico.text.join(lines, "\n"))
+  if U64.less_than(max_df_bytes(), sico.bytes.length(out)):
+    return error("dataframe.resource-limit")
+  end if
+  return ok(out)
+end function
+
+function parse_validity(bits: Text, rows: U64) returns Result[Text, Text]:
+  let raw = sico.text.encode(bits)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, rows):
+    let i = U64.literal(0)
+    while U64.less_than(i, n):
+      let c = b_at(raw, i)
+      if U64.equal(c, U64.literal(48)):
+        // valid null bit
+      else:
+        if U64.equal(c, U64.literal(49)):
+          // valid present bit
+        else:
+          return error("dataframe.invalid-input")
+        end if
+      end if
+      set i = add_u64(i, U64.literal(1))
+    end while
+    return ok(bits)
+  end if
+  return error("dataframe.invalid-input")
+end function
+
+function validity_bit(bits: Text, idx: U64) returns U64:
+  let raw = sico.text.encode(bits)
+  if U64.equal(b_at(raw, idx), U64.literal(49)):
+    return U64.literal(1)
+  end if
+  return U64.literal(0)
+end function
+
+function decode_col_values(dtype: Text, validity: Text, enc_csv: Text, rows: U64) returns Result[List[Text], Text]:
+  let out = sico.text.split_lines("")
+  if U64.equal(rows, U64.literal(0)):
+    if U64.equal(sico.bytes.length(sico.text.encode(enc_csv)), U64.literal(0)):
+      return ok(out)
+    end if
+    return error("dataframe.invalid-input")
+  end if
+  let parts = split_on_byte(enc_csv, U64.literal(44), false)
+  if U64.equal(sico.list.length(parts), rows):
+    let i = U64.literal(0)
+    while U64.less_than(i, rows):
+      let bit = validity_bit(validity, i)
+      let enc = get_text(parts, i)
+      if U64.equal(bit, U64.literal(0)):
+        if U64.equal(sico.bytes.length(sico.text.encode(enc)), U64.literal(0)):
+          set out = sico.list.append(out, "")
+        else:
+          return error("dataframe.invalid-input")
+        end if
+      else:
+        match unescape_sdf_val(enc):
+          case error(e):
+            return error(e)
+          case ok(raw_val):
+            match validate_scalar(dtype, raw_val):
+              case error(e):
+                return error(e)
+              case ok(canon):
+                set out = sico.list.append(out, canon)
+            end match
+        end match
+      end if
+      set i = add_u64(i, U64.literal(1))
+    end while
+    return ok(out)
+  end if
+  return error("dataframe.invalid-input")
+end function
+
+// Returns [rows_text, cols_text, col0_body, col1_body, ...]
+function parse_sdf1(df: Bytes) returns Result[List[Text], Text]:
+  let n = sico.bytes.length(df)
+  if U64.less_than(max_df_bytes(), n):
+    return error("dataframe.resource-limit")
+  end if
+  if sico.bytes.is_utf8(df):
+    let raw_text = sico.bytes.utf8_decode(df)
+    let lines = split_on_byte(raw_text, U64.literal(10), false)
+    let line_count = sico.list.length(lines)
+    if U64.less_than(line_count, U64.literal(3)):
+      return error("dataframe.invalid-input")
+    end if
+    if text_eq(get_text(lines, U64.literal(0)), "SDF1"):
+      match strip_prefix(get_text(lines, U64.literal(1)), "rows="):
+        case error(_):
+          return error("dataframe.invalid-input")
+        case ok(rows_txt):
+          match parse_u64_strict(rows_txt):
+            case error(_):
+              return error("dataframe.invalid-input")
+            case ok(rows):
+              if U64.less_than(max_df_rows(), rows):
+                return error("dataframe.resource-limit")
+              end if
+              match strip_prefix(get_text(lines, U64.literal(2)), "cols="):
+                case error(_):
+                  return error("dataframe.invalid-input")
+                case ok(cols_txt):
+                  match parse_u64_strict(cols_txt):
+                    case error(_):
+                      return error("dataframe.invalid-input")
+                    case ok(cols):
+                      if U64.equal(cols, U64.literal(0)):
+                        return error("dataframe.invalid-schema")
+                      end if
+                      if U64.less_than(max_df_cols(), cols):
+                        return error("dataframe.resource-limit")
+                      end if
+                      if U64.equal(line_count, add_u64(cols, U64.literal(3))):
+                        let seen = sico.text.split_lines("")
+                        let out = sico.text.split_lines("")
+                        set out = sico.list.append(out, sico.u64.to_text(rows))
+                        set out = sico.list.append(out, sico.u64.to_text(cols))
+                        let ci = U64.literal(0)
+                        while U64.less_than(ci, cols):
+                          match strip_prefix(get_text(lines, add_u64(ci, U64.literal(3))), "col="):
+                            case error(_):
+                              return error("dataframe.invalid-input")
+                            case ok(body):
+                              let flds = split_on_byte(body, U64.literal(124), false)
+                              if U64.equal(sico.list.length(flds), U64.literal(4)):
+                                match check_col_name(get_text(flds, U64.literal(0))):
+                                  case error(e):
+                                    return error(e)
+                                  case ok(cname):
+                                    let sj = U64.literal(0)
+                                    let s_len = sico.list.length(seen)
+                                    while U64.less_than(sj, s_len):
+                                      if text_eq(get_text(seen, sj), cname):
+                                        return error("dataframe.duplicate-column")
+                                      end if
+                                      set sj = add_u64(sj, U64.literal(1))
+                                    end while
+                                    set seen = sico.list.append(seen, cname)
+                                    match check_dtype(get_text(flds, U64.literal(1))):
+                                      case error(e):
+                                        return error(e)
+                                      case ok(dt):
+                                        match parse_validity(get_text(flds, U64.literal(2)), rows):
+                                          case error(e):
+                                            return error(e)
+                                          case ok(vbits):
+                                            match decode_col_values(dt, vbits, get_text(flds, U64.literal(3)), rows):
+                                              case error(e):
+                                                return error(e)
+                                              case ok(_):
+                                                set out = sico.list.append(out, body)
+                                            end match
+                                        end match
+                                    end match
+                                end match
+                              else:
+                                return error("dataframe.invalid-input")
+                              end if
+                          end match
+                          set ci = add_u64(ci, U64.literal(1))
+                        end while
+                        return ok(out)
+                      end if
+                      return error("dataframe.invalid-input")
+                  end match
+              end match
+          end match
+      end match
+    end if
+    return error("dataframe.invalid-input")
+  end if
+  return error("dataframe.invalid-utf8")
+end function
+
+function parse_u64_fast(s: Text) returns U64:
+  match parse_u64_strict(s):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function find_col_index(parsed: List[Text], target: Text) returns Result[U64, Text]:
+  let cols = parse_u64_fast(get_text(parsed, U64.literal(1)))
+  let ci = U64.literal(0)
+  while U64.less_than(ci, cols):
+    let flds = split_on_byte(get_text(parsed, add_u64(ci, U64.literal(2))), U64.literal(124), false)
+    if text_eq(get_text(flds, U64.literal(0)), target):
+      return ok(ci)
+    end if
+    set ci = add_u64(ci, U64.literal(1))
+  end while
+  return error("dataframe.unknown-column")
+end function
+
+function col_field(parsed: List[Text], col_idx: U64, field_idx: U64) returns Text:
+  let flds = split_on_byte(get_text(parsed, add_u64(col_idx, U64.literal(2))), U64.literal(124), false)
+  return get_text(flds, field_idx)
+end function
+
+function take_rows_from_table(parsed: List[Text], row_indices: List[U64]) returns Result[Bytes, Text]:
+  let old_rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+  let cols = parse_u64_fast(get_text(parsed, U64.literal(1)))
+  let new_rows = sico.list.length[U64](row_indices)
+  let new_cols = sico.text.split_lines("")
+  let ci = U64.literal(0)
+  while U64.less_than(ci, cols):
+    let cname = col_field(parsed, ci, U64.literal(0))
+    let dt = col_field(parsed, ci, U64.literal(1))
+    let vbits = col_field(parsed, ci, U64.literal(2))
+    let enc_csv = col_field(parsed, ci, U64.literal(3))
+    match decode_col_values(dt, vbits, enc_csv, old_rows):
+      case error(e):
+        return error(e)
+      case ok(vals):
+        let out_bits = sico.text.split_lines("")
+        let out_vals = sico.text.split_lines("")
+        let ri = U64.literal(0)
+        while U64.less_than(ri, new_rows):
+          let src_r = get_u64(row_indices, ri)
+          let bit = validity_bit(vbits, src_r)
+          if U64.equal(bit, U64.literal(1)):
+            set out_bits = sico.list.append(out_bits, "1")
+            set out_vals = sico.list.append(out_vals, get_text(vals, src_r))
+          else:
+            set out_bits = sico.list.append(out_bits, "0")
+            set out_vals = sico.list.append(out_vals, "")
+          end if
+          set ri = add_u64(ri, U64.literal(1))
+        end while
+        set new_cols = sico.list.append(new_cols, make_col_line(cname, dt, sico.text.join(out_bits, ""), out_vals))
+    end match
+    set ci = add_u64(ci, U64.literal(1))
+  end while
+  return pack_sdf1(new_rows, new_cols)
+end function
+
+// ---- Embedded strict RFC 4180 CSV parser (for from_csv) ----
+
+function parse_csv_flat(data: Bytes) returns Result[List[Text], Text]:
+  let n = sico.bytes.length(data)
+  if U64.less_than(max_df_bytes(), n):
+    return error("dataframe.resource-limit")
+  end if
+  if U64.equal(n, U64.literal(0)):
+    return error("dataframe.invalid-input")
+  end if
+  if sico.bytes.is_utf8(data):
+    let cells = sico.text.split_lines("")
+    set cells = sico.list.append(cells, "0")
+    set cells = sico.list.append(cells, "0")
+    let i = U64.literal(0)
+    let rows = U64.literal(0)
+    let expected_cols = U64.literal(0)
+    let cur_cols = U64.literal(0)
+    let row_active = false
+    let trailing_comma = false
+    while U64.less_than(i, n):
+      set row_active = true
+      set trailing_comma = false
+      let c = b_at(data, i)
+      let cell_text = ""
+      if U64.equal(c, U64.literal(34)):
+        let q_start = add_u64(i, U64.literal(1))
+        set i = q_start
+        let q_len = U64.literal(0)
+        let in_quoted = true
+        let closed = false
+        while in_quoted:
+          if U64.less_than(i, n):
+            let q = b_at(data, i)
+            if U64.equal(q, U64.literal(34)):
+              let next_i = add_u64(i, U64.literal(1))
+              if U64.less_than(next_i, n):
+                if U64.equal(b_at(data, next_i), U64.literal(34)):
+                  set q_len = add_u64(q_len, U64.literal(2))
+                  if U64.less_than(max_cell_bytes(), q_len):
+                    return error("dataframe.resource-limit")
+                  end if
+                  set i = add_u64(i, U64.literal(2))
+                else:
+                  set closed = true
+                  set in_quoted = false
+                end if
+              else:
+                set closed = true
+                set in_quoted = false
+              end if
+            else:
+              set q_len = add_u64(q_len, U64.literal(1))
+              if U64.less_than(max_cell_bytes(), q_len):
+                return error("dataframe.resource-limit")
+              end if
+              set i = add_u64(i, U64.literal(1))
+            end if
+          else:
+            set in_quoted = false
+          end if
+        end while
+        if closed:
+          match slice_text(data, q_start, q_len):
+            case error(e):
+              return error(e)
+            case ok(inner):
+              set cell_text = undouble_quotes(inner)
+          end match
+          set i = add_u64(i, U64.literal(1))
+        else:
+          return error("dataframe.invalid-quote")
+        end if
+      else:
+        let u_start = i
+        let u_len = U64.literal(0)
+        let reading = true
+        while reading:
+          if U64.less_than(i, n):
+            let u = b_at(data, i)
+            if U64.equal(u, U64.literal(34)):
+              return error("dataframe.invalid-quote")
+            end if
+            if U64.equal(u, U64.literal(44)):
+              set reading = false
+            else:
+              if U64.equal(u, U64.literal(10)):
+                set reading = false
+              else:
+                if U64.equal(u, U64.literal(13)):
+                  set reading = false
+                else:
+                  set u_len = add_u64(u_len, U64.literal(1))
+                  if U64.less_than(max_cell_bytes(), u_len):
+                    return error("dataframe.resource-limit")
+                  end if
+                  set i = add_u64(i, U64.literal(1))
+                end if
+              end if
+            end if
+          else:
+            set reading = false
+          end if
+        end while
+        match slice_text(data, u_start, u_len):
+          case error(e):
+            return error(e)
+          case ok(plain):
+            set cell_text = plain
+        end match
+      end if
+      set cells = sico.list.append(cells, cell_text)
+      set cur_cols = add_u64(cur_cols, U64.literal(1))
+      if U64.less_than(max_df_cols(), cur_cols):
+        return error("dataframe.resource-limit")
+      end if
+      if U64.less_than(i, n):
+        let sep = b_at(data, i)
+        if U64.equal(sep, U64.literal(44)):
+          set i = add_u64(i, U64.literal(1))
+          set trailing_comma = true
+        else:
+          if U64.equal(sep, U64.literal(13)):
+            set i = add_u64(i, U64.literal(1))
+            if U64.less_than(i, n):
+              if U64.equal(b_at(data, i), U64.literal(10)):
+                set i = add_u64(i, U64.literal(1))
+              else:
+                return error("dataframe.invalid-input")
+              end if
+            else:
+              return error("dataframe.invalid-input")
+            end if
+          else:
+            if U64.equal(sep, U64.literal(10)):
+              set i = add_u64(i, U64.literal(1))
+            else:
+              return error("dataframe.invalid-quote")
+            end if
+          end if
+          if U64.equal(rows, U64.literal(0)):
+            set expected_cols = cur_cols
+          else:
+            if U64.equal(cur_cols, expected_cols):
+              // ok
+            else:
+              return error("dataframe.column-count-mismatch")
+            end if
+          end if
+          set rows = add_u64(rows, U64.literal(1))
+          if U64.less_than(add_u64(max_df_rows(), U64.literal(1)), rows):
+            return error("dataframe.resource-limit")
+          end if
+          set cur_cols = U64.literal(0)
+          set row_active = false
+        end if
+      end if
+    end while
+    if trailing_comma:
+      set cells = sico.list.append(cells, "")
+      set cur_cols = add_u64(cur_cols, U64.literal(1))
+      if U64.less_than(max_df_cols(), cur_cols):
+        return error("dataframe.resource-limit")
+      end if
+      set row_active = true
+    end if
+    if row_active:
+      if U64.equal(rows, U64.literal(0)):
+        set expected_cols = cur_cols
+      else:
+        if U64.equal(cur_cols, expected_cols):
+          // ok
+        else:
+          return error("dataframe.column-count-mismatch")
+        end if
+      end if
+      set rows = add_u64(rows, U64.literal(1))
+      if U64.less_than(add_u64(max_df_rows(), U64.literal(1)), rows):
+        return error("dataframe.resource-limit")
+      end if
+    end if
+    let out = sico.text.split_lines("")
+    set out = sico.list.append(out, sico.u64.to_text(rows))
+    set out = sico.list.append(out, sico.u64.to_text(expected_cols))
+    let total_cells = sico.list.length(cells)
+    let k = U64.literal(2)
+    while U64.less_than(k, total_cells):
+      set out = sico.list.append(out, get_text(cells, k))
+      set k = add_u64(k, U64.literal(1))
+    end while
+    return ok(out)
+  end if
+  return error("dataframe.invalid-utf8")
+end function
+
+// ---- Exported API ----
+
+function from_csv(csv_bytes: Bytes, dtypes_csv: Text, null_token: Text) returns Result[Bytes, Text]:
+  match parse_csv_flat(csv_bytes):
+    case error(e):
+      return error(e)
+    case ok(flat):
+      let total_rows = parse_u64_fast(get_text(flat, U64.literal(0)))
+      let cols = parse_u64_fast(get_text(flat, U64.literal(1)))
+      if U64.equal(total_rows, U64.literal(0)):
+        return error("dataframe.invalid-schema")
+      end if
+      if U64.equal(cols, U64.literal(0)):
+        return error("dataframe.invalid-schema")
+      end if
+      let dtypes = split_on_byte(dtypes_csv, U64.literal(44), false)
+      if U64.equal(sico.list.length(dtypes), cols):
+        let data_rows = sub_u64(total_rows, U64.literal(1))
+        let seen = sico.text.split_lines("")
+        let col_lines = sico.text.split_lines("")
+        let ci = U64.literal(0)
+        while U64.less_than(ci, cols):
+          let raw_name = get_text(flat, add_u64(U64.literal(2), ci))
+          match check_col_name(raw_name):
+            case error(e):
+              return error(e)
+            case ok(cname):
+              let sj = U64.literal(0)
+              let s_len = sico.list.length(seen)
+              while U64.less_than(sj, s_len):
+                if text_eq(get_text(seen, sj), cname):
+                  return error("dataframe.duplicate-column")
+                end if
+                set sj = add_u64(sj, U64.literal(1))
+              end while
+              set seen = sico.list.append(seen, cname)
+              match check_dtype(get_text(dtypes, ci)):
+                case error(e):
+                  return error(e)
+                case ok(dt):
+                  let bits = sico.text.split_lines("")
+                  let vals = sico.text.split_lines("")
+                  let ri = U64.literal(0)
+                  while U64.less_than(ri, data_rows):
+                    let idx = add_u64(U64.literal(2), add_u64(mul_u64_sat(add_u64(ri, U64.literal(1)), cols), ci))
+                    let raw_cell = get_text(flat, idx)
+                    if text_eq(raw_cell, null_token):
+                      set bits = sico.list.append(bits, "0")
+                      set vals = sico.list.append(vals, "")
+                    else:
+                      match validate_scalar(dt, raw_cell):
+                        case error(e):
+                          return error(e)
+                        case ok(canon):
+                          set bits = sico.list.append(bits, "1")
+                          set vals = sico.list.append(vals, canon)
+                      end match
+                    end if
+                    set ri = add_u64(ri, U64.literal(1))
+                  end while
+                  set col_lines = sico.list.append(col_lines, make_col_line(cname, dt, sico.text.join(bits, ""), vals))
+              end match
+          end match
+          set ci = add_u64(ci, U64.literal(1))
+        end while
+        return pack_sdf1(data_rows, col_lines)
+      end if
+      return error("dataframe.invalid-schema")
+  end match
+end function
+
+function to_csv(df: Bytes, null_token: Text) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+      let cols = parse_u64_fast(get_text(parsed, U64.literal(1)))
+      let flat_vals = sico.text.split_lines("")
+      let header_cells = sico.text.split_lines("")
+      let ci = U64.literal(0)
+      while U64.less_than(ci, cols):
+        let cname = col_field(parsed, ci, U64.literal(0))
+        let dt = col_field(parsed, ci, U64.literal(1))
+        let vbits = col_field(parsed, ci, U64.literal(2))
+        let enc_csv = col_field(parsed, ci, U64.literal(3))
+        set header_cells = sico.list.append(header_cells, escape_csv_cell(cname))
+        match decode_col_values(dt, vbits, enc_csv, rows):
+          case error(e):
+            return error(e)
+          case ok(vals):
+            let ri = U64.literal(0)
+            while U64.less_than(ri, rows):
+              if U64.equal(validity_bit(vbits, ri), U64.literal(1)):
+                set flat_vals = sico.list.append(flat_vals, escape_csv_cell(get_text(vals, ri)))
+              else:
+                set flat_vals = sico.list.append(flat_vals, escape_csv_cell(null_token))
+              end if
+              set ri = add_u64(ri, U64.literal(1))
+            end while
+        end match
+        set ci = add_u64(ci, U64.literal(1))
+      end while
+      let out_lines = sico.text.split_lines("")
+      set out_lines = sico.list.append(out_lines, sico.text.join(header_cells, ","))
+      let r_out = U64.literal(0)
+      while U64.less_than(r_out, rows):
+        let r_cells = sico.text.split_lines("")
+        let c_out = U64.literal(0)
+        while U64.less_than(c_out, cols):
+          let pos = add_u64(mul_u64_sat(c_out, rows), r_out)
+          set r_cells = sico.list.append(r_cells, get_text(flat_vals, pos))
+          set c_out = add_u64(c_out, U64.literal(1))
+        end while
+        set out_lines = sico.list.append(out_lines, sico.text.join(r_cells, ","))
+        set r_out = add_u64(r_out, U64.literal(1))
+      end while
+      let out_bytes = sico.text.encode(sico.text.join(out_lines, "\n"))
+      if U64.less_than(max_df_bytes(), sico.bytes.length(out_bytes)):
+        return error("dataframe.resource-limit")
+      end if
+      return ok(out_bytes)
+  end match
+end function
+
+function validate(df: Bytes) returns Result[Text, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      let rows_txt = get_text(parsed, U64.literal(0))
+      let cols_txt = get_text(parsed, U64.literal(1))
+      let cols = parse_u64_fast(cols_txt)
+      let names = sico.text.split_lines("")
+      let ci = U64.literal(0)
+      while U64.less_than(ci, cols):
+        set names = sico.list.append(names, col_field(parsed, ci, U64.literal(0)))
+        set ci = add_u64(ci, U64.literal(1))
+      end while
+      let p1 = sico.text.concat(rows_txt, ";")
+      let p2 = sico.text.concat(p1, cols_txt)
+      let p3 = sico.text.concat(p2, ";")
+      return ok(sico.text.concat(p3, sico.text.join(names, ",")))
+  end match
+end function
+
+function select(df: Bytes, cols_csv: Text) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      if U64.equal(sico.bytes.length(sico.text.encode(cols_csv)), U64.literal(0)):
+        return error("dataframe.invalid-schema")
+      end if
+      let wanted = split_on_byte(cols_csv, U64.literal(44), false)
+      let wlen = sico.list.length(wanted)
+      let seen = sico.text.split_lines("")
+      let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+      let out_cols = sico.text.split_lines("")
+      let wi = U64.literal(0)
+      while U64.less_than(wi, wlen):
+        let name = get_text(wanted, wi)
+        let sj = U64.literal(0)
+        let slen = sico.list.length(seen)
+        while U64.less_than(sj, slen):
+          if text_eq(get_text(seen, sj), name):
+            return error("dataframe.duplicate-column")
+          end if
+          set sj = add_u64(sj, U64.literal(1))
+        end while
+        set seen = sico.list.append(seen, name)
+        match find_col_index(parsed, name):
+          case error(e):
+            return error(e)
+          case ok(idx):
+            set out_cols = sico.list.append(out_cols, get_text(parsed, add_u64(idx, U64.literal(2))))
+        end match
+        set wi = add_u64(wi, U64.literal(1))
+      end while
+      return pack_sdf1(rows, out_cols)
+  end match
+end function
+
+function filter_eq(df: Bytes, col_name: Text, value: Text) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      match find_col_index(parsed, col_name):
+        case error(e):
+          return error(e)
+        case ok(cidx):
+          let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+          let dt = col_field(parsed, cidx, U64.literal(1))
+          let vbits = col_field(parsed, cidx, U64.literal(2))
+          let enc_csv = col_field(parsed, cidx, U64.literal(3))
+          match validate_scalar(dt, value):
+            case error(e):
+              return error(e)
+            case ok(canon_target):
+              match decode_col_values(dt, vbits, enc_csv, rows):
+                case error(e):
+                  return error(e)
+                case ok(vals):
+                  let keep = sico.list.empty[U64]()
+                  let ri = U64.literal(0)
+                  while U64.less_than(ri, rows):
+                    if U64.equal(validity_bit(vbits, ri), U64.literal(1)):
+                      if text_eq(get_text(vals, ri), canon_target):
+                        set keep = sico.list.append[U64](keep, ri)
+                      end if
+                    end if
+                    set ri = add_u64(ri, U64.literal(1))
+                  end while
+                  return take_rows_from_table(parsed, keep)
+              end match
+          end match
+      end match
+  end match
+end function
+
+function filter_gt(df: Bytes, col_name: Text, value: Text) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      match find_col_index(parsed, col_name):
+        case error(e):
+          return error(e)
+        case ok(cidx):
+          let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+          let dt = col_field(parsed, cidx, U64.literal(1))
+          let is_num = false
+          if text_eq(dt, "i64"):
+            set is_num = true
+          end if
+          if text_eq(dt, "u64"):
+            set is_num = true
+          end if
+          if is_num:
+            match validate_scalar(dt, value):
+              case error(e):
+                return error(e)
+              case ok(canon_target):
+                let vbits = col_field(parsed, cidx, U64.literal(2))
+                let enc_csv = col_field(parsed, cidx, U64.literal(3))
+                match decode_col_values(dt, vbits, enc_csv, rows):
+                  case error(e):
+                    return error(e)
+                  case ok(vals):
+                    let keep = sico.list.empty[U64]()
+                    let ri = U64.literal(0)
+                    while U64.less_than(ri, rows):
+                      if U64.equal(validity_bit(vbits, ri), U64.literal(1)):
+                        if I64.equal(compare_scalar(dt, get_text(vals, ri), canon_target), I64.literal(1)):
+                          set keep = sico.list.append[U64](keep, ri)
+                        end if
+                      end if
+                      set ri = add_u64(ri, U64.literal(1))
+                    end while
+                    return take_rows_from_table(parsed, keep)
+                end match
+            end match
+          end if
+          return error("dataframe.unsupported-dtype")
+      end match
+  end match
+end function
+
+function with_column(df: Bytes, name: Text, dtype: Text, validity_bits: Text, values_csv: Text) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+      let cols = parse_u64_fast(get_text(parsed, U64.literal(1)))
+      if U64.equal(cols, max_df_cols()):
+        return error("dataframe.resource-limit")
+      end if
+      match check_col_name(name):
+        case error(e):
+          return error(e)
+        case ok(cname):
+          match find_col_index(parsed, cname):
+            case ok(_):
+              return error("dataframe.duplicate-column")
+            case error(_):
+              match check_dtype(dtype):
+                case error(e):
+                  return error(e)
+                case ok(dt):
+                  match parse_validity(validity_bits, rows):
+                    case error(e):
+                      return error(e)
+                    case ok(vbits):
+                      match decode_col_values(dt, vbits, values_csv, rows):
+                        case error(e):
+                          return error(e)
+                        case ok(vals):
+                          let out_cols = sico.text.split_lines("")
+                          let ci = U64.literal(0)
+                          while U64.less_than(ci, cols):
+                            set out_cols = sico.list.append(out_cols, get_text(parsed, add_u64(ci, U64.literal(2))))
+                            set ci = add_u64(ci, U64.literal(1))
+                          end while
+                          set out_cols = sico.list.append(out_cols, make_col_line(cname, dt, vbits, vals))
+                          return pack_sdf1(rows, out_cols)
+                      end match
+                  end match
+              end match
+          end match
+      end match
+  end match
+end function
+
+function sort(df: Bytes, col_name: Text, descending: Bool) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      match find_col_index(parsed, col_name):
+        case error(e):
+          return error(e)
+        case ok(cidx):
+          let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+          let dt = col_field(parsed, cidx, U64.literal(1))
+          let vbits = col_field(parsed, cidx, U64.literal(2))
+          let enc_csv = col_field(parsed, cidx, U64.literal(3))
+          match decode_col_values(dt, vbits, enc_csv, rows):
+            case error(e):
+              return error(e)
+            case ok(vals):
+              // Deterministic stable selection sort over indices; nulls always last.
+              let order = sico.list.empty[U64]()
+              let used = sico.list.empty[U64]()
+              let init_i = U64.literal(0)
+              while U64.less_than(init_i, rows):
+                set used = sico.list.append[U64](used, U64.literal(0))
+                set init_i = add_u64(init_i, U64.literal(1))
+              end while
+              let step = U64.literal(0)
+              while U64.less_than(step, rows):
+                let has_best = false
+                let best_idx = U64.literal(0)
+                let cand = U64.literal(0)
+                while U64.less_than(cand, rows):
+                  if U64.equal(get_u64(used, cand), U64.literal(0)):
+                    if has_best:
+                      let cand_valid = validity_bit(vbits, cand)
+                      let best_valid = validity_bit(vbits, best_idx)
+                      let better = false
+                      if U64.equal(best_valid, U64.literal(0)):
+                        if U64.equal(cand_valid, U64.literal(1)):
+                          set better = true
+                        end if
+                      else:
+                        if U64.equal(cand_valid, U64.literal(1)):
+                          let cmp = compare_scalar(dt, get_text(vals, cand), get_text(vals, best_idx))
+                          if descending:
+                            if I64.equal(cmp, I64.literal(1)):
+                              set better = true
+                            end if
+                          else:
+                            if I64.equal(cmp, I64.literal(-1)):
+                              set better = true
+                            end if
+                          end if
+                        end if
+                      end if
+                      if better:
+                        set best_idx = cand
+                      end if
+                    else:
+                      set best_idx = cand
+                      set has_best = true
+                    end if
+                  end if
+                  set cand = add_u64(cand, U64.literal(1))
+                end while
+                set order = sico.list.append[U64](order, best_idx)
+                // Rebuild `used` marking best_idx as consumed.
+                let next_used = sico.list.empty[U64]()
+                let ui = U64.literal(0)
+                while U64.less_than(ui, rows):
+                  if U64.equal(ui, best_idx):
+                    set next_used = sico.list.append[U64](next_used, U64.literal(1))
+                  else:
+                    set next_used = sico.list.append[U64](next_used, get_u64(used, ui))
+                  end if
+                  set ui = add_u64(ui, U64.literal(1))
+                end while
+                set used = next_used
+                set step = add_u64(step, U64.literal(1))
+              end while
+              return take_rows_from_table(parsed, order)
+          end match
+      end match
+  end match
+end function
+
+function drop_null(df: Bytes, col_name: Text) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      match find_col_index(parsed, col_name):
+        case error(e):
+          return error(e)
+        case ok(cidx):
+          let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+          let vbits = col_field(parsed, cidx, U64.literal(2))
+          let keep = sico.list.empty[U64]()
+          let ri = U64.literal(0)
+          while U64.less_than(ri, rows):
+            if U64.equal(validity_bit(vbits, ri), U64.literal(1)):
+              set keep = sico.list.append[U64](keep, ri)
+            end if
+            set ri = add_u64(ri, U64.literal(1))
+          end while
+          return take_rows_from_table(parsed, keep)
+      end match
+  end match
+end function
+
+function fill_null(df: Bytes, col_name: Text, fill_value: Text) returns Result[Bytes, Text]:
+  match parse_sdf1(df):
+    case error(e):
+      return error(e)
+    case ok(parsed):
+      match find_col_index(parsed, col_name):
+        case error(e):
+          return error(e)
+        case ok(cidx):
+          let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+          let cols = parse_u64_fast(get_text(parsed, U64.literal(1)))
+          let dt = col_field(parsed, cidx, U64.literal(1))
+          match validate_scalar(dt, fill_value):
+            case error(e):
+              return error(e)
+            case ok(canon_fill):
+              let vbits = col_field(parsed, cidx, U64.literal(2))
+              let enc_csv = col_field(parsed, cidx, U64.literal(3))
+              match decode_col_values(dt, vbits, enc_csv, rows):
+                case error(e):
+                  return error(e)
+                case ok(vals):
+                  let new_bits = sico.text.split_lines("")
+                  let new_vals = sico.text.split_lines("")
+                  let ri = U64.literal(0)
+                  while U64.less_than(ri, rows):
+                    set new_bits = sico.list.append(new_bits, "1")
+                    if U64.equal(validity_bit(vbits, ri), U64.literal(1)):
+                      set new_vals = sico.list.append(new_vals, get_text(vals, ri))
+                    else:
+                      set new_vals = sico.list.append(new_vals, canon_fill)
+                    end if
+                    set ri = add_u64(ri, U64.literal(1))
+                  end while
+                  let replaced = make_col_line(col_name, dt, sico.text.join(new_bits, ""), new_vals)
+                  let out_cols = sico.text.split_lines("")
+                  let ci = U64.literal(0)
+                  while U64.less_than(ci, cols):
+                    if U64.equal(ci, cidx):
+                      set out_cols = sico.list.append(out_cols, replaced)
+                    else:
+                      set out_cols = sico.list.append(out_cols, get_text(parsed, add_u64(ci, U64.literal(2))))
+                    end if
+                    set ci = add_u64(ci, U64.literal(1))
+                  end while
+                  return pack_sdf1(rows, out_cols)
+              end match
+          end match
+      end match
+  end match
+end function
+
+function checked_add_scalar_text(dtype: Text, a: Text, b: Text) returns Result[Text, Text]:
+  if text_eq(dtype, "i64"):
+    match parse_i64_strict(a):
+      case error(e):
+        return error(e)
+      case ok(ia):
+        match parse_i64_strict(b):
+          case error(e):
+            return error(e)
+          case ok(ib):
+            match I64.checked_add(ia, ib):
+              case ok(s):
+                return ok(sico.i64.to_text(s))
+              case error(_):
+                return error("dataframe.overflow")
+            end match
+        end match
+    end match
+  end if
+  match parse_u64_strict(a):
+    case error(e):
+      return error(e)
+    case ok(ua):
+      match parse_u64_strict(b):
+        case error(e):
+          return error(e)
+        case ok(ub):
+          match U64.checked_add(ua, ub):
+            case ok(s):
+              return ok(sico.u64.to_text(s))
+            case error(_):
+              return error("dataframe.overflow")
+          end match
+      end match
+  end match
+end function
+
+function group_by(df: Bytes, key_col: Text, val_col: Text, agg: Text) returns Result[Bytes, Text]:
+  let valid_agg = false
+  if text_eq(agg, "count"):
+    set valid_agg = true
+  end if
+  if text_eq(agg, "sum"):
+    set valid_agg = true
+  end if
+  if text_eq(agg, "min"):
+    set valid_agg = true
+  end if
+  if text_eq(agg, "max"):
+    set valid_agg = true
+  end if
+  if valid_agg:
+    match parse_sdf1(df):
+      case error(e):
+        return error(e)
+      case ok(parsed):
+        match find_col_index(parsed, key_col):
+          case error(e):
+            return error(e)
+          case ok(kidx):
+            match find_col_index(parsed, val_col):
+              case error(e):
+                return error(e)
+              case ok(vidx):
+                let rows = parse_u64_fast(get_text(parsed, U64.literal(0)))
+                let kdt = col_field(parsed, kidx, U64.literal(1))
+                let kbits = col_field(parsed, kidx, U64.literal(2))
+                let kenc = col_field(parsed, kidx, U64.literal(3))
+                let vdt = col_field(parsed, vidx, U64.literal(1))
+                let vbits = col_field(parsed, vidx, U64.literal(2))
+                let venc = col_field(parsed, vidx, U64.literal(3))
+                let is_count = text_eq(agg, "count")
+                let is_num = false
+                if text_eq(vdt, "i64"):
+                  set is_num = true
+                end if
+                if text_eq(vdt, "u64"):
+                  set is_num = true
+                end if
+                if is_count:
+                  // count works on any dtype
+                else:
+                  if is_num:
+                    // numeric agg allowed
+                  else:
+                    return error("dataframe.unsupported-dtype")
+                  end if
+                end if
+                match decode_col_values(kdt, kbits, kenc, rows):
+                  case error(e):
+                    return error(e)
+                  case ok(kvals):
+                    match decode_col_values(vdt, vbits, venc, rows):
+                      case error(e):
+                        return error(e)
+                      case ok(vvals):
+                        // Collect distinct non-null keys in first-seen order.
+                        let uniq_keys = sico.text.split_lines("")
+                        let uniq_bits = sico.text.split_lines("")
+                        let ri = U64.literal(0)
+                        while U64.less_than(ri, rows):
+                          if U64.equal(validity_bit(kbits, ri), U64.literal(1)):
+                            let kv = get_text(kvals, ri)
+                            let found = false
+                            let ui = U64.literal(0)
+                            let ulen = sico.list.length(uniq_keys)
+                            while U64.less_than(ui, ulen):
+                              if text_eq(get_text(uniq_keys, ui), kv):
+                                set found = true
+                              end if
+                              set ui = add_u64(ui, U64.literal(1))
+                            end while
+                            if found:
+                              // already listed
+                            else:
+                              set uniq_keys = sico.list.append(uniq_keys, kv)
+                              set uniq_bits = sico.list.append(uniq_bits, "1")
+                            end if
+                          end if
+                          set ri = add_u64(ri, U64.literal(1))
+                        end while
+                        let gcount = sico.list.length(uniq_keys)
+                        let res_bits = sico.text.split_lines("")
+                        let res_vals = sico.text.split_lines("")
+                        let gi = U64.literal(0)
+                        while U64.less_than(gi, gcount):
+                          let gkey = get_text(uniq_keys, gi)
+                          let cnt = U64.literal(0)
+                          let acc = "0"
+                          let has_acc = false
+                          let rj = U64.literal(0)
+                          while U64.less_than(rj, rows):
+                            if U64.equal(validity_bit(kbits, rj), U64.literal(1)):
+                              if text_eq(get_text(kvals, rj), gkey):
+                                if U64.equal(validity_bit(vbits, rj), U64.literal(1)):
+                                  let cell = get_text(vvals, rj)
+                                  if is_count:
+                                    set cnt = add_u64(cnt, U64.literal(1))
+                                  else:
+                                    if text_eq(agg, "sum"):
+                                      if has_acc:
+                                        match checked_add_scalar_text(vdt, acc, cell):
+                                          case error(e):
+                                            return error(e)
+                                          case ok(next_s):
+                                            set acc = next_s
+                                        end match
+                                      else:
+                                        set acc = cell
+                                        set has_acc = true
+                                      end if
+                                    else:
+                                      if has_acc:
+                                        let cmp = compare_scalar(vdt, cell, acc)
+                                        if text_eq(agg, "min"):
+                                          if I64.equal(cmp, I64.literal(-1)):
+                                            set acc = cell
+                                          end if
+                                        else:
+                                          if I64.equal(cmp, I64.literal(1)):
+                                            set acc = cell
+                                          end if
+                                        end if
+                                      else:
+                                        set acc = cell
+                                        set has_acc = true
+                                      end if
+                                    end if
+                                  end if
+                                end if
+                              end if
+                            end if
+                            set rj = add_u64(rj, U64.literal(1))
+                          end while
+                          if is_count:
+                            set res_bits = sico.list.append(res_bits, "1")
+                            set res_vals = sico.list.append(res_vals, sico.u64.to_text(cnt))
+                          else:
+                            if has_acc:
+                              set res_bits = sico.list.append(res_bits, "1")
+                              set res_vals = sico.list.append(res_vals, acc)
+                            else:
+                              if text_eq(agg, "sum"):
+                                set res_bits = sico.list.append(res_bits, "1")
+                                set res_vals = sico.list.append(res_vals, "0")
+                              else:
+                                set res_bits = sico.list.append(res_bits, "0")
+                                set res_vals = sico.list.append(res_vals, "")
+                              end if
+                            end if
+                          end if
+                          set gi = add_u64(gi, U64.literal(1))
+                        end while
+                        let out_dt = vdt
+                        if is_count:
+                          set out_dt = "u64"
+                        end if
+                        let out_cols = sico.text.split_lines("")
+                        set out_cols = sico.list.append(out_cols, make_col_line(key_col, kdt, sico.text.join(uniq_bits, ""), uniq_keys))
+                        set out_cols = sico.list.append(out_cols, make_col_line(agg, out_dt, sico.text.join(res_bits, ""), res_vals))
+                        return pack_sdf1(gcount, out_cols)
+                    end match
+                end match
+            end match
+        end match
+    end match
+  end if
+  return error("dataframe.invalid-input")
+end function
+
+function join(left: Bytes, right: Bytes, key_col: Text, how: Text) returns Result[Bytes, Text]:
+  let is_inner = text_eq(how, "inner")
+  let is_left = text_eq(how, "left")
+  let ok_how = false
+  if is_inner:
+    set ok_how = true
+  end if
+  if is_left:
+    set ok_how = true
+  end if
+  if ok_how:
+    match parse_sdf1(left):
+      case error(e):
+        return error(e)
+      case ok(lp):
+        match parse_sdf1(right):
+          case error(e):
+            return error(e)
+          case ok(rp):
+            match find_col_index(lp, key_col):
+              case error(e):
+                return error(e)
+              case ok(lk_idx):
+                match find_col_index(rp, key_col):
+                  case error(e):
+                    return error(e)
+                  case ok(rk_idx):
+                    let lk_dt = col_field(lp, lk_idx, U64.literal(1))
+                    let rk_dt = col_field(rp, rk_idx, U64.literal(1))
+                    if text_eq(lk_dt, rk_dt):
+                      let lrows = parse_u64_fast(get_text(lp, U64.literal(0)))
+                      let lcols = parse_u64_fast(get_text(lp, U64.literal(1)))
+                      let rrows = parse_u64_fast(get_text(rp, U64.literal(0)))
+                      let rcols = parse_u64_fast(get_text(rp, U64.literal(1)))
+                      // Refuse colliding non-key column names from right.
+                      let rci = U64.literal(0)
+                      while U64.less_than(rci, rcols):
+                        if U64.equal(rci, rk_idx):
+                          // key column is shared
+                        else:
+                          let rname = col_field(rp, rci, U64.literal(0))
+                          match find_col_index(lp, rname):
+                            case ok(_):
+                              return error("dataframe.duplicate-column")
+                            case error(_):
+                              // unique
+                          end match
+                        end if
+                        set rci = add_u64(rci, U64.literal(1))
+                      end while
+                      let total_cols = add_u64(lcols, sub_u64(rcols, U64.literal(1)))
+                      if U64.less_than(max_df_cols(), total_cols):
+                        return error("dataframe.resource-limit")
+                      end if
+                      let lk_bits = col_field(lp, lk_idx, U64.literal(2))
+                      let rk_bits = col_field(rp, rk_idx, U64.literal(2))
+                      match decode_col_values(lk_dt, lk_bits, col_field(lp, lk_idx, U64.literal(3)), lrows):
+                        case error(e):
+                          return error(e)
+                        case ok(lk_vals):
+                          match decode_col_values(rk_dt, rk_bits, col_field(rp, rk_idx, U64.literal(3)), rrows):
+                            case error(e):
+                              return error(e)
+                            case ok(rk_vals):
+                              // Build matched index pairs (left_idx, right_idx+1; 0 means unmatched null).
+                              let pair_l = sico.list.empty[U64]()
+                              let pair_r = sico.list.empty[U64]()
+                              let out_rows = U64.literal(0)
+                              let li = U64.literal(0)
+                              while U64.less_than(li, lrows):
+                                let matched = false
+                                if U64.equal(validity_bit(lk_bits, li), U64.literal(1)):
+                                  let lv = get_text(lk_vals, li)
+                                  let rj = U64.literal(0)
+                                  while U64.less_than(rj, rrows):
+                                    if U64.equal(validity_bit(rk_bits, rj), U64.literal(1)):
+                                      if text_eq(lv, get_text(rk_vals, rj)):
+                                        if U64.equal(out_rows, max_df_rows()):
+                                          return error("dataframe.resource-limit")
+                                        end if
+                                        set pair_l = sico.list.append[U64](pair_l, li)
+                                        set pair_r = sico.list.append[U64](pair_r, add_u64(rj, U64.literal(1)))
+                                        set out_rows = add_u64(out_rows, U64.literal(1))
+                                        set matched = true
+                                      end if
+                                    end if
+                                    set rj = add_u64(rj, U64.literal(1))
+                                  end while
+                                end if
+                                if is_left:
+                                  if matched:
+                                    // already emitted matches
+                                  else:
+                                    if U64.equal(out_rows, max_df_rows()):
+                                      return error("dataframe.resource-limit")
+                                    end if
+                                    set pair_l = sico.list.append[U64](pair_l, li)
+                                    set pair_r = sico.list.append[U64](pair_r, U64.literal(0))
+                                    set out_rows = add_u64(out_rows, U64.literal(1))
+                                  end if
+                                end if
+                                set li = add_u64(li, U64.literal(1))
+                              end while
+                              let out_cols = sico.text.split_lines("")
+                              // Emit all left columns
+                              let lci = U64.literal(0)
+                              while U64.less_than(lci, lcols):
+                                let lc_name = col_field(lp, lci, U64.literal(0))
+                                let lc_dt = col_field(lp, lci, U64.literal(1))
+                                let lc_bits = col_field(lp, lci, U64.literal(2))
+                                match decode_col_values(lc_dt, lc_bits, col_field(lp, lci, U64.literal(3)), lrows):
+                                  case error(e):
+                                    return error(e)
+                                  case ok(lc_vals):
+                                    let lb_out = sico.text.split_lines("")
+                                    let lv_out = sico.text.split_lines("")
+                                    let pi = U64.literal(0)
+                                    while U64.less_than(pi, out_rows):
+                                      let src = get_u64(pair_l, pi)
+                                      if U64.equal(validity_bit(lc_bits, src), U64.literal(1)):
+                                        set lb_out = sico.list.append(lb_out, "1")
+                                        set lv_out = sico.list.append(lv_out, get_text(lc_vals, src))
+                                      else:
+                                        set lb_out = sico.list.append(lb_out, "0")
+                                        set lv_out = sico.list.append(lv_out, "")
+                                      end if
+                                      set pi = add_u64(pi, U64.literal(1))
+                                    end while
+                                    set out_cols = sico.list.append(out_cols, make_col_line(lc_name, lc_dt, sico.text.join(lb_out, ""), lv_out))
+                                end match
+                                set lci = add_u64(lci, U64.literal(1))
+                              end while
+                              // Emit non-key right columns
+                              let rci2 = U64.literal(0)
+                              while U64.less_than(rci2, rcols):
+                                if U64.equal(rci2, rk_idx):
+                                  // skip duplicate key column
+                                else:
+                                  let rc_name = col_field(rp, rci2, U64.literal(0))
+                                  let rc_dt = col_field(rp, rci2, U64.literal(1))
+                                  let rc_bits = col_field(rp, rci2, U64.literal(2))
+                                  match decode_col_values(rc_dt, rc_bits, col_field(rp, rci2, U64.literal(3)), rrows):
+                                    case error(e):
+                                      return error(e)
+                                    case ok(rc_vals):
+                                      let rb_out = sico.text.split_lines("")
+                                      let rv_out = sico.text.split_lines("")
+                                      let pr = U64.literal(0)
+                                      while U64.less_than(pr, out_rows):
+                                        let rtag = get_u64(pair_r, pr)
+                                        if U64.equal(rtag, U64.literal(0)):
+                                          set rb_out = sico.list.append(rb_out, "0")
+                                          set rv_out = sico.list.append(rv_out, "")
+                                        else:
+                                          let rsrc = sub_u64(rtag, U64.literal(1))
+                                          if U64.equal(validity_bit(rc_bits, rsrc), U64.literal(1)):
+                                            set rb_out = sico.list.append(rb_out, "1")
+                                            set rv_out = sico.list.append(rv_out, get_text(rc_vals, rsrc))
+                                          else:
+                                            set rb_out = sico.list.append(rb_out, "0")
+                                            set rv_out = sico.list.append(rv_out, "")
+                                          end if
+                                        end if
+                                        set pr = add_u64(pr, U64.literal(1))
+                                      end while
+                                      set out_cols = sico.list.append(out_cols, make_col_line(rc_name, rc_dt, sico.text.join(rb_out, ""), rv_out))
+                                  end match
+                                end if
+                                set rci2 = add_u64(rci2, U64.literal(1))
+                              end while
+                              return pack_sdf1(out_rows, out_cols)
+                          end match
+                      end match
+                    end if
+                    return error("dataframe.dtype-mismatch")
+                end match
+            end match
+        end match
+    end match
+  end if
+  return error("dataframe.invalid-input")
+end function

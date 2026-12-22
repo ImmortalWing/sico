@@ -1,6 +1,6 @@
 # 数值与表格数据生态规划（NumPy / Pandas 对标包）
 
-> - status: `in progress`（Phase D0 合同草案 `RFC-0066` 已入库待 owner 审阅，Phase D1 `sico:user/ndarray@1.0.0` `i64`/`u64`/`bool` 子集已在工作区落地并通过 NumPy 2.5.1 oracle 对账；**不占核心 `M` 编号、不预留 `STEP` 号**）
+> - status: `in progress`（Phase D0 合同草案 `RFC-0066` 已入库待 owner 审阅；Phase D1 `sico:user/ndarray@1.0.0` 已提交 `b5e59bc` 并通过 NumPy 2.5.1 oracle 对账；Phase D2 `sico:user/csv-io@1.0.0` + `sico:user/dataframe@1.0.0` 已落地并通过集成测试与 Python stdlib CSV 参考 oracle 对账；**不占核心 `M` 编号、不预留 `STEP` 号**）
 > - governance: 依据 `ROADMAP.md` 2026-11-19 owner 裁决，数据科学/表格/数值包属于版本化包与外部生态轨（与 M17 vision 包同层），不进入语言核心语法，不阻塞 M25 v1.0 发布门。
 > - relation: 复用 M14 的 Python oracle 验收模式与 M17 §2.3 的大二进制包/限额约束；与 `Sico Prism` / `ui@2` 保持单向消费关系。
 
@@ -45,16 +45,22 @@
   - 视图与切片：`reshape`、`transpose`（2D）、`slice_1d`（1D 半开区间）。
   - 逐元素运算：`add`、`sub`、`mul`、`div`（向零截断）、`eq`、`lt`（无隐式广播与静默提升，全部 checked 算术）。
   - 归约与线性代数：`sum`、`min`、`max`、`dot`、`matmul`（确定性左到右行主序累加）。
-- 端到端消费与验证证据（`internal-fixture` + `clean-room-consumer` 级组件消费，未提交）：
+- 端到端消费与验证证据（`internal-fixture` + `clean-room-consumer` 级组件消费，已提交 `b5e59bc`）：
   - [`tests/end-to-end/data-ndarray-consumer.sico`](../../tests/end-to-end/data-ndarray-consumer.sico) + [`crates/sico-cli/tests/ndarray_package.rs`](../../crates/sico-cli/tests/ndarray_package.rs)（双次编译逐字节一致 + `.sapp` 验签 + 真实 `sico build` + `sico-runner` 运行通过）。
   - [`tools/verify-ndarray-numpy-oracle.py`](../../tools/verify-ndarray-numpy-oracle.py)：`NDARRAY_NUMPY_ORACLE_OK numpy=2.5.1 tolerance=exact-int positive=50 negative=30`。
 - **诚实延后项**：`f64`、`mean`、`std` 因当前 `sico-codegen-wasm` 尚未发射 `Float64` 而显式保留并拒绝（`ndarray.unsupported-dtype`），待编译器支持 `Float64` 后增补。
 
-### Phase D2：轻量表格核心（`sico:user/dataframe@1` + `sico:user/csv-io@1`）
+### Phase D2：轻量表格核心（`sico:user/csv-io@1.0.0` + `sico:user/dataframe@1.0.0`，已落地）
 
-- 严格 RFC 4180 CSV 解析/编码：拒绝非法 UTF-8、未闭合引号、列数不一致、超限单格/总字节数。
-- 核心算子：`select`、`filter`、`with_column`、`sort`、`group_by`（`count`/`sum`/`mean`/`min`/`max`）、`join`（`inner`/`left`）、显式缺失值处理（`drop_null`/`fill_null`）。
-- 退出证据：与固定 `pandas` oracle 对账（含边界空表、重复键、缺失值、中文列名/内容）。
+- 纯 Sico 包 [`packages/csv-io/csv_io.sico`](../../packages/csv-io/csv_io.sico)（零宿主权限、零导入、零递归、预分配边界校验），导出 5 个平坦函数（`RFC-0039` E8017，跨包返回统一为 `Result[Bytes|Text, Text]`）：
+  - `validate`、`canonical_emit`、`get_cell`、`row_count`、`col_count`。
+  - 严格 RFC 4180 解析/编码：拒绝非法 UTF-8、空输入、未闭合/裸露引号、列数不一致、越界单元格、超限单格/总字节数/行列数。
+- 纯 Sico 包 [`packages/dataframe/dataframe.sico`](../../packages/dataframe/dataframe.sico)（不可变列式 `SDF1` 线格式，百分号转义与显式 `validity` 位图区分 `null` 与 `""`），导出 12 个函数：
+  - `from_csv`、`to_csv`、`validate`、`select`、`filter_eq`、`filter_gt`、`with_column`、`sort`（稳定排序、null 置后）、`group_by`（`count`/`sum`/`min`/`max`，首见键顺序、跳过 null）、`join`（`inner`/`left`，重复键、null 不匹配）、`drop_null`、`fill_null`。
+- 端到端消费与验证证据（`internal-fixture` + `clean-room-consumer` 级组件消费）：
+  - [`tests/end-to-end/data-dataframe-consumer.sico`](../../tests/end-to-end/data-dataframe-consumer.sico) + [`crates/sico-cli/tests/dataframe_package.rs`](../../crates/sico-cli/tests/dataframe_package.rs)（双次编译逐字节一致 + `.sapp` 验签 + 真实 `sico build` + `sico-runner` 运行通过，1 passed / 1 ignored）。
+  - [`tools/verify-dataframe-oracle.py`](../../tools/verify-dataframe-oracle.py)：`DATAFRAME_ORACLE_OK oracle=python-stdlib-csv-reference tolerance=exact-int positive=27 negative=16`（含空表、中文列名/内容、引号与换行、重复键、缺失值与 `limit+1` 拒绝矩阵）。
+- **诚实说明与延后项**：本机未安装 `pandas`，因此对账脚本如实标注 `oracle=python-stdlib-csv-reference`（Python 标准库 `csv` + 纯 Python 列式参考实现），不宣称已跑 `pandas`；`f64` 与 `mean`/`std` 随 `sico-codegen-wasm` `Float64` 支持延后并显式拒绝（`dataframe.unsupported-dtype` / `dataframe.invalid-input`）。
 
 ### Phase D3：可选加速 Provider（ADR，按需）
 

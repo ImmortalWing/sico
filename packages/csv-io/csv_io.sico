@@ -1,0 +1,449 @@
+// RFC-0066: pure-Sico `sico:user/csv-io@1.0.0` strict RFC 4180 CSV package.
+// Zero host authority, zero imports, zero recursion, bounded before allocation.
+
+function max_csv_bytes() returns U64:
+  return U64.literal(1048576)
+end function
+
+function max_csv_rows() returns U64:
+  return U64.literal(65536)
+end function
+
+function max_csv_cols() returns U64:
+  return U64.literal(256)
+end function
+
+function max_cell_bytes() returns U64:
+  return U64.literal(65536)
+end function
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function mul_u64_sat(a: U64, b: U64) returns U64:
+  match U64.checked_mul(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function b_at(data: Bytes, idx: U64) returns U64:
+  let v = sico.bytes.at(data, idx, I64.literal(256))
+  if I64.less_than(v, I64.literal(0)):
+    return U64.literal(256)
+  end if
+  return sico.u64.from_i64(v)
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function slice_text(data: Bytes, start: U64, len: U64) returns Result[Text, Text]:
+  let part = b_slice(data, start, len)
+  if sico.bytes.is_utf8(part):
+    return ok(sico.bytes.utf8_decode(part))
+  end if
+  return error("csv.invalid-utf8")
+end function
+
+function get_text(items: List[Text], idx: U64) returns Text:
+  match sico.list.get(items, idx):
+    case ok(v):
+      return v
+    case error(_):
+      return ""
+  end match
+end function
+
+function needs_quoting(cell: Text) returns Bool:
+  let raw = sico.text.encode(cell)
+  let n = sico.bytes.length(raw)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let c = b_at(raw, i)
+    if U64.equal(c, U64.literal(44)):
+      return true
+    end if
+    if U64.equal(c, U64.literal(34)):
+      return true
+    end if
+    if U64.equal(c, U64.literal(10)):
+      return true
+    end if
+    if U64.equal(c, U64.literal(13)):
+      return true
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return false
+end function
+
+function double_quotes(cell: Text) returns Text:
+  let raw = sico.text.encode(cell)
+  let n = sico.bytes.length(raw)
+  let parts = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(b_at(raw, i), U64.literal(34)):
+      let seg = sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(i, start)))
+      set parts = sico.list.append(parts, seg)
+      set parts = sico.list.append(parts, "\"\"")
+      set start = add_u64(i, U64.literal(1))
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(n, start))))
+  return sico.text.join(parts, "")
+end function
+
+function undouble_quotes(inner: Text) returns Text:
+  let raw = sico.text.encode(inner)
+  let n = sico.bytes.length(raw)
+  let parts = sico.text.split_lines("")
+  let start = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    if U64.equal(b_at(raw, i), U64.literal(34)):
+      let next_i = add_u64(i, U64.literal(1))
+      if U64.less_than(next_i, n):
+        if U64.equal(b_at(raw, next_i), U64.literal(34)):
+          let seg = sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(i, start)))
+          set parts = sico.list.append(parts, seg)
+          set parts = sico.list.append(parts, "\"")
+          set i = add_u64(i, U64.literal(2))
+          set start = i
+        else:
+          set i = next_i
+        end if
+      else:
+        set i = next_i
+      end if
+    else:
+      set i = add_u64(i, U64.literal(1))
+    end if
+  end while
+  set parts = sico.list.append(parts, sico.bytes.utf8_decode(b_slice(raw, start, sub_u64(n, start))))
+  return sico.text.join(parts, "")
+end function
+
+function escape_csv_cell(cell: Text) returns Text:
+  if needs_quoting(cell):
+    let doubled = double_quotes(cell)
+    return sico.text.concat(sico.text.concat("\"", doubled), "\"")
+  end if
+  return cell
+end function
+
+// Strict RFC 4180 parser.
+// Returns flat list whose first two entries are [rows_text, cols_text]
+// followed by rows*cols unescaped cell strings in row-major order.
+function parse_csv_flat(data: Bytes) returns Result[List[Text], Text]:
+  let n = sico.bytes.length(data)
+  if U64.less_than(max_csv_bytes(), n):
+    return error("csv.resource-limit")
+  end if
+  if U64.equal(n, U64.literal(0)):
+    return error("csv.invalid-input")
+  end if
+  if sico.bytes.is_utf8(data):
+    let cells = sico.text.split_lines("")
+    set cells = sico.list.append(cells, "0")
+    set cells = sico.list.append(cells, "0")
+    let i = U64.literal(0)
+    let rows = U64.literal(0)
+    let expected_cols = U64.literal(0)
+    let cur_cols = U64.literal(0)
+    let row_active = false
+    let trailing_comma = false
+    while U64.less_than(i, n):
+      set row_active = true
+      set trailing_comma = false
+      let c = b_at(data, i)
+      let cell_text = ""
+      if U64.equal(c, U64.literal(34)):
+        // Quoted field
+        let q_start = add_u64(i, U64.literal(1))
+        set i = q_start
+        let q_len = U64.literal(0)
+        let in_quoted = true
+        let closed = false
+        while in_quoted:
+          if U64.less_than(i, n):
+            let q = b_at(data, i)
+            if U64.equal(q, U64.literal(34)):
+              let next_i = add_u64(i, U64.literal(1))
+              if U64.less_than(next_i, n):
+                if U64.equal(b_at(data, next_i), U64.literal(34)):
+                  set q_len = add_u64(q_len, U64.literal(2))
+                  if U64.less_than(max_cell_bytes(), q_len):
+                    return error("csv.resource-limit")
+                  end if
+                  set i = add_u64(i, U64.literal(2))
+                else:
+                  set closed = true
+                  set in_quoted = false
+                end if
+              else:
+                set closed = true
+                set in_quoted = false
+              end if
+            else:
+              set q_len = add_u64(q_len, U64.literal(1))
+              if U64.less_than(max_cell_bytes(), q_len):
+                return error("csv.resource-limit")
+              end if
+              set i = add_u64(i, U64.literal(1))
+            end if
+          else:
+            set in_quoted = false
+          end if
+        end while
+        if closed:
+          match slice_text(data, q_start, q_len):
+            case error(e):
+              return error(e)
+            case ok(inner):
+              set cell_text = undouble_quotes(inner)
+          end match
+          // Consume closing quote
+          set i = add_u64(i, U64.literal(1))
+        else:
+          return error("csv.invalid-quote")
+        end if
+      else:
+        // Unquoted field
+        let u_start = i
+        let u_len = U64.literal(0)
+        let reading = true
+        while reading:
+          if U64.less_than(i, n):
+            let u = b_at(data, i)
+            if U64.equal(u, U64.literal(34)):
+              return error("csv.invalid-quote")
+            end if
+            if U64.equal(u, U64.literal(44)):
+              set reading = false
+            else:
+              if U64.equal(u, U64.literal(10)):
+                set reading = false
+              else:
+                if U64.equal(u, U64.literal(13)):
+                  set reading = false
+                else:
+                  set u_len = add_u64(u_len, U64.literal(1))
+                  if U64.less_than(max_cell_bytes(), u_len):
+                    return error("csv.resource-limit")
+                  end if
+                  set i = add_u64(i, U64.literal(1))
+                end if
+              end if
+            end if
+          else:
+            set reading = false
+          end if
+        end while
+        match slice_text(data, u_start, u_len):
+          case error(e):
+            return error(e)
+          case ok(plain):
+            set cell_text = plain
+        end match
+      end if
+      set cells = sico.list.append(cells, cell_text)
+      set cur_cols = add_u64(cur_cols, U64.literal(1))
+      if U64.less_than(max_csv_cols(), cur_cols):
+        return error("csv.resource-limit")
+      end if
+      if U64.less_than(i, n):
+        let sep = b_at(data, i)
+        if U64.equal(sep, U64.literal(44)):
+          set i = add_u64(i, U64.literal(1))
+          set trailing_comma = true
+        else:
+          if U64.equal(sep, U64.literal(13)):
+            set i = add_u64(i, U64.literal(1))
+            if U64.less_than(i, n):
+              if U64.equal(b_at(data, i), U64.literal(10)):
+                set i = add_u64(i, U64.literal(1))
+              else:
+                return error("csv.invalid-input")
+              end if
+            else:
+              return error("csv.invalid-input")
+            end if
+          else:
+            if U64.equal(sep, U64.literal(10)):
+              set i = add_u64(i, U64.literal(1))
+            else:
+              return error("csv.invalid-quote")
+            end if
+          end if
+          if U64.equal(rows, U64.literal(0)):
+            set expected_cols = cur_cols
+          else:
+            if U64.equal(cur_cols, expected_cols):
+              // ok
+            else:
+              return error("csv.column-count-mismatch")
+            end if
+          end if
+          set rows = add_u64(rows, U64.literal(1))
+          if U64.less_than(max_csv_rows(), rows):
+            return error("csv.resource-limit")
+          end if
+          set cur_cols = U64.literal(0)
+          set row_active = false
+        end if
+      end if
+    end while
+    if trailing_comma:
+      set cells = sico.list.append(cells, "")
+      set cur_cols = add_u64(cur_cols, U64.literal(1))
+      if U64.less_than(max_csv_cols(), cur_cols):
+        return error("csv.resource-limit")
+      end if
+      set row_active = true
+    end if
+    if row_active:
+      if U64.equal(rows, U64.literal(0)):
+        set expected_cols = cur_cols
+      else:
+        if U64.equal(cur_cols, expected_cols):
+          // ok
+        else:
+          return error("csv.column-count-mismatch")
+        end if
+      end if
+      set rows = add_u64(rows, U64.literal(1))
+      if U64.less_than(max_csv_rows(), rows):
+        return error("csv.resource-limit")
+      end if
+    end if
+    // Rebuild header slots cleanly: [rows_text, cols_text, cell0, cell1, ...]
+    let out = sico.text.split_lines("")
+    set out = sico.list.append(out, sico.u64.to_text(rows))
+    set out = sico.list.append(out, sico.u64.to_text(expected_cols))
+    let total_cells = sico.list.length(cells)
+    let k = U64.literal(2)
+    while U64.less_than(k, total_cells):
+      set out = sico.list.append(out, get_text(cells, k))
+      set k = add_u64(k, U64.literal(1))
+    end while
+    return ok(out)
+  end if
+  return error("csv.invalid-utf8")
+end function
+
+function parse_u64_simple(s: Text) returns U64:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  let acc = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let d = sub_u64(b_at(raw, i), U64.literal(48))
+    set acc = add_u64(mul_u64_sat(acc, U64.literal(10)), d)
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return acc
+end function
+
+// ---- Exported API ----
+
+function validate(data: Bytes) returns Result[Text, Text]:
+  match parse_csv_flat(data):
+    case error(e):
+      return error(e)
+    case ok(flat):
+      let r = get_text(flat, U64.literal(0))
+      let c = get_text(flat, U64.literal(1))
+      return ok(sico.text.concat(sico.text.concat(r, ";"), c))
+  end match
+end function
+
+function row_count(data: Bytes) returns Result[Text, Text]:
+  match parse_csv_flat(data):
+    case error(e):
+      return error(e)
+    case ok(flat):
+      return ok(get_text(flat, U64.literal(0)))
+  end match
+end function
+
+function col_count(data: Bytes) returns Result[Text, Text]:
+  match parse_csv_flat(data):
+    case error(e):
+      return error(e)
+    case ok(flat):
+      return ok(get_text(flat, U64.literal(1)))
+  end match
+end function
+
+function get_cell(data: Bytes, row: U64, col: U64) returns Result[Text, Text]:
+  match parse_csv_flat(data):
+    case error(e):
+      return error(e)
+    case ok(flat):
+      let rows = parse_u64_simple(get_text(flat, U64.literal(0)))
+      let cols = parse_u64_simple(get_text(flat, U64.literal(1)))
+      if U64.less_than(row, rows):
+        if U64.less_than(col, cols):
+          let idx = add_u64(U64.literal(2), add_u64(mul_u64_sat(row, cols), col))
+          return ok(get_text(flat, idx))
+        end if
+        return error("csv.out-of-bounds")
+      end if
+      return error("csv.out-of-bounds")
+  end match
+end function
+
+function canonical_emit(data: Bytes) returns Result[Bytes, Text]:
+  match parse_csv_flat(data):
+    case error(e):
+      return error(e)
+    case ok(flat):
+      let rows = parse_u64_simple(get_text(flat, U64.literal(0)))
+      let cols = parse_u64_simple(get_text(flat, U64.literal(1)))
+      let out_rows = sico.text.split_lines("")
+      let r = U64.literal(0)
+      while U64.less_than(r, rows):
+        let row_cells = sico.text.split_lines("")
+        let c = U64.literal(0)
+        while U64.less_than(c, cols):
+          let idx = add_u64(U64.literal(2), add_u64(mul_u64_sat(r, cols), c))
+          set row_cells = sico.list.append(row_cells, escape_csv_cell(get_text(flat, idx)))
+          set c = add_u64(c, U64.literal(1))
+        end while
+        set out_rows = sico.list.append(out_rows, sico.text.join(row_cells, ","))
+        set r = add_u64(r, U64.literal(1))
+      end while
+      let out_bytes = sico.text.encode(sico.text.join(out_rows, "\n"))
+      if U64.less_than(max_csv_bytes(), sico.bytes.length(out_bytes)):
+        return error("csv.resource-limit")
+      end if
+      return ok(out_bytes)
+  end match
+end function

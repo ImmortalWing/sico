@@ -1,0 +1,384 @@
+// RFC-0066 / Phase D2: real end-to-end consumer importing BOTH
+// `sico:user/csv-io@1.0.0` and `sico:user/dataframe@1.0.0` via `sico-lock.json`
+// with zero host authority and zero compiler/runtime patches.
+//
+// Two-table `df-join` splits stdin on `\n---\n`.
+// Exit codes: 0 = ok, 1 = package refusal (stderr class string), 2 = usage.
+
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+interface CsvIo version 1:
+  function validate(data: Bytes) returns Result[Text, Text]
+  function canonical_emit(data: Bytes) returns Result[Bytes, Text]
+  function get_cell(data: Bytes, row: U64, col: U64) returns Result[Text, Text]
+  function row_count(data: Bytes) returns Result[Text, Text]
+  function col_count(data: Bytes) returns Result[Text, Text]
+end interface
+
+interface Dataframe version 1:
+  function from_csv(csv_bytes: Bytes, dtypes_csv: Text, null_token: Text) returns Result[Bytes, Text]
+  function to_csv(df: Bytes, null_token: Text) returns Result[Bytes, Text]
+  function validate(df: Bytes) returns Result[Text, Text]
+  function select(df: Bytes, cols_csv: Text) returns Result[Bytes, Text]
+  function filter_eq(df: Bytes, col_name: Text, value: Text) returns Result[Bytes, Text]
+  function filter_gt(df: Bytes, col_name: Text, value: Text) returns Result[Bytes, Text]
+  function with_column(df: Bytes, name: Text, dtype: Text, validity_bits: Text, values_csv: Text) returns Result[Bytes, Text]
+  function sort(df: Bytes, col_name: Text, descending: Bool) returns Result[Bytes, Text]
+  function group_by(df: Bytes, key_col: Text, val_col: Text, agg: Text) returns Result[Bytes, Text]
+  function join(left: Bytes, right: Bytes, key_col: Text, how: Text) returns Result[Bytes, Text]
+  function drop_null(df: Bytes, col_name: Text) returns Result[Bytes, Text]
+  function fill_null(df: Bytes, col_name: Text, fill_value: Text) returns Result[Bytes, Text]
+end interface
+
+use pkg csv_io version 1 expose CsvIo
+use pkg dataframe version 1 expose Dataframe
+
+function add_u64(a: U64, b: U64) returns U64:
+  match U64.checked_add(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(18446744073709551615)
+  end match
+end function
+
+function sub_u64(a: U64, b: U64) returns U64:
+  match U64.checked_sub(a, b):
+    case ok(v):
+      return v
+    case error(_):
+      return U64.literal(0)
+  end match
+end function
+
+function b_slice(data: Bytes, start: U64, len: U64) returns Bytes:
+  match sico.bytes.slice(data, start, len):
+    case ok(out):
+      return out
+    case error(_):
+      return sico.text.encode("")
+  end match
+end function
+
+function text_eq(a: Text, b: Text) returns Bool:
+  return sico.bytes.equal(sico.text.encode(a), sico.text.encode(b))
+end function
+
+function arg(input: ScriptInput, idx: U64) returns Result[Text, Text]:
+  match sico.list.get(input.arguments, idx):
+    case ok(v):
+      return ok(v)
+    case error(_):
+      return error("missing-argument")
+  end match
+end function
+
+function ok_bytes(data: Bytes) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: data, stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+
+function ok_text(text: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(text), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+end function
+
+function fail(reason: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(reason), exit_code: I64.literal(1)))
+end function
+
+function usage(msg: Text) returns Result[ScriptOutput, ScriptError]:
+  return ok(ScriptOutput(stdout: sico.text.encode(""), stderr: sico.text.encode(msg), exit_code: I64.literal(2)))
+end function
+
+function reply_bytes(res: Result[Bytes, Text]) returns Result[ScriptOutput, ScriptError]:
+  match res:
+    case ok(data):
+      return ok_bytes(data)
+    case error(reason):
+      return fail(reason)
+  end match
+end function
+
+function reply_text(res: Result[Text, Text]) returns Result[ScriptOutput, ScriptError]:
+  match res:
+    case ok(text):
+      return ok_text(text)
+    case error(reason):
+      return fail(reason)
+  end match
+end function
+
+function parse_u64_arg(s: Text) returns Result[U64, Text]:
+  let raw = sico.text.encode(s)
+  let n = sico.bytes.length(raw)
+  if U64.equal(n, U64.literal(0)):
+    return error("bad-u64-arg")
+  end if
+  let acc = U64.literal(0)
+  let i = U64.literal(0)
+  while U64.less_than(i, n):
+    let b = sico.bytes.at(raw, i, I64.literal(-1))
+    if I64.less_than(b, I64.literal(48)):
+      return error("bad-u64-arg")
+    end if
+    if I64.less_than(I64.literal(57), b):
+      return error("bad-u64-arg")
+    end if
+    match I64.checked_sub(b, I64.literal(48)):
+      case error(_):
+        return error("bad-u64-arg")
+      case ok(d):
+        match U64.checked_mul(acc, U64.literal(10)):
+          case error(_):
+            return error("bad-u64-arg")
+          case ok(scaled):
+            match U64.checked_add(scaled, sico.u64.from_i64(d)):
+              case error(_):
+                return error("bad-u64-arg")
+              case ok(next_acc):
+                set acc = next_acc
+            end match
+        end match
+    end match
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return ok(acc)
+end function
+
+function find_sep(data: Bytes) returns Result[U64, Text]:
+  let sep = sico.text.encode("\n---\n")
+  let sep_len = sico.bytes.length(sep)
+  let n = sico.bytes.length(data)
+  if U64.less_than(n, sep_len):
+    return error("missing-separator")
+  end if
+  let limit = sub_u64(n, sep_len)
+  let i = U64.literal(0)
+  while U64.less_than(i, add_u64(limit, U64.literal(1))):
+    if sico.bytes.equal(b_slice(data, i, sep_len), sep):
+      return ok(i)
+    end if
+    set i = add_u64(i, U64.literal(1))
+  end while
+  return error("missing-separator")
+end function
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match arg(input, U64.literal(0)):
+    case error(_):
+      return usage("usage: <op> [args...]")
+    case ok(op):
+      if text_eq(op, "csv-validate"):
+        return reply_text(csv_io.validate(input.stdin))
+      end if
+      if text_eq(op, "csv-emit"):
+        return reply_bytes(csv_io.canonical_emit(input.stdin))
+      end if
+      if text_eq(op, "csv-rows"):
+        return reply_text(csv_io.row_count(input.stdin))
+      end if
+      if text_eq(op, "csv-cols"):
+        return reply_text(csv_io.col_count(input.stdin))
+      end if
+      if text_eq(op, "csv-cell"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(r_txt):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(c_txt):
+                match parse_u64_arg(r_txt):
+                  case error(e):
+                    return usage(e)
+                  case ok(r):
+                    match parse_u64_arg(c_txt):
+                      case error(e):
+                        return usage(e)
+                      case ok(c):
+                        return reply_text(csv_io.get_cell(input.stdin, r, c))
+                    end match
+                end match
+            end match
+        end match
+      end if
+      if text_eq(op, "df-from-csv"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(dtypes):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(null_tok):
+                return reply_bytes(dataframe.from_csv(input.stdin, dtypes, null_tok))
+            end match
+        end match
+      end if
+      if text_eq(op, "df-to-csv"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(null_tok):
+            return reply_bytes(dataframe.to_csv(input.stdin, null_tok))
+        end match
+      end if
+      if text_eq(op, "df-validate"):
+        return reply_text(dataframe.validate(input.stdin))
+      end if
+      if text_eq(op, "df-select"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(cols):
+            return reply_bytes(dataframe.select(input.stdin, cols))
+        end match
+      end if
+      if text_eq(op, "df-filter-eq"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(col_name):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(val):
+                return reply_bytes(dataframe.filter_eq(input.stdin, col_name, val))
+            end match
+        end match
+      end if
+      if text_eq(op, "df-filter-gt"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(col_name):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(val):
+                return reply_bytes(dataframe.filter_gt(input.stdin, col_name, val))
+            end match
+        end match
+      end if
+      if text_eq(op, "df-with-column"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(cname):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(dt):
+                match arg(input, U64.literal(3)):
+                  case error(e):
+                    return usage(e)
+                  case ok(vbits):
+                    match arg(input, U64.literal(4)):
+                      case error(e):
+                        return usage(e)
+                      case ok(vals):
+                        return reply_bytes(dataframe.with_column(input.stdin, cname, dt, vbits, vals))
+                    end match
+                end match
+            end match
+        end match
+      end if
+      if text_eq(op, "df-sort"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(cname):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(dir):
+                let desc = text_eq(dir, "desc")
+                return reply_bytes(dataframe.sort(input.stdin, cname, desc))
+            end match
+        end match
+      end if
+      if text_eq(op, "df-group-by"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(kcol):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(vcol):
+                match arg(input, U64.literal(3)):
+                  case error(e):
+                    return usage(e)
+                  case ok(agg):
+                    return reply_bytes(dataframe.group_by(input.stdin, kcol, vcol, agg))
+                end match
+            end match
+        end match
+      end if
+      if text_eq(op, "df-join"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(kcol):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(how):
+                match find_sep(input.stdin):
+                  case error(e):
+                    return usage(e)
+                  case ok(pos):
+                    let left = b_slice(input.stdin, U64.literal(0), pos)
+                    let r_start = add_u64(pos, U64.literal(5))
+                    let r_len = sub_u64(sico.bytes.length(input.stdin), r_start)
+                    let right = b_slice(input.stdin, r_start, r_len)
+                    return reply_bytes(dataframe.join(left, right, kcol, how))
+                end match
+            end match
+        end match
+      end if
+      if text_eq(op, "df-drop-null"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(cname):
+            return reply_bytes(dataframe.drop_null(input.stdin, cname))
+        end match
+      end if
+      if text_eq(op, "df-fill-null"):
+        match arg(input, U64.literal(1)):
+          case error(e):
+            return usage(e)
+          case ok(cname):
+            match arg(input, U64.literal(2)):
+              case error(e):
+                return usage(e)
+              case ok(fill):
+                return reply_bytes(dataframe.fill_null(input.stdin, cname, fill))
+            end match
+        end match
+      end if
+      return usage("unknown-op")
+  end match
+end function
