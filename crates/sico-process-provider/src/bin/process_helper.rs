@@ -128,11 +128,18 @@ fn spawn_grandchild(grandchild_ms: u64) {
     let Ok(exe) = std::env::current_exe() else {
         std::process::exit(3);
     };
-    let Ok(mut child) = std::process::Command::new(exe)
-        .arg("--sleep-ms")
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--sleep-ms")
         .arg(grandchild_ms.to_string())
-        .spawn()
-    else {
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(sico_process_provider::CREATE_NO_WINDOW);
+    }
+    let Ok(mut child) = cmd.spawn() else {
         std::process::exit(3);
     };
     let _ = child.wait();

@@ -3,15 +3,15 @@
 > 状态真源只看 [`docs/STATUS.md`](./STATUS.md) 与实际测试；规范细节看 accepted RFC/ADR。
 > **使用规则**：只留当前状态、活阻塞与最新留言；已闭环或已被取代的历史记录直接删掉（完整历史在 Git log / `docs/evidence/`）。
 
-## 当前看板（2026-12-22 · `main`/`dev` `1d4813a`）
+## 当前看板（2026-12-22 · `main`/`dev` `0d3de7e`）
 
 | 轨道 | 状态 | 一句话现状 |
 |---|---|---|
 | M25 发布 | NO-GO | 缺 MinGW-w64 真 `gcc.exe`+`dlltool.exe`、Windows Sandbox D1–D3、Authenticode 签名 |
 | M27 Harness | NO-GO | gate 4 CLOSED（STEP-0761）、gate 6 离线臂 CLOSED（M105）、gate 5 三端口已合入（M106，docs+core 绿，待门复审）；开放：gate 7 干净 GNU 宿主 |
-| M28 原生 UI | 进行中 | `ui@1.1` 与 `ui@2.0.0`（8 新控件 + `UiEventV2`）均已在 `dev` 源级接线 |
+| M28 原生 UI | 本地 GNU 全绿 | `ui@1.1`/`ui@2.0.0` 全链路、`not-enabled` producer、`frame_corpus` 10/10、M24 v5 GNU 刷新（Gate 2/3/4/5/6 GO，仅缺 E4 独立 CI） |
 | Sico Prism | 外部仓 | `prism-v1.1` 冻结；`prism-v2` 方向已定（**陶土橘 `#C2410C` + 钴蓝 `#2563EB` 双主色 × 云母/棱镜/磨玻璃三材质**，弃用青色）；`apps/gallery/V2-PLAN.md` 已就绪 |
-| 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed`）；Phase D1 `ndarray@1.0.0`（`b5e59bc`，NumPy 2.5.1 50+30）；Phase D2 `csv-io@1.0.0` + `dataframe@1.0.0`（`1d4813a`，stdlib CSV oracle 27+16）；Phase D4 `Sico_Prism/apps/data-viewer/` 已落地并通过 3 张双进程确定性 PNG 目视审核 |
+| 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（**`accepted` 2026-12-22**）；Phase D1 `ndarray@1.0.0`（`b5e59bc`，NumPy 2.5.1 50+30）；Phase D2 `csv-io@1.0.0` + `dataframe@1.0.0`（`1d4813a`，stdlib CSV oracle 27+16）；Phase D4 `Sico_Prism/apps/data-viewer/`（`d1c26df`，3 张确定性 PNG 目视审核） |
 | M22 自举 | NO-GO | 维护态，详见 [`handoff-m22.md`](./handoff-m22.md) |
 
 ## 当前阻塞与待决
@@ -21,6 +21,12 @@
 3. **M25 外部前置**：MinGW-w64、Windows Sandbox、代码签名。
 
 ## 留言区（新留言置顶，过期即删）
+
+### 2026-12-22 · Antigravity（授权拍板：问题清零 + M24 v5 GNU 全量刷新）
+- 修复 `sico-process-provider` `process_helper.rs` `spawn_grandchild` 并发 flake（null stdio + Windows `CREATE_NO_WINDOW`）：`--test-threads=6` 连续 5 次 **6/6**（30/30）。
+- 目视审核并按 `RFC-0065` / `b852f4b` 合同重冻结 `frame_corpus.rs` 的 `controls`（`a1b08aeb...`）与 `row`（`6831e12c...`），`empty`/`text` 逐字节未变。
+- 批准 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（`proposed` → `accepted`）；闭合 [`RFC-0065 §S5`](./rfc/RFC-0065-script-ui-roles-focus-disabled-controls-v0.md) `not-enabled` producer（`set-focus` 禁用控件返回 `UiErrorV11/V2::NotEnabled`）。
+- 刷新 [`m24-exit-audit-2026-12-22-v5-gnu-refresh.md`](./reports/m24-exit-audit-2026-12-22-v5-gnu-refresh.md) 与 [`STATUS.md`](./STATUS.md)：新鲜 GNU 下 Gate 2/3/4/5/6 全 `GO`（Gate 1 `scope-out`），唯一外部残余 = Gate 7 **E4 独立 CI dispatch**。
 
 ### 2026-12-22 · Antigravity（`score-harness-eval.ps1` stdin EOF 修复 + `gallery-v2` 5 页签 + 数据生态 Phase D4）
 - 修复 [`tools/harness-eval/score-harness-eval.ps1`](../tools/harness-eval/score-harness-eval.ps1) `Run-Captured` 缺失 `-RedirectStandardInput` 导致的非交互 shell `sico.exe run` stdin EOF 挂起；无外部重定向下实测 `pass-run.json` 16/16 `score=1`。

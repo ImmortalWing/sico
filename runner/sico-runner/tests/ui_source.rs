@@ -26,7 +26,9 @@
 
 use sico_runner::{
     CancelToken, FsGrants, NetGrants, RunOutcome, Runner, RunnerLimits, ScriptInput,
-    ui::{D2dUiRenderer, UiError, UiEvent, UiGrants, UiHandle, UiRenderer, UiSelection},
+    ui::{
+        D2dUiRenderer, UiError, UiErrorV11, UiEvent, UiGrants, UiHandle, UiRenderer, UiSelection,
+    },
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -149,7 +151,7 @@ impl UiRenderer for ScriptedUi {
         self.hit();
         Ok(true)
     }
-    fn set_focus(&self, _handle: u64) -> Result<bool, UiError> {
+    fn set_focus(&self, _handle: u64) -> Result<bool, UiErrorV11> {
         self.hit();
         Ok(true)
     }

@@ -79,7 +79,7 @@ RFC 记录语言语义、表层语法、标准库、WIT 接口、诊断协议和
 
 | [`RFC-0064`](./RFC-0064-script-ui-event-wait-and-dropdown-v0.md) | **accepted（owner 2026-12-15「两套都接受」；M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结；实现另立 STEP）** | M28 交互事件等待与下拉弹层语义 v0：`ui@1` 非破坏可选 `wait-event`（有界非自旋，`MsgWaitForMultipleObjects`，timeout-ms=0 等价一次 poll）+ host 所有有界下拉弹层交付 `ui_event.select(handle, index)`；模型保持无选中状态（RFC-0052 A3 的 A2 模型扩展未取），离线帧零时钟零模型态；配对 ADR-0022 |
 | [`RFC-0065`](./RFC-0065-script-ui-roles-focus-disabled-controls-v0.md) | **accepted（owner 2026-12-15「两套都接受」；M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结；实现另立 STEP）** | M28 组件角色/焦点/禁用与扩展控件 v0（`ui@1.1`/`ui@2`）：显式 button role primary/secondary（typed `ui-role`，禁止按标签/位置/句柄推断）、`set-enabled`（模型态，离线确定性禁用渲染）、Tab/Shift+Tab 视觉序焦点遍历 + 2px focus ring、Enter/Space 激活、8 新控件（text-input/checkbox/toggle/slider/card/divider/scroll/tabs）、MAX_TEXT_BYTES 与 limit+1 拒绝矩阵；WIT 附录追加、v1 未动；配对 ADR-0022/ADR-0020 |
-| [`RFC-0066`](./RFC-0066-data-array-dataframe-contract-v0.md) | proposed（owner acceptance required；外部数据生态轨，不占 `M`/`STEP`） | 数值与表格数据生态合同 v0：`sico:user/ndarray@1.0.0`（`SND1` 规范格式，`i64`/`u64`/`bool` 精确算术与 `f64` 显式保留拒绝、19 个平坦标量导出、完整 `limit+1`/溢出/除零/形状拒绝矩阵）、`dataframe@1.0.0`（`SDF1` 显式 `validity` 位图）与 `csv-io@1.0.0`（严格 RFC 4180）；零宿主权限、零编译器补丁、只读 NumPy oracle 对账 |
+| [`RFC-0066`](./RFC-0066-data-array-dataframe-contract-v0.md) | **accepted（owner 授权裁决 2026-12-22）**（外部数据生态轨，不占 `M`/`STEP`） | 数值与表格数据生态合同 v0：`sico:user/ndarray@1.0.0`（`SND1` 规范格式，`i64`/`u64`/`bool` 精确算术与 `f64` 显式保留拒绝、19 个平坦标量导出、完整 `limit+1`/溢出/除零/形状拒绝矩阵）、`dataframe@1.0.0`（`SDF1` 显式 `validity` 位图）与 `csv-io@1.0.0`（严格 RFC 4180）；零宿主权限、零编译器补丁、只读 oracle 对账；`f64`/`mean`/`std` 诚实延后 |
 
 下一可用编号：`RFC-0067`。
 

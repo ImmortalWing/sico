@@ -37,8 +37,16 @@
 //! (`PANEL_RADIUS`) with a rounded 1px border instead of square corners, and
 //! the payload is drawn aspect-fit with linear interpolation. `empty`, `text`
 //! and `row` render no preview and are byte-identical to the STEP-0716 freeze.
-//! The new `controls` value was produced by `examples/frame_digest.rs` on the
-//! evidence host and verified identical across two separate processes.
+//! # Re-frozen for `prism-v1.1` Secondary default buttons & Dropdown label (owner-delegated 2026-12-22)
+//!
+//! Under RFC-0065 (`ui@1.1` / `prism-v1.1`), `button()` defaults to
+//! `ButtonRole::Secondary` (`control_fill` + `border_strong` + `text_primary`)
+//! instead of the v1.0 accent-filled button, and `dropdown()` falls back to
+//! `node.options.first()` (`"PNG"`) when `node.text` is empty (`b852f4b`).
+//! `empty` and `text` stay byte-identical to STEP-0716. Both `controls`
+//! (`a1b08aeb...`) and `row` (`6831e12c...`) were produced by two independent
+//! runs of `examples/frame_digest.rs` on `1.100.0-x86_64-pc-windows-gnu` and
+//! visually audited as PNGs (zero overlap, clipping, or channel swap).
 
 #![allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 
@@ -63,13 +71,13 @@ const CORPUS: [(&str, u32, u32, &str); 4] = [
         "controls",
         360,
         280,
-        "38db2d9e583d73e388eff6c5ff63d1f789e7b76413860ab744ca209b7b8ba187",
+        "a1b08aeb485e186b2a0941455b0570c12f5c66c9dd9cfdfe559d58f8e5e6b422",
     ),
     (
         "row",
         320,
         120,
-        "caedeabfab250659ac9cf10f53856902abaef0c1aa47e5d70ce3d7ab07982c44",
+        "6831e12c4284fa5d80f246d14a70062d1c3b0b36da8915ffd90631d34ed6c973",
     ),
 ];
 

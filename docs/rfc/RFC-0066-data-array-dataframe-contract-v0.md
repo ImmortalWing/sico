@@ -1,6 +1,6 @@
 # RFC-0066: Data array and dataframe contract v0 (`ndarray`, `dataframe`, `csv-io`)
 
-> - status: proposed (owner acceptance required; does not reserve `M`/`STEP` numbers and does not block M25 v1.0 release gate)
+> - status: accepted（owner 授权裁决 2026-12-22；does not reserve `M`/`STEP` numbers and does not block M25 v1.0 release gate；`f64`/`mean`/`std` 仍诚实保留为 reserved/deferred 直至编译器支持 `Float64`）
 > - date: 2026-12-22
 > - authors: autonomous-agent
 > - target language/platform version: external data-ecosystem v0 (pure-Sico packages, zero host authority)
@@ -163,7 +163,7 @@ Every exported function stays inside the RFC-0039 E8017 flat value set (`Bool`, 
 1. Deterministic compilation: compiling `packages/ndarray/ndarray.sico` twice produces byte-identical Component Wasm.
 2. Packaging & consumer build: `.sapp` verifies under `sico_package::verify`, and `tests/end-to-end/data-ndarray-consumer.sico` compiles cleanly via `sico build --profile script-v0` against a lockfile with zero compiler patches.
 3. Runtime & oracle verification: `tools/verify-ndarray-numpy-oracle.py` validates positive and hostile/limit+1 matrices on real `sico-runner` against read-only `numpy` (`tolerance=exact-int`).
-4. Owner ratification required to transition this RFC from `proposed` to `accepted`.
+4. Accepted under owner delegation on 2026-12-22 (`f64`/`mean`/`std` remain explicitly reserved and refused until `sico-codegen-wasm` emits `Float64`).
 
 ## Links
 

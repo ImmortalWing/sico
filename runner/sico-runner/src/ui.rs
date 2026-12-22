@@ -141,6 +141,21 @@ impl From<UiError> for UiErrorV2 {
     }
 }
 
+impl From<UiErrorV11> for UiErrorV2 {
+    fn from(error: UiErrorV11) -> Self {
+        match error {
+            UiErrorV11::UnknownHandle => Self::UnknownHandle,
+            UiErrorV11::WrongParentKind => Self::WrongParentKind,
+            UiErrorV11::Limit => Self::Limit,
+            UiErrorV11::NoWindow => Self::NoWindow,
+            UiErrorV11::EventOverflow => Self::EventOverflow,
+            UiErrorV11::AuthorityDenied => Self::AuthorityDenied,
+            UiErrorV11::NotEnabled => Self::NotEnabled,
+            UiErrorV11::WrongRole => Self::WrongRole,
+        }
+    }
+}
+
 fn fold_error_v2(error: UiBackendError) -> UiErrorV2 {
     match error {
         UiBackendError::UnknownHandle => UiErrorV2::UnknownHandle,
@@ -328,8 +343,8 @@ pub trait UiRenderer: Send + Sync {
     fn set_enabled(&self, _handle: u64, _enabled: bool) -> Result<bool, UiError> {
         Err(UiError::WrongParentKind)
     }
-    fn set_focus(&self, _handle: u64) -> Result<bool, UiError> {
-        Err(UiError::WrongParentKind)
+    fn set_focus(&self, _handle: u64) -> Result<bool, UiErrorV11> {
+        Err(UiErrorV11::WrongParentKind)
     }
     /// Pumps the OS event queue once; `None` when no event is pending.
     fn poll_event(&self) -> Option<UiEvent>;
@@ -681,18 +696,22 @@ impl UiRenderer for D2dUiRenderer {
             .map_err(fold_error)
     }
 
-    fn set_focus(&self, handle: u64) -> Result<bool, UiError> {
-        let (_, _, tree) = self.backend.layout_input().map_err(fold_error)?;
+    fn set_focus(&self, handle: u64) -> Result<bool, UiErrorV11> {
+        let (_, _, tree) = self
+            .backend
+            .layout_input()
+            .map_err(fold_error)
+            .map_err(UiErrorV11::from)?;
         let Some(node) = tree.node(handle) else {
-            return Err(UiError::UnknownHandle);
+            return Err(UiErrorV11::UnknownHandle);
         };
         if !node.kind.is_focusable() {
-            return Err(UiError::WrongParentKind);
+            return Err(UiErrorV11::WrongParentKind);
         }
         if !node.enabled {
-            return Err(UiError::WrongParentKind);
+            return Err(UiErrorV11::NotEnabled);
         }
-        let mut state = self.presentation.lock().map_err(|_| UiError::NoWindow)?;
+        let mut state = self.presentation.lock().map_err(|_| UiErrorV11::NoWindow)?;
         state.overlay.focused = Some(handle);
         state
             .pending
@@ -1265,6 +1284,19 @@ fn guarded_v11<T>(
     guarded(store, body).map(|(result,)| (result.map_err(UiErrorV11::from),))
 }
 
+fn guarded_v11_direct<T>(
+    store: &wasmtime::StoreContextMut<'_, RunState>,
+    body: impl FnOnce(&Arc<dyn UiRenderer>) -> Result<T, UiErrorV11>,
+) -> UiOutcomeV11<T> {
+    if !store.data().ui.allows() {
+        return Ok((Err(UiErrorV11::AuthorityDenied),));
+    }
+    let Some(renderer) = store.data().ui.backend() else {
+        return Ok((Err(UiErrorV11::NoWindow),));
+    };
+    Ok((body(&renderer),))
+}
+
 /// Wires the default-deny `sico:script/ui@1.0.0` instance. The instance is
 /// registered with the full RFC-0052 §2 closed surface; every call re-checks
 /// the UI capability and fails closed with a typed discriminant. Only call this
@@ -1452,7 +1484,14 @@ fn link_ui_v11(linker: &mut wasmtime::component::Linker<RunState>) -> Result<(),
     result_fn!("set-enabled", bool, (node: UiHandle, enabled: bool), |renderer: &Arc<dyn UiRenderer>| {
         renderer.set_enabled(node.id, enabled)
     });
-    result_fn!("set-focus", bool, (node: UiHandle), |renderer: &Arc<dyn UiRenderer>| renderer.set_focus(node.id));
+    ui.func_wrap(
+        "set-focus",
+        move |store: wasmtime::StoreContextMut<'_, RunState>,
+              (node,): (UiHandle,)|
+              -> UiOutcomeV11<bool> {
+            guarded_v11_direct(&store, |renderer| renderer.set_focus(node.id))
+        },
+    )?;
     result_fn!("button-role", UiHandle, (parent: UiHandle, label: String, role: UiRole), |renderer: &Arc<dyn UiRenderer>| {
         renderer.button_role(parent.id, &label, role).map(handle)
     });
@@ -2107,6 +2146,31 @@ mod tests {
             Some(UiEventV2::TabChange(1))
         );
 
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    fn set_focus_on_disabled_control_returns_not_enabled_in_v11_and_v2() {
+        if !cfg!(windows) {
+            return;
+        }
+        let renderer = D2dUiRenderer::new().unwrap();
+        let win = renderer.window("FocusNotEnabled", 320, 200).unwrap();
+        let col = renderer.column(win).unwrap();
+        let label = renderer.text(col, "Caption").unwrap();
+        let btn = renderer.button(col, "Action").unwrap();
+        assert_eq!(renderer.set_focus(999), Err(UiErrorV11::UnknownHandle));
+        assert_eq!(renderer.set_focus(label), Err(UiErrorV11::WrongParentKind));
+        renderer.set_enabled(btn, false).unwrap();
+        let err_v11 = renderer.set_focus(btn).unwrap_err();
+        assert_eq!(err_v11, UiErrorV11::NotEnabled);
+        assert_eq!(UiErrorV2::from(err_v11), UiErrorV2::NotEnabled);
+        renderer.set_enabled(btn, true).unwrap();
+        assert_eq!(renderer.set_focus(btn), Ok(true));
+        assert_eq!(
+            renderer.poll_event_v11(),
+            Some(UiEventV11::Focus(UiHandle { id: btn }))
+        );
         renderer.close().unwrap();
     }
 }
