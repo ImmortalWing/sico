@@ -2639,22 +2639,24 @@ pub(crate) fn infer_expression(
         // passes `check` and fails `build`: the lowerer emits `AddInt`
         // regardless of the operand types and the IR verifier then rejects it
         // with `TypeMismatch` (the M88 check/build divergence).
-        if !left.ty.is_unknown() && !right.ty.is_unknown() {
-            let operand_ty = if left.ty == Type::named("Int") {
-                right.ty.clone()
-            } else {
-                left.ty.clone()
-            };
-            let operand_text = operand_ty.to_string();
-            push_diagnostic(
-                diagnostics,
-                "E2001",
-                "TYPE_MISMATCH",
-                format!("expected Int, found {operand_text}"),
-                [("expected", "Int"), ("found", operand_text.as_str())],
-                range,
-            );
-        }
+        // M102: the refusal is unconditional, mirroring M92's binary `-`. An
+        // operand that infers `unknown` (for example an unresolved name)
+        // cannot make the expression buildable, so gating on known operands
+        // would let `"a" + undefinedName` pass `check` and fail `build`.
+        let operand_ty = if left.ty == Type::named("Int") {
+            right.ty.clone()
+        } else {
+            left.ty.clone()
+        };
+        let operand_text = operand_ty.to_string();
+        push_diagnostic(
+            diagnostics,
+            "E2001",
+            "TYPE_MISMATCH",
+            format!("expected Int, found {operand_text}"),
+            [("expected", "Int"), ("found", operand_text.as_str())],
+            range,
+        );
         return unknown(range);
     }
     // M92: the unchecked binary `-` has no IR operation in script-v0. The

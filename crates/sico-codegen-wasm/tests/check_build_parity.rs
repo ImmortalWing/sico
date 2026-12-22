@@ -19,6 +19,13 @@
 //! used to emit invalid IR / out-of-probe constants), and the binary refusal
 //! no longer depends on both operands inferring a known type (an unknown
 //! operand such as an unresolved name still refuses).
+//!
+//! M102 (STEP-0760): the same unconditional-refusal closure for `+`. The M88
+//! `+` refusal was still gated on both operands inferring a known type, so an
+//! unresolved-name operand (`"a" + undefinedName`) passed check and failed
+//! build. M102 removes that guard so a non-`Int` `+` is refused at check with
+//! one E2001 per top-level `+`, exactly as M92 did for `-`. `Int + Int` and
+//! the same-width `I64`/`U64` `checked_add` refusal are untouched.
 
 use sico_codegen_wasm::{compile, compile_script_program};
 use sico_ir::{CoreLowerError, lower_core};
@@ -523,4 +530,139 @@ fn fixed_literal_negation_argument_still_checks_and_builds() {
     wasmparser::Validator::new()
         .validate_all(&bytes)
         .expect("backend output must pass the real Wasm validator");
+}
+
+// === M102 (STEP-0760): the `+` refusal is unconditional ===
+
+#[test]
+fn plus_with_an_unknown_operand_is_refused_at_check_and_build_agrees() {
+    // M102: an operand that infers `unknown` (here an unresolved name) must
+    // not suppress the `+` refusal. `+` is executable only on `Int` (IR
+    // `AddInt`), so `"a" + undefinedName` and friends would otherwise pass
+    // check and fail build (the M88/M92 check/build divergence class). The
+    // reported operand type is the non-Int side, exactly as for known
+    // operands — the unknown side prints `<unknown>` when it is the side the
+    // existing selection reports. The unresolved-name root cause is a
+    // separate follow-up.
+    for (name, body, expected_message) in [
+        (
+            "unknown-right-text-plus.sico",
+            "function main() returns Text:\n  return \"a\" + undefinedName\nend function\n",
+            "expected Int, found Text",
+        ),
+        (
+            "unknown-left-text-plus.sico",
+            "function main() returns Text:\n  return undefinedName + \"a\"\nend function\n",
+            "expected Int, found <unknown>",
+        ),
+        (
+            "unknown-bool-plus.sico",
+            "function main() returns Bool:\n  return true + undefinedName\nend function\n",
+            "expected Int, found Bool",
+        ),
+        (
+            "unknown-record-plus.sico",
+            "record Point:\n  field x: Int\n  field y: Int\nend record\nfunction main() returns Point:\n  return Point(x: 1, y: 2) + undefinedName\nend function\n",
+            "expected Int, found Point",
+        ),
+        (
+            "unknown-int-plus.sico",
+            "function main() returns Int:\n  let a = 1\n  return a + undefinedName\nend function\n",
+            "expected Int, found <unknown>",
+        ),
+        (
+            "unknown-fixed-width-plus.sico",
+            "function main() returns I64:\n  return I64.literal(1) + undefinedName\nend function\n",
+            "expected Int, found I64",
+        ),
+    ] {
+        let src = source(name, body);
+        let analysis = analyze(&src).unwrap();
+        assert!(!analysis.is_success(), "{name}: {:?}", analysis.diagnostics);
+        assert_eq!(
+            analysis.diagnostics.len(),
+            1,
+            "{name}: {:?}",
+            analysis.diagnostics
+        );
+        let diagnostic = &analysis.diagnostics[0];
+        assert_eq!(diagnostic.code, "E2001", "{name}");
+        assert_eq!(diagnostic.key, "TYPE_MISMATCH", "{name}");
+        assert_eq!(diagnostic.message, expected_message, "{name}");
+        assert!(src.span(diagnostic.range).is_some(), "{name}");
+        // build agrees: the build channel runs the same semantic pass first
+        // and refuses with the same typed diagnostic.
+        assert!(
+            matches!(
+                lower_core(&src),
+                Err(CoreLowerError::Semantic(errors))
+                    if errors
+                        .iter()
+                        .any(|error| error.code == "E2001" && error.key == "TYPE_MISMATCH")
+            ),
+            "{name}: lower_core must refuse with E2001"
+        );
+    }
+}
+
+#[test]
+fn chained_plus_with_an_unknown_operand_reports_the_refusal_on_each_plus() {
+    // M102 makes the `+` refusal unconditional, so each top-level `+` in a
+    // chain reports its own E2001 — the same diagnostic density as M92's
+    // chained binary `-`. The invariant holds: the chain cannot pass check
+    // and fail build.
+    let src = source(
+        "chained-unknown-plus.sico",
+        "function main() returns Int:\n  return 1 + undefinedName + 2\nend function\n",
+    );
+    let analysis = analyze(&src).unwrap();
+    assert!(!analysis.is_success(), "{:?}", analysis.diagnostics);
+    let refusals: Vec<_> = analysis
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "E2001" && d.key == "TYPE_MISMATCH")
+        .collect();
+    assert_eq!(refusals.len(), 2, "{:?}", analysis.diagnostics);
+    for diagnostic in &refusals {
+        assert_eq!(diagnostic.message, "expected Int, found <unknown>");
+        assert!(src.span(diagnostic.range).is_some());
+    }
+    assert!(
+        matches!(
+            lower_core(&src),
+            Err(CoreLowerError::Semantic(errors))
+                if errors
+                    .iter()
+                    .any(|error| error.code == "E2001" && error.key == "TYPE_MISMATCH")
+        ),
+        "lower_core must refuse with E2001"
+    );
+}
+
+#[test]
+fn parenthesised_plus_with_an_unknown_operand_is_refused_at_check_and_build_agrees() {
+    // The parenthesised form is the same expression shape; parens must not
+    // reintroduce the check/build divergence.
+    let src = source(
+        "paren-unknown-plus.sico",
+        "function main() returns Int:\n  return (1 + undefinedName)\nend function\n",
+    );
+    let analysis = analyze(&src).unwrap();
+    assert!(!analysis.is_success(), "{:?}", analysis.diagnostics);
+    assert_eq!(analysis.diagnostics.len(), 1, "{:?}", analysis.diagnostics);
+    let diagnostic = &analysis.diagnostics[0];
+    assert_eq!(diagnostic.code, "E2001");
+    assert_eq!(diagnostic.key, "TYPE_MISMATCH");
+    assert_eq!(diagnostic.message, "expected Int, found <unknown>");
+    assert!(src.span(diagnostic.range).is_some());
+    assert!(
+        matches!(
+            lower_core(&src),
+            Err(CoreLowerError::Semantic(errors))
+                if errors
+                    .iter()
+                    .any(|error| error.code == "E2001" && error.key == "TYPE_MISMATCH")
+        ),
+        "lower_core must refuse with E2001"
+    );
 }
