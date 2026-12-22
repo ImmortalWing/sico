@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "category": "file-tree-audit",
+  "tasks": [
+    {
+      "task_id": "HARNESS-FS-AUDIT-001",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-001.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-001.sico",
+      "prompt": "Author a Sico harness script that lists the direct entries of the audit root (\".\") under the granted read root and reports each entry on its own line as the entry name, a colon, and the resolved kind of that entry, where the kind text is file, directory or symlink exactly as resolved by stat-ing the entry. If stat of an entry fails, report the entry name, a colon and the literal text error. End every reported line with a newline."
+    },
+    {
+      "task_id": "HARNESS-FS-AUDIT-002",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-002.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-002.sico",
+      "prompt": "Author a Sico harness script that walks the audit root (\".\") under a bounded walk and reports a single line with the count of file entries and the count of directory entries in the form files=<count>|directories=<count>."
+    },
+    {
+      "task_id": "HARNESS-FS-AUDIT-003",
+      "grading_rule": "structured-json-match-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-003.json",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-003.sico",
+      "prompt": "Author a Sico harness script that walks the audit root (\".\") under a bounded walk and emits one JSON object with no whitespace, reporting in this field order: total_entries, files, directories, symlinks. Then submit the exact JSON object the script emits on the audit root fixture."
+    },
+    {
+      "task_id": "HARNESS-FS-AUDIT-004",
+      "grading_rule": "structured-json-match-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-004.json",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-FS-AUDIT-004.sico",
+      "prompt": "Author a Sico harness script that lists the direct entries of the audit root (\".\") and emits one JSON object with no whitespace, reporting in this field order: root_entries, file_entries (only entries whose resolved kind is a file). Then submit the exact JSON object the script emits on the audit root fixture."
+    }
+  ]
+}

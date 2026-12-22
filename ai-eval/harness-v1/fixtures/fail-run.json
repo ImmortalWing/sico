@@ -1,0 +1,136 @@
+{
+    "schema_version":  1,
+    "protocol_id":  "sico-harness-eval-v1",
+    "run":  {
+                "run_id":  "fail-run",
+                "kind":  "fixture",
+                "synthetic":  true,
+                "scope":  "full",
+                "task_ids":  [
+                                 "HARNESS-AUTH-001",
+                                 "HARNESS-AUTH-002",
+                                 "HARNESS-AUTH-003",
+                                 "HARNESS-FS-AUDIT-001",
+                                 "HARNESS-FS-AUDIT-002",
+                                 "HARNESS-FS-AUDIT-003",
+                                 "HARNESS-FS-AUDIT-004",
+                                 "HARNESS-HTTP-JSON-001",
+                                 "HARNESS-HTTP-JSON-002",
+                                 "HARNESS-HTTP-JSON-003",
+                                 "HARNESS-LOG-JSON-001",
+                                 "HARNESS-LOG-JSON-002",
+                                 "HARNESS-LOG-JSON-003",
+                                 "HARNESS-SUBPROCESS-001",
+                                 "HARNESS-SUBPROCESS-002",
+                                 "HARNESS-SUBPROCESS-003"
+                             ],
+                "repetitions":  1,
+                "fixture_name":  "fail-run",
+                "controls":  {
+                                 "HARNESS-AUTH-001":  {
+                                                          "control_exit_code":  1
+                                                      },
+                                 "HARNESS-AUTH-002":  {
+                                                          "control_exit_code":  0
+                                                      }
+                             }
+            },
+    "responses":  [
+                      {
+                          "attempt_id":  "fail-run-HARNESS-AUTH-001",
+                          "task_id":  "HARNESS-AUTH-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return ok(ScriptOutput(stdout: sico.text.encode(\"\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-AUTH-002",
+                          "task_id":  "HARNESS-AUTH-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return ok(ScriptOutput(stdout: sico.text.encode(\"\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-AUTH-003",
+                          "task_id":  "HARNESS-AUTH-003",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  return ok(ScriptOutput(stdout: sico.text.encode(\"\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-FS-AUDIT-001",
+                          "task_id":  "HARNESS-FS-AUDIT-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-FS-AUDIT-002",
+                          "task_id":  "HARNESS-FS-AUDIT-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-FS-AUDIT-003",
+                          "task_id":  "HARNESS-FS-AUDIT-003",
+                          "repetition":  1,
+                          "artifact":  "{\"unexpected_field\":0}"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-FS-AUDIT-004",
+                          "task_id":  "HARNESS-FS-AUDIT-004",
+                          "repetition":  1,
+                          "artifact":  "{\"root_entries\":999,\"file_entries\":999,\"extra\":1}"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-HTTP-JSON-001",
+                          "task_id":  "HARNESS-HTTP-JSON-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-HTTP-JSON-002",
+                          "task_id":  "HARNESS-HTTP-JSON-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-HTTP-JSON-003",
+                          "task_id":  "HARNESS-HTTP-JSON-003",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-LOG-JSON-001",
+                          "task_id":  "HARNESS-LOG-JSON-001",
+                          "repetition":  1,
+                          "artifact":  "this is not json"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-LOG-JSON-002",
+                          "task_id":  "HARNESS-LOG-JSON-002",
+                          "repetition":  1,
+                          "artifact":  "{\"unexpected_field\":0}"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-LOG-JSON-003",
+                          "task_id":  "HARNESS-LOG-JSON-003",
+                          "repetition":  1,
+                          "artifact":  "{}"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-SUBPROCESS-001",
+                          "task_id":  "HARNESS-SUBPROCESS-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-SUBPROCESS-002",
+                          "task_id":  "HARNESS-SUBPROCESS-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      },
+                      {
+                          "attempt_id":  "fail-run-HARNESS-SUBPROCESS-003",
+                          "task_id":  "HARNESS-SUBPROCESS-003",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:`n  field arguments: List[Text]`nend record`n"
+                      }
+                  ]
+}

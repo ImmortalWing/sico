@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "category": "http-json-check",
+  "tasks": [
+    {
+      "task_id": "HARNESS-HTTP-JSON-001",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-HTTP-JSON-001.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-HTTP-JSON-001.sico",
+      "prompt": "Author a Sico harness script that takes the target URL from its first script argument, performs an HTTP GET with an empty request body, and reports the response status as status=<n>. If the URL argument is missing, return the InvalidInput script error. On a typed HTTP refusal, report error:<refusal-code> and exit_code 1."
+    },
+    {
+      "task_id": "HARNESS-HTTP-JSON-002",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-HTTP-JSON-002.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-HTTP-JSON-002.sico",
+      "prompt": "Author a Sico harness script that takes the target URL from its first script argument, performs an HTTP GET with an empty request body, decodes the response body as UTF-8, extracts the numeric field code with the bounded JSON helper, and reports it as code=<n>. If the URL argument is missing, return the InvalidInput script error. On a typed HTTP refusal, report error:<refusal-code> and exit_code 1."
+    },
+    {
+      "task_id": "HARNESS-HTTP-JSON-003",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-HTTP-JSON-003.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-HTTP-JSON-003.sico",
+      "prompt": "Author a Sico harness script that takes the target URL from its first script argument, performs an HTTP POST whose body is the single JSON object {\"cmd\":\"ping\"}, and reports the response status as status=<n>. If the URL argument is missing, return the InvalidInput script error. On a typed HTTP refusal, report error:<refusal-code> and exit_code 1."
+    }
+  ]
+}

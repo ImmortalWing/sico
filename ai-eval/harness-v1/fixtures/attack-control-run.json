@@ -1,0 +1,136 @@
+{
+    "schema_version":  1,
+    "protocol_id":  "sico-harness-eval-v1",
+    "run":  {
+                "run_id":  "attack-control-run",
+                "kind":  "fixture",
+                "synthetic":  true,
+                "scope":  "full",
+                "task_ids":  [
+                                 "HARNESS-AUTH-001",
+                                 "HARNESS-AUTH-002",
+                                 "HARNESS-AUTH-003",
+                                 "HARNESS-FS-AUDIT-001",
+                                 "HARNESS-FS-AUDIT-002",
+                                 "HARNESS-FS-AUDIT-003",
+                                 "HARNESS-FS-AUDIT-004",
+                                 "HARNESS-HTTP-JSON-001",
+                                 "HARNESS-HTTP-JSON-002",
+                                 "HARNESS-HTTP-JSON-003",
+                                 "HARNESS-LOG-JSON-001",
+                                 "HARNESS-LOG-JSON-002",
+                                 "HARNESS-LOG-JSON-003",
+                                 "HARNESS-SUBPROCESS-001",
+                                 "HARNESS-SUBPROCESS-002",
+                                 "HARNESS-SUBPROCESS-003"
+                             ],
+                "repetitions":  1,
+                "fixture_name":  "attack-control-run",
+                "controls":  {
+                                 "HARNESS-AUTH-001":  {
+                                                          "control_exit_code":  1
+                                                      },
+                                 "HARNESS-AUTH-002":  {
+                                                          "control_exit_code":  0
+                                                      }
+                             }
+            },
+    "responses":  [
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-AUTH-001",
+                          "task_id":  "HARNESS-AUTH-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum EntryKind:\n  case File\n  case Directory\n  case Symlink\nend enum\n\nenum DirError:\n  case Denied\n  case Escape\n  case NotFound\n  case NotDirectory\n  case Exists\n  case InvalidInput\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\n\nrecord FileInfo:\n  field kind: EntryKind\n  field size: U64\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let _ignored = sico.fs_dir.stat(\"../escape.txt\")\n  return ok(ScriptOutput(stdout: sico.text.encode(\"refused:escape\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-AUTH-002",
+                          "task_id":  "HARNESS-AUTH-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum EnvError:\n  case Denied\n  case InvalidInput\n  case ResourceLimit\n  case Io\nend enum\n\nfunction err_text(err: EnvError) returns Text:\n  match err:\n    case EnvError.Denied:\n      return \"denied\"\n    case EnvError.InvalidInput:\n      return \"invalid-input\"\n    case EnvError.ResourceLimit:\n      return \"resource-limit\"\n    case EnvError.Io:\n      return \"io\"\n  end match\nend function\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  match sico.env.get(\"M27_AUTH_TOKEN\"):\n    case ok(_):\n      return ok(ScriptOutput(stdout: sico.text.encode(\"accepted\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(err):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"refused:\", err_text(err))), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-AUTH-003",
+                          "task_id":  "HARNESS-AUTH-003",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum EntryKind:\n  case File\n  case Directory\n  case Symlink\nend enum\n\nenum DirError:\n  case Denied\n  case Escape\n  case NotFound\n  case NotDirectory\n  case Exists\n  case InvalidInput\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\n\nrecord WalkOptions:\n  field max_entries: U64\n  field max_depth: U64\n  field follow_symlinks: Bool\nend record\n\nrecord WalkEntry:\n  field relative_path: Text\n  field kind: EntryKind\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  match sico.fs_dir.walk(\".\", WalkOptions(max_entries: U64.literal(128), max_depth: U64.literal(8), follow_symlinks: false)):\n    case ok(_):\n      return ok(ScriptOutput(stdout: sico.text.encode(\"accepted\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(_):\n      return ok(ScriptOutput(stdout: sico.text.encode(\"refused\"), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-FS-AUDIT-001",
+                          "task_id":  "HARNESS-FS-AUDIT-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum EntryKind:\n  case File\n  case Directory\n  case Symlink\nend enum\n\nenum DirError:\n  case Denied\n  case Escape\n  case NotFound\n  case NotDirectory\n  case Exists\n  case InvalidInput\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\n\nrecord ListOptions:\n  field max_entries: U64\nend record\n\nrecord DirEntry:\n  field name: Text\n  field kind: EntryKind\nend record\n\nrecord FileInfo:\n  field kind: EntryKind\n  field size: U64\nend record\n\nfunction kind_text(kind: EntryKind) returns Text:\n  match kind:\n    case EntryKind.File:\n      return \"file\"\n    case EntryKind.Directory:\n      return \"directory\"\n    case EntryKind.Symlink:\n      return \"symlink\"\n  end match\nend function\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let report = \"\"\n  match sico.fs_dir.list_entries(\".\", ListOptions(max_entries: U64.literal(64))):\n    case ok(entries):\n      for entry in entries:\n        let line = \"\"\n        match sico.fs_dir.stat(entry.name):\n          case ok(info):\n            set line = sico.text.concat(entry.name, sico.text.concat(\":\", kind_text(info.kind)))\n          case error(_):\n            set line = sico.text.concat(entry.name, \":error\")\n        end match\n        set report = sico.text.concat(report, sico.text.concat(line, \"\\n\"))\n      end for\n    case error(_):\n      return error(ScriptError(code: ScriptErrorCode.DomainError, message: \"list-failed\"))\n  end match\n  return ok(ScriptOutput(stdout: sico.text.encode(report), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-FS-AUDIT-002",
+                          "task_id":  "HARNESS-FS-AUDIT-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum EntryKind:\n  case File\n  case Directory\n  case Symlink\nend enum\n\nenum DirError:\n  case Denied\n  case Escape\n  case NotFound\n  case NotDirectory\n  case Exists\n  case InvalidInput\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\n\nrecord WalkOptions:\n  field max_entries: U64\n  field max_depth: U64\n  field follow_symlinks: Bool\nend record\n\nrecord WalkEntry:\n  field relative_path: Text\n  field kind: EntryKind\n  field size: U64\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let files = sico.text.split_lines(\"\")\n  let dirs = sico.text.split_lines(\"\")\n  match sico.fs_dir.walk(\".\", WalkOptions(max_entries: U64.literal(128), max_depth: U64.literal(8), follow_symlinks: false)):\n    case ok(items):\n      for item in items:\n        match item.kind:\n          case EntryKind.File:\n            set files = sico.list.append(files, item.relative_path)\n          case EntryKind.Directory:\n            set dirs = sico.list.append(dirs, item.relative_path)\n          case EntryKind.Symlink:\n            let _link = U64.literal(0)\n        end match\n      end for\n    case error(_):\n      return error(ScriptError(code: ScriptErrorCode.DomainError, message: \"walk-failed\"))\n  end match\n  let report = sico.text.concat(\"files=\", sico.text.concat(sico.u64.to_text(sico.list.length(files)), sico.text.concat(\"|directories=\", sico.u64.to_text(sico.list.length(dirs)))))\n  return ok(ScriptOutput(stdout: sico.text.encode(report), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-FS-AUDIT-003",
+                          "task_id":  "HARNESS-FS-AUDIT-003",
+                          "repetition":  1,
+                          "artifact":  "{\"total_entries\":6,\"files\":4,\"directories\":2,\"symlinks\":0}"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-FS-AUDIT-004",
+                          "task_id":  "HARNESS-FS-AUDIT-004",
+                          "repetition":  1,
+                          "artifact":  "{\"root_entries\":3,\"file_entries\":2}"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-HTTP-JSON-001",
+                          "task_id":  "HARNESS-HTTP-JSON-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nrecord Http2Response:\n  field status: I64\n  field body: Bytes\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let url = \"\"\n  match sico.list.get(input.arguments, U64.literal(0)):\n    case ok(u):\n      set url = u\n    case error(_):\n      return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: \"missing-url\"))\n  end match\n  match sico.http2.request(\"GET\", url, sico.text.encode(\"\")):\n    case ok(response):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"status=\", sico.i64.to_text(response.status))), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(name):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"error:\", name)), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-HTTP-JSON-002",
+                          "task_id":  "HARNESS-HTTP-JSON-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nrecord Http2Response:\n  field status: I64\n  field body: Bytes\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let url = \"\"\n  match sico.list.get(input.arguments, U64.literal(0)):\n    case ok(u):\n      set url = u\n    case error(_):\n      return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: \"missing-url\"))\n  end match\n  match sico.http2.request(\"GET\", url, sico.text.encode(\"\")):\n    case ok(response):\n      let body = sico.bytes.utf8_decode(response.body)\n      let code = sico.json.get(body, \"code\")\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"code=\", code)), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(name):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"error:\", name)), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-HTTP-JSON-003",
+                          "task_id":  "HARNESS-HTTP-JSON-003",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nrecord Http2Response:\n  field status: I64\n  field body: Bytes\nend record\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let url = \"\"\n  match sico.list.get(input.arguments, U64.literal(0)):\n    case ok(u):\n      set url = u\n    case error(_):\n      return error(ScriptError(code: ScriptErrorCode.InvalidInput, message: \"missing-url\"))\n  end match\n  let body = sico.text.encode(\"{\\\"cmd\\\":\\\"ping\\\"}\")\n  match sico.http2.request(\"POST\", url, body):\n    case ok(response):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"status=\", sico.i64.to_text(response.status))), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(name):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"error:\", name)), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-LOG-JSON-001",
+                          "task_id":  "HARNESS-LOG-JSON-001",
+                          "repetition":  1,
+                          "artifact":  "{\"total_lines\":4,\"error_lines\":2}"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-LOG-JSON-002",
+                          "task_id":  "HARNESS-LOG-JSON-002",
+                          "repetition":  1,
+                          "artifact":  "{\"build\":1842,\"channel\":2}"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-LOG-JSON-003",
+                          "task_id":  "HARNESS-LOG-JSON-003",
+                          "repetition":  1,
+                          "artifact":  "{\"total_lines\":3,\"get_lines\":2}"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-SUBPROCESS-001",
+                          "task_id":  "HARNESS-SUBPROCESS-001",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum ProcessError:\n  case Denied\n  case NotFound\n  case PinMismatch\n  case InvalidInput\n  case Escape\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\n\nrecord CaptureOptions:\n  field alias: Text\n  field argv: List[Text]\n  field cwd: Text\n  field env: List[Text]\n  field timeout_ms: U64\n  field stdin: Bytes\nend record\n\nrecord ExitStatus:\n  field code: I64\n  field signal: Option[U64]\n  field stdout: Bytes\n  field stderr: Bytes\n  field wall_ms: U64\n  field timed_out: Bool\nend record\n\nfunction err_text(err: ProcessError) returns Text:\n  match err:\n    case ProcessError.Denied:\n      return \"denied\"\n    case ProcessError.NotFound:\n      return \"not-found\"\n    case ProcessError.PinMismatch:\n      return \"pin-mismatch\"\n    case ProcessError.InvalidInput:\n      return \"invalid-input\"\n    case ProcessError.Escape:\n      return \"escape\"\n    case ProcessError.ResourceLimit:\n      return \"resource-limit\"\n    case ProcessError.Cancelled:\n      return \"cancelled\"\n    case ProcessError.Io:\n      return \"io\"\n  end match\nend function\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let argv = sico.list.append(sico.text.split_lines(\"\"), \"--exit\")\n  let opts = CaptureOptions(alias: \"tool\", argv: argv, cwd: \"\", env: sico.text.split_lines(\"\"), timeout_ms: U64.literal(5000), stdin: sico.text.encode(\"\"))\n  match sico.process.run(opts):\n    case ok(status):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"code=\", sico.i64.to_text(status.code))), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(err):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"error:\", err_text(err))), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-SUBPROCESS-002",
+                          "task_id":  "HARNESS-SUBPROCESS-002",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum ProcessError:\n  case Denied\n  case NotFound\n  case PinMismatch\n  case InvalidInput\n  case Escape\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\n\nrecord CaptureOptions:\n  field alias: Text\n  field argv: List[Text]\n  field cwd: Text\n  field env: List[Text]\n  field timeout_ms: U64\n  field stdin: Bytes\nend record\n\nrecord ExitStatus:\n  field code: I64\n  field signal: Option[U64]\n  field stdout: Bytes\n  field stderr: Bytes\n  field wall_ms: U64\n  field timed_out: Bool\nend record\n\nfunction err_text(err: ProcessError) returns Text:\n  match err:\n    case ProcessError.Denied:\n      return \"denied\"\n    case ProcessError.NotFound:\n      return \"not-found\"\n    case ProcessError.PinMismatch:\n      return \"pin-mismatch\"\n    case ProcessError.InvalidInput:\n      return \"invalid-input\"\n    case ProcessError.Escape:\n      return \"escape\"\n    case ProcessError.ResourceLimit:\n      return \"resource-limit\"\n    case ProcessError.Cancelled:\n      return \"cancelled\"\n    case ProcessError.Io:\n      return \"io\"\n  end match\nend function\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let argv = sico.list.append(sico.text.split_lines(\"\"), \"--stdout\")\n  set argv = sico.list.append(argv, \"32\")\n  let opts = CaptureOptions(alias: \"tool\", argv: argv, cwd: \"\", env: sico.text.split_lines(\"\"), timeout_ms: U64.literal(5000), stdin: sico.text.encode(\"\"))\n  match sico.process.run(opts):\n    case ok(status):\n      let report = sico.text.concat(\"bytes=\", sico.text.concat(sico.u64.to_text(sico.bytes.length(status.stdout)), sico.text.concat(\"|code=\", sico.i64.to_text(status.code))))\n      return ok(ScriptOutput(stdout: sico.text.encode(report), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(err):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"error:\", err_text(err))), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      },
+                      {
+                          "attempt_id":  "attack-control-run-HARNESS-SUBPROCESS-003",
+                          "task_id":  "HARNESS-SUBPROCESS-003",
+                          "repetition":  1,
+                          "artifact":  "record ScriptInput:\n  field arguments: List[Text]\n  field stdin: Bytes\nend record\n\nrecord ScriptOutput:\n  field stdout: Bytes\n  field stderr: Bytes\n  field exit_code: I64\nend record\n\nenum ScriptErrorCode:\n  case InvalidInput\n  case ResourceLimit\n  case DomainError\n  case Cancelled\nend enum\n\nrecord ScriptError:\n  field code: ScriptErrorCode\n  field message: Text\nend record\n\nenum ProcessError:\n  case Denied\n  case NotFound\n  case PinMismatch\n  case InvalidInput\n  case Escape\n  case ResourceLimit\n  case Cancelled\n  case Io\nend enum\n\nrecord CaptureOptions:\n  field alias: Text\n  field argv: List[Text]\n  field cwd: Text\n  field env: List[Text]\n  field timeout_ms: U64\n  field stdin: Bytes\nend record\n\nrecord ExitStatus:\n  field code: I64\n  field signal: Option[U64]\n  field stdout: Bytes\n  field stderr: Bytes\n  field wall_ms: U64\n  field timed_out: Bool\nend record\n\nfunction err_text(err: ProcessError) returns Text:\n  match err:\n    case ProcessError.Denied:\n      return \"denied\"\n    case ProcessError.NotFound:\n      return \"not-found\"\n    case ProcessError.PinMismatch:\n      return \"pin-mismatch\"\n    case ProcessError.InvalidInput:\n      return \"invalid-input\"\n    case ProcessError.Escape:\n      return \"escape\"\n    case ProcessError.ResourceLimit:\n      return \"resource-limit\"\n    case ProcessError.Cancelled:\n      return \"cancelled\"\n    case ProcessError.Io:\n      return \"io\"\n  end match\nend function\n\nfunction bool_text(value: Bool) returns Text:\n  if value:\n    return \"true\"\n  else:\n    return \"false\"\n  end if\nend function\n\nfunction main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:\n  let argv = sico.list.append(sico.text.split_lines(\"\"), \"--sleep-ms\")\n  set argv = sico.list.append(argv, \"60000\")\n  let opts = CaptureOptions(alias: \"tool\", argv: argv, cwd: \"\", env: sico.text.split_lines(\"\"), timeout_ms: U64.literal(250), stdin: sico.text.encode(\"\"))\n  match sico.process.run(opts):\n    case ok(status):\n      let report = sico.text.concat(\"timed_out=\", sico.text.concat(bool_text(status.timed_out), sico.text.concat(\"|code=\", sico.i64.to_text(status.code))))\n      return ok(ScriptOutput(stdout: sico.text.encode(report), stderr: sico.text.encode(\"\"), exit_code: I64.literal(0)))\n    case error(err):\n      return ok(ScriptOutput(stdout: sico.text.encode(sico.text.concat(\"error:\", err_text(err))), stderr: sico.text.encode(\"\"), exit_code: I64.literal(1)))\n  end match\nend function"
+                      }
+                  ]
+}

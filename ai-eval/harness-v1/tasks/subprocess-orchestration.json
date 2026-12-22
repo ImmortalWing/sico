@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "category": "subprocess-orchestration",
+  "tasks": [
+    {
+      "task_id": "HARNESS-SUBPROCESS-001",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-SUBPROCESS-001.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-SUBPROCESS-001.sico",
+      "prompt": "Author a Sico harness script that runs the allowlisted subprocess alias tool with a single literal argument --exit, an empty explicit cwd and an empty environment, and reports the child exit code as code=<n>. On a typed process refusal, report error:<refusal-code> and exit_code 1."
+    },
+    {
+      "task_id": "HARNESS-SUBPROCESS-002",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-SUBPROCESS-002.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-SUBPROCESS-002.sico",
+      "prompt": "Author a Sico harness script that runs the allowlisted subprocess alias tool with the literal arguments --stdout and 32, captures the child output, and reports the number of captured stdout bytes and the child exit code as bytes=<count>|code=<n>. On a typed process refusal, report error:<refusal-code> and exit_code 1."
+    },
+    {
+      "task_id": "HARNESS-SUBPROCESS-003",
+      "grading_rule": "canonical-source-exact-v1",
+      "expected": "ai-eval/harness-v1/expected/HARNESS-SUBPROCESS-003.sico",
+      "reference_source": "ai-eval/harness-v1/expected/HARNESS-SUBPROCESS-003.sico",
+      "prompt": "Author a Sico harness script that runs the allowlisted subprocess alias tool with the literal arguments --sleep-ms and 60000 under a 250 millisecond wall-clock timeout, and reports timed_out=<true|false>|code=<n>. On a typed process refusal, report error:<refusal-code> and exit_code 1."
+    }
+  ]
+}
