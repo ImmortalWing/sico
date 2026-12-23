@@ -473,17 +473,37 @@ try {
         '-p', 'sico-app-cli',
         '-p', 'sico-language-server',
         '-p', 'sico-ai-tools',
+        '-p', 'sico-mcp-server',
         '-p', 'sico-registry-server',
         '-p', 'sico-desktop-host'
     ) -Description 'build Windows release tools'
 
+    $runnerReleaseManifest = Join-Path $repositoryRoot 'runner\sico-runner\Cargo.toml'
+    Invoke-Checked -Executable $cargo -Arguments @(
+        'build', '--locked', '--offline', '--release',
+        '--manifest-path', $runnerReleaseManifest
+    ) -Description 'build Windows sico-runner release'
+
     $releaseBin = Join-Path $repositoryRoot 'target/release'
-    $binaryNames = @('sico.exe', 'sico-app.exe', 'sico-lsp.exe', 'sico-ai-tool.exe', 'sico-registry.exe', 'sico-desktop-host.exe')
+    $binaryNames = @(
+        'sico.exe',
+        'sico-app.exe',
+        'sico-lsp.exe',
+        'sico-ai-tool.exe',
+        'sico-mcp-server.exe',
+        'sico-registry.exe',
+        'sico-desktop-host.exe',
+        'sico-desktop-launcher.exe'
+    )
     foreach ($binaryName in $binaryNames) {
         $binaryPath = Join-Path $releaseBin $binaryName
         if (-not (Test-Path -LiteralPath $binaryPath -PathType Leaf)) {
             throw "Release binary is missing: $binaryPath"
         }
+    }
+    $runnerReleaseBin = Join-Path $repositoryRoot 'runner\sico-runner\target\release\sico-runner.exe'
+    if (-not (Test-Path -LiteralPath $runnerReleaseBin -PathType Leaf)) {
+        throw "Release binary is missing: $runnerReleaseBin"
     }
 
     if ($RuntimePath) {
@@ -619,6 +639,7 @@ end function
     New-Item -ItemType Directory -Path (Join-Path $sdkPayload 'bin') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $sdkPayload 'runtime') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $sdkPayload 'docs') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $sdkPayload 'ai') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $sdkPayload 'licenses') -Force | Out-Null
 
     Copy-Item -LiteralPath $sico -Destination (Join-Path $compilerPayload 'bin')
@@ -627,6 +648,11 @@ end function
 
     foreach ($binaryName in $binaryNames) {
         Copy-Item -LiteralPath (Join-Path $releaseBin $binaryName) -Destination (Join-Path $sdkPayload 'bin')
+    }
+    Copy-Item -LiteralPath $runnerReleaseBin -Destination (Join-Path $sdkPayload 'bin/sico-runner.exe')
+    $aiKitDir = Join-Path $PSScriptRoot 'installer\ai-kit'
+    if (Test-Path -LiteralPath $aiKitDir -PathType Container) {
+        Copy-Item -Path (Join-Path $aiKitDir '*') -Destination (Join-Path $sdkPayload 'ai') -Recurse -Force
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'sico-dev.ps1') -Destination (Join-Path $sdkPayload 'bin')
     $cmdLauncher = @(
@@ -666,7 +692,8 @@ end function
         '  sico --version',
         '  sico-app dev hello.sico',
         '',
-        'The SDK contains compiler, application CLI, LSP, AI tool, development runner,',
+        'The SDK contains compiler, runner, application CLI, desktop host/launcher,',
+        'LSP, AI tool, MCP server, registry server, AI guide/skills (ai/AI-GUIDE.md),',
         'and the verified Wasmtime 46.0.1 Runtime.',
         '',
         "Commit: $commit",
@@ -853,7 +880,7 @@ end function
         '## Assets',
         '',
         ('- `{0}`: compiler only' -f $compilerArchiveName),
-        ('- `{0}`: compiler, application tools, LSP, AI tool, development runner and Runtime' -f $sdkArchiveName),
+        ('- `{0}`: compiler, runner, desktop host/launcher, application tools, LSP, AI tool, MCP server, AI guide/skills and Runtime' -f $sdkArchiveName),
         ('- `{0}`: double-click, offline Windows user installer' -f $setupName),
         ('- `{0}`: bounded read-only registry origin operator bundle' -f $registryArchiveName),
         '- `registry-origin-manifest.json`: operator bundle identity and evidence boundary',

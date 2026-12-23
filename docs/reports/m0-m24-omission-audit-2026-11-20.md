@@ -221,3 +221,11 @@ RFC D1 原文「对所有 While/If/Match/For push/remove」会引入新的 check
 ### 9.4 门裁决
 
 M14 gate 1 历史 GO **未被静默翻转**。本轮补齐了 check/build 对齐的复现+修复+零回归差分证据，供 owner 决定「restate GO」还是「重开 M14 出口审计」。未分配 STEP、未编辑共享 `STATUS.md`/`steps/README.md`（并发代理占用）。
+
+---
+
+## 10. M21-3 补闭记录（2026-12-23）
+
+- **缺口**：`sico_diagnostics::action_hint` 此前仅在 `sico-cli` `sico explain` 消费，LSP 诊断面无消费者。
+- **修复**：`crates/sico-language-server/src/lib.rs` 在 `LanguageServer::diagnostics` 中为已注册 `action_hint(code)` 的词法/语法/语义诊断附加 `data.actionHint`（未注册码不伪造字段）。
+- **验证**：新增单测 `diagnostics_attach_registered_action_hint_for_syntax_and_semantic_errors`（覆盖语法 `E1001`、语义 `E2027` 与无注册 hint 的 `E2029`）。

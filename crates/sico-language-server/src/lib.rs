@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use sico_diagnostics::syntax_identity;
+use sico_diagnostics::{action_hint, syntax_identity};
 use sico_format::format;
 use sico_index::{IndexInput, SemanticIndex, Symbol, build_index};
 use sico_parser::parse;
@@ -284,13 +284,17 @@ impl LanguageServer {
                 .lex_errors()
                 .iter()
                 .filter_map(|diagnostic| {
-                    Some(json!({
+                    let mut entry = json!({
                         "range": lsp_range(source.text(), diagnostic.range)?,
                         "severity": 1,
                         "code": "E0002",
                         "source": "sico",
                         "message": "lexical input is invalid"
-                    }))
+                    });
+                    if let Some(hint) = action_hint("E0002") {
+                        entry["data"] = json!({ "actionHint": hint.hint });
+                    }
+                    Some(entry)
                 })
                 .collect());
         }
@@ -300,16 +304,21 @@ impl LanguageServer {
                 .iter()
                 .filter_map(|diagnostic| {
                     let identity = syntax_identity(&diagnostic.kind);
+                    let code = identity.map_or("E1999", |value| value.code);
+                    let mut data = json!({
+                        "key": identity.map_or("SYNTAX_ERROR", |value| value.key),
+                        "recoveryAnchor": diagnostic.anchor.as_str()
+                    });
+                    if let Some(hint) = action_hint(code) {
+                        data["actionHint"] = Value::String(hint.hint.to_owned());
+                    }
                     Some(json!({
                         "range": lsp_range(source.text(), diagnostic.range)?,
                         "severity": 1,
-                        "code": identity.map_or("E1999", |value| value.code),
+                        "code": code,
                         "source": "sico",
                         "message": identity.map_or("syntax error", |value| value.message),
-                        "data": {
-                            "key": identity.map_or("SYNTAX_ERROR", |value| value.key),
-                            "recoveryAnchor": diagnostic.anchor.as_str()
-                        }
+                        "data": data
                     }))
                 })
                 .collect());
@@ -319,13 +328,17 @@ impl LanguageServer {
             .diagnostics
             .iter()
             .filter_map(|diagnostic| {
+                let mut data = json!({ "key": diagnostic.key });
+                if let Some(hint) = action_hint(diagnostic.code) {
+                    data["actionHint"] = Value::String(hint.hint.to_owned());
+                }
                 Some(json!({
                     "range": lsp_range(source.text(), diagnostic.range)?,
                     "severity": 1,
                     "code": diagnostic.code,
                     "source": "sico",
                     "message": diagnostic.message,
-                    "data": { "key": diagnostic.key }
+                    "data": data
                 }))
             })
             .collect())
@@ -1391,5 +1404,73 @@ mod tests {
                 "completion keyword set is missing language keyword `{required}`"
             );
         }
+    }
+
+    #[test]
+    fn diagnostics_attach_registered_action_hint_for_syntax_and_semantic_errors() {
+        let mut server = ready();
+        let syntax_uri = "file:///workspace/missing-end.sico";
+        let published = open(
+            &mut server,
+            syntax_uri,
+            1,
+            "function main() returns Bool:\n  return true\n",
+        );
+        let syntax_items = published[0]["params"]["diagnostics"].as_array().unwrap();
+        assert_ne!(syntax_items.len(), 0);
+        assert_eq!(syntax_items[0]["code"], "E1001");
+        assert_eq!(
+            syntax_items[0]["data"]["actionHint"],
+            action_hint("E1001").unwrap().hint
+        );
+
+        let sem_uri = "file:///workspace/semantic-hint.sico";
+        let sem_src = "\
+function main() returns Bool:
+  let x = if true:
+    return true
+  end if
+  return x
+end function
+";
+        let _ = open(&mut server, sem_uri, 1, sem_src);
+        let pull = server.process(request(
+            42,
+            "textDocument/diagnostic",
+            json!({ "textDocument": { "uri": sem_uri } }),
+        ));
+        let sem_items = pull[0]["result"]["items"].as_array().unwrap();
+        let with_code = sem_items
+            .iter()
+            .find(|item| item["code"] == "E2027")
+            .unwrap_or_else(|| panic!("expected E2027 in {sem_items:?}"));
+        assert_eq!(
+            with_code["data"]["actionHint"],
+            action_hint("E2027").unwrap().hint
+        );
+
+        // A diagnostic code without a registered action hint must not fabricate one.
+        assert!(action_hint("E2029").is_none());
+        let no_hint_uri = "file:///workspace/no-hint.sico";
+        let no_hint_src = "\
+function main(items: List[I64]) returns I64:
+  for item in items:
+    let _y = item
+  end for
+  return item
+end function
+";
+        let _ = open(&mut server, no_hint_uri, 1, no_hint_src);
+        let no_hint_pull = server.process(request(
+            43,
+            "textDocument/diagnostic",
+            json!({ "textDocument": { "uri": no_hint_uri } }),
+        ));
+        let no_hint_items = no_hint_pull[0]["result"]["items"].as_array().unwrap();
+        let e2029 = no_hint_items
+            .iter()
+            .find(|item| item["code"] == "E2029")
+            .unwrap_or_else(|| panic!("expected E2029 in {no_hint_items:?}"));
+        assert!(e2029["data"].get("actionHint").is_none());
     }
 }

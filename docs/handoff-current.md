@@ -7,7 +7,7 @@
 
 | 轨道 | 状态 | 一句话现状 |
 |---|---|---|
-| M25 发布 | NO-GO | MinGW-w64 `gcc.exe` 16.1.0 + `dlltool.exe` 2.46.0 已解除并跑通 GNU 全仓构建；剩 Windows Sandbox D1–D3、Authenticode 签名与干净 SHA 正式候选 |
+| M25 发布 | NO-GO | GNU C 前置已解除；修复 `sico-init` 时间戳与 PE `.rsrc`/CheckSum 后双次 clean GNU build **10/10 逐字节一致**（`MISMATCHES=0`）；剩 Windows Sandbox D1–D3、Authenticode 签名与提交后干净 SHA 正式候选 |
 | M27 Harness | 非 M22 全绿 | Gate 1–5 **CLOSED**、Gate 6 离线臂 **CLOSED**（56/56）、Gate 7 GNU `core`（121/121）+ `runner (fast)`（1/1+76/76）+ `ui`（29/29）+ `docs` + `match` 全绿；已发布 [`m27-exit-audit-v1.md`](./reports/m27-exit-audit-v1.md)（live-model 与 M22 `selfhost_compiler` 如实列示） |
 | M28 原生 UI | 本地 GNU 全绿 | `ui@2.0.0` 37 原语 + 三材质造型/动效 + `prism-v2` **`Noto Sans SC`** + 方案 1 克制高级配色；`frame_corpus` 10/10 与 `verify.ps1 -Scope ui` 29/29（仅缺 E4 独立 CI） |
 | Sico Prism | 外部仓 | v1 冻结（converter 8 帧 + 9/9）未动；`preview-v2`（`cobalt-glass`）、`gallery-v2` 9 帧、`data-viewer` 3 帧全部双进程一致并目视审核，`code-mv` 已切换 `Noto Sans SC` + 方案 1 钴蓝配色 |

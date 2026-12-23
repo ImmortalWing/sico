@@ -20,7 +20,7 @@
 
 1. **已解除（2026-12-23）**：本机现已安装 MinGW-w64 `gcc.exe` 16.1.0 + `dlltool.exe` 2.46.0（WinLibs POSIX UCRT），GNU C 前置探针通过，`verify.ps1 -Scope core`（121/121）与 `-Scope runner -RunnerPartition fast`（1/1 + 76/76）均在 `1.100.0-x86_64-pc-windows-gnu` 下全绿；`tools/release-windows.ps1` script smoke 已补空 stdin 管道。
 2. 前置闭合后，在干净已提交 SHA 上无跳过运行 `tools/release-windows.ps1`。
-3. 两次独立 clean build 比较全部发布资产，而非只比较两个 EXE。
+3. **已闭合（2026-12-23，修复 `sico-init` 时间戳后复测）**：`tools/internal/package-windows-installer.ps1` 固定输入文件 DOS 时间戳至 `1980-01-01T00:00:00Z` 并归一化全部 52 个 `.rsrc` `IMAGE_RESOURCE_DIRECTORY.TimeDateStamp` 与 PE `OptionalHeader.CheckSum`；两次独立 clean GNU build 对比全部 **10/10 发行资产逐字节一致**（`MISMATCHES=0`，含 `sico-init*.exe`、`release-manifest.json`、`SHA256SUMS` 与全部 3 个 ZIP），并完整通过真实 install / upgrade / version / uninstall 验证，见 [`2026-12-23-gnu-two-clean-builds-reproducibility.md`](../evidence/m25/2026-12-23-gnu-two-clean-builds-reproducibility.md)（待提交后在干净 SHA 复验）。
 4. Windows Sandbox 内以只读输入完成 install/run/upgrade/uninstall，输出单独写入证据目录。
 5. 分别发布 v1.0 release 与项目 §13 completion 裁决；干净主机、签名和外部门未闭合时保持 NO-GO。
 
