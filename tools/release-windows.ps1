@@ -636,7 +636,7 @@ end function
     ) -join "`r`n"
     [IO.File]::WriteAllText((Join-Path $sdkPayload 'bin/sico-dev.cmd'), "$cmdLauncher`r`n", [Text.Encoding]::ASCII)
     Copy-Item -LiteralPath $resolvedRuntime -Destination (Join-Path $sdkPayload 'runtime/wasmtime.exe')
-    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'assets/desktop/sico-desktop-host.ico') -Destination (Join-Path $sdkPayload 'bin/sico-desktop-host.ico')
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'assets/desktop/sico-file.ico') -Destination (Join-Path $sdkPayload 'bin/sico-file.ico')
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination $sdkPayload
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-windows.ps1') -Destination $sdkPayload
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-windows.cmd') -Destination $sdkPayload

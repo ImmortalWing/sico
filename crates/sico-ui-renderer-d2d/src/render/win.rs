@@ -50,17 +50,20 @@ use windows::Win32::Graphics::Direct2D::{
         D2D1_PIXEL_FORMAT,
     },
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS,
-    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
-    D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
-    ID2D1Geometry, ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
+    D2D1_GRADIENT_STOP, D2D1_LAYER_OPTIONS_NONE, D2D1_LAYER_PARAMETERS,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
+    D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory, ID2D1Geometry,
+    ID2D1LinearGradientBrush, ID2D1RenderTarget, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_NO_WRAP,
-    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
+    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory,
+    IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -73,6 +76,7 @@ use crate::error::UiBackendError;
 use crate::frame::Frame;
 use crate::layout::Layout;
 use crate::presentation::{PresentationOverlay, lerp_rgb, popup_rects};
+use crate::theme::{ThemeAccent, ThemeMaterial};
 use crate::tokens::{self, TextRole};
 use crate::tree::{ButtonRole, NodeKind, UiTree};
 
@@ -121,12 +125,17 @@ impl LayoutBox {
 struct TextFormats {
     caption_leading: IDWriteTextFormat,
     caption_center: IDWriteTextFormat,
+    caption_semibold_center: IDWriteTextFormat,
     body_leading: IDWriteTextFormat,
     body_center: IDWriteTextFormat,
+    body_semibold_leading: IDWriteTextFormat,
+    body_semibold_center: IDWriteTextFormat,
     subtitle_leading: IDWriteTextFormat,
     subtitle_center: IDWriteTextFormat,
     title_leading: IDWriteTextFormat,
     title_center: IDWriteTextFormat,
+    code_leading: IDWriteTextFormat,
+    code_center: IDWriteTextFormat,
 }
 
 impl TextFormats {
@@ -139,12 +148,65 @@ impl TextFormats {
             Ok(Self {
                 caption_leading: Self::format(&dwrite, TextRole::Caption, false)?,
                 caption_center: Self::format(&dwrite, TextRole::Caption, true)?,
+                caption_semibold_center: Self::format_with_family_weight(
+                    &dwrite,
+                    tokens::typography::FONT_FAMILY,
+                    TextRole::Caption,
+                    true,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?,
                 body_leading: Self::format(&dwrite, TextRole::Body, false)?,
                 body_center: Self::format(&dwrite, TextRole::Body, true)?,
-                subtitle_leading: Self::format(&dwrite, TextRole::Subtitle, false)?,
-                subtitle_center: Self::format(&dwrite, TextRole::Subtitle, true)?,
-                title_leading: Self::format(&dwrite, TextRole::Title, false)?,
-                title_center: Self::format(&dwrite, TextRole::Title, true)?,
+                body_semibold_leading: Self::format_with_weight(
+                    &dwrite,
+                    TextRole::Body,
+                    false,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?,
+                body_semibold_center: Self::format_with_weight(
+                    &dwrite,
+                    TextRole::Body,
+                    true,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?,
+                subtitle_leading: Self::format_with_weight(
+                    &dwrite,
+                    TextRole::Subtitle,
+                    false,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?,
+                subtitle_center: Self::format_with_weight(
+                    &dwrite,
+                    TextRole::Subtitle,
+                    true,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?,
+                title_leading: Self::format_with_weight(
+                    &dwrite,
+                    TextRole::Title,
+                    false,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?,
+                title_center: Self::format_with_weight(
+                    &dwrite,
+                    TextRole::Title,
+                    true,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                )?,
+                code_leading: Self::format_with_family_weight(
+                    &dwrite,
+                    tokens::typography::CODE_FONT_FAMILY,
+                    TextRole::Code,
+                    false,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                )?,
+                code_center: Self::format_with_family_weight(
+                    &dwrite,
+                    tokens::typography::CODE_FONT_FAMILY,
+                    TextRole::Code,
+                    true,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                )?,
             })
         }
     }
@@ -154,7 +216,36 @@ impl TextFormats {
         role: TextRole,
         centered: bool,
     ) -> Result<IDWriteTextFormat, UiBackendError> {
-        let family: Vec<u16> = tokens::typography::FONT_FAMILY
+        // SAFETY: delegates directly to `format_with_weight`.
+        unsafe { Self::format_with_weight(dwrite, role, centered, DWRITE_FONT_WEIGHT_NORMAL) }
+    }
+
+    unsafe fn format_with_weight(
+        dwrite: &IDWriteFactory,
+        role: TextRole,
+        centered: bool,
+        weight: DWRITE_FONT_WEIGHT,
+    ) -> Result<IDWriteTextFormat, UiBackendError> {
+        // SAFETY: delegates directly to `format_with_family_weight`.
+        unsafe {
+            Self::format_with_family_weight(
+                dwrite,
+                tokens::typography::FONT_FAMILY,
+                role,
+                centered,
+                weight,
+            )
+        }
+    }
+
+    unsafe fn format_with_family_weight(
+        dwrite: &IDWriteFactory,
+        font_family: &str,
+        role: TextRole,
+        centered: bool,
+        weight: DWRITE_FONT_WEIGHT,
+    ) -> Result<IDWriteTextFormat, UiBackendError> {
+        let family: Vec<u16> = font_family
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -169,7 +260,7 @@ impl TextFormats {
                 .CreateTextFormat(
                     PCWSTR::from_raw(family.as_ptr()),
                     None::<&IDWriteFontCollection>,
-                    DWRITE_FONT_WEIGHT_NORMAL,
+                    weight,
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     role.size(),
@@ -206,6 +297,20 @@ impl TextFormats {
             (TextRole::Subtitle, true) => &self.subtitle_center,
             (TextRole::Title, false) => &self.title_leading,
             (TextRole::Title, true) => &self.title_center,
+            (TextRole::Code, false) => &self.code_leading,
+            (TextRole::Code, true) => &self.code_center,
+        }
+    }
+
+    fn format_caption_semibold_center(&self) -> &IDWriteTextFormat {
+        &self.caption_semibold_center
+    }
+
+    fn format_for_semibold(&self, centered: bool) -> &IDWriteTextFormat {
+        if centered {
+            &self.body_semibold_center
+        } else {
+            &self.body_semibold_leading
         }
     }
 }
@@ -220,12 +325,17 @@ struct PaletteBrushes {
     text_on_accent: ID2D1SolidColorBrush,
     accent: ID2D1SolidColorBrush,
     accent_border: ID2D1SolidColorBrush,
+    accent_tint: ID2D1SolidColorBrush,
     control_fill: ID2D1SolidColorBrush,
     control_border: ID2D1SolidColorBrush,
+    track_border: ID2D1SolidColorBrush,
     border_strong: ID2D1SolidColorBrush,
     surface_subtle: ID2D1SolidColorBrush,
     image_placeholder: ID2D1SolidColorBrush,
     progress_track: ID2D1SolidColorBrush,
+    shadow_soft: ID2D1SolidColorBrush,
+    shadow_mid: ID2D1SolidColorBrush,
+    sheen: ID2D1SolidColorBrush,
 }
 
 impl PaletteBrushes {
@@ -239,12 +349,17 @@ impl PaletteBrushes {
             text_on_accent: solid_brush(render_target, palette.text_on_accent)?,
             accent: solid_brush(render_target, palette.accent)?,
             accent_border: solid_brush(render_target, palette.accent_border)?,
+            accent_tint: solid_brush(render_target, palette.accent_tint)?,
             control_fill: solid_brush(render_target, palette.surface)?,
             control_border: solid_brush(render_target, palette.control_border)?,
+            track_border: solid_brush(render_target, palette.track_border)?,
             border_strong: solid_brush(render_target, palette.border_strong)?,
             surface_subtle: solid_brush(render_target, palette.surface_subtle)?,
             image_placeholder: solid_brush(render_target, palette.surface_subtle)?,
             progress_track: solid_brush(render_target, palette.surface_subtle)?,
+            shadow_soft: solid_brush_rgba(render_target, 0x001B_222B, 0.055)?,
+            shadow_mid: solid_brush_rgba(render_target, 0x001B_222B, 0.095)?,
+            sheen: solid_brush_rgba(render_target, 0x00FF_FFFF, 0.22)?,
             palette,
         })
     }
@@ -486,9 +601,45 @@ impl BitmapCache {
 /// to `BACKGROUND`, redraws the full tree and reads back the DIB). Explicitly
 /// `!Send` and `!Sync` because single-threaded Direct2D factories and GDI
 /// surfaces are thread-affine.
+struct MaterialBackdrop {
+    width: u32,
+    height: u32,
+    theme: crate::theme::ThemeSpec,
+    base: ID2D1Bitmap,
+    frosted: Option<ID2D1Bitmap>,
+}
+
+fn upload_bgra_bitmap(
+    render_target: &ID2D1RenderTarget,
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+) -> Result<ID2D1Bitmap, UiBackendError> {
+    let properties = windows::Win32::Graphics::Direct2D::D2D1_BITMAP_PROPERTIES {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+    };
+    // SAFETY: `pixels` holds `width * height * 4` premultiplied BGRA8 bytes.
+    unsafe {
+        render_target
+            .CreateBitmap(
+                D2D_SIZE_U { width, height },
+                Some(pixels.as_ptr().cast::<core::ffi::c_void>()),
+                width * 4,
+                &raw const properties,
+            )
+            .map_err(|error| render_error("CreateBitmap(material)", &error))
+    }
+}
+
 struct D2dRenderContext {
     // Drop dependent resources (bitmaps, brushes, targets, GDI surface) before
     // the Direct2D/DirectWrite factories that created them.
+    material: Option<MaterialBackdrop>,
     bitmaps: BitmapCache,
     brushes: PaletteBrushes,
     render_target: ID2D1RenderTarget,
@@ -533,6 +684,7 @@ impl D2dRenderContext {
                 dc_target,
                 render_target,
                 brushes,
+                material: None,
                 bitmaps: BitmapCache::default(),
                 surface: None,
                 _not_send_sync: PhantomData,
@@ -592,6 +744,36 @@ impl D2dRenderContext {
             right: width.cast_signed(),
             bottom: height.cast_signed(),
         };
+        let is_v2 = desired_theme.accent != ThemeAccent::LegacyTeal;
+        if is_v2 {
+            let needs_mat = self
+                .material
+                .as_ref()
+                .is_none_or(|m| m.width != width || m.height != height || m.theme != desired_theme);
+            if needs_mat {
+                self.material = None;
+                let buffers = super::materials::build_material_buffers(
+                    width,
+                    height,
+                    desired_theme.resolve(),
+                );
+                let base =
+                    upload_bgra_bitmap(&self.render_target, width, height, &buffers.base_bgra)?;
+                let frosted = match buffers.frosted_bgra {
+                    Some(px) => Some(upload_bgra_bitmap(&self.render_target, width, height, &px)?),
+                    None => None,
+                };
+                self.material = Some(MaterialBackdrop {
+                    width,
+                    height,
+                    theme: desired_theme,
+                    base,
+                    frosted,
+                });
+            }
+        } else {
+            self.material = None;
+        }
         // SAFETY: `dc` is owned by `self.surface` for the full BindDC..EndDraw
         // span, and every COM object belongs to this single-threaded context.
         unsafe {
@@ -603,6 +785,22 @@ impl D2dRenderContext {
             self.render_target.BeginDraw();
             self.render_target
                 .Clear(Some(&color(self.brushes.palette.background)));
+            if let Some(mat) = &self.material {
+                let full_rect = D2D_RECT_F {
+                    left: 0.0,
+                    top: 0.0,
+                    right: width as f32,
+                    bottom: height as f32,
+                };
+                self.render_target.DrawBitmap(
+                    &mat.base,
+                    Some(&raw const full_rect),
+                    1.0,
+                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                    Some(&raw const full_rect),
+                );
+            }
+            let frosted_ref = self.material.as_ref().and_then(|m| m.frosted.as_ref());
 
             if let Err(error) = draw_tree(
                 tree,
@@ -613,6 +811,7 @@ impl D2dRenderContext {
                 &self.formats,
                 &self.brushes,
                 &mut self.bitmaps,
+                frosted_ref,
             ) {
                 let _ = self.render_target.EndDraw(None, None);
                 return Err(error);
@@ -702,6 +901,7 @@ fn draw_tree(
     formats: &TextFormats,
     brushes: &PaletteBrushes,
     bitmaps: &mut BitmapCache,
+    frosted_backdrop: Option<&ID2D1Bitmap>,
 ) -> Result<(), UiBackendError> {
     if let Some(root) = tree.root() {
         draw_node(
@@ -714,6 +914,7 @@ fn draw_tree(
             formats,
             brushes,
             bitmaps,
+            frosted_backdrop,
         )?;
     }
     if let Some(focused) = overlay.focused
@@ -721,13 +922,19 @@ fn draw_tree(
     {
         let fade = overlay.overlay_fade_t.clamp(0.0, 1.0);
         if fade > 0.0 {
+            let is_v2 = brushes.palette.spec.accent != ThemeAccent::LegacyTeal;
+            let ring_r = if is_v2 {
+                f32::from(brushes.palette.control_radius_px) + 2.0
+            } else {
+                tokens::geometry::CORNER_RADIUS + 2.0
+            };
             let ring = LayoutBox {
                 x: rect.x - 2.0,
                 y: rect.y - 2.0,
                 width: rect.width + 4.0,
                 height: rect.height + 4.0,
             };
-            let ring_shape = rounded(ring, tokens::geometry::CORNER_RADIUS + 2.0);
+            let ring_shape = rounded(ring, ring_r);
             let fade_brush = if (fade - 1.0).abs() > f32::EPSILON {
                 Some(solid_brush_rgba(
                     render_target,
@@ -792,17 +999,35 @@ fn draw_tree(
                 render_target
                     .PushAxisAlignedClip(&raw const clip_rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             }
+            let is_v2 = brushes.palette.spec.accent != ThemeAccent::LegacyTeal;
+            let popup_r = if is_v2 {
+                f32::from(brushes.palette.control_radius_px)
+            } else {
+                tokens::geometry::CORNER_RADIUS
+            };
             for (index, rect) in rects {
                 let box_ = LayoutBox::from_rect(rect);
-                let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
-                unsafe {
-                    render_target.FillRoundedRectangle(&raw const shape, fill_ref);
-                    render_target.DrawRoundedRectangle(
-                        &raw const shape,
-                        border_ref,
-                        tokens::geometry::BORDER_WIDTH,
-                        None::<&ID2D1StrokeStyle>,
-                    );
+                if is_v2 {
+                    draw_material_surface(
+                        render_target,
+                        factory,
+                        box_,
+                        popup_r,
+                        brushes,
+                        frosted_backdrop,
+                        true,
+                    )?;
+                } else {
+                    let shape = rounded(box_, popup_r);
+                    unsafe {
+                        render_target.FillRoundedRectangle(&raw const shape, fill_ref);
+                        render_target.DrawRoundedRectangle(
+                            &raw const shape,
+                            border_ref,
+                            tokens::geometry::BORDER_WIDTH,
+                            None::<&ID2D1StrokeStyle>,
+                        );
+                    }
                 }
                 if let Some(option) = node.options.get(index as usize) {
                     let text_box = LayoutBox {
@@ -855,6 +1080,7 @@ fn draw_node(
     formats: &TextFormats,
     brushes: &PaletteBrushes,
     bitmaps: &mut BitmapCache,
+    frosted_backdrop: Option<&ID2D1Bitmap>,
 ) -> Result<(), UiBackendError> {
     let Some(node) = tree.node(handle) else {
         return Ok(());
@@ -863,283 +1089,119 @@ fn draw_node(
         return Ok(());
     };
     let box_ = LayoutBox::from_rect(rect);
+    let is_v2 = brushes.palette.spec.accent != ThemeAccent::LegacyTeal;
+    let ctrl_r = if is_v2 {
+        f32::from(brushes.palette.control_radius_px)
+    } else {
+        tokens::geometry::CORNER_RADIUS
+    };
+    let panel_r = if is_v2 {
+        f32::from(brushes.palette.panel_radius_px)
+    } else {
+        tokens::geometry::PANEL_RADIUS
+    };
     match node.kind {
-        NodeKind::Root | NodeKind::Column | NodeKind::Row => {}
+        NodeKind::Root | NodeKind::Column | NodeKind::Row | NodeKind::Spacer | NodeKind::Split => {}
         NodeKind::Card => {
-            let shape = rounded(box_, tokens::geometry::PANEL_RADIUS);
-            // SAFETY: `render_target` and brushes are live for this pass.
-            unsafe {
-                render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
-                render_target.DrawRoundedRectangle(
-                    &raw const shape,
-                    &brushes.control_border,
-                    tokens::geometry::BORDER_WIDTH,
-                    None::<&ID2D1StrokeStyle>,
-                );
+            if is_v2 {
+                draw_material_surface(
+                    render_target,
+                    factory,
+                    box_,
+                    panel_r,
+                    brushes,
+                    frosted_backdrop,
+                    true,
+                )?;
+            } else {
+                let shape = rounded(box_, panel_r);
+                // SAFETY: `render_target` and brushes are live for this pass.
+                unsafe {
+                    render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &brushes.control_border,
+                        tokens::geometry::BORDER_WIDTH,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
             }
         }
         NodeKind::Divider => {
-            let rect = box_.to_rect();
-            // SAFETY: `render_target` and `brushes.control_border` are live.
-            unsafe {
-                render_target.FillRectangle(&raw const rect, &brushes.control_border);
+            if box_.height > box_.width {
+                let inset = if is_v2 { 4.0 } else { 0.0 };
+                let rect = D2D_RECT_F {
+                    left: box_.x,
+                    top: box_.y + inset,
+                    right: box_.x + box_.width,
+                    bottom: (box_.y + box_.height - inset).max(box_.y + inset),
+                };
+                unsafe {
+                    render_target.FillRectangle(&raw const rect, &brushes.control_border);
+                }
+            } else {
+                let inset = if is_v2 { 6.0 } else { 0.0 };
+                let rect = D2D_RECT_F {
+                    left: box_.x + inset,
+                    top: box_.y,
+                    right: (box_.x + box_.width - inset).max(box_.x + inset),
+                    bottom: box_.y + box_.height,
+                };
+                // SAFETY: `render_target` and `brushes.control_border` are live.
+                unsafe {
+                    render_target.FillRectangle(&raw const rect, &brushes.control_border);
+                }
             }
+        }
+        NodeKind::NavList => {
+            draw_nav_list(
+                render_target,
+                formats,
+                node,
+                box_,
+                brushes,
+                overlay.focused == Some(handle),
+            )?;
         }
         NodeKind::Checkbox => {
-            let size = 16.0;
-            let indicator = LayoutBox {
-                x: box_.x,
-                y: box_.y + (box_.height - size) / 2.0,
-                width: size,
-                height: size,
-            };
-            let shape = rounded(indicator, tokens::geometry::CORNER_RADIUS);
-            let state_t = if node.enabled && !node.checked {
-                control_state_t(overlay, handle)
+            if is_v2 {
+                draw_checkbox_v2(render_target, formats, node, box_, brushes, overlay, handle)?;
             } else {
-                0.0
-            };
-            let transient_fill = if state_t > 0.0 {
-                let rgb = lerp_rgb(
-                    brushes.palette.surface,
-                    brushes.palette.surface_subtle,
-                    state_t,
-                );
-                Some(solid_brush(render_target, rgb)?)
-            } else {
-                None
-            };
-            let (fill, border) = if !node.enabled {
-                (&brushes.surface_subtle, &brushes.border_strong)
-            } else if node.checked {
-                (&brushes.accent, &brushes.accent_border)
-            } else {
-                (
-                    transient_fill.as_ref().unwrap_or(&brushes.control_fill),
-                    &brushes.border_strong,
-                )
-            };
-            unsafe {
-                render_target.FillRoundedRectangle(&raw const shape, fill);
-                render_target.DrawRoundedRectangle(
-                    &raw const shape,
-                    border,
-                    tokens::geometry::BORDER_WIDTH,
-                    None::<&ID2D1StrokeStyle>,
-                );
+                draw_checkbox_v1(render_target, formats, node, box_, brushes, overlay, handle)?;
             }
-            let text_box = LayoutBox {
-                x: box_.x + size + tokens::geometry::SPACE_2,
-                y: box_.y,
-                width: (box_.width - size - tokens::geometry::SPACE_2).max(0.0),
-                height: box_.height,
-            };
-            let text_brush = if node.enabled {
-                &brushes.text_primary
-            } else {
-                &brushes.text_secondary
-            };
-            draw_text(
-                render_target,
-                formats,
-                &node.text,
-                TextRole::Body,
-                text_box,
-                text_brush,
-                false,
-            );
         }
         NodeKind::Toggle => {
-            let track_w = 36.0;
-            let track_h = 20.0;
-            let track = LayoutBox {
-                x: box_.x,
-                y: box_.y + (box_.height - track_h) / 2.0,
-                width: track_w,
-                height: track_h,
-            };
-            let track_shape = rounded(track, track_h / 2.0);
-            let track_fill = if !node.enabled {
-                &brushes.surface_subtle
-            } else if node.checked {
-                &brushes.accent
+            if is_v2 {
+                draw_toggle_v2(render_target, formats, node, box_, brushes, overlay, handle)?;
             } else {
-                &brushes.progress_track
-            };
-            let knob_size = 14.0;
-            let knob_x = if node.checked {
-                track.x + track_w - knob_size - 3.0
-            } else {
-                track.x + 3.0
-            };
-            let knob = LayoutBox {
-                x: knob_x,
-                y: track.y + 3.0,
-                width: knob_size,
-                height: knob_size,
-            };
-            let knob_shape = rounded(knob, knob_size / 2.0);
-            let state_t = if node.enabled {
-                control_state_t(overlay, handle)
-            } else {
-                0.0
-            };
-            let transient_knob = if state_t > 0.0 {
-                let rgb = lerp_rgb(
-                    brushes.palette.surface,
-                    brushes.palette.surface_subtle,
-                    state_t,
-                );
-                Some(solid_brush(render_target, rgb)?)
-            } else {
-                None
-            };
-            let knob_fill = transient_knob.as_ref().unwrap_or(&brushes.control_fill);
-            unsafe {
-                render_target.FillRoundedRectangle(&raw const track_shape, track_fill);
-                render_target.FillRoundedRectangle(&raw const knob_shape, knob_fill);
+                draw_toggle_v1(render_target, formats, node, box_, brushes, overlay, handle)?;
             }
-            let text_box = LayoutBox {
-                x: box_.x + track_w + tokens::geometry::SPACE_2,
-                y: box_.y,
-                width: (box_.width - track_w - tokens::geometry::SPACE_2).max(0.0),
-                height: box_.height,
-            };
-            let text_brush = if node.enabled {
-                &brushes.text_primary
-            } else {
-                &brushes.text_secondary
-            };
-            draw_text(
-                render_target,
-                formats,
-                &node.text,
-                TextRole::Body,
-                text_box,
-                text_brush,
-                false,
-            );
         }
         NodeKind::Slider => {
-            let track_h = tokens::geometry::PROGRESS_HEIGHT;
-            let track = LayoutBox {
-                x: box_.x,
-                y: box_.y + (box_.height - track_h) / 2.0,
-                width: box_.width,
-                height: track_h,
-            };
-            let track_shape = rounded(track, tokens::geometry::PROGRESS_RADIUS);
-            let fraction = match node.slider_range {
-                Some((min, max)) if max > min => {
-                    ((node.slider_value - min) as f32 / (max - min) as f32).clamp(0.0, 1.0)
-                }
-                _ => 0.0,
-            };
-            let fill = LayoutBox {
-                x: track.x,
-                y: track.y,
-                width: track.width * fraction,
-                height: track_h,
-            };
-            let fill_shape = rounded(fill, tokens::geometry::PROGRESS_RADIUS);
-            let knob_size = 14.0;
-            let knob = LayoutBox {
-                x: (track.x + track.width * fraction - knob_size / 2.0)
-                    .clamp(track.x, (track.x + track.width - knob_size).max(track.x)),
-                y: box_.y + (box_.height - knob_size) / 2.0,
-                width: knob_size,
-                height: knob_size,
-            };
-            let knob_shape = rounded(knob, knob_size / 2.0);
-            let active_brush = if node.enabled {
-                &brushes.accent
+            if is_v2 {
+                draw_slider_v2(render_target, node, box_, brushes, overlay, handle)?;
             } else {
-                &brushes.border_strong
-            };
-            let state_t = if node.enabled {
-                control_state_t(overlay, handle)
-            } else {
-                0.0
-            };
-            let transient_knob = if state_t > 0.0 {
-                let rgb = lerp_rgb(
-                    brushes.palette.surface,
-                    brushes.palette.surface_subtle,
-                    state_t,
-                );
-                Some(solid_brush(render_target, rgb)?)
-            } else {
-                None
-            };
-            let knob_fill = transient_knob.as_ref().unwrap_or(&brushes.control_fill);
-            unsafe {
-                render_target.FillRoundedRectangle(&raw const track_shape, &brushes.progress_track);
-                render_target.FillRoundedRectangle(&raw const fill_shape, active_brush);
-                render_target.FillRoundedRectangle(&raw const knob_shape, knob_fill);
-                render_target.DrawRoundedRectangle(
-                    &raw const knob_shape,
-                    active_brush,
-                    tokens::geometry::BORDER_WIDTH,
-                    None::<&ID2D1StrokeStyle>,
-                );
+                draw_slider_v1(render_target, node, box_, brushes, overlay, handle)?;
             }
         }
         NodeKind::TextInput => {
-            let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
-            let state_t = if node.enabled {
-                control_state_t(overlay, handle)
+            if is_v2 {
+                draw_text_input_v2(
+                    render_target,
+                    formats,
+                    node,
+                    box_,
+                    brushes,
+                    overlay,
+                    handle,
+                    overlay.focused == Some(handle),
+                )?;
             } else {
-                0.0
-            };
-            let transient_fill = if state_t > 0.0 {
-                let rgb = lerp_rgb(
-                    brushes.palette.surface,
-                    brushes.palette.surface_subtle,
-                    state_t,
-                );
-                Some(solid_brush(render_target, rgb)?)
-            } else {
-                None
-            };
-            let fill = if node.enabled {
-                transient_fill.as_ref().unwrap_or(&brushes.control_fill)
-            } else {
-                &brushes.surface_subtle
-            };
-            unsafe {
-                render_target.FillRoundedRectangle(&raw const shape, fill);
-                render_target.DrawRoundedRectangle(
-                    &raw const shape,
-                    &brushes.border_strong,
-                    tokens::geometry::BORDER_WIDTH,
-                    None::<&ID2D1StrokeStyle>,
-                );
+                draw_text_input_v1(render_target, formats, node, box_, brushes, overlay, handle)?;
             }
-            let text_box = LayoutBox {
-                x: box_.x + tokens::geometry::CONTROL_PADDING_H,
-                y: box_.y,
-                width: (box_.width - tokens::geometry::CONTROL_PADDING_H * 2.0).max(0.0),
-                height: box_.height,
-            };
-            let (content, brush) = if node.text.is_empty() {
-                (node.placeholder.as_str(), &brushes.text_secondary)
-            } else if node.enabled {
-                (node.text.as_str(), &brushes.text_primary)
-            } else {
-                (node.text.as_str(), &brushes.text_secondary)
-            };
-            draw_text(
-                render_target,
-                formats,
-                content,
-                TextRole::Body,
-                text_box,
-                brush,
-                false,
-            );
         }
         NodeKind::Scroll => {
-            let shape = rounded(box_, tokens::geometry::PANEL_RADIUS);
+            let shape = rounded(box_, panel_r);
             unsafe {
                 render_target.DrawRoundedRectangle(
                     &raw const shape,
@@ -1148,172 +1210,105 @@ fn draw_node(
                     None::<&ID2D1StrokeStyle>,
                 );
             }
-        }
-        NodeKind::Tabs => {
-            let bar = LayoutBox {
-                x: box_.x,
-                y: box_.y,
-                width: box_.width,
-                height: tokens::geometry::CONTROL_HEIGHT,
-            };
-            let rect = bar.to_rect();
-            unsafe {
-                render_target.FillRectangle(&raw const rect, &brushes.surface_subtle);
-            }
-            let count = node.children.len().max(1);
-            #[allow(clippy::cast_precision_loss)]
-            let seg_w = (bar.width / count as f32).max(1.0);
-            for (index, child_handle) in node.children.iter().enumerate() {
-                #[allow(clippy::cast_precision_loss)]
-                let seg_x = bar.x + seg_w * index as f32;
-                let seg = LayoutBox {
-                    x: seg_x,
-                    y: bar.y,
-                    width: if index + 1 == count {
-                        (bar.x + bar.width - seg_x).max(1.0)
-                    } else {
-                        seg_w
-                    },
-                    height: bar.height,
-                };
-                let is_active = index == node.active_tab;
-                if is_active {
-                    let active_rect = seg.to_rect();
-                    let indicator = D2D_RECT_F {
-                        left: seg.x,
-                        top: seg.y + seg.height - 2.0,
-                        right: seg.x + seg.width,
-                        bottom: seg.y + seg.height,
-                    };
-                    unsafe {
-                        render_target.FillRectangle(&raw const active_rect, &brushes.control_fill);
-                        render_target.FillRectangle(&raw const indicator, &brushes.accent);
-                    }
-                } else {
-                    let bottom_line = D2D_RECT_F {
-                        left: seg.x,
-                        top: seg.y + seg.height - 1.0,
-                        right: seg.x + seg.width,
-                        bottom: seg.y + seg.height,
-                    };
-                    unsafe {
-                        render_target
-                            .FillRectangle(&raw const bottom_line, &brushes.control_border);
+            if is_v2 && box_.width > 24.0 && box_.height > 32.0 {
+                let offset_y = node.scroll_offset.1 as f32;
+                let mut content_bottom = box_.y;
+                for &child in &node.children {
+                    if let Some(cr) = boxes.rect(child) {
+                        content_bottom = content_bottom.max(cr.y + cr.height + offset_y);
                     }
                 }
-                let label_owned;
-                let label = match tree.node(*child_handle) {
-                    Some(child) if !child.text.is_empty() => child.text.as_str(),
-                    _ => {
-                        label_owned = format!("Tab {}", index + 1);
-                        label_owned.as_str()
-                    }
+                let content_h = (content_bottom - box_.y).max(box_.height);
+                let track = LayoutBox {
+                    x: box_.x + box_.width - 9.0,
+                    y: box_.y + 6.0,
+                    width: 5.0,
+                    height: (box_.height - 12.0).max(8.0),
                 };
-                let label_brush = if is_active {
-                    &brushes.text_primary
+                let thumb_frac = (box_.height / content_h).clamp(0.18, 1.0);
+                let thumb_h = (track.height * thumb_frac).max(20.0).min(track.height);
+                let max_scroll = (content_h - box_.height).max(0.0);
+                let scroll_frac = if max_scroll > 0.0 {
+                    (offset_y / max_scroll).clamp(0.0, 1.0)
                 } else {
-                    &brushes.text_secondary
+                    0.0
                 };
-                draw_text(
+                let thumb = LayoutBox {
+                    x: track.x,
+                    y: track.y + (track.height - thumb_h) * scroll_frac,
+                    width: track.width,
+                    height: thumb_h,
+                };
+                let track_shape = rounded(track, 2.5);
+                let thumb_shape = rounded(thumb, 2.5);
+                unsafe {
+                    render_target
+                        .FillRoundedRectangle(&raw const track_shape, &brushes.surface_subtle);
+                    render_target
+                        .FillRoundedRectangle(&raw const thumb_shape, &brushes.track_border);
+                }
+            }
+        }
+        NodeKind::Tabs => {
+            if is_v2 {
+                draw_tabs_v2(
+                    tree,
                     render_target,
+                    factory,
                     formats,
-                    label,
-                    TextRole::Body,
-                    seg,
-                    label_brush,
-                    true,
-                );
+                    node,
+                    box_,
+                    brushes,
+                    frosted_backdrop,
+                )?;
+            } else {
+                draw_tabs_v1(tree, render_target, formats, node, box_, brushes);
             }
         }
         NodeKind::Text => {
+            let text_brush = if node.text_role == TextRole::Caption {
+                &brushes.text_secondary
+            } else {
+                &brushes.text_primary
+            };
             draw_text(
                 render_target,
                 formats,
                 &node.text,
-                TextRole::Body,
+                node.text_role,
                 box_,
-                &brushes.text_primary,
+                text_brush,
                 false,
             );
         }
-        NodeKind::Button => {
-            let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
-            let hover_t = if node.enabled && overlay.hovered == Some(handle) {
-                overlay.hover_t.clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let press_t = if node.enabled && overlay.pressed == Some(handle) {
-                overlay.pressed_t.clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let transient_fill = if !node.enabled {
-                None
-            } else if node.role == ButtonRole::Primary {
-                if hover_t > 0.0 || press_t > 0.0 {
-                    let hovered_rgb = lerp_rgb(
-                        brushes.palette.accent,
-                        brushes.palette.accent_hover,
-                        hover_t,
-                    );
-                    let rgb = lerp_rgb(hovered_rgb, brushes.palette.accent_pressed, press_t);
-                    Some(solid_brush(render_target, rgb)?)
-                } else {
-                    None
-                }
-            } else {
-                let state_t = hover_t.max(press_t);
-                if state_t > 0.0 {
-                    let rgb = lerp_rgb(
-                        tokens::color::CONTROL_FILL,
-                        tokens::color::SURFACE_SUBTLE,
-                        state_t,
-                    );
-                    Some(solid_brush(render_target, rgb)?)
-                } else {
-                    None
-                }
-            };
-            let (fill, border, text) = if !node.enabled {
-                (
-                    &brushes.surface_subtle,
-                    &brushes.border_strong,
-                    &brushes.text_secondary,
-                )
-            } else if node.role == ButtonRole::Primary {
-                (
-                    transient_fill.as_ref().unwrap_or(&brushes.accent),
-                    &brushes.accent_border,
-                    &brushes.text_on_accent,
-                )
-            } else {
-                (
-                    transient_fill.as_ref().unwrap_or(&brushes.control_fill),
-                    &brushes.border_strong,
-                    &brushes.text_primary,
-                )
-            };
-            // SAFETY: the rounded rectangle and prebuilt brushes are live
-            // for the duration of the call.
-            unsafe {
-                render_target.FillRoundedRectangle(&raw const shape, fill);
-                render_target.DrawRoundedRectangle(
-                    &raw const shape,
-                    border,
-                    tokens::geometry::BORDER_WIDTH,
-                    None::<&ID2D1StrokeStyle>,
-                );
-            }
-            draw_text(
+        NodeKind::Badge => {
+            draw_badge(render_target, formats, node, box_, brushes)?;
+        }
+        NodeKind::RadioGroup => {
+            draw_radio_group(
                 render_target,
                 formats,
-                &node.text,
-                TextRole::Body,
+                node,
                 box_,
-                text,
-                true,
+                brushes,
+                overlay.focused == Some(handle),
             );
+        }
+        NodeKind::Button => {
+            if is_v2 {
+                draw_button_v2(render_target, formats, node, box_, brushes, overlay, handle)?;
+            } else {
+                draw_button_v1(
+                    render_target,
+                    formats,
+                    node,
+                    box_,
+                    ctrl_r,
+                    brushes,
+                    overlay,
+                    handle,
+                )?;
+            }
         }
         NodeKind::Dropdown => {
             let state_t = if node.enabled {
@@ -1338,11 +1333,17 @@ fn draw_node(
             };
             // SAFETY: as above.
             unsafe {
-                render_target
-                    .FillRoundedRectangle(&rounded(box_, tokens::geometry::CORNER_RADIUS), fill);
+                if is_v2 && node.enabled {
+                    draw_soft_shadow(render_target, box_, ctrl_r, brushes, false);
+                }
+                render_target.FillRoundedRectangle(&rounded(box_, ctrl_r), fill);
                 render_target.DrawRoundedRectangle(
-                    &rounded(box_, tokens::geometry::CORNER_RADIUS),
-                    &brushes.border_strong,
+                    &rounded(box_, ctrl_r),
+                    if is_v2 {
+                        &brushes.track_border
+                    } else {
+                        &brushes.border_strong
+                    },
                     tokens::geometry::BORDER_WIDTH,
                     None::<&ID2D1StrokeStyle>,
                 );
@@ -1353,10 +1354,12 @@ fn draw_node(
                 width: (box_.width - tokens::geometry::DROPDOWN_CHEVRON_WIDTH).max(0.0),
                 height: box_.height,
             };
-            let display_text = if node.text.is_empty() {
-                node.options.first().map_or("", String::as_str)
-            } else {
+            let display_text = if !node.text.is_empty() {
                 node.text.as_str()
+            } else if let Some(selected) = node.options.get(node.selected_index) {
+                selected.as_str()
+            } else {
+                node.options.first().map_or("", String::as_str)
             };
             draw_text(
                 render_target,
@@ -1391,21 +1394,25 @@ fn draw_node(
             } else {
                 (done as f32 / of as f32).clamp(0.0, 1.0)
             };
-            // SAFETY: as above.
-            unsafe {
-                render_target.FillRoundedRectangle(
-                    &rounded(box_, tokens::geometry::PROGRESS_RADIUS),
-                    &brushes.progress_track,
-                );
-                if ratio > 0.0 {
-                    let filled = LayoutBox {
-                        width: box_.width * ratio,
-                        ..box_
-                    };
+            if is_v2 {
+                draw_progress_v2(render_target, box_, ratio, brushes)?;
+            } else {
+                // SAFETY: as above.
+                unsafe {
                     render_target.FillRoundedRectangle(
-                        &rounded(filled, tokens::geometry::PROGRESS_RADIUS),
-                        &brushes.accent,
+                        &rounded(box_, tokens::geometry::PROGRESS_RADIUS),
+                        &brushes.progress_track,
                     );
+                    if ratio > 0.0 {
+                        let filled = LayoutBox {
+                            width: box_.width * ratio,
+                            ..box_
+                        };
+                        render_target.FillRoundedRectangle(
+                            &rounded(filled, tokens::geometry::PROGRESS_RADIUS),
+                            &brushes.accent,
+                        );
+                    }
                 }
             }
         }
@@ -1427,6 +1434,7 @@ fn draw_node(
                 formats,
                 brushes,
                 bitmaps,
+                frosted_backdrop,
             )?;
         }
         unsafe {
@@ -1444,6 +1452,7 @@ fn draw_node(
                 formats,
                 brushes,
                 bitmaps,
+                frosted_backdrop,
             )?;
         }
     } else {
@@ -1458,8 +1467,427 @@ fn draw_node(
                 formats,
                 brushes,
                 bitmaps,
+                frosted_backdrop,
             )?;
         }
+    }
+    Ok(())
+}
+
+fn rgba_color(rgb: u32, alpha: f32) -> D2D1_COLOR_F {
+    let (r, g, b, _) = tokens::to_color_f(rgb);
+    D2D1_COLOR_F {
+        r,
+        g,
+        b,
+        a: alpha.clamp(0.0, 1.0),
+    }
+}
+
+fn linear_gradient_brush(
+    render_target: &ID2D1RenderTarget,
+    start: D2D_POINT_2F,
+    end: D2D_POINT_2F,
+    stops: &[D2D1_GRADIENT_STOP],
+) -> Result<ID2D1LinearGradientBrush, UiBackendError> {
+    // SAFETY: `render_target` is live and `stops` outlives collection creation.
+    unsafe {
+        let collection = render_target
+            .CreateGradientStopCollection(stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            .map_err(|error| render_error("CreateGradientStopCollection", &error))?;
+        let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: start,
+            endPoint: end,
+        };
+        render_target
+            .CreateLinearGradientBrush(&raw const props, None, &collection)
+            .map_err(|error| render_error("CreateLinearGradientBrush", &error))
+    }
+}
+
+/// Renders an authentic `prism-v2` material surface (Mica satin backdrop,
+/// Prism crystal iridescent edge + caustic sheen, or Glass 16px blurred
+/// frosted backdrop + white 135° specular rim).
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn draw_material_surface(
+    render_target: &ID2D1RenderTarget,
+    factory: &ID2D1Factory,
+    box_: LayoutBox,
+    radius: f32,
+    brushes: &PaletteBrushes,
+    frosted_backdrop: Option<&ID2D1Bitmap>,
+    elevated: bool,
+) -> Result<(), UiBackendError> {
+    let shape = rounded(box_, radius);
+    let rect = box_.to_rect();
+    let material = brushes.palette.spec.material;
+    let accent = brushes.palette.spec.accent;
+
+    draw_soft_shadow(render_target, box_, radius, brushes, elevated);
+
+    // Clip material interior cleanly to the rounded rectangle.
+    let (mask, layer) = unsafe {
+        (
+            factory
+                .CreateRoundedRectangleGeometry(&raw const shape)
+                .map_err(|error| render_error("CreateRoundedRectangleGeometry(mat)", &error))?,
+            render_target
+                .CreateLayer(None)
+                .map_err(|error| render_error("CreateLayer(mat)", &error))?,
+        )
+    };
+    let mask = mask
+        .cast::<ID2D1Geometry>()
+        .map_err(|error| render_error("geometry cast(mat)", &error))?;
+    let mut params = D2D1_LAYER_PARAMETERS {
+        contentBounds: rect,
+        geometricMask: ManuallyDrop::new(Some(mask)),
+        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        maskTransform: Matrix3x2 {
+            M11: 1.0,
+            M12: 0.0,
+            M21: 0.0,
+            M22: 1.0,
+            M31: 0.0,
+            M32: 0.0,
+        },
+        opacity: 1.0,
+        opacityBrush: ManuallyDrop::default(),
+        layerOptions: D2D1_LAYER_OPTIONS_NONE,
+    };
+
+    let inner_res: Result<(), UiBackendError> = unsafe {
+        render_target.PushLayer(&raw const params, &layer);
+        let result = match material {
+            ThemeMaterial::Glass => {
+                if let Some(frosted) = frosted_backdrop {
+                    render_target.DrawBitmap(
+                        frosted,
+                        Some(&raw const rect),
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                        Some(&raw const rect),
+                    );
+                } else {
+                    render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                }
+                let gloss_stops = [
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: rgba_color(0x00FF_FFFF, 0.34),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.45,
+                        color: rgba_color(0x00FF_FFFF, 0.08),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: rgba_color(0x00FF_FFFF, 0.14),
+                    },
+                ];
+                let gloss = linear_gradient_brush(
+                    render_target,
+                    D2D_POINT_2F {
+                        x: box_.x,
+                        y: box_.y,
+                    },
+                    D2D_POINT_2F {
+                        x: box_.x,
+                        y: box_.y + box_.height,
+                    },
+                    &gloss_stops,
+                )?;
+                render_target.FillRectangle(&raw const rect, &gloss);
+                Ok(())
+            }
+            ThemeMaterial::Mica => {
+                if let Some(frosted) = frosted_backdrop {
+                    render_target.DrawBitmap(
+                        frosted,
+                        Some(&raw const rect),
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                        Some(&raw const rect),
+                    );
+                } else {
+                    render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                }
+                let top_sheen = D2D_RECT_F {
+                    left: box_.x,
+                    top: box_.y,
+                    right: box_.x + box_.width,
+                    bottom: box_.y + 2.0,
+                };
+                let sheen_brush = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.85)?;
+                render_target.FillRectangle(&raw const top_sheen, &sheen_brush);
+                Ok(())
+            }
+            ThemeMaterial::Prism => {
+                render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                let (c1, c2) = if accent == ThemeAccent::Cobalt {
+                    (0x0060_A5FA, 0x00A7_8BFA)
+                } else {
+                    (0x00FB_923C, 0x0038_BDF8)
+                };
+                let caustic_stops = [
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: rgba_color(c1, 0.10),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.28,
+                        color: rgba_color(0x00FF_FFFF, 0.0),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.72,
+                        color: rgba_color(0x00FF_FFFF, 0.0),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: rgba_color(c2, 0.09),
+                    },
+                ];
+                let wash = linear_gradient_brush(
+                    render_target,
+                    D2D_POINT_2F {
+                        x: box_.x,
+                        y: box_.y,
+                    },
+                    D2D_POINT_2F {
+                        x: box_.x + box_.width,
+                        y: box_.y + box_.height,
+                    },
+                    &caustic_stops,
+                )?;
+                render_target.FillRectangle(&raw const rect, &wash);
+                // Crisp top chromatic refraction hairline.
+                let hairline_stops = match accent {
+                    ThemeAccent::Cobalt => [
+                        D2D1_GRADIENT_STOP {
+                            position: 0.0,
+                            color: rgba_color(0x0025_63EB, 0.90),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 0.5,
+                            color: rgba_color(0x0022_D3EE, 0.90),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 1.0,
+                            color: rgba_color(0x00A7_8BFA, 0.90),
+                        },
+                    ],
+                    _ => [
+                        D2D1_GRADIENT_STOP {
+                            position: 0.0,
+                            color: rgba_color(0x00EA_580C, 0.90),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 0.5,
+                            color: rgba_color(0x00FB_BF24, 0.90),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 1.0,
+                            color: rgba_color(0x0038_BDF8, 0.90),
+                        },
+                    ],
+                };
+                let hairline_brush = linear_gradient_brush(
+                    render_target,
+                    D2D_POINT_2F {
+                        x: box_.x,
+                        y: box_.y,
+                    },
+                    D2D_POINT_2F {
+                        x: box_.x + box_.width,
+                        y: box_.y,
+                    },
+                    &hairline_stops,
+                )?;
+                let hairline = D2D_RECT_F {
+                    left: box_.x,
+                    top: box_.y,
+                    right: box_.x + box_.width,
+                    bottom: box_.y + 2.5,
+                };
+                render_target.FillRectangle(&raw const hairline, &hairline_brush);
+                Ok(())
+            }
+        };
+        render_target.PopLayer();
+        result
+    };
+    drop(layer);
+    unsafe {
+        ManuallyDrop::drop(&mut params.geometricMask);
+    }
+    inner_res?;
+
+    // Outer specular edge / rim per material.
+    match material {
+        ThemeMaterial::Glass => {
+            let rim_stops = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: rgba_color(0x00FF_FFFF, 0.95),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.48,
+                    color: rgba_color(0x00FF_FFFF, 0.30),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: rgba_color(0x00FF_FFFF, 0.72),
+                },
+            ];
+            let rim = linear_gradient_brush(
+                render_target,
+                D2D_POINT_2F {
+                    x: box_.x,
+                    y: box_.y,
+                },
+                D2D_POINT_2F {
+                    x: box_.x + box_.width,
+                    y: box_.y + box_.height,
+                },
+                &rim_stops,
+            )?;
+            let outer_rim = solid_brush_rgba(render_target, 0x001B_222B, 0.14)?;
+            let outer_shape = rounded(
+                LayoutBox {
+                    x: box_.x - 0.5,
+                    y: box_.y - 0.5,
+                    width: box_.width + 1.0,
+                    height: box_.height + 1.0,
+                },
+                radius + 0.5,
+            );
+            unsafe {
+                render_target.DrawRoundedRectangle(
+                    &raw const outer_shape,
+                    &outer_rim,
+                    0.75,
+                    None::<&ID2D1StrokeStyle>,
+                );
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &rim,
+                    1.75,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+        }
+        ThemeMaterial::Prism => {
+            let border_stops = match accent {
+                ThemeAccent::Cobalt => [
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: rgba_color(0x0025_63EB, 0.58),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.38,
+                        color: rgba_color(0x0006_B6D4, 0.46),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.72,
+                        color: rgba_color(0x008B_5CF6, 0.44),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: rgba_color(0x0094_A3B8, 0.42),
+                    },
+                ],
+                _ => [
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: rgba_color(0x00EA_580C, 0.56),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.38,
+                        color: rgba_color(0x00F5_9E0B, 0.45),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.72,
+                        color: rgba_color(0x000E_A5E9, 0.44),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: rgba_color(0x0063_66F1, 0.42),
+                    },
+                ],
+            };
+            let border = linear_gradient_brush(
+                render_target,
+                D2D_POINT_2F {
+                    x: box_.x,
+                    y: box_.y,
+                },
+                D2D_POINT_2F {
+                    x: box_.x + box_.width,
+                    y: box_.y + box_.height,
+                },
+                &border_stops,
+            )?;
+            unsafe {
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &border,
+                    1.5,
+                    None::<&ID2D1StrokeStyle>,
+                );
+                // Precision L-shaped corner registration ticks (optical instrument cue).
+                let tick_brush =
+                    solid_brush_rgba(render_target, brushes.palette.accent_highlight, 0.82)?;
+                let len = 6.0_f32.min(box_.width * 0.25).min(box_.height * 0.25);
+                let l = box_.x;
+                let t = box_.y;
+                let r = box_.x + box_.width;
+                let b = box_.y + box_.height;
+                for (p0, p1) in [
+                    (
+                        D2D_POINT_2F { x: l, y: t },
+                        D2D_POINT_2F { x: l + len, y: t },
+                    ),
+                    (
+                        D2D_POINT_2F { x: l, y: t },
+                        D2D_POINT_2F { x: l, y: t + len },
+                    ),
+                    (
+                        D2D_POINT_2F { x: r, y: t },
+                        D2D_POINT_2F { x: r - len, y: t },
+                    ),
+                    (
+                        D2D_POINT_2F { x: r, y: t },
+                        D2D_POINT_2F { x: r, y: t + len },
+                    ),
+                    (
+                        D2D_POINT_2F { x: l, y: b },
+                        D2D_POINT_2F { x: l + len, y: b },
+                    ),
+                    (
+                        D2D_POINT_2F { x: l, y: b },
+                        D2D_POINT_2F { x: l, y: b - len },
+                    ),
+                    (
+                        D2D_POINT_2F { x: r, y: b },
+                        D2D_POINT_2F { x: r - len, y: b },
+                    ),
+                    (
+                        D2D_POINT_2F { x: r, y: b },
+                        D2D_POINT_2F { x: r, y: b - len },
+                    ),
+                ] {
+                    render_target.DrawLine(p0, p1, &tick_brush, 2.0, None::<&ID2D1StrokeStyle>);
+                }
+            }
+        }
+        ThemeMaterial::Mica => unsafe {
+            render_target.DrawRoundedRectangle(
+                &raw const shape,
+                &brushes.control_border,
+                tokens::geometry::BORDER_WIDTH,
+                None::<&ID2D1StrokeStyle>,
+            );
+        },
     }
     Ok(())
 }
@@ -1469,6 +1897,2076 @@ fn rounded(box_: LayoutBox, radius: f32) -> D2D1_ROUNDED_RECT {
         rect: box_.to_rect(),
         radiusX: radius,
         radiusY: radius,
+    }
+}
+
+/// Deterministic two-layer soft elevation shadow used by `prism-v2` surfaces
+/// and interactive controls (pure geometric fills, zero live blur).
+fn draw_soft_shadow(
+    render_target: &ID2D1RenderTarget,
+    box_: LayoutBox,
+    radius: f32,
+    brushes: &PaletteBrushes,
+    elevated: bool,
+) {
+    let near = rounded(
+        LayoutBox {
+            x: box_.x,
+            y: box_.y + if elevated { 2.0 } else { 1.0 },
+            width: box_.width,
+            height: box_.height,
+        },
+        radius,
+    );
+    // SAFETY: render target and prebuilt brushes are live for this frame.
+    unsafe {
+        if elevated {
+            let far = rounded(
+                LayoutBox {
+                    x: box_.x - 1.0,
+                    y: box_.y + 5.0,
+                    width: box_.width + 2.0,
+                    height: box_.height,
+                },
+                radius + 1.0,
+            );
+            render_target.FillRoundedRectangle(&raw const far, &brushes.shadow_soft);
+        }
+        render_target.FillRoundedRectangle(&raw const near, &brushes.shadow_mid);
+    }
+}
+
+fn draw_badge(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+) -> Result<(), UiBackendError> {
+    let (bg_rgb, border_rgb, fg_rgb) = match node.badge_tone {
+        tokens::BadgeTone::Neutral => (
+            brushes.palette.surface_subtle,
+            brushes.palette.control_border,
+            brushes.palette.text_secondary,
+        ),
+        tokens::BadgeTone::Accent => (
+            brushes.palette.accent_tint,
+            brushes.palette.accent_highlight,
+            brushes.palette.accent_border,
+        ),
+        tokens::BadgeTone::Success => (0x00E7_F5EE, 0x00A3_D3BA, brushes.palette.success),
+        tokens::BadgeTone::Warning => (0x00FE_F3E2, 0x00EB_C28C, brushes.palette.warning),
+        tokens::BadgeTone::Error => (0x00FD_ECEB, 0x00E6_ABA7, brushes.palette.error),
+    };
+    let bg = solid_brush(render_target, bg_rgb)?;
+    let border = solid_brush(render_target, border_rgb)?;
+    let fg = solid_brush(render_target, fg_rgb)?;
+    let mat = brushes.palette.spec.material;
+    let is_v2 = brushes.palette.spec.accent != ThemeAccent::LegacyTeal;
+    let badge_r = if is_v2 {
+        match mat {
+            ThemeMaterial::Mica => 6.0,
+            ThemeMaterial::Prism => 3.0,
+            ThemeMaterial::Glass => box_.height / 2.0,
+        }
+    } else {
+        box_.height / 2.0
+    };
+    let pill = rounded(box_, badge_r);
+    // SAFETY: brushes and target are live for the duration of the call.
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const pill, &bg);
+        if is_v2 && mat == ThemeMaterial::Glass {
+            let sheen = LayoutBox {
+                x: box_.x + badge_r * 0.55,
+                y: box_.y + 1.0,
+                width: (box_.width - badge_r * 1.1).max(0.0),
+                height: 1.5,
+            };
+            let s = rounded(sheen, 0.75);
+            render_target.FillRoundedRectangle(&raw const s, &brushes.sheen);
+        }
+        render_target.DrawRoundedRectangle(
+            &raw const pill,
+            &border,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+        if !node.text.is_empty() {
+            let utf16: Vec<u16> = node.text.encode_utf16().collect();
+            render_target.DrawText(
+                &utf16,
+                formats.format_caption_semibold_center(),
+                &box_.to_rect(),
+                &fg,
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+    }
+    Ok(())
+}
+
+fn draw_diamond(
+    render_target: &ID2D1RenderTarget,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    fill: Option<&ID2D1SolidColorBrush>,
+    stroke: Option<(&ID2D1SolidColorBrush, f32)>,
+) {
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    if let Some(fill_brush) = fill {
+        let half = radius * s;
+        let rect = D2D_RECT_F {
+            left: cx - half,
+            top: cy - half,
+            right: cx + half,
+            bottom: cy + half,
+        };
+        let rot = Matrix3x2 {
+            M11: s,
+            M12: s,
+            M21: -s,
+            M22: s,
+            M31: cx - cx * s + cy * s,
+            M32: cy - cx * s - cy * s,
+        };
+        let mut prev = Matrix3x2::default();
+        unsafe {
+            render_target.GetTransform(&raw mut prev);
+            render_target.SetTransform(&raw const rot);
+            render_target.FillRectangle(&raw const rect, fill_brush);
+            render_target.SetTransform(&raw const prev);
+        }
+    }
+    if let Some((stroke_brush, width)) = stroke {
+        let top = D2D_POINT_2F {
+            x: cx,
+            y: cy - radius,
+        };
+        let right = D2D_POINT_2F {
+            x: cx + radius,
+            y: cy,
+        };
+        let bottom = D2D_POINT_2F {
+            x: cx,
+            y: cy + radius,
+        };
+        let left = D2D_POINT_2F {
+            x: cx - radius,
+            y: cy,
+        };
+        unsafe {
+            render_target.DrawLine(top, right, stroke_brush, width, None::<&ID2D1StrokeStyle>);
+            render_target.DrawLine(
+                right,
+                bottom,
+                stroke_brush,
+                width,
+                None::<&ID2D1StrokeStyle>,
+            );
+            render_target.DrawLine(bottom, left, stroke_brush, width, None::<&ID2D1StrokeStyle>);
+            render_target.DrawLine(left, top, stroke_brush, width, None::<&ID2D1StrokeStyle>);
+        }
+    }
+}
+
+fn draw_checkmark(
+    render_target: &ID2D1RenderTarget,
+    indicator: LayoutBox,
+    size: f32,
+    brush: &ID2D1SolidColorBrush,
+) {
+    let p0 = D2D_POINT_2F {
+        x: indicator.x + size * 0.24,
+        y: indicator.y + size * 0.52,
+    };
+    let p1 = D2D_POINT_2F {
+        x: indicator.x + size * 0.44,
+        y: indicator.y + size * 0.72,
+    };
+    let p2 = D2D_POINT_2F {
+        x: indicator.x + size * 0.77,
+        y: indicator.y + size * 0.30,
+    };
+    unsafe {
+        render_target.DrawLine(p0, p1, brush, 2.0, None::<&ID2D1StrokeStyle>);
+        render_target.DrawLine(p1, p2, brush, 2.0, None::<&ID2D1StrokeStyle>);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_checkbox_v1(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let size = 16.0;
+    let indicator = LayoutBox {
+        x: box_.x,
+        y: box_.y + (box_.height - size) / 2.0,
+        width: size,
+        height: size,
+    };
+    let shape = rounded(indicator, tokens::geometry::CORNER_RADIUS);
+    let state_t = if node.enabled && !node.checked {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let transient = if state_t > 0.0 {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    let (fill, border) = if !node.enabled {
+        (&brushes.surface_subtle, &brushes.control_border)
+    } else if node.checked {
+        (&brushes.accent, &brushes.accent_border)
+    } else {
+        (
+            transient.as_ref().unwrap_or(&brushes.control_fill),
+            &brushes.border_strong,
+        )
+    };
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const shape, fill);
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            border,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+        if node.checked {
+            draw_checkmark(render_target, indicator, size, &brushes.text_on_accent);
+        }
+    }
+    let text_box = LayoutBox {
+        x: box_.x + size + tokens::geometry::SPACE_2,
+        y: box_.y,
+        width: (box_.width - size - tokens::geometry::SPACE_2).max(0.0),
+        height: box_.height,
+    };
+    draw_text(
+        render_target,
+        formats,
+        &node.text,
+        TextRole::Body,
+        text_box,
+        if node.enabled {
+            &brushes.text_primary
+        } else {
+            &brushes.text_secondary
+        },
+        false,
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn draw_checkbox_v2(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let size = 18.0;
+    let cb_r = match mat {
+        ThemeMaterial::Mica => 5.0,
+        ThemeMaterial::Prism => 2.0,
+        ThemeMaterial::Glass => size / 2.0,
+    };
+    let indicator = LayoutBox {
+        x: box_.x,
+        y: box_.y + (box_.height - size) / 2.0,
+        width: size,
+        height: size,
+    };
+    let shape = rounded(indicator, cb_r);
+    let state_t = if node.enabled && !node.checked {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let glass_bg = if !node.checked && node.enabled && mat == ThemeMaterial::Glass {
+        Some(solid_brush_rgba(render_target, 0x00FF_FFFF, 0.72)?)
+    } else {
+        None
+    };
+    let transient = if state_t > 0.0 && glass_bg.is_none() {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    let (fill, border) = if !node.enabled {
+        (&brushes.surface_subtle, &brushes.control_border)
+    } else if node.checked {
+        (&brushes.accent, &brushes.accent_border)
+    } else {
+        (
+            glass_bg
+                .as_ref()
+                .or(transient.as_ref())
+                .unwrap_or(&brushes.control_fill),
+            &brushes.track_border,
+        )
+    };
+    unsafe {
+        if mat == ThemeMaterial::Glass && node.enabled {
+            draw_soft_shadow(render_target, indicator, cb_r, brushes, false);
+        }
+        render_target.FillRoundedRectangle(&raw const shape, fill);
+        if node.checked && mat == ThemeMaterial::Prism {
+            let top = D2D_RECT_F {
+                left: indicator.x,
+                top: indicator.y,
+                right: indicator.x + size,
+                bottom: indicator.y + 1.5,
+            };
+            let hl = solid_brush(render_target, brushes.palette.accent_highlight)?;
+            render_target.FillRectangle(&raw const top, &hl);
+        }
+        if mat == ThemeMaterial::Glass && node.checked {
+            let dot = D2D1_ELLIPSE {
+                point: D2D_POINT_2F {
+                    x: indicator.x + size * 0.48,
+                    y: indicator.y + 3.5,
+                },
+                radiusX: 4.5,
+                radiusY: 1.5,
+            };
+            render_target.FillEllipse(&raw const dot, &brushes.sheen);
+        }
+        let stroke_w = if mat == ThemeMaterial::Glass && !node.checked {
+            1.75
+        } else {
+            1.5
+        };
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            border,
+            stroke_w,
+            None::<&ID2D1StrokeStyle>,
+        );
+        if node.checked {
+            draw_checkmark(render_target, indicator, size, &brushes.text_on_accent);
+        }
+    }
+    let text_box = LayoutBox {
+        x: box_.x + size + tokens::geometry::SPACE_2,
+        y: box_.y,
+        width: (box_.width - size - tokens::geometry::SPACE_2).max(0.0),
+        height: box_.height,
+    };
+    draw_text(
+        render_target,
+        formats,
+        &node.text,
+        TextRole::Body,
+        text_box,
+        if node.enabled {
+            &brushes.text_primary
+        } else {
+            &brushes.text_secondary
+        },
+        false,
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_toggle_v1(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let track_w = 36.0;
+    let track_h = 20.0;
+    let track = LayoutBox {
+        x: box_.x,
+        y: box_.y + (box_.height - track_h) / 2.0,
+        width: track_w,
+        height: track_h,
+    };
+    let track_shape = rounded(track, track_h / 2.0);
+    let track_fill = if !node.enabled {
+        &brushes.surface_subtle
+    } else if node.checked {
+        &brushes.accent
+    } else {
+        &brushes.progress_track
+    };
+    let knob_size = 14.0;
+    let knob_x = if node.checked {
+        track.x + track_w - knob_size - 3.0
+    } else {
+        track.x + 3.0
+    };
+    let knob_shape = rounded(
+        LayoutBox {
+            x: knob_x,
+            y: track.y + 3.0,
+            width: knob_size,
+            height: knob_size,
+        },
+        knob_size / 2.0,
+    );
+    let state_t = if node.enabled {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let transient = if state_t > 0.0 {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const track_shape, track_fill);
+        render_target.FillRoundedRectangle(
+            &raw const knob_shape,
+            transient.as_ref().unwrap_or(&brushes.control_fill),
+        );
+    }
+    let text_box = LayoutBox {
+        x: box_.x + track_w + tokens::geometry::SPACE_2,
+        y: box_.y,
+        width: (box_.width - track_w - tokens::geometry::SPACE_2).max(0.0),
+        height: box_.height,
+    };
+    draw_text(
+        render_target,
+        formats,
+        &node.text,
+        TextRole::Body,
+        text_box,
+        if node.enabled {
+            &brushes.text_primary
+        } else {
+            &brushes.text_secondary
+        },
+        false,
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn draw_toggle_v2(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let (track_w, track_h, track_r, knob_size, knob_r) = match mat {
+        ThemeMaterial::Mica => (40.0, 22.0, 11.0, 16.0, 8.0),
+        ThemeMaterial::Prism => (42.0, 22.0, 3.0, 16.0, 2.0),
+        ThemeMaterial::Glass => (44.0, 24.0, 12.0, 18.0, 9.0),
+    };
+    let track = LayoutBox {
+        x: box_.x,
+        y: box_.y + (box_.height - track_h) / 2.0,
+        width: track_w,
+        height: track_h,
+    };
+    let track_shape = rounded(track, track_r);
+    let glass_off = if !node.checked && node.enabled && mat == ThemeMaterial::Glass {
+        Some(solid_brush_rgba(render_target, 0x00FF_FFFF, 0.62)?)
+    } else {
+        None
+    };
+    let track_fill = if !node.enabled {
+        &brushes.surface_subtle
+    } else if node.checked {
+        &brushes.accent
+    } else {
+        glass_off.as_ref().unwrap_or(&brushes.progress_track)
+    };
+    let pad = (track_h - knob_size) / 2.0;
+    let knob_x = if node.checked {
+        track.x + track_w - knob_size - pad
+    } else {
+        track.x + pad
+    };
+    let knob = LayoutBox {
+        x: knob_x,
+        y: track.y + pad,
+        width: knob_size,
+        height: knob_size,
+    };
+    let knob_shape = rounded(knob, knob_r);
+    let state_t = if node.enabled {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let transient = if state_t > 0.0 {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    let knob_fill = transient.as_ref().unwrap_or(&brushes.control_fill);
+    unsafe {
+        if mat == ThemeMaterial::Glass && node.enabled {
+            draw_soft_shadow(render_target, track, track_r, brushes, false);
+        }
+        render_target.FillRoundedRectangle(&raw const track_shape, track_fill);
+        if mat == ThemeMaterial::Glass {
+            let reflect = LayoutBox {
+                x: track.x + track_r * 0.5,
+                y: track.y + 1.5,
+                width: (track.width - track_r).max(0.0),
+                height: 1.5,
+            };
+            let rs = rounded(reflect, 0.75);
+            render_target.FillRoundedRectangle(&raw const rs, &brushes.sheen);
+        }
+        if !node.checked {
+            render_target.DrawRoundedRectangle(
+                &raw const track_shape,
+                &brushes.track_border,
+                1.5,
+                None::<&ID2D1StrokeStyle>,
+            );
+        } else if mat == ThemeMaterial::Prism {
+            render_target.DrawRoundedRectangle(
+                &raw const track_shape,
+                &brushes.accent_border,
+                1.0,
+                None::<&ID2D1StrokeStyle>,
+            );
+        }
+        let knob_shadow = rounded(
+            LayoutBox {
+                x: knob.x,
+                y: knob.y + 1.2,
+                width: knob.width,
+                height: knob.height,
+            },
+            knob_r,
+        );
+        render_target.FillRoundedRectangle(&raw const knob_shadow, &brushes.shadow_mid);
+        render_target.FillRoundedRectangle(&raw const knob_shape, knob_fill);
+        if mat == ThemeMaterial::Prism {
+            // Precision vertical optical tick centered on the rectangular crystal slider.
+            let mid_x = knob.x + knob.width / 2.0;
+            let tick_brush = if node.checked {
+                &brushes.accent
+            } else {
+                &brushes.track_border
+            };
+            render_target.DrawLine(
+                D2D_POINT_2F {
+                    x: mid_x,
+                    y: knob.y + 4.0,
+                },
+                D2D_POINT_2F {
+                    x: mid_x,
+                    y: knob.y + knob.height - 4.0,
+                },
+                tick_brush,
+                1.5,
+                None::<&ID2D1StrokeStyle>,
+            );
+        } else if mat == ThemeMaterial::Glass {
+            let arc = D2D1_ELLIPSE {
+                point: D2D_POINT_2F {
+                    x: knob.x + knob.width / 2.0,
+                    y: knob.y + 4.0,
+                },
+                radiusX: 4.5,
+                radiusY: 1.8,
+            };
+            let white_hi = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.92)?;
+            render_target.FillEllipse(&raw const arc, &white_hi);
+            render_target.DrawRoundedRectangle(
+                &raw const knob_shape,
+                &brushes.control_border,
+                0.75,
+                None::<&ID2D1StrokeStyle>,
+            );
+        } else if !node.checked {
+            render_target.DrawRoundedRectangle(
+                &raw const knob_shape,
+                &brushes.control_border,
+                1.0,
+                None::<&ID2D1StrokeStyle>,
+            );
+        }
+    }
+    let text_box = LayoutBox {
+        x: box_.x + track_w + tokens::geometry::SPACE_2,
+        y: box_.y,
+        width: (box_.width - track_w - tokens::geometry::SPACE_2).max(0.0),
+        height: box_.height,
+    };
+    draw_text(
+        render_target,
+        formats,
+        &node.text,
+        TextRole::Body,
+        text_box,
+        if node.enabled {
+            &brushes.text_primary
+        } else {
+            &brushes.text_secondary
+        },
+        false,
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_slider_v1(
+    render_target: &ID2D1RenderTarget,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let track_h = tokens::geometry::PROGRESS_HEIGHT;
+    let track_r = tokens::geometry::PROGRESS_RADIUS;
+    let track = LayoutBox {
+        x: box_.x,
+        y: box_.y + (box_.height - track_h) / 2.0,
+        width: box_.width,
+        height: track_h,
+    };
+    let fraction = match node.slider_range {
+        Some((min, max)) if max > min => {
+            ((node.slider_value - min) as f32 / (max - min) as f32).clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    };
+    let fill = LayoutBox {
+        width: track.width * fraction,
+        ..track
+    };
+    let knob_size = 14.0;
+    let knob = LayoutBox {
+        x: (track.x + track.width * fraction - knob_size / 2.0)
+            .clamp(track.x, (track.x + track.width - knob_size).max(track.x)),
+        y: box_.y + (box_.height - knob_size) / 2.0,
+        width: knob_size,
+        height: knob_size,
+    };
+    let active_brush = if node.enabled {
+        &brushes.accent
+    } else {
+        &brushes.border_strong
+    };
+    let state_t = if node.enabled {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let transient = if state_t > 0.0 {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    unsafe {
+        render_target.FillRoundedRectangle(&rounded(track, track_r), &brushes.progress_track);
+        if fraction > 0.0 {
+            render_target.FillRoundedRectangle(&rounded(fill, track_r), active_brush);
+        }
+        render_target.FillRoundedRectangle(
+            &rounded(knob, knob_size / 2.0),
+            transient.as_ref().unwrap_or(&brushes.control_fill),
+        );
+        render_target.DrawRoundedRectangle(
+            &rounded(knob, knob_size / 2.0),
+            active_brush,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines, clippy::similar_names)]
+fn draw_slider_v2(
+    render_target: &ID2D1RenderTarget,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let (track_h, track_r, knob_size) = match mat {
+        ThemeMaterial::Mica => (5.0, 2.5, 18.0),
+        ThemeMaterial::Prism => (4.0, 1.0, 18.0),
+        ThemeMaterial::Glass => (8.0, 4.0, 20.0),
+    };
+    let track = LayoutBox {
+        x: box_.x,
+        y: box_.y + (box_.height - track_h) / 2.0,
+        width: box_.width,
+        height: track_h,
+    };
+    let track_shape = rounded(track, track_r);
+    let fraction = match node.slider_range {
+        Some((min, max)) if max > min => {
+            ((node.slider_value - min) as f32 / (max - min) as f32).clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    };
+    let fill = LayoutBox {
+        width: (track.width * fraction).max(if fraction > 0.0 { track_h } else { 0.0 }),
+        ..track
+    };
+    let fill_shape = rounded(fill, track_r);
+    let knob_cx = (track.x + track.width * fraction).clamp(
+        track.x + knob_size / 2.0,
+        (track.x + track.width - knob_size / 2.0).max(track.x + knob_size / 2.0),
+    );
+    let knob_cy = box_.y + box_.height / 2.0;
+    let knob = LayoutBox {
+        x: knob_cx - knob_size / 2.0,
+        y: knob_cy - knob_size / 2.0,
+        width: knob_size,
+        height: knob_size,
+    };
+    let active_brush = if node.enabled {
+        &brushes.accent
+    } else {
+        &brushes.border_strong
+    };
+    let state_t = if node.enabled {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let transient = if state_t > 0.0 {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    let knob_fill = transient.as_ref().unwrap_or(&brushes.control_fill);
+    unsafe {
+        let glass_track = if mat == ThemeMaterial::Glass {
+            Some(solid_brush_rgba(render_target, 0x00FF_FFFF, 0.52)?)
+        } else {
+            None
+        };
+        render_target.FillRoundedRectangle(
+            &raw const track_shape,
+            glass_track.as_ref().unwrap_or(&brushes.progress_track),
+        );
+        render_target.DrawRoundedRectangle(
+            &raw const track_shape,
+            &brushes.track_border,
+            1.0,
+            None::<&ID2D1StrokeStyle>,
+        );
+        if mat == ThemeMaterial::Prism {
+            for step in 1..5 {
+                let tx = track.x + track.width * (step as f32 / 5.0);
+                render_target.DrawLine(
+                    D2D_POINT_2F {
+                        x: tx,
+                        y: track.y - 4.0,
+                    },
+                    D2D_POINT_2F {
+                        x: tx,
+                        y: track.y + track.height + 4.0,
+                    },
+                    &brushes.track_border,
+                    1.0,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+        }
+        if fraction > 0.0 {
+            render_target.FillRoundedRectangle(&raw const fill_shape, active_brush);
+            if mat == ThemeMaterial::Glass {
+                let sheen = LayoutBox {
+                    x: fill.x + 2.0,
+                    y: fill.y + 1.2,
+                    width: (fill.width - 4.0).max(0.0),
+                    height: 1.8,
+                };
+                render_target.FillRoundedRectangle(&rounded(sheen, 0.9), &brushes.sheen);
+            }
+        }
+        if mat == ThemeMaterial::Prism {
+            let r = knob_size / 2.0;
+            draw_diamond(
+                render_target,
+                knob_cx,
+                knob_cy + 1.2,
+                r,
+                Some(&brushes.shadow_mid),
+                None,
+            );
+            draw_diamond(
+                render_target,
+                knob_cx,
+                knob_cy,
+                r,
+                Some(knob_fill),
+                Some((active_brush, 2.0)),
+            );
+            draw_diamond(
+                render_target,
+                knob_cx,
+                knob_cy,
+                3.6,
+                Some(active_brush),
+                None,
+            );
+        } else {
+            let knob_shape = rounded(knob, knob_size / 2.0);
+            let knob_shadow = rounded(
+                LayoutBox {
+                    x: knob.x,
+                    y: knob.y
+                        + if mat == ThemeMaterial::Glass {
+                            2.5
+                        } else {
+                            1.5
+                        },
+                    width: knob.width,
+                    height: knob.height,
+                },
+                knob_size / 2.0,
+            );
+            render_target.FillRoundedRectangle(&raw const knob_shadow, &brushes.shadow_mid);
+            render_target.FillRoundedRectangle(&raw const knob_shape, knob_fill);
+            render_target.DrawRoundedRectangle(
+                &raw const knob_shape,
+                active_brush,
+                if mat == ThemeMaterial::Glass {
+                    2.0
+                } else {
+                    2.5
+                },
+                None::<&ID2D1StrokeStyle>,
+            );
+            if mat == ThemeMaterial::Glass {
+                let spec = D2D1_ELLIPSE {
+                    point: D2D_POINT_2F {
+                        x: knob_cx,
+                        y: knob.y + 4.5,
+                    },
+                    radiusX: 4.5,
+                    radiusY: 1.8,
+                };
+                let hi = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.85)?;
+                render_target.FillEllipse(&raw const spec, &hi);
+            } else {
+                let dot = D2D1_ELLIPSE {
+                    point: D2D_POINT_2F {
+                        x: knob_cx,
+                        y: knob_cy,
+                    },
+                    radiusX: 3.0,
+                    radiusY: 3.0,
+                };
+                render_target.FillEllipse(&raw const dot, active_brush);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_text_input_v1(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let shape = rounded(box_, tokens::geometry::CORNER_RADIUS);
+    let state_t = if node.enabled {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let transient = if state_t > 0.0 {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    let fill = if node.enabled {
+        transient.as_ref().unwrap_or(&brushes.control_fill)
+    } else {
+        &brushes.surface_subtle
+    };
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const shape, fill);
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            &brushes.border_strong,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    let text_box = LayoutBox {
+        x: box_.x + tokens::geometry::CONTROL_PADDING_H,
+        y: box_.y,
+        width: (box_.width - tokens::geometry::CONTROL_PADDING_H * 2.0).max(0.0),
+        height: box_.height,
+    };
+    let (content, brush) = if node.text.is_empty() {
+        (node.placeholder.as_str(), &brushes.text_secondary)
+    } else {
+        (node.text.as_str(), &brushes.text_primary)
+    };
+    draw_text(
+        render_target,
+        formats,
+        content,
+        TextRole::Body,
+        text_box,
+        brush,
+        false,
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn draw_text_input_v2(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+    focused: bool,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let r = match mat {
+        ThemeMaterial::Mica => 6.0,
+        ThemeMaterial::Prism => 3.0,
+        ThemeMaterial::Glass => 14.0,
+    };
+    let shape = rounded(box_, r);
+    let state_t = if node.enabled {
+        control_state_t(overlay, handle)
+    } else {
+        0.0
+    };
+    let glass_fill = if node.enabled && mat == ThemeMaterial::Glass {
+        Some(solid_brush_rgba(
+            render_target,
+            0x00FF_FFFF,
+            if focused { 0.84 } else { 0.60 },
+        )?)
+    } else {
+        None
+    };
+    let transient = if state_t > 0.0 && glass_fill.is_none() {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                brushes.palette.surface,
+                brushes.palette.surface_subtle,
+                state_t,
+            ),
+        )?)
+    } else {
+        None
+    };
+    let fill = if node.enabled {
+        glass_fill
+            .as_ref()
+            .or(transient.as_ref())
+            .unwrap_or(&brushes.control_fill)
+    } else {
+        &brushes.surface_subtle
+    };
+    unsafe {
+        if focused && mat == ThemeMaterial::Glass {
+            let halo = rounded(
+                LayoutBox {
+                    x: box_.x - 2.0,
+                    y: box_.y - 2.0,
+                    width: box_.width + 4.0,
+                    height: box_.height + 4.0,
+                },
+                r + 2.0,
+            );
+            let halo_brush = solid_brush_rgba(render_target, brushes.palette.accent, 0.20)?;
+            render_target.FillRoundedRectangle(&raw const halo, &halo_brush);
+        } else if node.enabled && mat != ThemeMaterial::Glass {
+            draw_soft_shadow(render_target, box_, r, brushes, false);
+        }
+        render_target.FillRoundedRectangle(&raw const shape, fill);
+        let border = if focused {
+            &brushes.accent
+        } else if mat == ThemeMaterial::Glass {
+            &brushes.track_border
+        } else {
+            &brushes.control_border
+        };
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            border,
+            if focused { 1.5 } else { 1.0 },
+            None::<&ID2D1StrokeStyle>,
+        );
+        if node.enabled {
+            match mat {
+                ThemeMaterial::Mica => {
+                    let bottom = D2D_RECT_F {
+                        left: box_.x + r * 0.5,
+                        top: box_.y + box_.height - if focused { 2.5 } else { 2.0 },
+                        right: (box_.x + box_.width - r * 0.5).max(box_.x + r * 0.5),
+                        bottom: box_.y + box_.height,
+                    };
+                    render_target.FillRectangle(
+                        &raw const bottom,
+                        if focused {
+                            &brushes.accent
+                        } else {
+                            &brushes.track_border
+                        },
+                    );
+                }
+                ThemeMaterial::Prism => {
+                    let left_bar = D2D_RECT_F {
+                        left: box_.x,
+                        top: box_.y + 2.0,
+                        right: box_.x + 3.0,
+                        bottom: box_.y + box_.height - 2.0,
+                    };
+                    render_target.FillRectangle(
+                        &raw const left_bar,
+                        if focused {
+                            &brushes.accent
+                        } else {
+                            &brushes.track_border
+                        },
+                    );
+                }
+                ThemeMaterial::Glass => {
+                    let white_edge = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.88)?;
+                    let b = D2D_RECT_F {
+                        left: box_.x + r * 0.6,
+                        top: box_.y + box_.height - 1.25,
+                        right: (box_.x + box_.width - r * 0.6).max(box_.x + r * 0.6),
+                        bottom: box_.y + box_.height,
+                    };
+                    render_target.FillRectangle(&raw const b, &white_edge);
+                }
+            }
+        }
+    }
+    let left_pad = if mat == ThemeMaterial::Prism {
+        14.0
+    } else {
+        tokens::geometry::CONTROL_PADDING_H
+    };
+    let text_box = LayoutBox {
+        x: box_.x + left_pad,
+        y: box_.y,
+        width: (box_.width - left_pad - tokens::geometry::CONTROL_PADDING_H).max(0.0),
+        height: box_.height,
+    };
+    let (content, brush) = if node.text.is_empty() {
+        (node.placeholder.as_str(), &brushes.text_secondary)
+    } else {
+        (node.text.as_str(), &brushes.text_primary)
+    };
+    draw_text(
+        render_target,
+        formats,
+        content,
+        TextRole::Body,
+        text_box,
+        brush,
+        false,
+    );
+    Ok(())
+}
+
+fn draw_tabs_v1(
+    tree: &UiTree,
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+) {
+    let bar = LayoutBox {
+        height: tokens::geometry::CONTROL_HEIGHT,
+        ..box_
+    };
+    let rect = bar.to_rect();
+    unsafe {
+        render_target.FillRectangle(&raw const rect, &brushes.surface_subtle);
+    }
+    let count = node.children.len().max(1);
+    #[allow(clippy::cast_precision_loss)]
+    let seg_w = (bar.width / count as f32).max(1.0);
+    for (index, child_handle) in node.children.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let seg_x = bar.x + seg_w * index as f32;
+        let seg = LayoutBox {
+            x: seg_x,
+            y: bar.y,
+            width: if index + 1 == count {
+                (bar.x + bar.width - seg_x).max(1.0)
+            } else {
+                seg_w
+            },
+            height: bar.height,
+        };
+        let is_active = index == node.active_tab;
+        if is_active {
+            let active_rect = seg.to_rect();
+            let indicator = D2D_RECT_F {
+                left: seg.x,
+                top: seg.y + seg.height - 2.0,
+                right: seg.x + seg.width,
+                bottom: seg.y + seg.height,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const active_rect, &brushes.control_fill);
+                render_target.FillRectangle(&raw const indicator, &brushes.accent);
+            }
+        } else {
+            let bottom_line = D2D_RECT_F {
+                left: seg.x,
+                top: seg.y + seg.height - 1.0,
+                right: seg.x + seg.width,
+                bottom: seg.y + seg.height,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const bottom_line, &brushes.control_border);
+            }
+        }
+        let label_owned;
+        let label = match tree.node(*child_handle) {
+            Some(child) if !child.text.is_empty() => child.text.as_str(),
+            _ => {
+                label_owned = format!("Tab {}", index + 1);
+                label_owned.as_str()
+            }
+        };
+        draw_text(
+            render_target,
+            formats,
+            label,
+            TextRole::Body,
+            seg,
+            if is_active {
+                &brushes.text_primary
+            } else {
+                &brushes.text_secondary
+            },
+            true,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn draw_tabs_v2(
+    tree: &UiTree,
+    render_target: &ID2D1RenderTarget,
+    factory: &ID2D1Factory,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    frosted_backdrop: Option<&ID2D1Bitmap>,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let bar = LayoutBox {
+        height: tokens::geometry::CONTROL_HEIGHT,
+        ..box_
+    };
+    let outer_r = match mat {
+        ThemeMaterial::Mica => 6.0,
+        ThemeMaterial::Prism => 3.0,
+        ThemeMaterial::Glass => bar.height / 2.0,
+    };
+    draw_material_surface(
+        render_target,
+        factory,
+        bar,
+        outer_r,
+        brushes,
+        frosted_backdrop,
+        false,
+    )?;
+    let count = node.children.len().max(1);
+    #[allow(clippy::cast_precision_loss)]
+    let seg_w = (bar.width / count as f32).max(1.0);
+    for (index, child_handle) in node.children.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let seg_x = bar.x + seg_w * index as f32;
+        let seg = LayoutBox {
+            x: seg_x,
+            y: bar.y,
+            width: if index + 1 == count {
+                (bar.x + bar.width - seg_x).max(1.0)
+            } else {
+                seg_w
+            },
+            height: bar.height,
+        };
+        let is_active = index == node.active_tab;
+        if index > 0 && mat == ThemeMaterial::Prism {
+            let sep = D2D_RECT_F {
+                left: seg.x,
+                top: seg.y + 6.0,
+                right: seg.x + 1.0,
+                bottom: seg.y + seg.height - 6.0,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const sep, &brushes.control_border);
+            }
+        }
+        if is_active {
+            match mat {
+                ThemeMaterial::Mica => {
+                    let pill = LayoutBox {
+                        x: seg.x + 3.0,
+                        y: seg.y + 3.0,
+                        width: (seg.width - 6.0).max(4.0),
+                        height: (seg.height - 6.0).max(4.0),
+                    };
+                    let ps = rounded(pill, 5.0);
+                    let ind_w = (pill.width * 0.34).clamp(18.0, 40.0);
+                    let ind = rounded(
+                        LayoutBox {
+                            x: pill.x + (pill.width - ind_w) / 2.0,
+                            y: pill.y + pill.height - 3.0,
+                            width: ind_w,
+                            height: 3.0,
+                        },
+                        1.5,
+                    );
+                    unsafe {
+                        render_target.FillRoundedRectangle(&raw const ps, &brushes.accent_tint);
+                        render_target.FillRoundedRectangle(&raw const ind, &brushes.accent);
+                    }
+                }
+                ThemeMaterial::Prism => {
+                    let pill = LayoutBox {
+                        x: seg.x + 2.0,
+                        y: seg.y + 2.0,
+                        width: (seg.width - 4.0).max(4.0),
+                        height: (seg.height - 4.0).max(4.0),
+                    };
+                    let ps = rounded(pill, 2.0);
+                    let top_bar = D2D_RECT_F {
+                        left: pill.x,
+                        top: pill.y,
+                        right: pill.x + pill.width,
+                        bottom: pill.y + 2.5,
+                    };
+                    unsafe {
+                        render_target.FillRoundedRectangle(&raw const ps, &brushes.accent_tint);
+                        render_target.FillRectangle(&raw const top_bar, &brushes.accent);
+                    }
+                }
+                ThemeMaterial::Glass => {
+                    let pill = LayoutBox {
+                        x: seg.x + 3.0,
+                        y: seg.y + 3.0,
+                        width: (seg.width - 6.0).max(4.0),
+                        height: (seg.height - 6.0).max(4.0),
+                    };
+                    let pr = pill.height / 2.0;
+                    let ps = rounded(pill, pr);
+                    draw_soft_shadow(render_target, pill, pr, brushes, false);
+                    let white_pill = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.90)?;
+                    let rim = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.98)?;
+                    unsafe {
+                        render_target.FillRoundedRectangle(&raw const ps, &white_pill);
+                        render_target.DrawRoundedRectangle(
+                            &raw const ps,
+                            &rim,
+                            1.25,
+                            None::<&ID2D1StrokeStyle>,
+                        );
+                    }
+                }
+            }
+        }
+        let label_owned;
+        let label = match tree.node(*child_handle) {
+            Some(child) if !child.text.is_empty() => child.text.as_str(),
+            _ => {
+                label_owned = format!("Tab {}", index + 1);
+                label_owned.as_str()
+            }
+        };
+        if is_active {
+            draw_text_semibold(render_target, formats, label, seg, &brushes.accent, true);
+        } else {
+            draw_text(
+                render_target,
+                formats,
+                label,
+                TextRole::Body,
+                seg,
+                &brushes.text_secondary,
+                true,
+            );
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_button_v1(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    ctrl_r: f32,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let shape = rounded(box_, ctrl_r);
+    let hover_t = if node.enabled && overlay.hovered == Some(handle) {
+        overlay.hover_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let press_t = if node.enabled && overlay.pressed == Some(handle) {
+        overlay.pressed_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let transient = if !node.enabled {
+        None
+    } else if node.role == ButtonRole::Primary && (hover_t > 0.0 || press_t > 0.0) {
+        let hrgb = lerp_rgb(
+            brushes.palette.accent,
+            brushes.palette.accent_hover,
+            hover_t,
+        );
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(hrgb, brushes.palette.accent_pressed, press_t),
+        )?)
+    } else if node.role != ButtonRole::Primary && hover_t.max(press_t) > 0.0 {
+        Some(solid_brush(
+            render_target,
+            lerp_rgb(
+                tokens::color::CONTROL_FILL,
+                tokens::color::SURFACE_SUBTLE,
+                hover_t.max(press_t),
+            ),
+        )?)
+    } else {
+        None
+    };
+    let (fill, border, text) = if !node.enabled {
+        (
+            &brushes.surface_subtle,
+            &brushes.border_strong,
+            &brushes.text_secondary,
+        )
+    } else if node.role == ButtonRole::Primary {
+        (
+            transient.as_ref().unwrap_or(&brushes.accent),
+            &brushes.accent_border,
+            &brushes.text_on_accent,
+        )
+    } else {
+        (
+            transient.as_ref().unwrap_or(&brushes.control_fill),
+            &brushes.border_strong,
+            &brushes.text_primary,
+        )
+    };
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const shape, fill);
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            border,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    draw_text(
+        render_target,
+        formats,
+        &node.text,
+        TextRole::Body,
+        box_,
+        text,
+        true,
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn draw_button_v2(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    overlay: &PresentationOverlay,
+    handle: u64,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let r = match mat {
+        ThemeMaterial::Mica => 6.0,
+        ThemeMaterial::Prism => 3.0,
+        ThemeMaterial::Glass => box_.height / 2.0,
+    };
+    let hover_t = if node.enabled && overlay.hovered == Some(handle) {
+        overlay.hover_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let press_t = if node.enabled && overlay.pressed == Some(handle) {
+        overlay.pressed_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let b = if mat == ThemeMaterial::Mica && press_t > 0.25 {
+        LayoutBox {
+            y: box_.y + 0.5,
+            ..box_
+        }
+    } else {
+        box_
+    };
+    let shape = rounded(b, r);
+    let is_pri = node.role == ButtonRole::Primary;
+    let text_brush = if !node.enabled {
+        &brushes.text_secondary
+    } else if is_pri {
+        &brushes.text_on_accent
+    } else {
+        &brushes.text_primary
+    };
+    unsafe {
+        if node.enabled {
+            draw_soft_shadow(
+                render_target,
+                b,
+                r,
+                brushes,
+                is_pri || mat == ThemeMaterial::Glass,
+            );
+        }
+        if !node.enabled {
+            render_target.FillRoundedRectangle(&raw const shape, &brushes.surface_subtle);
+            render_target.DrawRoundedRectangle(
+                &raw const shape,
+                &brushes.control_border,
+                1.0,
+                None::<&ID2D1StrokeStyle>,
+            );
+        } else if is_pri {
+            match mat {
+                ThemeMaterial::Mica => {
+                    let hrgb = lerp_rgb(
+                        brushes.palette.accent,
+                        brushes.palette.accent_hover,
+                        hover_t,
+                    );
+                    let rgb = lerp_rgb(hrgb, brushes.palette.accent_pressed, press_t);
+                    let fb = solid_brush(render_target, rgb)?;
+                    render_target.FillRoundedRectangle(&raw const shape, &fb);
+                    let lip = D2D_RECT_F {
+                        left: b.x + r * 0.45,
+                        top: b.y + b.height - 2.0,
+                        right: (b.x + b.width - r * 0.45).max(b.x + r * 0.45),
+                        bottom: b.y + b.height,
+                    };
+                    let lip_b = solid_brush(render_target, brushes.palette.accent_pressed)?;
+                    render_target.FillRectangle(&raw const lip, &lip_b);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &brushes.accent_border,
+                        1.0,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+                ThemeMaterial::Prism => {
+                    let stops = [
+                        D2D1_GRADIENT_STOP {
+                            position: 0.0,
+                            color: rgba_color(brushes.palette.accent, 1.0),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 1.0,
+                            color: rgba_color(brushes.palette.accent_border, 1.0),
+                        },
+                    ];
+                    let grad = linear_gradient_brush(
+                        render_target,
+                        D2D_POINT_2F { x: b.x, y: b.y },
+                        D2D_POINT_2F {
+                            x: b.x + b.width,
+                            y: b.y + b.height,
+                        },
+                        &stops,
+                    )?;
+                    render_target.FillRoundedRectangle(&raw const shape, &grad);
+                    // Crisp left prism highlight edge.
+                    let edge = D2D_RECT_F {
+                        left: b.x,
+                        top: b.y + 1.0,
+                        right: b.x + 3.0,
+                        bottom: b.y + b.height - 1.0,
+                    };
+                    let edge_b = solid_brush(render_target, brushes.palette.accent_highlight)?;
+                    render_target.FillRectangle(&raw const edge, &edge_b);
+                    if hover_t > 0.01 {
+                        let sweep_x = b.x + (b.width * 0.8) * hover_t;
+                        let sweep = D2D_RECT_F {
+                            left: sweep_x,
+                            top: b.y + 1.0,
+                            right: (sweep_x + 14.0).min(b.x + b.width),
+                            bottom: b.y + b.height - 1.0,
+                        };
+                        let sw_b = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.24)?;
+                        render_target.FillRectangle(&raw const sweep, &sw_b);
+                    }
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &brushes.accent_border,
+                        1.0,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+                ThemeMaterial::Glass => {
+                    let glow = rounded(
+                        LayoutBox {
+                            x: b.x,
+                            y: b.y + 3.0,
+                            width: b.width,
+                            height: b.height,
+                        },
+                        r,
+                    );
+                    let glow_b = solid_brush_rgba(render_target, brushes.palette.accent, 0.24)?;
+                    render_target.FillRoundedRectangle(&raw const glow, &glow_b);
+                    let hrgb = lerp_rgb(
+                        brushes.palette.accent,
+                        brushes.palette.accent_hover,
+                        hover_t,
+                    );
+                    let rgb = lerp_rgb(hrgb, brushes.palette.accent_pressed, press_t);
+                    let fb = solid_brush(render_target, rgb)?;
+                    render_target.FillRoundedRectangle(&raw const shape, &fb);
+                    let sheen = rounded(
+                        LayoutBox {
+                            x: b.x + r * 0.5,
+                            y: b.y + 1.5,
+                            width: (b.width - r).max(0.0),
+                            height: 4.0,
+                        },
+                        2.0,
+                    );
+                    let sb = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.34)?;
+                    render_target.FillRoundedRectangle(&raw const sheen, &sb);
+                    let rim = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.55)?;
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &rim,
+                        1.25,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+            }
+        } else {
+            match mat {
+                ThemeMaterial::Mica => {
+                    let rgb = lerp_rgb(
+                        brushes.palette.surface,
+                        brushes.palette.surface_subtle,
+                        hover_t.max(press_t),
+                    );
+                    let fb = solid_brush(render_target, rgb)?;
+                    render_target.FillRoundedRectangle(&raw const shape, &fb);
+                    let lip = D2D_RECT_F {
+                        left: b.x + r * 0.45,
+                        top: b.y + b.height - 1.5,
+                        right: (b.x + b.width - r * 0.45).max(b.x + r * 0.45),
+                        bottom: b.y + b.height,
+                    };
+                    render_target.FillRectangle(&raw const lip, &brushes.track_border);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &brushes.control_border,
+                        1.0,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+                ThemeMaterial::Prism => {
+                    let rgb = lerp_rgb(
+                        brushes.palette.surface,
+                        brushes.palette.accent_tint,
+                        hover_t.max(press_t),
+                    );
+                    let fb = solid_brush(render_target, rgb)?;
+                    render_target.FillRoundedRectangle(&raw const shape, &fb);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        if hover_t > 0.1 {
+                            &brushes.accent
+                        } else {
+                            &brushes.track_border
+                        },
+                        1.0,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+                ThemeMaterial::Glass => {
+                    let fb = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.72 + hover_t * 0.16)?;
+                    let rim = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.94)?;
+                    render_target.FillRoundedRectangle(&raw const shape, &fb);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &brushes.control_border,
+                        0.75,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &rim,
+                        1.5,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+            }
+        }
+    }
+    draw_text_semibold(render_target, formats, &node.text, b, text_brush, true);
+    Ok(())
+}
+
+fn draw_progress_v2(
+    render_target: &ID2D1RenderTarget,
+    box_: LayoutBox,
+    ratio: f32,
+    brushes: &PaletteBrushes,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let (bar_h, bar_r) = match mat {
+        ThemeMaterial::Mica => (5.0, 2.5),
+        ThemeMaterial::Prism => (5.0, 1.0),
+        ThemeMaterial::Glass => (8.0, 4.0),
+    };
+    let bar = LayoutBox {
+        x: box_.x,
+        y: box_.y + (box_.height - bar_h) / 2.0,
+        width: box_.width,
+        height: bar_h,
+    };
+    let bar_shape = rounded(bar, bar_r);
+    unsafe {
+        let glass_tr = if mat == ThemeMaterial::Glass {
+            Some(solid_brush_rgba(render_target, 0x00FF_FFFF, 0.50)?)
+        } else {
+            None
+        };
+        render_target.FillRoundedRectangle(
+            &raw const bar_shape,
+            glass_tr.as_ref().unwrap_or(&brushes.progress_track),
+        );
+        render_target.DrawRoundedRectangle(
+            &raw const bar_shape,
+            &brushes.control_border,
+            0.75,
+            None::<&ID2D1StrokeStyle>,
+        );
+        if mat == ThemeMaterial::Prism {
+            for step in 1..4 {
+                let tx = bar.x + bar.width * (step as f32 / 4.0);
+                render_target.DrawLine(
+                    D2D_POINT_2F { x: tx, y: bar.y },
+                    D2D_POINT_2F {
+                        x: tx,
+                        y: bar.y + bar.height,
+                    },
+                    &brushes.track_border,
+                    1.0,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+        }
+        if ratio > 0.0 {
+            let filled = LayoutBox {
+                width: (bar.width * ratio).max(bar_h).min(bar.width),
+                ..bar
+            };
+            let filled_shape = rounded(filled, bar_r);
+            render_target.FillRoundedRectangle(&raw const filled_shape, &brushes.accent);
+            if mat == ThemeMaterial::Prism {
+                let cap = D2D_RECT_F {
+                    left: (filled.x + filled.width - 3.0).max(filled.x),
+                    top: filled.y,
+                    right: filled.x + filled.width,
+                    bottom: filled.y + filled.height,
+                };
+                let hl = solid_brush(render_target, brushes.palette.accent_highlight)?;
+                render_target.FillRectangle(&raw const cap, &hl);
+            } else if mat == ThemeMaterial::Glass {
+                let sheen = rounded(
+                    LayoutBox {
+                        x: filled.x + 3.0,
+                        y: filled.y + 1.2,
+                        width: (filled.width - 6.0).max(0.0),
+                        height: 2.0,
+                    },
+                    1.0,
+                );
+                render_target.FillRoundedRectangle(&raw const sheen, &brushes.sheen);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)]
+fn draw_nav_list(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    focused: bool,
+) -> Result<(), UiBackendError> {
+    let mat = brushes.palette.spec.material;
+    let list_rect = crate::layout::Rect {
+        x: box_.x,
+        y: box_.y,
+        width: box_.width,
+        height: box_.height,
+    };
+    let rects = crate::layout::nav_item_rects(list_rect, &node.options);
+    for (idx, (label, item_rect)) in node.options.iter().zip(rects.iter()).enumerate() {
+        let selected = idx == node.selected_index;
+        let ibox = LayoutBox::from_rect(*item_rect);
+        if selected {
+            match mat {
+                ThemeMaterial::Mica => {
+                    let s = rounded(ibox, 6.0);
+                    let ind = rounded(
+                        LayoutBox {
+                            x: ibox.x + 3.0,
+                            y: ibox.y + 8.0,
+                            width: 3.0,
+                            height: ibox.height - 16.0,
+                        },
+                        1.5,
+                    );
+                    unsafe {
+                        render_target.FillRoundedRectangle(&raw const s, &brushes.accent_tint);
+                        render_target.FillRoundedRectangle(&raw const ind, &brushes.accent);
+                    }
+                }
+                ThemeMaterial::Prism => {
+                    let s = rounded(ibox, 3.0);
+                    let ind = D2D_RECT_F {
+                        left: ibox.x,
+                        top: ibox.y + 2.0,
+                        right: ibox.x + 3.0,
+                        bottom: ibox.y + ibox.height - 2.0,
+                    };
+                    unsafe {
+                        render_target.FillRoundedRectangle(&raw const s, &brushes.accent_tint);
+                        render_target.FillRectangle(&raw const ind, &brushes.accent);
+                        let dot = D2D1_ELLIPSE {
+                            point: D2D_POINT_2F {
+                                x: ibox.x + ibox.width - 10.0,
+                                y: ibox.y + ibox.height / 2.0,
+                            },
+                            radiusX: 2.5,
+                            radiusY: 2.5,
+                        };
+                        let hl = solid_brush(render_target, brushes.palette.accent_highlight)?;
+                        render_target.FillEllipse(&raw const dot, &hl);
+                    }
+                }
+                ThemeMaterial::Glass => {
+                    let r = ibox.height / 2.0;
+                    let s = rounded(ibox, r);
+                    draw_soft_shadow(render_target, ibox, r, brushes, false);
+                    let white_bg = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.86)?;
+                    let rim = solid_brush_rgba(render_target, 0x00FF_FFFF, 0.96)?;
+                    unsafe {
+                        render_target.FillRoundedRectangle(&raw const s, &white_bg);
+                        render_target.DrawRoundedRectangle(
+                            &raw const s,
+                            &rim,
+                            1.25,
+                            None::<&ID2D1StrokeStyle>,
+                        );
+                    }
+                }
+            }
+        }
+        if focused && selected {
+            let fs = rounded(
+                ibox,
+                match mat {
+                    ThemeMaterial::Prism => 3.0,
+                    ThemeMaterial::Glass => ibox.height / 2.0,
+                    ThemeMaterial::Mica => 6.0,
+                },
+            );
+            unsafe {
+                render_target.DrawRoundedRectangle(
+                    &raw const fs,
+                    &brushes.accent,
+                    1.5,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+        }
+        let tbox = LayoutBox {
+            x: ibox.x + 14.0,
+            y: ibox.y,
+            width: (ibox.width - 22.0).max(0.0),
+            height: ibox.height,
+        };
+        if selected {
+            draw_text_semibold(render_target, formats, label, tbox, &brushes.accent, false);
+        } else {
+            draw_text(
+                render_target,
+                formats,
+                label,
+                TextRole::Body,
+                tbox,
+                &brushes.text_secondary,
+                false,
+            );
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)]
+fn draw_radio_group(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    focused: bool,
+) {
+    let mat = brushes.palette.spec.material;
+    let is_v2 = brushes.palette.spec.accent != ThemeAccent::LegacyTeal;
+    let group_rect = crate::layout::Rect {
+        x: box_.x,
+        y: box_.y,
+        width: box_.width,
+        height: box_.height,
+    };
+    let rects = crate::layout::radio_option_rects(group_rect, &node.options);
+    let diameter = crate::layout::RADIO_CIRCLE_SIZE;
+    let radius = diameter / 2.0;
+    for (idx, (label, opt_rect)) in node.options.iter().zip(rects.iter()).enumerate() {
+        let selected = idx == node.selected_index;
+        let cy = opt_rect.y + opt_rect.height / 2.0;
+        let cx = opt_rect.x + radius;
+        let fill = if node.enabled {
+            if selected {
+                &brushes.accent_tint
+            } else {
+                &brushes.control_fill
+            }
+        } else {
+            &brushes.surface_subtle
+        };
+        let border = if !node.enabled {
+            &brushes.control_border
+        } else if selected || focused {
+            &brushes.accent
+        } else {
+            &brushes.border_strong
+        };
+        if is_v2 && mat == ThemeMaterial::Prism {
+            draw_diamond(
+                render_target,
+                cx,
+                cy,
+                radius,
+                Some(fill),
+                Some((border, if selected { 1.75 } else { 1.25 })),
+            );
+            if selected {
+                draw_diamond(
+                    render_target,
+                    cx,
+                    cy,
+                    4.0,
+                    Some(if node.enabled {
+                        &brushes.accent
+                    } else {
+                        &brushes.text_secondary
+                    }),
+                    None,
+                );
+            }
+        } else {
+            let outer = D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: radius,
+                radiusY: radius,
+            };
+            unsafe {
+                render_target.FillEllipse(&raw const outer, fill);
+                render_target.DrawEllipse(
+                    &raw const outer,
+                    border,
+                    if selected { 1.75 } else { 1.25 },
+                    None::<&ID2D1StrokeStyle>,
+                );
+                if selected {
+                    let dot = D2D1_ELLIPSE {
+                        point: D2D_POINT_2F { x: cx, y: cy },
+                        radiusX: 4.0,
+                        radiusY: 4.0,
+                    };
+                    render_target.FillEllipse(
+                        &raw const dot,
+                        if node.enabled {
+                            &brushes.accent
+                        } else {
+                            &brushes.text_secondary
+                        },
+                    );
+                    if is_v2 && mat == ThemeMaterial::Glass {
+                        let hi = D2D1_ELLIPSE {
+                            point: D2D_POINT_2F {
+                                x: cx - 1.0,
+                                y: cy - 2.0,
+                            },
+                            radiusX: 1.5,
+                            radiusY: 1.0,
+                        };
+                        render_target.FillEllipse(&raw const hi, &brushes.sheen);
+                    }
+                }
+            }
+        }
+        if !label.is_empty() {
+            let label_box = LayoutBox {
+                x: opt_rect.x + diameter + 6.0,
+                y: opt_rect.y,
+                width: (opt_rect.width - diameter - 6.0).max(0.0),
+                height: opt_rect.height,
+            };
+            draw_text(
+                render_target,
+                formats,
+                label,
+                TextRole::Body,
+                label_box,
+                if node.enabled {
+                    &brushes.text_primary
+                } else {
+                    &brushes.text_secondary
+                },
+                false,
+            );
+        }
+    }
+}
+
+fn draw_text_semibold(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    text: &str,
+    box_: LayoutBox,
+    brush: &ID2D1SolidColorBrush,
+    centered: bool,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let format = formats.format_for_semibold(centered);
+    // SAFETY: the prebuilt format is immutable and live for the context's
+    // lifetime.
+    unsafe {
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        render_target.DrawText(
+            &utf16,
+            format,
+            &box_.to_rect(),
+            brush,
+            D2D1_DRAW_TEXT_OPTIONS_NONE,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
     }
 }
 
@@ -1950,6 +4448,63 @@ mod tests {
         }
         assert!(ctx.bitmaps.entries.len() <= MAX_CACHED_BITMAPS);
         assert!(ctx.bitmaps.total_bytes <= MAX_CACHED_BITMAP_BYTES);
+        Ok(())
+    }
+
+    #[test]
+    fn v2_materials_render_distinct_deterministic_control_frames() -> Result<(), UiBackendError> {
+        let mut tree = UiTree::default();
+        let root = tree.insert(NodeKind::Root, None)?;
+        let split = tree.insert(NodeKind::Split, Some(root))?;
+        tree.set_split_width(split, 140)?;
+        let left = tree.insert(NodeKind::Card, Some(split))?;
+        let nav = tree.insert(NodeKind::NavList, Some(left))?;
+        tree.set_nav_items(nav, &["Overview".to_owned(), "Controls".to_owned()])?;
+        let right = tree.insert(NodeKind::Card, Some(split))?;
+        let btn = tree.insert(NodeKind::Button, Some(right))?;
+        tree.set_text(btn, "Run")?;
+        tree.set_role(btn, ButtonRole::Primary)?;
+        let toggle = tree.insert(NodeKind::Toggle, Some(right))?;
+        tree.set_text(toggle, "FX")?;
+        tree.set_checked(toggle, true)?;
+        let radio = tree.insert(NodeKind::RadioGroup, Some(right))?;
+        tree.set_radio_options(radio, &["A".to_owned(), "B".to_owned()])?;
+        let slider = tree.insert(NodeKind::Slider, Some(right))?;
+        tree.set_slider_range(slider, 0, 100, 60)?;
+
+        let overlay = PresentationOverlay::default();
+        let mica = render_frame_with_overlay_and_theme(
+            &tree,
+            520,
+            280,
+            &overlay,
+            crate::theme::ThemeSpec::parse("terracotta-mica").expect("mica"),
+        )?;
+        let prism = render_frame_with_overlay_and_theme(
+            &tree,
+            520,
+            280,
+            &overlay,
+            crate::theme::ThemeSpec::parse("terracotta-prism").expect("prism"),
+        )?;
+        let glass = render_frame_with_overlay_and_theme(
+            &tree,
+            520,
+            280,
+            &overlay,
+            crate::theme::ThemeSpec::parse("terracotta-glass").expect("glass"),
+        )?;
+        let glass2 = render_frame_with_overlay_and_theme(
+            &tree,
+            520,
+            280,
+            &overlay,
+            crate::theme::ThemeSpec::parse("terracotta-glass").expect("glass"),
+        )?;
+        assert_ne!(mica.pixels(), prism.pixels());
+        assert_ne!(prism.pixels(), glass.pixels());
+        assert_ne!(mica.pixels(), glass.pixels());
+        assert_eq!(glass.pixels(), glass2.pixels());
         Ok(())
     }
 }

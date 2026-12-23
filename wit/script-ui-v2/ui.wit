@@ -37,7 +37,7 @@
 //   - RFC-0065 is the **extended** slice: `ui@1.1` additive roles/focus/
 //     disabled and the `ui@2` widget primitives.
 //
-// The draft `ui@2.0.0` interface declares **29 functions** (13 v1 + 16 appended).
+// The draft `ui@2.0.0` interface declares **37 functions** (13 v1 + 24 appended).
 //
 // Guest-visible errors stay typed only (the host never leaks window, path or
 // diagnostic text across the boundary). The UI capability is default-deny and
@@ -244,6 +244,28 @@ interface ui {
   /// `wrong-parent-kind` (a kind that is not `scroll`), and an offset beyond
   /// the content extent with `out-of-range` (never clamped).
   set-scroll-offset: func(handle: ui-handle, x: u64, y: u64) -> result<bool, ui-error>;
+
+  // --- ui@2.0.0 appended general primitives (wire order 29..=34) ---
+  /// Set the explicit typographic role of a `text` node (`0=Body`, `1=Title`,
+  /// `2=Subtitle`, `3=Caption`, `4=Code`). Refuses `>= 5` with `out-of-range`.
+  set-text-role: func(handle: ui-handle, role: u64) -> result<bool, ui-error>;
+  /// Semantic status pill leaf (`0=Neutral`, `1=Accent`, `2=Success`,
+  /// `3=Warning`, `4=Error`). Refuses `>= 5` with `out-of-range`.
+  badge: func(parent: ui-handle, label: string, tone: u64) -> result<ui-handle, ui-error>;
+  /// Horizontal single-choice option group. Emits `select(handle, index)`.
+  radio-group: func(parent: ui-handle, options: list<string>) -> result<ui-handle, ui-error>;
+  /// Select an option index on a `dropdown` or `radio-group`. Refuses
+  /// `index >= options.len()` with `out-of-range`.
+  set-selected: func(handle: ui-handle, index: u64) -> result<bool, ui-error>;
+  /// Deterministic layout gap leaf (`0..=4096` logical px).
+  spacer: func(parent: ui-handle, size: s64) -> result<ui-handle, ui-error>;
+  /// Set the explicit deterministic theme override for this window tree.
+  /// Refuses unknown theme names with `out-of-range`.
+  set-theme: func(name: string) -> result<bool, ui-error>;
+  /// Fixed-left-width two-pane container (`80..=640` px, max 2 children).
+  split: func(parent: ui-handle, left-width: s64) -> result<ui-handle, ui-error>;
+  /// Vertical single-choice navigation list. Emits `select(handle, index)`.
+  nav-list: func(parent: ui-handle, items: list<string>) -> result<ui-handle, ui-error>;
 
   // sico:script/ui@1.1 additions (RFC-0064 §S1)
   /// Blocks until at least one event is pending or `timeout-ms` elapses;

@@ -50,12 +50,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
     DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetCursorPos,
-    GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IsWindow, LoadCursorW, MSG,
-    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW,
-    SPI_GETCLIENTAREAANIMATION, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW,
-    ShowWindow, SystemParametersInfoW, TranslateMessage, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE,
-    WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_QUIT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IMAGE_ICON, IsWindow, LR_DEFAULTSIZE,
+    LR_LOADFROMFILE, LoadCursorW, LoadImageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE,
+    PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW, SPI_GETCLIENTAREAANIMATION, SW_SHOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW, ShowWindow, SystemParametersInfoW,
+    TranslateMessage, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_QUIT,
+    WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -630,6 +631,50 @@ fn register_class() -> Result<u16, UiBackendError> {
         .copied()
 }
 
+fn load_window_icon() -> HICON {
+    let Ok(exe) = std::env::current_exe() else {
+        return HICON(0);
+    };
+    let Some(dir) = exe.parent() else {
+        return HICON(0);
+    };
+    let candidates = [
+        dir.join("sico-file.ico"),
+        dir.join("..")
+            .join("..")
+            .join("assets")
+            .join("desktop")
+            .join("sico-file.ico"),
+    ];
+    for candidate in candidates {
+        if !candidate.is_file() {
+            continue;
+        }
+        let wide: Vec<u16> = candidate
+            .as_os_str()
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `wide` is a live NUL-terminated UTF-16 path; `LoadImageW`
+        // returns an `HICON` handle owned by the process window class when it
+        // succeeds, and falls back to `HICON(0)` if missing or invalid.
+        if let Ok(handle) = unsafe {
+            LoadImageW(
+                None,
+                PCWSTR::from_raw(wide.as_ptr()),
+                IMAGE_ICON,
+                0,
+                0,
+                LR_LOADFROMFILE | LR_DEFAULTSIZE,
+            )
+        } {
+            return HICON(handle.0);
+        }
+    }
+    HICON(0)
+}
+
 fn register_class_inner() -> Result<u16, ()> {
     // SAFETY: every call below is a documented Win32 entry point.
     unsafe {
@@ -645,7 +690,7 @@ fn register_class_inner() -> Result<u16, ()> {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: HINSTANCE(instance.0),
-            hIcon: HICON(0),
+            hIcon: load_window_icon(),
             hCursor: cursor,
             hbrBackground: HBRUSH(0),
             lpszMenuName: PCWSTR::null(),

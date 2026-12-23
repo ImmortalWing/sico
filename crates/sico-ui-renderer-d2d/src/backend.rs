@@ -15,6 +15,7 @@ use crate::error::UiBackendError;
 use crate::frame::Frame;
 use crate::presentation::PresentationOverlay;
 use crate::theme::ThemeSpec;
+use crate::tokens::{BadgeTone, TextRole};
 use crate::tree::{ButtonRole, NodeKind, UiTree};
 use crate::{render, tokens};
 
@@ -293,6 +294,119 @@ impl D2dUiBackend {
         self.lock()?.tree.set_active_tab(handle, index)
     }
 
+    /// Sets the explicit typographic role of a `Text` node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument` (`text-role`).
+    pub fn set_text_role(&self, handle: u64, role: u64) -> Result<bool, UiBackendError> {
+        let parsed = TextRole::from_u64(role)
+            .ok_or(UiBackendError::InvalidArgument { which: "text-role" })?;
+        self.lock()?.tree.set_text_role(handle, parsed)?;
+        Ok(true)
+    }
+
+    /// Adds a semantic status pill `Badge` leaf node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument` (`badge-tone`).
+    pub fn badge(&self, parent: u64, label: &str, tone: u64) -> Result<u64, UiBackendError> {
+        let parsed = BadgeTone::from_u64(tone).ok_or(UiBackendError::InvalidArgument {
+            which: "badge-tone",
+        })?;
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Badge, Some(parent))?;
+        state.tree.set_text(handle, label)?;
+        state.tree.set_badge_tone(handle, parsed)?;
+        Ok(handle)
+    }
+
+    /// Adds a horizontal single-choice `RadioGroup` leaf node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn radio_group(&self, parent: u64, options: &[String]) -> Result<u64, UiBackendError> {
+        if options.is_empty() || options.len() > crate::tree::MAX_OPTIONS {
+            return Err(UiBackendError::Limit {
+                which: "option-count",
+            });
+        }
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::RadioGroup, Some(parent))?;
+        state.tree.set_radio_options(handle, options)?;
+        Ok(handle)
+    }
+
+    /// Selects an option index on a `Dropdown` or `RadioGroup` node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument` (`radio-index`).
+    pub fn set_selected(&self, handle: u64, index: usize) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.set_selected(handle, index)?;
+        Ok(true)
+    }
+
+    /// Adds a deterministic `Spacer` leaf node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument` (`spacer-size`).
+    pub fn spacer(&self, parent: u64, size: i64) -> Result<u64, UiBackendError> {
+        if !(0..=crate::tree::MAX_SPACER_PX).contains(&size) {
+            return Err(UiBackendError::InvalidArgument {
+                which: "spacer-size",
+            });
+        }
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Spacer, Some(parent))?;
+        state.tree.set_spacer_px(handle, size)?;
+        Ok(handle)
+    }
+
+    /// Sets the tree's explicit deterministic theme by canonical name (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `InvalidArgument` (`theme-name`) for an unrecognised theme identifier.
+    pub fn set_theme(&self, name: &str) -> Result<bool, UiBackendError> {
+        let spec = ThemeSpec::parse(name).ok_or(UiBackendError::InvalidArgument {
+            which: "theme-name",
+        })?;
+        self.lock()?.tree.set_theme(Some(spec));
+        Ok(true)
+    }
+
+    /// Adds a fixed-left-width two-pane `Split` layout container (`ui@2`, max 2 children).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument` (`split-width`).
+    pub fn split(&self, parent: u64, left_width: i64) -> Result<u64, UiBackendError> {
+        if !(crate::tree::MIN_SPLIT_WIDTH_PX..=crate::tree::MAX_SPLIT_WIDTH_PX)
+            .contains(&left_width)
+        {
+            return Err(UiBackendError::InvalidArgument {
+                which: "split-width",
+            });
+        }
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Split, Some(parent))?;
+        state.tree.set_split_width(handle, left_width)?;
+        Ok(handle)
+    }
+
+    /// Adds a vertical single-choice `NavList` leaf node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn nav_list(&self, parent: u64, items: &[String]) -> Result<u64, UiBackendError> {
+        if items.is_empty() || items.len() > crate::tree::MAX_OPTIONS {
+            return Err(UiBackendError::Limit {
+                which: "option-count",
+            });
+        }
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::NavList, Some(parent))?;
+        state.tree.set_nav_items(handle, items)?;
+        Ok(handle)
+    }
+
     /// # Errors
     /// Returns `UnknownHandle`, `WrongParentKind` or a poisoned-tree render error.
     pub fn set_enabled(&self, handle: u64, enabled: bool) -> Result<bool, UiBackendError> {
@@ -407,7 +521,17 @@ impl D2dUiBackend {
             let window = state.window.clone().ok_or(UiBackendError::NoWindow)?;
             (state.tree.clone(), window)
         };
-        render::render_frame(&tree, window.width, window.height)
+        if let Some(theme) = tree.theme() {
+            render::render_frame_overlay_with_theme(
+                &tree,
+                window.width,
+                window.height,
+                &PresentationOverlay::default(),
+                theme,
+            )
+        } else {
+            render::render_frame(&tree, window.width, window.height)
+        }
     }
 
     /// # Errors
@@ -421,11 +545,22 @@ impl D2dUiBackend {
             let window = state.window.clone().ok_or(UiBackendError::NoWindow)?;
             (state.tree.clone(), window)
         };
-        render::render_frame_overlay(&tree, window.width, window.height, overlay)
+        if let Some(theme) = tree.theme() {
+            render::render_frame_overlay_with_theme(
+                &tree,
+                window.width,
+                window.height,
+                overlay,
+                theme,
+            )
+        } else {
+            render::render_frame_overlay(&tree, window.width, window.height, overlay)
+        }
     }
 
     /// Renders the current tree with an explicit overlay and theme override
-    /// without mutating the process-global active theme.
+    /// without mutating the process-global active theme. A guest-explicit
+    /// `tree.theme()` takes precedence when set.
     ///
     /// # Errors
     /// Returns `NoWindow` or the platform renderer's typed failure.
@@ -439,7 +574,14 @@ impl D2dUiBackend {
             let window = state.window.clone().ok_or(UiBackendError::NoWindow)?;
             (state.tree.clone(), window)
         };
-        render::render_frame_overlay_with_theme(&tree, window.width, window.height, overlay, theme)
+        let resolved = tree.theme().unwrap_or(theme);
+        render::render_frame_overlay_with_theme(
+            &tree,
+            window.width,
+            window.height,
+            overlay,
+            resolved,
+        )
     }
 
     /// The frozen token-set identity this renderer draws with.

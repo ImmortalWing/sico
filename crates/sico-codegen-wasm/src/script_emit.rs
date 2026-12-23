@@ -184,7 +184,15 @@ pub(crate) fn compile_script_program_parts(
                         | "sico.ui.set_checked"
                         | "sico.ui.set_value"
                         | "sico.ui.set_scroll_offset"
-                        | "sico.ui.set_active_tab" => {
+                        | "sico.ui.set_active_tab"
+                        | "sico.ui.set_text_role"
+                        | "sico.ui.badge"
+                        | "sico.ui.radio_group"
+                        | "sico.ui.set_selected"
+                        | "sico.ui.spacer"
+                        | "sico.ui.set_theme"
+                        | "sico.ui.split"
+                        | "sico.ui.nav_list" => {
                             ui = true;
                             ui_1_1 = true;
                             ui_2_0 = true;
@@ -3738,6 +3746,9 @@ fn emit_ui_call(
             | "sico.ui.set_value"
             | "sico.ui.set_scroll_offset"
             | "sico.ui.set_active_tab"
+            | "sico.ui.set_text_role"
+            | "sico.ui.set_selected"
+            | "sico.ui.set_theme"
             | "sico.ui.run"
     );
     let result_size = if is_bool_family {
@@ -5945,6 +5956,14 @@ fn emit_intrinsic(
         | "sico.ui.set_value"
         | "sico.ui.set_scroll_offset"
         | "sico.ui.set_active_tab"
+        | "sico.ui.set_text_role"
+        | "sico.ui.badge"
+        | "sico.ui.radio_group"
+        | "sico.ui.set_selected"
+        | "sico.ui.spacer"
+        | "sico.ui.set_theme"
+        | "sico.ui.split"
+        | "sico.ui.nav_list"
         | "sico.ui.run" => {
             emit_ui_call(context, body, instruction, name, arguments)?;
         }

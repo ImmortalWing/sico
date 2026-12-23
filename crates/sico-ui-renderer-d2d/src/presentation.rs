@@ -35,6 +35,32 @@ pub fn ease_out(t: f32) -> f32 {
     1.0 - inv * inv * inv
 }
 
+/// Evaluates the material-specific easing curve for interactive transitions.
+#[must_use]
+pub fn ease_for_profile(profile: crate::theme::MotionProfile, t: f32) -> f32 {
+    let c = t.clamp(0.0, 1.0);
+    match profile {
+        crate::theme::MotionProfile::Legacy => ease_out(c),
+        crate::theme::MotionProfile::MicaCalm => {
+            let inv = 1.0 - c;
+            1.0 - inv * inv * inv * inv
+        }
+        crate::theme::MotionProfile::PrismSnap => {
+            let inv = 1.0 - c;
+            1.0 - inv * inv * inv * inv * inv
+        }
+        crate::theme::MotionProfile::GlassSpring => {
+            if c <= 0.0 {
+                0.0
+            } else if c >= 1.0 {
+                1.0
+            } else {
+                1.0 - (-6.5 * c).exp() * (6.8 * c).cos()
+            }
+        }
+    }
+}
+
 #[must_use]
 pub fn lerp_rgb(from: u32, to: u32, t: f32) -> u32 {
     let clamped = t.clamp(0.0, 1.0);
@@ -197,6 +223,31 @@ mod tests {
                 1.0
             ),
             tokens::color::SURFACE_SUBTLE
+        );
+    }
+
+    #[test]
+    fn motion_profiles_have_distinct_physical_curves() {
+        use crate::theme::MotionProfile;
+        for profile in [
+            MotionProfile::Legacy,
+            MotionProfile::MicaCalm,
+            MotionProfile::PrismSnap,
+            MotionProfile::GlassSpring,
+        ] {
+            assert!((ease_for_profile(profile, 0.0) - 0.0).abs() < 1e-5);
+            assert!((ease_for_profile(profile, 1.0) - 1.0).abs() < 1e-5);
+        }
+        assert!(
+            ease_for_profile(MotionProfile::PrismSnap, 0.25)
+                > ease_for_profile(MotionProfile::MicaCalm, 0.25)
+        );
+        assert!(ease_for_profile(MotionProfile::MicaCalm, 0.5) <= 1.0);
+        assert!(ease_for_profile(MotionProfile::MicaCalm, 0.8) <= 1.0);
+        let peak = ease_for_profile(MotionProfile::GlassSpring, 0.5);
+        assert!(
+            peak > 1.0 && peak < 1.15,
+            "expected gentle overshoot, got {peak}"
         );
     }
 }

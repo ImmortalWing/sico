@@ -4319,7 +4319,7 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("Bytes"), named("Text")],
             },
         ),
-        "sico.fs.exists" => (
+        "sico.fs.exists" | "sico.ui.set_theme" => (
             vec![named("Text")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4404,7 +4404,7 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("U64"), named("Text")],
             },
         ),
-        "sico.ui.dropdown" => (
+        "sico.ui.dropdown" | "sico.ui.radio_group" | "sico.ui.nav_list" => (
             vec![named("U64"), list_text()],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4492,11 +4492,25 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("Bool"), named("Text")],
             },
         ),
-        "sico.ui.set_active_tab" => (
+        "sico.ui.set_active_tab" | "sico.ui.set_text_role" | "sico.ui.set_selected" => (
             vec![named("U64"), named("U64")],
             Type::Generic {
                 name: "Result".to_owned(),
                 arguments: vec![named("Bool"), named("Text")],
+            },
+        ),
+        "sico.ui.badge" => (
+            vec![named("U64"), named("Text"), named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.spacer" | "sico.ui.split" => (
+            vec![named("U64"), named("I64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
             },
         ),
         "sico.stream.stdin" => (vec![], named("InputStream")),

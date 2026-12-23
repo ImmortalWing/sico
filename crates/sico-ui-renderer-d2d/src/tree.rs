@@ -10,6 +10,8 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 use crate::error::UiBackendError;
+use crate::theme::ThemeSpec;
+use crate::tokens::{BadgeTone, TextRole};
 
 /// Maximum number of live nodes in one tree.
 pub const MAX_NODES: usize = 4096;
@@ -17,10 +19,16 @@ pub const MAX_NODES: usize = 4096;
 pub const MAX_DEPTH: usize = 64;
 /// Maximum UTF-8 length of a single text run.
 pub const MAX_TEXT_BYTES: usize = 64 * 1024;
-/// Maximum number of options in one dropdown.
+/// Maximum number of options in one dropdown or radio group.
 pub const MAX_OPTIONS: usize = 1024;
 /// Maximum size of one image payload in bytes.
 pub const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum explicit spacer extent in 96-DPI logical pixels.
+pub const MAX_SPACER_PX: i64 = 4096;
+/// Minimum allowed left-pane width for a `Split` container (96-DPI logical px).
+pub const MIN_SPLIT_WIDTH_PX: i64 = 80;
+/// Maximum allowed left-pane width for a `Split` container (96-DPI logical px).
+pub const MAX_SPLIT_WIDTH_PX: i64 = 640;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ButtonRole {
@@ -64,6 +72,16 @@ pub enum NodeKind {
     Scroll,
     /// A structured multi-view container presenting only the active page (RFC-0065 §S4).
     Tabs,
+    /// A compact semantic status pill label (`ui@2`). A leaf.
+    Badge,
+    /// A horizontal single-choice option group (`ui@2`). Interactive leaf.
+    RadioGroup,
+    /// A deterministic layout gap placeholder (`ui@2`). Non-interactive leaf.
+    Spacer,
+    /// A fixed-left-width two-pane layout container (`ui@2`, max 2 children).
+    Split,
+    /// A vertical navigation list with single active selection (`ui@2`).
+    NavList,
 }
 
 impl NodeKind {
@@ -78,6 +96,7 @@ impl NodeKind {
                 | NodeKind::Card
                 | NodeKind::Scroll
                 | NodeKind::Tabs
+                | NodeKind::Split
         )
     }
 
@@ -98,6 +117,8 @@ impl NodeKind {
                 | NodeKind::Slider
                 | NodeKind::TextInput
                 | NodeKind::Tabs
+                | NodeKind::RadioGroup
+                | NodeKind::NavList
         )
     }
 }
@@ -174,6 +195,16 @@ pub struct UiNode {
     pub scroll_offset: (u64, u64),
     /// Active page index of a `Tabs` node (default `0`).
     pub active_tab: usize,
+    /// Explicit typographic role of a `Text` node (default `Body`).
+    pub text_role: TextRole,
+    /// Semantic colour tone of a `Badge` node (default `Neutral`).
+    pub badge_tone: BadgeTone,
+    /// Selected option index of a `Dropdown` or `RadioGroup` node (default `0`).
+    pub selected_index: usize,
+    /// Explicit extent of a `Spacer` node in 96-DPI logical pixels (default `0`).
+    pub spacer_px: u32,
+    /// Fixed left-pane width of a `Split` container in 96-DPI logical pixels.
+    pub split_left_px: u32,
 }
 
 impl UiNode {
@@ -196,6 +227,11 @@ impl UiNode {
             scroll_viewport: None,
             scroll_offset: (0, 0),
             active_tab: 0,
+            text_role: TextRole::Body,
+            badge_tone: BadgeTone::Neutral,
+            selected_index: 0,
+            spacer_px: 0,
+            split_left_px: 184,
         }
     }
 }
@@ -205,6 +241,7 @@ impl UiNode {
 pub struct UiTree {
     nodes: Vec<UiNode>,
     root: Option<u64>,
+    theme: Option<ThemeSpec>,
 }
 
 impl UiTree {
@@ -230,6 +267,18 @@ impl UiTree {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
+    }
+
+    /// Returns the guest-selected explicit theme override, if any.
+    #[must_use]
+    pub fn theme(&self) -> Option<ThemeSpec> {
+        self.theme
+    }
+
+    /// Sets the tree's explicit deterministic theme override (`None` restores
+    /// the host/CLI active theme).
+    pub fn set_theme(&mut self, theme: Option<ThemeSpec>) {
+        self.theme = theme;
     }
 
     /// Borrows a node by handle.
@@ -272,6 +321,11 @@ impl UiTree {
                     .ok_or(UiBackendError::UnknownHandle)?;
                 if !parent_node.kind.accepts_children() {
                     return Err(UiBackendError::WrongParentKind);
+                }
+                if parent_node.kind == NodeKind::Split && parent_node.children.len() >= 2 {
+                    return Err(UiBackendError::Limit {
+                        which: "split-children",
+                    });
                 }
             }
         }
@@ -480,6 +534,171 @@ impl UiTree {
             return Err(UiBackendError::InvalidArgument { which: "tab-index" });
         }
         node.active_tab = index;
+        Ok(())
+    }
+
+    /// Sets the explicit typographic role of a `Text` node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind` for a non-text node.
+    pub fn set_text_role(&mut self, handle: u64, role: TextRole) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Text {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.text_role = role;
+        Ok(())
+    }
+
+    /// Sets the semantic tone of a `Badge` node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind` for a non-badge node.
+    pub fn set_badge_tone(&mut self, handle: u64, tone: BadgeTone) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Badge {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.badge_tone = tone;
+        Ok(())
+    }
+
+    /// Sets the explicit logical-pixel extent of a `Spacer` node (`0..=MAX_SPACER_PX`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument` (`spacer-size`).
+    pub fn set_spacer_px(&mut self, handle: u64, size: i64) -> Result<(), UiBackendError> {
+        if !(0..=MAX_SPACER_PX).contains(&size) {
+            return Err(UiBackendError::InvalidArgument {
+                which: "spacer-size",
+            });
+        }
+        let px = u32::try_from(size).map_err(|_| UiBackendError::InvalidArgument {
+            which: "spacer-size",
+        })?;
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Spacer {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.spacer_px = px;
+        Ok(())
+    }
+
+    /// Sets the selected option index of a `Dropdown`, `RadioGroup`, or `NavList` node.
+    /// Never clamps: refuses `index >= options.len()` with `radio-index`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument` (`radio-index`).
+    pub fn set_selected(&mut self, handle: u64, index: usize) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if !matches!(
+            node.kind,
+            NodeKind::Dropdown | NodeKind::RadioGroup | NodeKind::NavList
+        ) {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        if index >= node.options.len() {
+            return Err(UiBackendError::InvalidArgument {
+                which: "radio-index",
+            });
+        }
+        node.selected_index = index;
+        Ok(())
+    }
+
+    /// Sets the fixed left-pane width of a `Split` container (`80..=640`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument` (`split-width`).
+    pub fn set_split_width(&mut self, handle: u64, width: i64) -> Result<(), UiBackendError> {
+        if !(MIN_SPLIT_WIDTH_PX..=MAX_SPLIT_WIDTH_PX).contains(&width) {
+            return Err(UiBackendError::InvalidArgument {
+                which: "split-width",
+            });
+        }
+        let px = u32::try_from(width).map_err(|_| UiBackendError::InvalidArgument {
+            which: "split-width",
+        })?;
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Split {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.split_left_px = px;
+        Ok(())
+    }
+
+    /// Sets the item list of a `NavList` node (`1..=MAX_OPTIONS`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_nav_items(&mut self, handle: u64, options: &[String]) -> Result<(), UiBackendError> {
+        if options.is_empty() || options.len() > MAX_OPTIONS {
+            return Err(UiBackendError::Limit {
+                which: "option-count",
+            });
+        }
+        let total: usize = options.iter().map(String::len).sum();
+        if total > MAX_TEXT_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "text-bytes",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::NavList {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.options = options.to_vec();
+        node.selected_index = 0;
+        Ok(())
+    }
+
+    /// Sets the option list of a `RadioGroup` node (`1..=MAX_OPTIONS`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_radio_options(
+        &mut self,
+        handle: u64,
+        options: &[String],
+    ) -> Result<(), UiBackendError> {
+        if options.is_empty() || options.len() > MAX_OPTIONS {
+            return Err(UiBackendError::Limit {
+                which: "option-count",
+            });
+        }
+        let total: usize = options.iter().map(String::len).sum();
+        if total > MAX_TEXT_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "text-bytes",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::RadioGroup {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.options = options.to_vec();
+        node.selected_index = 0;
         Ok(())
     }
 
@@ -855,5 +1074,128 @@ mod role_state_tests {
             tree.set_active_tab(scroll, 0),
             Err(UiBackendError::WrongParentKind)
         ));
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn u2_foundation_primitives_enforce_kind_bounds_and_theme() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let text = tree.insert(NodeKind::Text, Some(col)).unwrap();
+        let badge = tree.insert(NodeKind::Badge, Some(col)).unwrap();
+        let radio = tree.insert(NodeKind::RadioGroup, Some(col)).unwrap();
+        let spacer = tree.insert(NodeKind::Spacer, Some(col)).unwrap();
+        let dd = tree.insert(NodeKind::Dropdown, Some(col)).unwrap();
+
+        // Default text role stays Body for v1 parity.
+        assert_eq!(tree.node(text).unwrap().text_role, TextRole::Body);
+        tree.set_text_role(text, TextRole::Title).unwrap();
+        assert_eq!(tree.node(text).unwrap().text_role, TextRole::Title);
+        assert!(matches!(
+            tree.set_text_role(badge, TextRole::Code),
+            Err(UiBackendError::WrongParentKind)
+        ));
+
+        // Badge is non-interactive leaf and accepts text updates + semantic tones.
+        assert!(!NodeKind::Badge.accepts_children());
+        assert!(!NodeKind::Badge.is_focusable());
+        tree.set_text(badge, "OK").unwrap();
+        tree.set_badge_tone(badge, BadgeTone::Success).unwrap();
+        assert_eq!(tree.node(badge).unwrap().badge_tone, BadgeTone::Success);
+        assert!(matches!(
+            tree.set_badge_tone(text, BadgeTone::Error),
+            Err(UiBackendError::WrongParentKind)
+        ));
+
+        // RadioGroup is focusable leaf; rejects empty option list and OOB selection.
+        assert!(NodeKind::RadioGroup.is_focusable());
+        assert!(!NodeKind::RadioGroup.accepts_children());
+        assert!(matches!(
+            tree.set_radio_options(radio, &[]),
+            Err(UiBackendError::Limit {
+                which: "option-count"
+            })
+        ));
+        tree.set_radio_options(radio, &["A".to_owned(), "B".to_owned()])
+            .unwrap();
+        assert_eq!(tree.node(radio).unwrap().selected_index, 0);
+        tree.set_selected(radio, 1).unwrap();
+        assert_eq!(tree.node(radio).unwrap().selected_index, 1);
+        assert!(matches!(
+            tree.set_selected(radio, 2),
+            Err(UiBackendError::InvalidArgument {
+                which: "radio-index"
+            })
+        ));
+
+        // Dropdown also supports set_selected.
+        tree.set_options(dd, &["PNG".to_owned(), "WebP".to_owned()])
+            .unwrap();
+        tree.set_selected(dd, 1).unwrap();
+        assert_eq!(tree.node(dd).unwrap().selected_index, 1);
+
+        // Spacer bounds check.
+        assert!(!NodeKind::Spacer.accepts_children());
+        assert!(!NodeKind::Spacer.is_focusable());
+        assert!(matches!(
+            tree.set_spacer_px(spacer, -1),
+            Err(UiBackendError::InvalidArgument {
+                which: "spacer-size"
+            })
+        ));
+        assert!(matches!(
+            tree.set_spacer_px(spacer, MAX_SPACER_PX + 1),
+            Err(UiBackendError::InvalidArgument {
+                which: "spacer-size"
+            })
+        ));
+        tree.set_spacer_px(spacer, 24).unwrap();
+        assert_eq!(tree.node(spacer).unwrap().spacer_px, 24);
+
+        // Explicit theme override defaults to None and stores parsed spec.
+        assert_eq!(tree.theme(), None);
+        let spec = ThemeSpec::parse("cobalt-prism").unwrap();
+        tree.set_theme(Some(spec));
+        assert_eq!(tree.theme(), Some(spec));
+
+        // Split container enforces width bounds and max 2 children.
+        let split = tree.insert(NodeKind::Split, Some(col)).unwrap();
+        assert!(matches!(
+            tree.set_split_width(split, 79),
+            Err(UiBackendError::InvalidArgument {
+                which: "split-width"
+            })
+        ));
+        assert!(matches!(
+            tree.set_split_width(split, 641),
+            Err(UiBackendError::InvalidArgument {
+                which: "split-width"
+            })
+        ));
+        tree.set_split_width(split, 184).unwrap();
+        let _left = tree.insert(NodeKind::Column, Some(split)).unwrap();
+        let _right = tree.insert(NodeKind::Column, Some(split)).unwrap();
+        assert!(matches!(
+            tree.insert(NodeKind::Column, Some(split)),
+            Err(UiBackendError::Limit {
+                which: "split-children"
+            })
+        ));
+
+        // NavList enforces non-empty items and supports set_selected.
+        let nav = tree.insert(NodeKind::NavList, Some(col)).unwrap();
+        assert!(NodeKind::NavList.is_focusable());
+        assert!(!NodeKind::NavList.accepts_children());
+        assert!(matches!(
+            tree.set_nav_items(nav, &[]),
+            Err(UiBackendError::Limit {
+                which: "option-count"
+            })
+        ));
+        tree.set_nav_items(nav, &["One".to_owned(), "Two".to_owned()])
+            .unwrap();
+        tree.set_selected(nav, 1).unwrap();
+        assert_eq!(tree.node(nav).unwrap().selected_index, 1);
     }
 }

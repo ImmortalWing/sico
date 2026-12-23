@@ -161,7 +161,9 @@ fn fold_error_v2(error: UiBackendError) -> UiErrorV2 {
         UiBackendError::UnknownHandle => UiErrorV2::UnknownHandle,
         UiBackendError::WrongParentKind => UiErrorV2::WrongParentKind,
         UiBackendError::InvalidArgument {
-            which: "slider-range" | "slider-value" | "tab-index" | "scroll-viewport",
+            which:
+                "slider-range" | "slider-value" | "tab-index" | "scroll-viewport" | "text-role"
+                | "badge-tone" | "radio-index" | "spacer-size" | "theme-name" | "split-width",
         } => UiErrorV2::OutOfRange,
         UiBackendError::Limit { .. } | UiBackendError::InvalidArgument { .. } => UiErrorV2::Limit,
         UiBackendError::NoWindow
@@ -421,6 +423,30 @@ pub trait UiRenderer: Send + Sync {
     }
     fn set_active_tab(&self, _handle: u64, _index: u64) -> Result<bool, UiErrorV2> {
         Err(UiErrorV2::WrongParentKind)
+    }
+    fn set_text_role(&self, _handle: u64, _role: u64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn badge(&self, _parent: u64, _label: &str, _tone: u64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn radio_group(&self, _parent: u64, _options: &[String]) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn set_selected(&self, _handle: u64, _index: u64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn spacer(&self, _parent: u64, _size: i64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn set_theme(&self, _name: &str) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::OutOfRange)
+    }
+    fn split(&self, _parent: u64, _left_width: i64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn nav_list(&self, _parent: u64, _items: &[String]) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
     }
 }
 
@@ -953,6 +979,49 @@ impl UiRenderer for D2dUiRenderer {
             .map(|()| true)
             .map_err(fold_error_v2)
     }
+
+    fn set_text_role(&self, handle: u64, role: u64) -> Result<bool, UiErrorV2> {
+        self.backend
+            .set_text_role(handle, role)
+            .map_err(fold_error_v2)
+    }
+
+    fn badge(&self, parent: u64, label: &str, tone: u64) -> Result<u64, UiErrorV2> {
+        self.backend
+            .badge(parent, label, tone)
+            .map_err(fold_error_v2)
+    }
+
+    fn radio_group(&self, parent: u64, options: &[String]) -> Result<u64, UiErrorV2> {
+        self.backend
+            .radio_group(parent, options)
+            .map_err(fold_error_v2)
+    }
+
+    fn set_selected(&self, handle: u64, index: u64) -> Result<bool, UiErrorV2> {
+        let index = usize::try_from(index).map_err(|_| UiErrorV2::OutOfRange)?;
+        self.backend
+            .set_selected(handle, index)
+            .map_err(fold_error_v2)
+    }
+
+    fn spacer(&self, parent: u64, size: i64) -> Result<u64, UiErrorV2> {
+        self.backend.spacer(parent, size).map_err(fold_error_v2)
+    }
+
+    fn set_theme(&self, name: &str) -> Result<bool, UiErrorV2> {
+        self.backend.set_theme(name).map_err(fold_error_v2)
+    }
+
+    fn split(&self, parent: u64, left_width: i64) -> Result<u64, UiErrorV2> {
+        self.backend
+            .split(parent, left_width)
+            .map_err(fold_error_v2)
+    }
+
+    fn nav_list(&self, parent: u64, items: &[String]) -> Result<u64, UiErrorV2> {
+        self.backend.nav_list(parent, items).map_err(fold_error_v2)
+    }
 }
 
 /// The outcome of routing one delivered [`WindowEvent`] through the click /
@@ -1161,6 +1230,42 @@ impl D2dUiRenderer {
                                     .min(node.children.len() - 1);
                                 let _ = self.backend.set_active_tab(id, index);
                                 return Some(UiEventV2::TabChange(index as u64));
+                            }
+                            return None;
+                        }
+                        NodeKind::RadioGroup => {
+                            if let Some(rect) = layout.rect(id) {
+                                let opt_rects = sico_ui_renderer_d2d::layout::radio_option_rects(
+                                    rect,
+                                    &node.options,
+                                );
+                                for (index, opt_rect) in opt_rects.iter().enumerate() {
+                                    if opt_rect.contains(x as f32, y as f32) {
+                                        let _ = self.backend.set_selected(id, index);
+                                        return Some(UiEventV2::Select(UiSelection {
+                                            handle: UiHandle { id },
+                                            index: index as u64,
+                                        }));
+                                    }
+                                }
+                            }
+                            return None;
+                        }
+                        NodeKind::NavList => {
+                            if let Some(rect) = layout.rect(id) {
+                                let item_rects = sico_ui_renderer_d2d::layout::nav_item_rects(
+                                    rect,
+                                    &node.options,
+                                );
+                                for (index, item_rect) in item_rects.iter().enumerate() {
+                                    if item_rect.contains(x as f32, y as f32) {
+                                        let _ = self.backend.set_selected(id, index);
+                                        return Some(UiEventV2::Select(UiSelection {
+                                            handle: UiHandle { id },
+                                            index: index as u64,
+                                        }));
+                                    }
+                                }
                             }
                             return None;
                         }
@@ -1739,6 +1844,30 @@ fn link_ui_v2(linker: &mut wasmtime::component::Linker<RunState>) -> Result<(), 
     result_v2!("set-active-tab", bool, (node: UiHandle, index: u64), |r: &Arc<dyn UiRenderer>| {
         r.set_active_tab(node.id, index)
     });
+    result_v2!("set-text-role", bool, (node: UiHandle, role: u64), |r: &Arc<dyn UiRenderer>| {
+        r.set_text_role(node.id, role)
+    });
+    result_v2!("badge", UiHandle, (parent: UiHandle, label: String, tone: u64), |r: &Arc<dyn UiRenderer>| {
+        r.badge(parent.id, &label, tone).map(handle)
+    });
+    result_v2!("radio-group", UiHandle, (parent: UiHandle, options: Vec<String>), |r: &Arc<dyn UiRenderer>| {
+        r.radio_group(parent.id, &options).map(handle)
+    });
+    result_v2!("set-selected", bool, (node: UiHandle, index: u64), |r: &Arc<dyn UiRenderer>| {
+        r.set_selected(node.id, index)
+    });
+    result_v2!("spacer", UiHandle, (parent: UiHandle, size: i64), |r: &Arc<dyn UiRenderer>| {
+        r.spacer(parent.id, size).map(handle)
+    });
+    result_v2!("set-theme", bool, (name: String), |r: &Arc<dyn UiRenderer>| {
+        r.set_theme(&name)
+    });
+    result_v2!("split", UiHandle, (parent: UiHandle, left_width: i64), |r: &Arc<dyn UiRenderer>| {
+        r.split(parent.id, left_width).map(handle)
+    });
+    result_v2!("nav-list", UiHandle, (parent: UiHandle, items: Vec<String>), |r: &Arc<dyn UiRenderer>| {
+        r.nav_list(parent.id, &items).map(handle)
+    });
     result_v2!("run", bool, (), |r: &Arc<dyn UiRenderer>| r
         .run()
         .map_err(UiErrorV2::from));
@@ -2180,6 +2309,75 @@ mod tests {
         assert_eq!(renderer.set_text_v2(text, &over), Err(UiErrorV2::Limit));
 
         renderer.run().unwrap();
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn ui_v2_new_foundation_primitives_enforce_bounds_and_select_events() {
+        let renderer = D2dUiRenderer::new().unwrap();
+        let root = renderer.window("U2Foundation", 640, 420).unwrap();
+        let col = renderer.column(root).unwrap();
+        let title = renderer.text(col, "Title").unwrap();
+        assert_eq!(renderer.set_text_role(title, 1), Ok(true));
+        assert_eq!(renderer.set_text_role(title, 5), Err(UiErrorV2::OutOfRange));
+        let badge = renderer.badge(col, "Ready", 2).unwrap();
+        assert_eq!(renderer.badge(col, "Bad", 9), Err(UiErrorV2::OutOfRange));
+        assert_eq!(
+            renderer.set_text_role(badge, 0),
+            Err(UiErrorV2::WrongParentKind)
+        );
+
+        let opts = vec!["Mica".to_owned(), "Prism".to_owned(), "Glass".to_owned()];
+        let radio = renderer.radio_group(col, &opts).unwrap();
+        assert_eq!(renderer.radio_group(col, &[]), Err(UiErrorV2::Limit));
+        assert_eq!(renderer.set_selected(radio, 2), Ok(true));
+        assert_eq!(renderer.set_selected(radio, 3), Err(UiErrorV2::OutOfRange));
+
+        assert_eq!(renderer.spacer(col, -5), Err(UiErrorV2::OutOfRange));
+        assert_eq!(renderer.spacer(col, 5000), Err(UiErrorV2::OutOfRange));
+        let _sp = renderer.spacer(col, 16).unwrap();
+
+        assert_eq!(
+            renderer.set_theme("unknown-theme"),
+            Err(UiErrorV2::OutOfRange)
+        );
+        assert_eq!(renderer.set_theme("cobalt-prism"), Ok(true));
+
+        renderer.run().unwrap();
+        let (_, _, tree) = renderer.backend.layout_input().unwrap();
+        let layout = sico_ui_renderer_d2d::layout::compute(&tree, 640, 420).unwrap();
+        let radio_rect = layout.rect(radio).unwrap();
+        let opt_rects = sico_ui_renderer_d2d::layout::radio_option_rects(radio_rect, &opts);
+        let (cx, cy) = opt_rects[1].center();
+        assert!(matches!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: cx as i32,
+                y: cy as i32
+            }),
+            Some(UiEventV2::Select(UiSelection { handle, index: 1 })) if handle.id == radio
+        ));
+
+        assert_eq!(renderer.split(col, 60), Err(UiErrorV2::OutOfRange));
+        let split = renderer.split(col, 180).unwrap();
+        let nav_col = renderer.column(split).unwrap();
+        let nav_items = vec!["Home".to_owned(), "Design".to_owned()];
+        let nav = renderer.nav_list(nav_col, &nav_items).unwrap();
+        let _right_col = renderer.column(split).unwrap();
+        assert_eq!(renderer.column(split), Err(UiError::Limit));
+        renderer.run().unwrap();
+        let (_, _, tree2) = renderer.backend.layout_input().unwrap();
+        let layout2 = sico_ui_renderer_d2d::layout::compute(&tree2, 640, 420).unwrap();
+        let nav_r = layout2.rect(nav).unwrap();
+        let nrects = sico_ui_renderer_d2d::layout::nav_item_rects(nav_r, &nav_items);
+        let (nx, ny) = nrects[1].center();
+        assert!(matches!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: nx as i32,
+                y: ny as i32
+            }),
+            Some(UiEventV2::Select(UiSelection { handle, index: 1 })) if handle.id == nav
+        ));
         renderer.close().unwrap();
     }
 

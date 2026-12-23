@@ -701,6 +701,54 @@ pub(crate) const UI_IMPORTS: &[StreamImport] = &[
         core_params: &[Flat::I64, Flat::I64, Flat::I32],
         core_results: &[],
     },
+    StreamImport {
+        intrinsic: "sico.ui.set_text_role",
+        function: "set-text-role",
+        core_params: &[Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.badge",
+        function: "badge",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.radio_group",
+        function: "radio-group",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_selected",
+        function: "set-selected",
+        core_params: &[Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.spacer",
+        function: "spacer",
+        core_params: &[Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_theme",
+        function: "set-theme",
+        core_params: &[Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.split",
+        function: "split",
+        core_params: &[Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.nav_list",
+        function: "nav-list",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
 ];
 
 pub(crate) fn ui_imports(version: UiVersion) -> &'static [StreamImport] {
@@ -2299,6 +2347,77 @@ fn ui_instance(version: UiVersion) -> InstanceType {
         ]);
         set_active_tab.result(Some(ComponentValType::Type(12)));
         types.export("set-active-tab", ComponentTypeRef::Func(function_base + 28));
+
+        let mut set_text_role = types.ty().function();
+        set_text_role.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            ("role", ComponentValType::Primitive(PrimitiveValType::U64)),
+        ]);
+        set_text_role.result(Some(ComponentValType::Type(12)));
+        types.export("set-text-role", ComponentTypeRef::Func(function_base + 29));
+
+        let mut badge = types.ty().function();
+        badge.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "label",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+            ("tone", ComponentValType::Primitive(PrimitiveValType::U64)),
+        ]);
+        badge.result(Some(ComponentValType::Type(9)));
+        types.export("badge", ComponentTypeRef::Func(function_base + 30));
+
+        let mut radio_group = types.ty().function();
+        radio_group.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            ("options", ComponentValType::Type(10)),
+        ]);
+        radio_group.result(Some(ComponentValType::Type(9)));
+        types.export("radio-group", ComponentTypeRef::Func(function_base + 31));
+
+        let mut set_selected = types.ty().function();
+        set_selected.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            ("index", ComponentValType::Primitive(PrimitiveValType::U64)),
+        ]);
+        set_selected.result(Some(ComponentValType::Type(12)));
+        types.export("set-selected", ComponentTypeRef::Func(function_base + 32));
+
+        let mut spacer = types.ty().function();
+        spacer.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            ("size", ComponentValType::Primitive(PrimitiveValType::S64)),
+        ]);
+        spacer.result(Some(ComponentValType::Type(9)));
+        types.export("spacer", ComponentTypeRef::Func(function_base + 33));
+
+        let mut set_theme = types.ty().function();
+        set_theme.params(vec![(
+            "name",
+            ComponentValType::Primitive(PrimitiveValType::String),
+        )]);
+        set_theme.result(Some(ComponentValType::Type(12)));
+        types.export("set-theme", ComponentTypeRef::Func(function_base + 34));
+
+        let mut split = types.ty().function();
+        split.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "left-width",
+                ComponentValType::Primitive(PrimitiveValType::S64),
+            ),
+        ]);
+        split.result(Some(ComponentValType::Type(9)));
+        types.export("split", ComponentTypeRef::Func(function_base + 35));
+
+        let mut nav_list = types.ty().function();
+        nav_list.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            ("items", ComponentValType::Type(10)),
+        ]);
+        nav_list.result(Some(ComponentValType::Type(9)));
+        types.export("nav-list", ComponentTypeRef::Func(function_base + 36));
     }
     types
 }

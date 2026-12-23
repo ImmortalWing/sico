@@ -730,7 +730,12 @@ pub struct RegistryOperation {
     pub value: String,
 }
 
-/// Creates the exact per-user Windows registry write plan for `.sapp`.
+/// Default Windows file icon shared by `.sico` source/packaged artifacts and
+/// `.sapp` packages that do not define a custom icon.
+pub const DEFAULT_FILE_ICON: &str = "sico-file.ico";
+
+/// Creates the exact per-user Windows registry write plan for `.sapp` and
+/// `.sico`.
 ///
 /// # Errors
 ///
@@ -743,7 +748,8 @@ pub fn windows_association_plan(
         return Err("association executable must be an .exe".into());
     }
     let quoted = format!("\"{}\" open \"%1\"", executable.display());
-    let icon = executable.with_file_name("sico-desktop-host.ico");
+    let icon = executable.with_file_name(DEFAULT_FILE_ICON);
+    let icon_value = icon.display().to_string();
     let exe_name = executable
         .file_name()
         .and_then(OsStr::to_str)
@@ -764,7 +770,7 @@ pub fn windows_association_plan(
         operation(
             r"HKCU\Software\Classes\Sico.Sapp\DefaultIcon",
             "",
-            &icon.display().to_string(),
+            &icon_value,
         ),
         operation(
             r"HKCU\Software\Classes\Sico.Sapp\shell\open\command",
@@ -772,6 +778,13 @@ pub fn windows_association_plan(
             &quoted,
         ),
         operation(&supported_types_key, ".sapp", ""),
+        operation(r"HKCU\Software\Classes\.sico", "", "Sico.Source"),
+        operation(r"HKCU\Software\Classes\Sico.Source", "", "Sico Source File"),
+        operation(
+            r"HKCU\Software\Classes\Sico.Source\DefaultIcon",
+            "",
+            &icon_value,
+        ),
     ])
 }
 
@@ -819,6 +832,8 @@ fn apply_windows_association(
 fn remove_windows_association() -> Result<(), Box<dyn std::error::Error>> {
     for key in [
         r"HKCU\Software\Classes\Sico.Sapp",
+        r"HKCU\Software\Classes\Sico.Source",
+        r"HKCU\Software\Classes\.sico",
         r"HKCU\Software\Classes\Applications\sico-desktop-host.exe",
         r"HKCU\Software\Classes\Applications\sico-desktop-launcher.exe",
     ] {

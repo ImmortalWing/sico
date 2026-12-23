@@ -42,13 +42,10 @@ use crate::error::UiBackendError;
 use crate::events::{RawMessage, WindowEvent};
 use crate::frame::Frame;
 use crate::layout::{Hit, Layout, compute as layout_compute};
-use crate::presentation::{
-    HOVER_PRESS_DURATION_MS, MOTION_STEP_INTERVAL_MS, OVERLAY_FADE_DURATION_MS,
-    POPUP_EXPAND_DURATION_MS, PresentationOverlay, ease_out,
-};
+use crate::presentation::{MOTION_STEP_INTERVAL_MS, PresentationOverlay, ease_for_profile};
 use crate::render;
 use crate::shell::{MAX_TITLE_BYTES, MotionConfig, PresentationMode, WindowShell};
-use crate::theme::ThemeSpec;
+use crate::theme::{MotionProfile, ThemeSpec};
 use crate::tree::{ButtonRole, UiTree};
 
 /// The accepted client-size range in 96-DPI logical pixels. Mirrors the tree's
@@ -201,7 +198,7 @@ impl TransitionChannel {
         self.active = (from - target).abs() > f32::EPSILON;
     }
 
-    fn step(&mut self, dt_ms: f32) -> bool {
+    fn step(&mut self, dt_ms: f32, profile: MotionProfile) -> bool {
         if !self.active {
             return false;
         }
@@ -216,9 +213,15 @@ impl TransitionChannel {
             self.current = self.target;
             self.active = false;
         } else {
-            self.current = self.start + (self.target - self.start) * ease_out(progress);
+            self.current =
+                self.start + (self.target - self.start) * ease_for_profile(profile, progress);
         }
         (self.current - prev).abs() > f32::EPSILON || !self.active
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn set_duration_ms(&mut self, duration_ms: u64) {
+        self.duration_ms = duration_ms as f32;
     }
 }
 
@@ -230,6 +233,7 @@ struct InteractiveMotionState {
     mode: PresentationMode,
     motion_config: MotionConfig,
     theme: Option<ThemeSpec>,
+    motion_profile: MotionProfile,
     reduced_motion: bool,
     last_step: Option<Instant>,
     cached: Option<(UiTree, u32, u32, Layout)>,
@@ -254,10 +258,15 @@ impl InteractiveMotionState {
         theme: Option<ThemeSpec>,
         reduced_motion: bool,
     ) -> Self {
+        let profile = theme
+            .unwrap_or_else(crate::theme::active_theme)
+            .resolve()
+            .motion;
         Self {
             mode,
             motion_config,
             theme,
+            motion_profile: profile,
             reduced_motion,
             last_step: None,
             cached: None,
@@ -268,12 +277,23 @@ impl InteractiveMotionState {
             active_hovered: None,
             target_pressed: None,
             active_pressed: None,
-            hover_ch: TransitionChannel::new(HOVER_PRESS_DURATION_MS),
-            press_ch: TransitionChannel::new(HOVER_PRESS_DURATION_MS),
-            popup_ch: TransitionChannel::new(POPUP_EXPAND_DURATION_MS),
-            fade_ch: TransitionChannel::new(OVERLAY_FADE_DURATION_MS),
+            hover_ch: TransitionChannel::new(profile.hover_press_ms()),
+            press_ch: TransitionChannel::new(profile.hover_press_ms()),
+            popup_ch: TransitionChannel::new(profile.popup_expand_ms()),
+            fade_ch: TransitionChannel::new(profile.overlay_fade_ms()),
             dirty: false,
         }
+    }
+
+    fn apply_motion_profile(&mut self, profile: MotionProfile) {
+        if self.motion_profile == profile {
+            return;
+        }
+        self.motion_profile = profile;
+        self.hover_ch.set_duration_ms(profile.hover_press_ms());
+        self.press_ch.set_duration_ms(profile.hover_press_ms());
+        self.popup_ch.set_duration_ms(profile.popup_expand_ms());
+        self.fade_ch.set_duration_ms(profile.overlay_fade_ms());
     }
 
     fn is_motion_active(&self) -> bool {
@@ -365,6 +385,13 @@ impl InteractiveMotionState {
             self.active_pressed = None;
             self.press_ch.set_target(0.0, false);
         }
+        let profile = tree
+            .theme()
+            .or(self.theme)
+            .unwrap_or_else(crate::theme::active_theme)
+            .resolve()
+            .motion;
+        self.apply_motion_profile(profile);
         self.cached = layout.map(|l| (tree, width, height, l));
 
         let animate = self.is_motion_active();
@@ -531,10 +558,11 @@ impl InteractiveMotionState {
         self.last_step = Some(now);
         let dt_ms = now.saturating_duration_since(prev).as_secs_f32() * 1000.0;
         let mut changed = std::mem::take(&mut self.dirty);
-        changed |= self.hover_ch.step(dt_ms);
-        changed |= self.press_ch.step(dt_ms);
-        changed |= self.popup_ch.step(dt_ms);
-        changed |= self.fade_ch.step(dt_ms);
+        let profile = self.motion_profile;
+        changed |= self.hover_ch.step(dt_ms, profile);
+        changed |= self.press_ch.step(dt_ms, profile);
+        changed |= self.popup_ch.step(dt_ms, profile);
+        changed |= self.fade_ch.step(dt_ms, profile);
         if !self.hover_ch.active && self.target_hovered.is_none() {
             self.active_hovered = None;
         }
@@ -558,7 +586,7 @@ impl InteractiveMotionState {
             return Ok(());
         }
         let overlay = self.current_overlay();
-        let frame = match self.theme {
+        let frame = match tree.theme().or(self.theme) {
             Some(theme) => {
                 render::render_frame_overlay_with_theme(tree, width, height, &overlay, theme)?
             }
@@ -1266,6 +1294,54 @@ impl WindowedUiBackend {
     /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn set_active_tab(&self, handle: u64, index: usize) -> Result<(), UiBackendError> {
         self.tree.set_active_tab(handle, index)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_text_role(&self, handle: u64, role: u64) -> Result<bool, UiBackendError> {
+        self.tree.set_text_role(handle, role)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn badge(&self, parent: u64, label: &str, tone: u64) -> Result<u64, UiBackendError> {
+        self.tree.badge(parent, label, tone)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn radio_group(&self, parent: u64, options: &[String]) -> Result<u64, UiBackendError> {
+        self.tree.radio_group(parent, options)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_selected(&self, handle: u64, index: usize) -> Result<bool, UiBackendError> {
+        self.tree.set_selected(handle, index)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn spacer(&self, parent: u64, size: i64) -> Result<u64, UiBackendError> {
+        self.tree.spacer(parent, size)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_theme(&self, name: &str) -> Result<bool, UiBackendError> {
+        self.tree.set_theme(name)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn split(&self, parent: u64, left_width: i64) -> Result<u64, UiBackendError> {
+        self.tree.split(parent, left_width)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn nav_list(&self, parent: u64, items: &[String]) -> Result<u64, UiBackendError> {
+        self.tree.nav_list(parent, items)
     }
 
     /// # Errors

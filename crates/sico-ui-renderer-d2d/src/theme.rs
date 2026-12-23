@@ -6,11 +6,12 @@
 //! DPI). Every [`ThemePalette`] is a pure function of `(ThemeAccent,
 //! ThemeMaterial)`.
 //!
-//! Honesty note: the current offscreen/DIB renderer is opaque (`alpha = 1.0`)
-//! and does not yet implement backdrop Gaussian blur. Therefore
-//! [`ThemePalette::supports_backdrop_blur`] is `false`, and
-//! [`ThemeMaterial::Glass`] resolves to an explicit opaque surface fallback
-//! rather than simulating fake glass.
+//! Material engine note: `prism-v2` themes (`Terracotta`/`Cobalt`) render
+//! pure deterministic Mica satin gradients, Prism crystal caustic bands +
+//! iridescent edges, and Glass 16px box-blurred frosted backdrops with subtle
+//! etched noise and 135° specular rims — with zero desktop wallpaper, clock,
+//! OS theme, or RNG reads. `LegacyTeal` (`prism-v1.1`) remains strictly
+//! opaque and byte-identical to its frozen baseline.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -104,6 +105,54 @@ impl Default for ThemeSpec {
     }
 }
 
+/// Physical motion profile bound to each surface material (interactive mode only).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MotionProfile {
+    /// Frozen `prism-v1.1` cubic ease-out (`120 / 160 / 180 ms`).
+    Legacy,
+    /// Mica: calm quartic deceleration with zero overshoot (`140 / 180 / 200 ms`).
+    MicaCalm,
+    /// Prism: crisp optical quintic snap (`75 / 110 / 120 ms`).
+    PrismSnap,
+    /// Glass: underdamped liquid spring with gentle ~5.8% settle (`220 / 260 / 240 ms`).
+    GlassSpring,
+}
+
+impl MotionProfile {
+    /// Hover / press transition duration in milliseconds.
+    #[must_use]
+    pub const fn hover_press_ms(self) -> u64 {
+        match self {
+            Self::Legacy => 120,
+            Self::MicaCalm => 140,
+            Self::PrismSnap => 75,
+            Self::GlassSpring => 220,
+        }
+    }
+
+    /// Popup expand transition duration in milliseconds.
+    #[must_use]
+    pub const fn popup_expand_ms(self) -> u64 {
+        match self {
+            Self::Legacy => 160,
+            Self::MicaCalm => 180,
+            Self::PrismSnap => 110,
+            Self::GlassSpring => 260,
+        }
+    }
+
+    /// Focus / overlay fade transition duration in milliseconds.
+    #[must_use]
+    pub const fn overlay_fade_ms(self) -> u64 {
+        match self {
+            Self::Legacy => 180,
+            Self::MicaCalm => 200,
+            Self::PrismSnap => 120,
+            Self::GlassSpring => 240,
+        }
+    }
+}
+
 /// Resolved concrete colour and geometry tokens for one [`ThemeSpec`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ThemePalette {
@@ -118,6 +167,8 @@ pub struct ThemePalette {
     pub surface_subtle: u32,
     pub control_border: u32,
     pub border_strong: u32,
+    pub accent_tint: u32,
+    pub track_border: u32,
     pub text_primary: u32,
     pub text_secondary: u32,
     pub text_on_accent: u32,
@@ -128,8 +179,10 @@ pub struct ThemePalette {
     pub panel_radius_px: u8,
     /// Proposed blur radius for `Glass` when the backend implements backdrop blur.
     pub glass_blur_px: u8,
-    /// Explicit honesty flag: `false` until the renderer supports real backdrop blur.
+    /// Explicit honesty flag: `true` for v2 Glass (16px offline box blur).
     pub supports_backdrop_blur: bool,
+    /// Interactive motion curve & timing profile bound to this material.
+    pub motion: MotionProfile,
 }
 
 impl ThemeSpec {
@@ -173,6 +226,7 @@ impl ThemeSpec {
 
     /// Resolves this theme spec into a deterministic [`ThemePalette`].
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub const fn resolve(self) -> ThemePalette {
         let (accent, accent_border, accent_hover, accent_pressed, accent_highlight, warm_bg) =
             match self.accent {
@@ -227,7 +281,8 @@ impl ThemeSpec {
                 ThemeAccent::Terracotta => (warm_bg, v1::SURFACE, 0x00F0_ECE6, 0x00D0_CBC3, 0),
                 ThemeAccent::Cobalt => (warm_bg, v1::SURFACE, 0x00EA_EEF4, 0x00C8_D0DA, 0),
             },
-            // Honest opaque fallback until real D2D backdrop blur is implemented.
+            // Real deterministic 16px offline box blur for Terracotta/Cobalt;
+            // LegacyTeal stays opaque for frozen prism-v1.1 parity.
             ThemeMaterial::Glass => match self.accent {
                 ThemeAccent::LegacyTeal => (
                     warm_bg,
@@ -241,9 +296,17 @@ impl ThemeSpec {
             },
         };
 
-        let (control_radius_px, panel_radius_px) = match self.accent {
-            ThemeAccent::LegacyTeal => (4, 6),
-            ThemeAccent::Terracotta | ThemeAccent::Cobalt => (6, 8),
+        let (accent_tint, track_border) = match self.accent {
+            ThemeAccent::LegacyTeal => (v1::SURFACE_SUBTLE, v1::CONTROL_BORDER),
+            ThemeAccent::Terracotta => (0x00FD_F0EA, 0x00C6_BFAF),
+            ThemeAccent::Cobalt => (0x00EE_F4FF, 0x00BA_C4D2),
+        };
+
+        let (control_radius_px, panel_radius_px, motion) = match (self.accent, self.material) {
+            (ThemeAccent::LegacyTeal, _) => (4, 6, MotionProfile::Legacy),
+            (_, ThemeMaterial::Mica) => (6, 10, MotionProfile::MicaCalm),
+            (_, ThemeMaterial::Prism) => (3, 4, MotionProfile::PrismSnap),
+            (_, ThemeMaterial::Glass) => (16, 18, MotionProfile::GlassSpring),
         };
 
         ThemePalette {
@@ -258,6 +321,8 @@ impl ThemeSpec {
             surface_subtle,
             control_border,
             border_strong: v1::BORDER_STRONG,
+            accent_tint,
+            track_border,
             text_primary: v1::TEXT_PRIMARY,
             text_secondary: v1::TEXT_SECONDARY,
             text_on_accent: v1::TEXT_ON_ACCENT,
@@ -267,7 +332,14 @@ impl ThemeSpec {
             control_radius_px,
             panel_radius_px,
             glass_blur_px,
-            supports_backdrop_blur: false,
+            supports_backdrop_blur: matches!(
+                (self.accent, self.material),
+                (
+                    ThemeAccent::Terracotta | ThemeAccent::Cobalt,
+                    ThemeMaterial::Glass
+                )
+            ),
+            motion,
         }
     }
 }
@@ -307,8 +379,36 @@ mod tests {
         assert_eq!(palette.spec.material, ThemeMaterial::Mica);
         assert_eq!(palette.accent, 0x00C2_410C);
         assert_eq!(palette.control_radius_px, 6);
-        assert_eq!(palette.panel_radius_px, 8);
+        assert_eq!(palette.panel_radius_px, 10);
+        assert_eq!(palette.motion, super::MotionProfile::MicaCalm);
         assert!(!palette.supports_backdrop_blur);
+    }
+
+    #[test]
+    fn v2_materials_have_distinct_geometry_and_motion_profiles() {
+        let mica = ThemeSpec {
+            accent: ThemeAccent::Terracotta,
+            material: ThemeMaterial::Mica,
+        }
+        .resolve();
+        let prism = ThemeSpec {
+            accent: ThemeAccent::Cobalt,
+            material: ThemeMaterial::Prism,
+        }
+        .resolve();
+        let glass = ThemeSpec {
+            accent: ThemeAccent::Terracotta,
+            material: ThemeMaterial::Glass,
+        }
+        .resolve();
+        assert_eq!((mica.control_radius_px, mica.panel_radius_px), (6, 10));
+        assert_eq!((prism.control_radius_px, prism.panel_radius_px), (3, 4));
+        assert_eq!((glass.control_radius_px, glass.panel_radius_px), (16, 18));
+        assert_ne!(mica.motion, prism.motion);
+        assert_ne!(prism.motion, glass.motion);
+        assert_ne!(mica.motion, glass.motion);
+        assert!(prism.motion.hover_press_ms() < mica.motion.hover_press_ms());
+        assert!(mica.motion.hover_press_ms() < glass.motion.hover_press_ms());
     }
 
     #[test]
@@ -357,9 +457,10 @@ mod tests {
                     contrast(p.border_strong, p.background) >= 3.0,
                     "border_strong/background failed for {accent:?}/{material:?}"
                 );
-                assert!(
-                    !p.supports_backdrop_blur,
-                    "must remain honest until real backdrop blur is implemented"
+                assert_eq!(
+                    p.supports_backdrop_blur,
+                    material == ThemeMaterial::Glass,
+                    "supports_backdrop_blur must reflect real Glass blur support for {accent:?}/{material:?}"
                 );
                 if material == ThemeMaterial::Glass {
                     assert_eq!(p.glass_blur_px, 16);

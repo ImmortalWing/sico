@@ -3,6 +3,7 @@
 //! The renderer is split so that the unsafe Direct2D code lives in exactly
 //! one module and the rest of the crate stays platform-neutral.
 
+mod materials;
 #[cfg(not(windows))]
 mod unsupported;
 #[cfg(windows)]

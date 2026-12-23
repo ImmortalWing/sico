@@ -384,16 +384,34 @@ fn place(
         });
     }
     let node = tree.node(handle).ok_or(UiBackendError::UnknownHandle)?;
-    let (natural_width, natural_height) = natural_size(node);
+    let in_horizontal = node
+        .parent
+        .and_then(|p| tree.node(p))
+        .is_some_and(|p| matches!(p.kind, NodeKind::Row | NodeKind::Split));
+    let (natural_width, natural_height) = if node.kind == NodeKind::Spacer {
+        let extent = node.spacer_px as f32;
+        if in_horizontal {
+            (extent, 0.0)
+        } else {
+            (0.0, extent)
+        }
+    } else if node.kind == NodeKind::Divider && in_horizontal {
+        (
+            tokens::geometry::BORDER_WIDTH,
+            tokens::geometry::CONTROL_HEIGHT,
+        )
+    } else {
+        natural_size(node)
+    };
     let stretches = stretch_width
-        && matches!(
+        && (matches!(
             node.kind,
             NodeKind::Text
                 | NodeKind::Progress
-                | NodeKind::Divider
                 | NodeKind::Slider
                 | NodeKind::TextInput
-        );
+                | NodeKind::NavList
+        ) || (node.kind == NodeKind::Divider && !in_horizontal));
     let own_width = if stretches {
         available_width
     } else {
@@ -522,6 +540,31 @@ fn place(
             }
             (extent_w, tab_bar_h + page_h)
         }
+        NodeKind::Split => {
+            // Two-pane split: child 0 uses `split_left_px`, child 1 fills the remainder.
+            let left_w = (node.split_left_px as f32).min(available_width.max(0.0));
+            let gap = tokens::geometry::SPACE_4;
+            let right_w = (available_width - left_w - gap).max(0.0);
+            let mut extent_h: f32 = 0.0;
+            if let Some(&first) = node.children.first() {
+                let (_, ch) = place(tree, first, x, y, left_w, true, depth + 1, entries)?;
+                extent_h = extent_h.max(ch);
+            }
+            if let Some(&second) = node.children.get(1) {
+                let (_, ch) = place(
+                    tree,
+                    second,
+                    x + left_w + gap,
+                    y,
+                    right_w,
+                    true,
+                    depth + 1,
+                    entries,
+                )?;
+                extent_h = extent_h.max(ch);
+            }
+            (available_width, extent_h)
+        }
         NodeKind::Text
         | NodeKind::Button
         | NodeKind::Dropdown
@@ -531,7 +574,11 @@ fn place(
         | NodeKind::Checkbox
         | NodeKind::Toggle
         | NodeKind::Slider
-        | NodeKind::TextInput => (own_width, own_height),
+        | NodeKind::TextInput
+        | NodeKind::Badge
+        | NodeKind::RadioGroup
+        | NodeKind::Spacer
+        | NodeKind::NavList => (own_width, own_height),
     };
 
     set_entry(
@@ -558,8 +605,20 @@ fn place(
 /// font metrics, time) is consulted, so the size is cross-machine identical.
 fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
     match node.kind {
-        NodeKind::Root | NodeKind::Column | NodeKind::Row | NodeKind::Card | NodeKind::Tabs => {
-            (0.0, 0.0)
+        NodeKind::Root
+        | NodeKind::Column
+        | NodeKind::Row
+        | NodeKind::Card
+        | NodeKind::Tabs
+        | NodeKind::Split => (0.0, 0.0),
+        NodeKind::NavList => {
+            let count = node.options.len() as f32;
+            let h = if node.options.is_empty() {
+                0.0
+            } else {
+                count * NAV_ITEM_HEIGHT + (count - 1.0).max(0.0) * NAV_ITEM_GAP
+            };
+            (160.0, h)
         }
         NodeKind::Scroll => node
             .scroll_viewport
@@ -573,9 +632,27 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
             tokens::geometry::CONTROL_HEIGHT,
         ),
         NodeKind::Text => (
-            text_advance(&node.text),
-            tokens::typography::BODY_LINE_HEIGHT,
+            text_advance_for_role(&node.text, node.text_role),
+            node.text_role.line_height(),
         ),
+        NodeKind::Badge => (
+            (badge_text_advance(&node.text) + 20.0).max(40.0),
+            BADGE_HEIGHT,
+        ),
+        NodeKind::RadioGroup => {
+            let rects = radio_option_rects(
+                Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.0,
+                    height: tokens::geometry::CONTROL_HEIGHT,
+                },
+                &node.options,
+            );
+            let total_w = rects.last().map_or(0.0, |r| r.x + r.width);
+            (total_w, tokens::geometry::CONTROL_HEIGHT)
+        }
+        NodeKind::Spacer => (0.0, node.spacer_px as f32),
         NodeKind::Button => (
             (text_advance(&node.text) + tokens::geometry::CONTROL_PADDING_H * 2.0)
                 .max(tokens::geometry::MIN_BUTTON_WIDTH),
@@ -600,6 +677,69 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
     }
 }
 
+/// Height of a `Badge` status pill in 96-DPI logical pixels.
+pub const BADGE_HEIGHT: f32 = 24.0;
+/// Diameter of one `RadioGroup` indicator circle in 96-DPI logical pixels.
+pub const RADIO_CIRCLE_SIZE: f32 = 16.0;
+/// Horizontal gap between adjacent options in a `RadioGroup`.
+pub const RADIO_OPTION_GAP: f32 = tokens::geometry::SPACE_4;
+/// Height of one row in a vertical `NavList` sidebar menu.
+pub const NAV_ITEM_HEIGHT: f32 = 34.0;
+/// Vertical gap between consecutive rows in a `NavList`.
+pub const NAV_ITEM_GAP: f32 = 4.0;
+
+/// Computes the deterministic per-item hit/draw rectangles for a vertical
+/// `NavList`, shared between `render/win.rs` and `runner` hit-testing.
+#[must_use]
+pub fn nav_item_rects(list_rect: Rect, options: &[String]) -> Vec<Rect> {
+    let mut out = Vec::with_capacity(options.len());
+    let mut cursor_y = list_rect.y;
+    for _ in options {
+        out.push(Rect {
+            x: list_rect.x,
+            y: cursor_y,
+            width: list_rect.width,
+            height: NAV_ITEM_HEIGHT,
+        });
+        cursor_y += NAV_ITEM_HEIGHT + NAV_ITEM_GAP;
+    }
+    out
+}
+
+/// Computes the deterministic per-option hit/draw rectangles for a horizontal
+/// `RadioGroup`, shared between `render/win.rs` and `runner` hit-testing.
+#[must_use]
+pub fn radio_option_rects(group_rect: Rect, options: &[String]) -> Vec<Rect> {
+    let mut out = Vec::with_capacity(options.len());
+    let mut cursor_x = group_rect.x;
+    for label in options {
+        let label_w = if label.is_empty() {
+            0.0
+        } else {
+            6.0 + text_advance(label)
+        };
+        let item_w = RADIO_CIRCLE_SIZE + label_w + 4.0;
+        out.push(Rect {
+            x: cursor_x,
+            y: group_rect.y,
+            width: item_w,
+            height: group_rect.height,
+        });
+        cursor_x += item_w + RADIO_OPTION_GAP;
+    }
+    out
+}
+
+fn badge_text_advance(text: &str) -> f32 {
+    let units = text.encode_utf16().count() as f32;
+    (units * tokens::typography::CAPTION_SIZE).min(tokens::geometry::TEXT_MAX_WIDTH)
+}
+
+fn text_advance_for_role(text: &str, role: tokens::TextRole) -> f32 {
+    let units = text.encode_utf16().count() as f32;
+    (units * role.size()).min(tokens::geometry::TEXT_MAX_WIDTH)
+}
+
 /// The deterministic text advance in logical pixels.
 ///
 /// One body-size em per UTF-16 code unit, capped at the frozen maximum
@@ -607,8 +747,7 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
 /// DirectWrite glyph metrics are host-dependent, so the layout substitutes a
 /// pure, environment-free estimate that is byte-identical on every machine.
 fn text_advance(text: &str) -> f32 {
-    let units = text.encode_utf16().count() as f32;
-    (units * tokens::typography::BODY_SIZE).min(tokens::geometry::TEXT_MAX_WIDTH)
+    text_advance_for_role(text, tokens::TextRole::Body)
 }
 
 fn set_entry(
@@ -646,6 +785,11 @@ fn kind_tag(kind: NodeKind) -> u8 {
         NodeKind::TextInput => 13,
         NodeKind::Scroll => 14,
         NodeKind::Tabs => 15,
+        NodeKind::Badge => 16,
+        NodeKind::RadioGroup => 17,
+        NodeKind::Spacer => 18,
+        NodeKind::Split => 19,
+        NodeKind::NavList => 20,
     }
 }
 
@@ -797,6 +941,7 @@ pub mod corpus {
                     | NodeKind::Card
                     | NodeKind::Scroll
                     | NodeKind::Tabs
+                    | NodeKind::Split
             ) {
                 continue;
             }
@@ -1086,5 +1231,77 @@ mod tests {
             "a refused declaration must not poison the box"
         );
         assert_eq!(rect.height, 24.0);
+    }
+
+    #[test]
+    fn text_role_badge_radio_and_spacer_layout_deterministically() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let title = tree.insert(NodeKind::Text, Some(col)).unwrap();
+        tree.set_text(title, "Hello").unwrap();
+        tree.set_text_role(title, tokens::TextRole::Title).unwrap();
+
+        let badge = tree.insert(NodeKind::Badge, Some(col)).unwrap();
+        tree.set_text(badge, "OK").unwrap();
+
+        let spacer_v = tree.insert(NodeKind::Spacer, Some(col)).unwrap();
+        tree.set_spacer_px(spacer_v, 20).unwrap();
+
+        let row = tree.insert(NodeKind::Row, Some(col)).unwrap();
+        let radio = tree.insert(NodeKind::RadioGroup, Some(row)).unwrap();
+        tree.set_radio_options(radio, &["Mica".to_owned(), "Prism".to_owned()])
+            .unwrap();
+        let spacer_h = tree.insert(NodeKind::Spacer, Some(row)).unwrap();
+        tree.set_spacer_px(spacer_h, 16).unwrap();
+
+        let layout = compute(&tree, 640, 480).unwrap();
+        assert_eq!(
+            layout.rect(title).unwrap().height,
+            tokens::typography::TITLE_LINE_HEIGHT
+        );
+        assert_eq!(layout.rect(badge).unwrap().height, BADGE_HEIGHT);
+        assert_eq!(layout.rect(spacer_v).unwrap().height, 20.0);
+        assert_eq!(layout.rect(spacer_h).unwrap().width, 16.0);
+        assert_eq!(layout.rect(spacer_h).unwrap().height, 0.0);
+
+        let radio_rect = layout.rect(radio).unwrap();
+        let opt_rects = radio_option_rects(radio_rect, &["Mica".to_owned(), "Prism".to_owned()]);
+        assert_eq!(opt_rects.len(), 2);
+        assert!(opt_rects[1].x > opt_rects[0].x + opt_rects[0].width);
+    }
+
+    #[test]
+    fn split_nav_list_and_vertical_divider_layout_deterministically() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let split = tree.insert(NodeKind::Split, Some(root)).unwrap();
+        tree.set_split_width(split, 180).unwrap();
+        let left = tree.insert(NodeKind::Column, Some(split)).unwrap();
+        let nav = tree.insert(NodeKind::NavList, Some(left)).unwrap();
+        let items = vec![
+            "Overview".to_owned(),
+            "Controls".to_owned(),
+            "Tokens".to_owned(),
+        ];
+        tree.set_nav_items(nav, &items).unwrap();
+        let right = tree.insert(NodeKind::Row, Some(split)).unwrap();
+        let vdiv = tree.insert(NodeKind::Divider, Some(right)).unwrap();
+
+        let layout = compute(&tree, 800, 600).unwrap();
+        let left_r = layout.rect(left).unwrap();
+        let right_r = layout.rect(right).unwrap();
+        assert_eq!(left_r.width, 180.0);
+        assert!(right_r.x > left_r.x + left_r.width);
+
+        let nav_r = layout.rect(nav).unwrap();
+        assert_eq!(nav_r.height, 3.0 * NAV_ITEM_HEIGHT + 2.0 * NAV_ITEM_GAP);
+        let nrects = nav_item_rects(nav_r, &items);
+        assert_eq!(nrects.len(), 3);
+        assert_eq!(nrects[1].y, nrects[0].y + NAV_ITEM_HEIGHT + NAV_ITEM_GAP);
+
+        let vdiv_r = layout.rect(vdiv).unwrap();
+        assert_eq!(vdiv_r.width, tokens::geometry::BORDER_WIDTH);
+        assert_eq!(vdiv_r.height, tokens::geometry::CONTROL_HEIGHT);
     }
 }

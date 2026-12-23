@@ -207,8 +207,8 @@ try {
     Update-PersistentPath -BinDirectory $binDirectory -TargetScope $Scope -Add $true
     Publish-EnvironmentChange
 
-    $iconSource = Join-Path $installRoot 'assets/desktop/sico-desktop-host.ico'
-    $iconDest = Join-Path $binDirectory 'sico-desktop-host.ico'
+    $iconSource = Join-Path $installRoot 'assets/desktop/sico-file.ico'
+    $iconDest = Join-Path $binDirectory 'sico-file.ico'
     if ((Test-Path -LiteralPath $iconSource -PathType Leaf) -and -not (Test-Path -LiteralPath $iconDest -PathType Leaf)) {
         Copy-Item -LiteralPath $iconSource -Destination $iconDest -Force
     }

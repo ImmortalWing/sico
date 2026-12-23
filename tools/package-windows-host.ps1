@@ -15,7 +15,7 @@ try {
   if (Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output -Recurse -Force }
   New-Item -ItemType Directory -Path $output | Out-Null
   Copy-Item -LiteralPath (Join-Path $root 'target/release/sico-desktop-host.exe') -Destination $output
-  Copy-Item -LiteralPath (Join-Path $root 'assets/desktop/sico-desktop-host.ico') -Destination $output
+  Copy-Item -LiteralPath (Join-Path $root 'assets/desktop/sico-file.ico') -Destination $output
   Copy-Item -LiteralPath (Join-Path $root 'assets/desktop/README.txt') -Destination $output
   if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
   Compress-Archive -Path (Join-Path $output '*') -DestinationPath $zip

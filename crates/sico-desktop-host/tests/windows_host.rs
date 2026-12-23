@@ -80,7 +80,7 @@ fn signed_package_installs_runs_and_uninstalls_through_desktop_entrypoint() {
 fn association_plan_is_per_user_and_passes_one_quoted_path() {
     let executable = std::env::current_exe().unwrap();
     let plan = windows_association_plan(&executable).unwrap();
-    assert_eq!(plan.len(), 5);
+    assert_eq!(plan.len(), 8);
     assert!(
         plan.iter()
             .all(|operation| operation.key.starts_with("HKCU\\"))
@@ -108,11 +108,16 @@ fn association_plan_uses_launcher_exe_name_and_sibling_icon() {
         supported.key,
         r"HKCU\Software\Classes\Applications\sico-desktop-launcher.exe\SupportedTypes"
     );
-    let icon = plan
+    let sapp_icon = plan
         .iter()
-        .find(|operation| operation.key.ends_with("\\DefaultIcon"))
+        .find(|operation| operation.key == r"HKCU\Software\Classes\Sico.Sapp\DefaultIcon")
         .unwrap();
-    assert!(icon.value.ends_with("sico-desktop-host.ico"));
+    assert!(sapp_icon.value.ends_with("sico-file.ico"));
+    let sico_icon = plan
+        .iter()
+        .find(|operation| operation.key == r"HKCU\Software\Classes\Sico.Source\DefaultIcon")
+        .unwrap();
+    assert!(sico_icon.value.ends_with("sico-file.ico"));
     fs::remove_dir_all(root).unwrap();
 }
 

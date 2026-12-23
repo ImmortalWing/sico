@@ -146,41 +146,91 @@ pub mod typography {
     pub const CODE_SIZE: f32 = 13.0;
     /// Code line height.
     pub const CODE_LINE_HEIGHT: f32 = 20.0;
+    /// Monospace font family requested for `TextRole::Code`.
+    pub const CODE_FONT_FAMILY: &str = "Consolas";
 }
 
-/// The four text roles the v1 renderer draws.
+/// The five text roles the renderer draws (`Body` is the frozen v1 default).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextRole {
     /// Small secondary text.
     Caption,
     /// Default body text.
     Body,
-    /// Emphasised text.
+    /// Emphasised section heading text.
     Subtitle,
-    /// Heading text.
+    /// Page heading text.
     Title,
+    /// Monospace code / path / token text.
+    Code,
 }
 
 impl TextRole {
+    /// Decodes a numeric `ui@2` text-role discriminant (`0=Body`, `1=Title`,
+    /// `2=Subtitle`, `3=Caption`, `4=Code`). Returns `None` for out-of-range.
+    #[must_use]
+    pub const fn from_u64(code: u64) -> Option<Self> {
+        match code {
+            0 => Some(Self::Body),
+            1 => Some(Self::Title),
+            2 => Some(Self::Subtitle),
+            3 => Some(Self::Caption),
+            4 => Some(Self::Code),
+            _ => None,
+        }
+    }
+
     /// Font size in logical pixels.
     #[must_use]
-    pub fn size(self) -> f32 {
+    pub const fn size(self) -> f32 {
         match self {
             Self::Caption => typography::CAPTION_SIZE,
             Self::Body => typography::BODY_SIZE,
             Self::Subtitle => typography::SUBTITLE_SIZE,
             Self::Title => typography::TITLE_SIZE,
+            Self::Code => typography::CODE_SIZE,
         }
     }
 
     /// Line height in logical pixels.
     #[must_use]
-    pub fn line_height(self) -> f32 {
+    pub const fn line_height(self) -> f32 {
         match self {
             Self::Caption => typography::CAPTION_LINE_HEIGHT,
             Self::Body => typography::BODY_LINE_HEIGHT,
             Self::Subtitle => typography::SUBTITLE_LINE_HEIGHT,
             Self::Title => typography::TITLE_LINE_HEIGHT,
+            Self::Code => typography::CODE_LINE_HEIGHT,
+        }
+    }
+}
+
+/// Semantic tone for a `Badge` status pill primitive (`ui@2`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BadgeTone {
+    /// Neutral informational tag.
+    Neutral,
+    /// Active theme accent tag.
+    Accent,
+    /// Positive / verified state tag.
+    Success,
+    /// Caution / recoverable warning tag.
+    Warning,
+    /// Error / refusal state tag.
+    Error,
+}
+
+impl BadgeTone {
+    /// Decodes a numeric `ui@2` badge-tone discriminant (`0..=4`).
+    #[must_use]
+    pub const fn from_u64(code: u64) -> Option<Self> {
+        match code {
+            0 => Some(Self::Neutral),
+            1 => Some(Self::Accent),
+            2 => Some(Self::Success),
+            3 => Some(Self::Warning),
+            4 => Some(Self::Error),
+            _ => None,
         }
     }
 }

@@ -1646,7 +1646,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.fs.exists" => (
+        "sico.fs.exists" | "sico.ui.set_theme" => (
             vec![Type::String],
             Type::Result {
                 ok: Box::new(Type::Bool),
@@ -1780,7 +1780,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.dropdown" => (
+        "sico.ui.dropdown" | "sico.ui.radio_group" | "sico.ui.nav_list" => (
             vec![Type::U64, list_of(Type::String)],
             Type::Result {
                 ok: Box::new(Type::U64),
@@ -1865,10 +1865,24 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.set_active_tab" => (
+        "sico.ui.set_active_tab" | "sico.ui.set_text_role" | "sico.ui.set_selected" => (
             vec![Type::U64, Type::U64],
             Type::Result {
                 ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.badge" => (
+            vec![Type::U64, Type::String, Type::U64],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.spacer" | "sico.ui.split" => (
+            vec![Type::U64, Type::I64],
+            Type::Result {
+                ok: Box::new(Type::U64),
                 error: Box::new(Type::String),
             },
         ),
