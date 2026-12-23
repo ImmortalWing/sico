@@ -4319,7 +4319,11 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("Bytes"), named("Text")],
             },
         ),
-        "sico.fs.exists" | "sico.ui.set_theme" => (
+        "sico.fs.exists"
+        | "sico.ui.set_theme"
+        | "sico.ui.set_window_title"
+        | "sico.ui.tray_set"
+        | "sico.ui.clipboard_write" => (
             vec![named("Text")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4382,7 +4386,7 @@ pub(crate) fn infer_stdlib_call(
             },
         ),
         "sico.ui.column" | "sico.ui.row" | "sico.ui.progress" | "sico.ui.card"
-        | "sico.ui.divider" | "sico.ui.tabs" => (
+        | "sico.ui.divider" | "sico.ui.tabs" | "sico.ui.toast" => (
             vec![named("U64")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4390,7 +4394,7 @@ pub(crate) fn infer_stdlib_call(
             },
         ),
         "sico.ui.text" | "sico.ui.button" | "sico.ui.checkbox" | "sico.ui.toggle"
-        | "sico.ui.text_input" => (
+        | "sico.ui.text_input" | "sico.ui.modal" => (
             vec![named("U64"), named("Text")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4404,7 +4408,10 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("U64"), named("Text")],
             },
         ),
-        "sico.ui.dropdown" | "sico.ui.radio_group" | "sico.ui.nav_list" => (
+        "sico.ui.dropdown"
+        | "sico.ui.radio_group"
+        | "sico.ui.nav_list"
+        | "sico.ui.context_menu" => (
             vec![named("U64"), list_text()],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4418,7 +4425,7 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("U64"), named("Text")],
             },
         ),
-        "sico.ui.set_text" => (
+        "sico.ui.set_text" | "sico.ui.set_table_rows" | "sico.ui.set_tree_items" => (
             vec![named("U64"), named("Text")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4439,7 +4446,7 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("Bool"), named("Text")],
             },
         ),
-        "sico.ui.run" => (
+        "sico.ui.run" | "sico.ui.tray_clear" => (
             vec![],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4457,14 +4464,14 @@ pub(crate) fn infer_stdlib_call(
                 arguments: vec![named("ui_event")],
             },
         ),
-        "sico.ui.set_enabled" | "sico.ui.set_checked" => (
+        "sico.ui.set_enabled" | "sico.ui.set_checked" | "sico.ui.set_modal_open" => (
             vec![named("U64"), named("Bool")],
             Type::Generic {
                 name: "Result".to_owned(),
                 arguments: vec![named("Bool"), named("Text")],
             },
         ),
-        "sico.ui.set_focus" => (
+        "sico.ui.set_focus" | "sico.ui.toast_clear" | "sico.ui.set_window_state" => (
             vec![named("U64")],
             Type::Generic {
                 name: "Result".to_owned(),
@@ -4511,6 +4518,48 @@ pub(crate) fn infer_stdlib_call(
             Type::Generic {
                 name: "Result".to_owned(),
                 arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.table" => (
+            vec![named("U64"), list_text(), named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.tree_view" => (
+            vec![named("U64"), named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("U64"), named("Text")],
+            },
+        ),
+        "sico.ui.text_area" | "sico.ui.toast_push" => (
+            vec![named("U64"), named("Text"), named("U64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![
+                    named(if callee == "sico.ui.text_area" {
+                        "U64"
+                    } else {
+                        "Bool"
+                    }),
+                    named("Text"),
+                ],
+            },
+        ),
+        "sico.ui.open_context_menu" => (
+            vec![named("U64"), named("I64"), named("I64")],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Bool"), named("Text")],
+            },
+        ),
+        "sico.ui.clipboard_read" | "sico.ui.take_dropped_files" => (
+            vec![],
+            Type::Generic {
+                name: "Result".to_owned(),
+                arguments: vec![named("Text"), named("Text")],
             },
         ),
         "sico.stream.stdin" => (vec![], named("InputStream")),

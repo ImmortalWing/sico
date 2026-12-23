@@ -75,6 +75,25 @@ impl NoShell {
         Err(UiBackendError::UnsupportedPlatform)
     }
 
+    pub(crate) fn set_title(&mut self, _title: &str) -> Result<(), UiBackendError> {
+        Err(UiBackendError::UnsupportedPlatform)
+    }
+
+    pub(crate) fn set_window_state(
+        &mut self,
+        _state: super::WindowState,
+    ) -> Result<(), UiBackendError> {
+        Err(UiBackendError::UnsupportedPlatform)
+    }
+
+    pub(crate) fn tray_set(&mut self, _tooltip: &str) -> Result<(), UiBackendError> {
+        Err(UiBackendError::UnsupportedPlatform)
+    }
+
+    pub(crate) fn tray_clear(&mut self) -> Result<(), UiBackendError> {
+        Err(UiBackendError::UnsupportedPlatform)
+    }
+
     pub(crate) fn reduced_motion(&self) -> bool {
         false
     }

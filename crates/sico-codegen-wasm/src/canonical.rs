@@ -749,6 +749,120 @@ pub(crate) const UI_IMPORTS: &[StreamImport] = &[
         core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
         core_results: &[],
     },
+    StreamImport {
+        intrinsic: "sico.ui.table",
+        function: "table",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_table_rows",
+        function: "set-table-rows",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.tree_view",
+        function: "tree-view",
+        core_params: &[Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_tree_items",
+        function: "set-tree-items",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.text_area",
+        function: "text-area",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.context_menu",
+        function: "context-menu",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.open_context_menu",
+        function: "open-context-menu",
+        core_params: &[Flat::I64, Flat::I64, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.modal",
+        function: "modal",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_modal_open",
+        function: "set-modal-open",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.toast",
+        function: "toast",
+        core_params: &[Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.toast_push",
+        function: "toast-push",
+        core_params: &[Flat::I64, Flat::I32, Flat::I32, Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.toast_clear",
+        function: "toast-clear",
+        core_params: &[Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_window_title",
+        function: "set-window-title",
+        core_params: &[Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.set_window_state",
+        function: "set-window-state",
+        core_params: &[Flat::I64, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.tray_set",
+        function: "tray-set",
+        core_params: &[Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.tray_clear",
+        function: "tray-clear",
+        core_params: &[Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.clipboard_read",
+        function: "clipboard-read",
+        core_params: &[Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.clipboard_write",
+        function: "clipboard-write",
+        core_params: &[Flat::I32, Flat::I32, Flat::I32],
+        core_results: &[],
+    },
+    StreamImport {
+        intrinsic: "sico.ui.take_dropped_files",
+        function: "take-dropped-files",
+        core_params: &[Flat::I32],
+        core_results: &[],
+    },
 ];
 
 pub(crate) fn ui_imports(version: UiVersion) -> &'static [StreamImport] {
@@ -2033,7 +2147,13 @@ fn picker_instance() -> InstanceType {
 fn ui_instance(version: UiVersion) -> InstanceType {
     let extended = version != UiVersion::V1_0;
     let v2 = version == UiVersion::V2_0;
-    let function_base = if extended { 15 } else { 13 };
+    let function_base = if v2 {
+        16
+    } else if extended {
+        15
+    } else {
+        13
+    };
     let mut types = InstanceType::new();
     types
         .ty()
@@ -2096,6 +2216,12 @@ fn ui_instance(version: UiVersion) -> InstanceType {
             .defined_type()
             .enum_type(["primary", "secondary"]);
         types.export("ui-role", ComponentTypeRef::Type(TypeBounds::Eq(13)));
+    }
+    if v2 {
+        types.ty().defined_type().result(
+            Some(ComponentValType::Primitive(PrimitiveValType::String)),
+            Some(ComponentValType::Type(3)),
+        );
     }
 
     let mut window = types.ty().function();
@@ -2418,6 +2544,183 @@ fn ui_instance(version: UiVersion) -> InstanceType {
         ]);
         nav_list.result(Some(ComponentValType::Type(9)));
         types.export("nav-list", ComponentTypeRef::Func(function_base + 36));
+
+        let mut table = types.ty().function();
+        table.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            ("columns", ComponentValType::Type(10)),
+            (
+                "visible-rows",
+                ComponentValType::Primitive(PrimitiveValType::U64),
+            ),
+        ]);
+        table.result(Some(ComponentValType::Type(9)));
+        types.export("table", ComponentTypeRef::Func(function_base + 37));
+
+        let mut set_table_rows = types.ty().function();
+        set_table_rows.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            (
+                "rows-tsv",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+        ]);
+        set_table_rows.result(Some(ComponentValType::Type(12)));
+        types.export("set-table-rows", ComponentTypeRef::Func(function_base + 38));
+
+        let mut tree_view = types.ty().function();
+        tree_view.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "visible-rows",
+                ComponentValType::Primitive(PrimitiveValType::U64),
+            ),
+        ]);
+        tree_view.result(Some(ComponentValType::Type(9)));
+        types.export("tree-view", ComponentTypeRef::Func(function_base + 39));
+
+        let mut set_tree_items = types.ty().function();
+        set_tree_items.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            (
+                "items-spec",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+        ]);
+        set_tree_items.result(Some(ComponentValType::Type(12)));
+        types.export("set-tree-items", ComponentTypeRef::Func(function_base + 40));
+
+        let mut text_area = types.ty().function();
+        text_area.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "placeholder",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+            ("rows", ComponentValType::Primitive(PrimitiveValType::U64)),
+        ]);
+        text_area.result(Some(ComponentValType::Type(9)));
+        types.export("text-area", ComponentTypeRef::Func(function_base + 41));
+
+        let mut context_menu = types.ty().function();
+        context_menu.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            ("options", ComponentValType::Type(10)),
+        ]);
+        context_menu.result(Some(ComponentValType::Type(9)));
+        types.export("context-menu", ComponentTypeRef::Func(function_base + 42));
+
+        let mut open_context_menu = types.ty().function();
+        open_context_menu.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            ("x", ComponentValType::Primitive(PrimitiveValType::S64)),
+            ("y", ComponentValType::Primitive(PrimitiveValType::S64)),
+        ]);
+        open_context_menu.result(Some(ComponentValType::Type(12)));
+        types.export(
+            "open-context-menu",
+            ComponentTypeRef::Func(function_base + 43),
+        );
+
+        let mut modal = types.ty().function();
+        modal.params(vec![
+            ("parent", ComponentValType::Type(1)),
+            (
+                "title",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+        ]);
+        modal.result(Some(ComponentValType::Type(9)));
+        types.export("modal", ComponentTypeRef::Func(function_base + 44));
+
+        let mut set_modal_open = types.ty().function();
+        set_modal_open.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            ("open", ComponentValType::Primitive(PrimitiveValType::Bool)),
+        ]);
+        set_modal_open.result(Some(ComponentValType::Type(12)));
+        types.export("set-modal-open", ComponentTypeRef::Func(function_base + 45));
+
+        let mut toast = types.ty().function();
+        toast.params(vec![("parent", ComponentValType::Type(1))]);
+        toast.result(Some(ComponentValType::Type(9)));
+        types.export("toast", ComponentTypeRef::Func(function_base + 46));
+
+        let mut toast_push = types.ty().function();
+        toast_push.params(vec![
+            ("handle", ComponentValType::Type(1)),
+            (
+                "message",
+                ComponentValType::Primitive(PrimitiveValType::String),
+            ),
+            ("tone", ComponentValType::Primitive(PrimitiveValType::U64)),
+        ]);
+        toast_push.result(Some(ComponentValType::Type(12)));
+        types.export("toast-push", ComponentTypeRef::Func(function_base + 47));
+
+        let mut toast_clear = types.ty().function();
+        toast_clear.params(vec![("handle", ComponentValType::Type(1))]);
+        toast_clear.result(Some(ComponentValType::Type(12)));
+        types.export("toast-clear", ComponentTypeRef::Func(function_base + 48));
+
+        let mut set_window_title = types.ty().function();
+        set_window_title.params(vec![(
+            "title",
+            ComponentValType::Primitive(PrimitiveValType::String),
+        )]);
+        set_window_title.result(Some(ComponentValType::Type(12)));
+        types.export(
+            "set-window-title",
+            ComponentTypeRef::Func(function_base + 49),
+        );
+
+        let mut set_window_state = types.ty().function();
+        set_window_state.params(vec![(
+            "state",
+            ComponentValType::Primitive(PrimitiveValType::U64),
+        )]);
+        set_window_state.result(Some(ComponentValType::Type(12)));
+        types.export(
+            "set-window-state",
+            ComponentTypeRef::Func(function_base + 50),
+        );
+
+        let mut tray_set = types.ty().function();
+        tray_set.params(vec![(
+            "tooltip",
+            ComponentValType::Primitive(PrimitiveValType::String),
+        )]);
+        tray_set.result(Some(ComponentValType::Type(12)));
+        types.export("tray-set", ComponentTypeRef::Func(function_base + 51));
+
+        let mut tray_clear = types.ty().function();
+        tray_clear.params(Vec::<(&str, ComponentValType)>::new());
+        tray_clear.result(Some(ComponentValType::Type(12)));
+        types.export("tray-clear", ComponentTypeRef::Func(function_base + 52));
+
+        let mut clipboard_read = types.ty().function();
+        clipboard_read.params(Vec::<(&str, ComponentValType)>::new());
+        clipboard_read.result(Some(ComponentValType::Type(15)));
+        types.export("clipboard-read", ComponentTypeRef::Func(function_base + 53));
+
+        let mut clipboard_write = types.ty().function();
+        clipboard_write.params(vec![(
+            "text",
+            ComponentValType::Primitive(PrimitiveValType::String),
+        )]);
+        clipboard_write.result(Some(ComponentValType::Type(12)));
+        types.export(
+            "clipboard-write",
+            ComponentTypeRef::Func(function_base + 54),
+        );
+
+        let mut take_dropped_files = types.ty().function();
+        take_dropped_files.params(Vec::<(&str, ComponentValType)>::new());
+        take_dropped_files.result(Some(ComponentValType::Type(15)));
+        types.export(
+            "take-dropped-files",
+            ComponentTypeRef::Func(function_base + 55),
+        );
     }
     types
 }

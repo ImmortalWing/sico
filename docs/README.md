@@ -5,7 +5,7 @@
 ## 先读
 
 - [当前状态](./STATUS.md) · [双线交接](./handoff-current.md) · [M22 交接](./handoff-m22.md)
-- [当前路线](./plans/strategy-review-replan-v1.md) · [计划索引](./plans/README.md) · [架构与边界](./ARCHITECTURE-AND-PITFALLS.md)
+- [当前路线](./plans/strategy-review-replan-v1.md) · [计划索引](./plans/README.md) · [下一阶段演进（AI-First）](./plans/language-stdlib-next-evolution.md) · [架构与边界](./ARCHITECTURE-AND-PITFALLS.md)
 - [发布要求](../release-gate-contract-v1.json) · [有效决策](./ledger/decision-register-v1.json)
 - [用户指南](./user-guide/README.md) · [开发指南](./development/README.md) · [平台状态](./platforms/README.md)
 

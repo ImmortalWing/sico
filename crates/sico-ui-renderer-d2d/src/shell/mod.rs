@@ -67,6 +67,29 @@ pub enum PresentationMode {
     Interactive,
 }
 
+/// OS window presentation state (`ui@2`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WindowState {
+    #[default]
+    Normal,
+    Minimized,
+    Maximized,
+}
+
+impl WindowState {
+    /// Decodes a numeric `ui@2` window-state discriminant (`0=Normal`,
+    /// `1=Minimized`, `2=Maximized`).
+    #[must_use]
+    pub const fn from_u64(code: u64) -> Option<Self> {
+        match code {
+            0 => Some(Self::Normal),
+            1 => Some(Self::Minimized),
+            2 => Some(Self::Maximized),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MotionConfig {
     pub motion_enabled: bool,
@@ -263,6 +286,50 @@ impl WindowShell {
     /// Returns [`UiBackendError::NoWindow`] when no window exists.
     pub fn destroy(&mut self) -> Result<(), UiBackendError> {
         self.inner.destroy()
+    }
+
+    /// Updates the OS window title (bounded by [`MAX_TITLE_BYTES`]).
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError::Limit`], [`UiBackendError::NoWindow`], or
+    /// [`UiBackendError::UnsupportedPlatform`].
+    pub fn set_title(&mut self, title: &str) -> Result<(), UiBackendError> {
+        if title.len() > MAX_TITLE_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "title-bytes",
+            });
+        }
+        self.inner.set_title(title)
+    }
+
+    /// Updates the OS window state (normal / minimized / maximized).
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError::NoWindow`] or [`UiBackendError::UnsupportedPlatform`].
+    pub fn set_window_state(&mut self, state: WindowState) -> Result<(), UiBackendError> {
+        self.inner.set_window_state(state)
+    }
+
+    /// Creates or updates the system tray icon tooltip.
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError::Limit`], [`UiBackendError::NoWindow`], or
+    /// [`UiBackendError::UnsupportedPlatform`].
+    pub fn tray_set(&mut self, tooltip: &str) -> Result<(), UiBackendError> {
+        if tooltip.len() > crate::tree::MAX_TRAY_TOOLTIP_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "tray-tooltip-bytes",
+            });
+        }
+        self.inner.tray_set(tooltip)
+    }
+
+    /// Removes the system tray icon if present (idempotent).
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError::UnsupportedPlatform`] off Windows.
+    pub fn tray_clear(&mut self) -> Result<(), UiBackendError> {
+        self.inner.tray_clear()
     }
 
     /// Whether the OS requested reduced motion (`SPI_GETCLIENTAREAANIMATION`

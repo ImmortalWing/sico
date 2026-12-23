@@ -192,7 +192,26 @@ pub(crate) fn compile_script_program_parts(
                         | "sico.ui.spacer"
                         | "sico.ui.set_theme"
                         | "sico.ui.split"
-                        | "sico.ui.nav_list" => {
+                        | "sico.ui.nav_list"
+                        | "sico.ui.table"
+                        | "sico.ui.set_table_rows"
+                        | "sico.ui.tree_view"
+                        | "sico.ui.set_tree_items"
+                        | "sico.ui.text_area"
+                        | "sico.ui.context_menu"
+                        | "sico.ui.open_context_menu"
+                        | "sico.ui.modal"
+                        | "sico.ui.set_modal_open"
+                        | "sico.ui.toast"
+                        | "sico.ui.toast_push"
+                        | "sico.ui.toast_clear"
+                        | "sico.ui.set_window_title"
+                        | "sico.ui.set_window_state"
+                        | "sico.ui.tray_set"
+                        | "sico.ui.tray_clear"
+                        | "sico.ui.clipboard_read"
+                        | "sico.ui.clipboard_write"
+                        | "sico.ui.take_dropped_files" => {
                             ui = true;
                             ui_1_1 = true;
                             ui_2_0 = true;
@@ -3735,6 +3754,10 @@ fn emit_ui_call(
         memory_index: 0,
     };
 
+    let is_string_family = matches!(
+        name,
+        "sico.ui.clipboard_read" | "sico.ui.take_dropped_files"
+    );
     let is_bool_family = matches!(
         name,
         "sico.ui.set_text"
@@ -3749,14 +3772,33 @@ fn emit_ui_call(
             | "sico.ui.set_text_role"
             | "sico.ui.set_selected"
             | "sico.ui.set_theme"
+            | "sico.ui.set_table_rows"
+            | "sico.ui.set_tree_items"
+            | "sico.ui.open_context_menu"
+            | "sico.ui.set_modal_open"
+            | "sico.ui.toast_push"
+            | "sico.ui.toast_clear"
+            | "sico.ui.set_window_title"
+            | "sico.ui.set_window_state"
+            | "sico.ui.tray_set"
+            | "sico.ui.tray_clear"
+            | "sico.ui.clipboard_write"
             | "sico.ui.run"
     );
-    let result_size = if is_bool_family {
+    let result_size = if is_string_family {
+        12_u32
+    } else if is_bool_family {
         canonical::UI_BOOL_RESULT_SIZE
     } else {
         canonical::UI_HANDLE_RESULT_SIZE
     };
-    let payload_offset = if is_bool_family { 1_u64 } else { 8_u64 };
+    let payload_offset = if is_string_family {
+        4_u64
+    } else if is_bool_family {
+        1_u64
+    } else {
+        8_u64
+    };
 
     body.instruction(&Instruction::I32Const(
         i32::try_from(result_size).map_err(|_| unsupported(&function.name, "ui result area"))?,
@@ -3797,6 +3839,73 @@ fn emit_ui_call(
     }
     body.instruction(&Instruction::LocalGet(return_area));
     body.instruction(&Instruction::Call(import));
+
+    if is_string_family {
+        let result = layout.get(&function.name, instruction.result)?;
+        let [tag, ok_ptr, ok_len, err_pointer, err_length] = result else {
+            return Err(unsupported(&function.name, "ui string result layout"));
+        };
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load8U(mem(0, 0)));
+        body.instruction(&Instruction::LocalSet(*tag));
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load(mem(4, 2)));
+        body.instruction(&Instruction::LocalSet(*ok_ptr));
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load(mem(8, 2)));
+        body.instruction(&Instruction::LocalSet(*ok_len));
+        // On err (tag != 0), byte @4 holds ui-error discriminant.
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Load8U(mem(4, 0)));
+        body.instruction(&Instruction::I32Const(0));
+        body.instruction(&Instruction::LocalGet(*tag));
+        body.instruction(&Instruction::Select);
+        body.instruction(&Instruction::LocalSet(return_area));
+        body.instruction(&Instruction::LocalGet(return_area));
+        body.instruction(&Instruction::I32Const(
+            i32::try_from(emit.ui_version.error_texts().len())
+                .map_err(|_| unsupported(&function.name, "ui error table length"))?,
+        ));
+        body.instruction(&Instruction::I32GeU);
+        body.instruction(&Instruction::If(BlockType::Empty));
+        body.instruction(&Instruction::Unreachable);
+        body.instruction(&Instruction::End);
+        let table = i32::try_from(error_table)
+            .map_err(|_| unsupported(&function.name, "ui error table layout"))?;
+        for inst in [
+            Instruction::LocalGet(return_area),
+            Instruction::I32Const(3),
+            Instruction::I32Shl,
+            Instruction::I32Const(table),
+            Instruction::I32Add,
+            Instruction::LocalSet(return_area),
+            Instruction::LocalGet(return_area),
+            Instruction::I32Load(mem(0, 2)),
+            Instruction::LocalSet(*err_pointer),
+            Instruction::LocalGet(return_area),
+            Instruction::I32Load(mem(4, 2)),
+            Instruction::LocalSet(*err_length),
+        ] {
+            body.instruction(&inst);
+        }
+        for (source, destination) in [(*ok_ptr, ok_ptr), (*ok_len, ok_len)] {
+            body.instruction(&Instruction::LocalGet(source));
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::Select);
+            body.instruction(&Instruction::LocalSet(*destination));
+        }
+        for (source, destination) in [(*err_pointer, err_pointer), (*err_length, err_length)] {
+            body.instruction(&Instruction::I32Const(0));
+            body.instruction(&Instruction::LocalGet(source));
+            body.instruction(&Instruction::LocalGet(*tag));
+            body.instruction(&Instruction::I32Eqz);
+            body.instruction(&Instruction::Select);
+            body.instruction(&Instruction::LocalSet(*destination));
+        }
+        return Ok(());
+    }
 
     let result = layout.get(&function.name, instruction.result)?;
     let [tag, ok_payload, err_pointer, err_length] = result else {
@@ -5964,6 +6073,25 @@ fn emit_intrinsic(
         | "sico.ui.set_theme"
         | "sico.ui.split"
         | "sico.ui.nav_list"
+        | "sico.ui.table"
+        | "sico.ui.set_table_rows"
+        | "sico.ui.tree_view"
+        | "sico.ui.set_tree_items"
+        | "sico.ui.text_area"
+        | "sico.ui.context_menu"
+        | "sico.ui.open_context_menu"
+        | "sico.ui.modal"
+        | "sico.ui.set_modal_open"
+        | "sico.ui.toast"
+        | "sico.ui.toast_push"
+        | "sico.ui.toast_clear"
+        | "sico.ui.set_window_title"
+        | "sico.ui.set_window_state"
+        | "sico.ui.tray_set"
+        | "sico.ui.tray_clear"
+        | "sico.ui.clipboard_read"
+        | "sico.ui.clipboard_write"
+        | "sico.ui.take_dropped_files"
         | "sico.ui.run" => {
             emit_ui_call(context, body, instruction, name, arguments)?;
         }

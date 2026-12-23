@@ -29,6 +29,42 @@ pub const MAX_SPACER_PX: i64 = 4096;
 pub const MIN_SPLIT_WIDTH_PX: i64 = 80;
 /// Maximum allowed left-pane width for a `Split` container (96-DPI logical px).
 pub const MAX_SPLIT_WIDTH_PX: i64 = 640;
+/// Maximum number of columns in a `Table` widget.
+pub const MAX_TABLE_COLS: usize = 32;
+/// Maximum number of data rows in a `Table` widget.
+pub const MAX_TABLE_ROWS: usize = 4096;
+/// Maximum number of visible rows configured on `Table` / `TreeView` / `TextArea`.
+pub const MAX_VISIBLE_ROWS: u64 = 64;
+/// Maximum number of items in a `TreeView` widget.
+pub const MAX_TREE_ITEMS: usize = 4096;
+/// Maximum number of stacked notifications in a `Toast` overlay.
+pub const MAX_TOASTS: usize = 8;
+/// Maximum number of file paths accepted in a single drag-and-drop batch.
+pub const MAX_DROPPED_FILES: usize = 32;
+/// Maximum UTF-8 byte length of a system tray tooltip.
+pub const MAX_TRAY_TOOLTIP_BYTES: usize = 256;
+
+/// One item in a `TreeView` control (`ui@2`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TreeItem {
+    /// Display label of this row.
+    pub label: String,
+    /// Zero-based indentation depth.
+    pub depth: u16,
+    /// Whether child items directly following this node are shown.
+    pub expanded: bool,
+    /// Whether this item represents a branch with children.
+    pub has_children: bool,
+}
+
+/// One transient notification entry in a `Toast` overlay (`ui@2`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ToastItem {
+    /// Notification message text.
+    pub message: String,
+    /// Semantic tone controlling the left accent bar.
+    pub tone: BadgeTone,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ButtonRole {
@@ -82,6 +118,18 @@ pub enum NodeKind {
     Split,
     /// A vertical navigation list with single active selection (`ui@2`).
     NavList,
+    /// A scrollable multi-column data table (`ui@2`). Interactive leaf.
+    Table,
+    /// A hierarchical collapsible tree view (`ui@2`). Interactive leaf.
+    TreeView,
+    /// A multi-line UTF-8/CJK text entry control with IME preview (`ui@2`).
+    TextArea,
+    /// A floating single-choice right-click menu overlay (`ui@2`).
+    ContextMenu,
+    /// A centered modal dialog container blocking background clicks (`ui@2`).
+    Modal,
+    /// A top-right stacked transient notification overlay (`ui@2`).
+    Toast,
 }
 
 impl NodeKind {
@@ -97,6 +145,7 @@ impl NodeKind {
                 | NodeKind::Scroll
                 | NodeKind::Tabs
                 | NodeKind::Split
+                | NodeKind::Modal
         )
     }
 
@@ -119,6 +168,19 @@ impl NodeKind {
                 | NodeKind::Tabs
                 | NodeKind::RadioGroup
                 | NodeKind::NavList
+                | NodeKind::Table
+                | NodeKind::TreeView
+                | NodeKind::TextArea
+        )
+    }
+
+    /// Whether this node renders in the floating overlay pass rather than
+    /// consuming space inside its parent's normal flow.
+    #[must_use]
+    pub fn is_overlay(self) -> bool {
+        matches!(
+            self,
+            NodeKind::ContextMenu | NodeKind::Modal | NodeKind::Toast
         )
     }
 }
@@ -205,6 +267,26 @@ pub struct UiNode {
     pub spacer_px: u32,
     /// Fixed left-pane width of a `Split` container in 96-DPI logical pixels.
     pub split_left_px: u32,
+    /// Column headers of a `Table` node.
+    pub table_columns: Vec<String>,
+    /// Data rows of a `Table` node.
+    pub table_rows: Vec<Vec<String>>,
+    /// Number of visible rows in a `Table` or `TreeView` viewport.
+    pub visible_rows: u32,
+    /// Vertical row scroll index for `Table`, `TreeView`, or `TextArea`.
+    pub scroll_row: usize,
+    /// Items of a `TreeView` node.
+    pub tree_items: Vec<TreeItem>,
+    /// Number of visible text lines for a `TextArea` node.
+    pub textarea_rows: u32,
+    /// Active IME preedit composition string shown underlined in `TextInput`/`TextArea`.
+    pub ime_composition: String,
+    /// Whether a `ContextMenu` or `Modal` overlay is currently visible.
+    pub overlay_open: bool,
+    /// Anchor position `(x, y)` in client logical pixels for a `ContextMenu`.
+    pub overlay_anchor: (i32, i32),
+    /// Active notifications inside a `Toast` overlay.
+    pub toasts: Vec<ToastItem>,
 }
 
 impl UiNode {
@@ -232,6 +314,16 @@ impl UiNode {
             selected_index: 0,
             spacer_px: 0,
             split_left_px: 184,
+            table_columns: Vec::new(),
+            table_rows: Vec::new(),
+            visible_rows: 5,
+            scroll_row: 0,
+            tree_items: Vec::new(),
+            textarea_rows: 4,
+            ime_composition: String::new(),
+            overlay_open: false,
+            overlay_anchor: (0, 0),
+            toasts: Vec::new(),
         }
     }
 }
@@ -455,7 +547,7 @@ impl UiTree {
         Ok(())
     }
 
-    /// Sets the placeholder text of a `TextInput` node (bounded by `MAX_TEXT_BYTES`).
+    /// Sets the placeholder text of a `TextInput` or `TextArea` node (bounded by `MAX_TEXT_BYTES`).
     ///
     /// # Errors
     /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
@@ -469,7 +561,7 @@ impl UiTree {
             .nodes
             .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
             .ok_or(UiBackendError::UnknownHandle)?;
-        if node.kind != NodeKind::TextInput {
+        if !matches!(node.kind, NodeKind::TextInput | NodeKind::TextArea) {
             return Err(UiBackendError::WrongParentKind);
         }
         text.clone_into(&mut node.placeholder);
@@ -593,8 +685,9 @@ impl UiTree {
         Ok(())
     }
 
-    /// Sets the selected option index of a `Dropdown`, `RadioGroup`, or `NavList` node.
-    /// Never clamps: refuses `index >= options.len()` with `radio-index`.
+    /// Sets the selected option index of a `Dropdown`, `RadioGroup`, `NavList`,
+    /// `Table`, `TreeView`, or `ContextMenu` node.
+    /// Never clamps: refuses out-of-range index with `radio-index`.
     ///
     /// # Errors
     /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument` (`radio-index`).
@@ -603,18 +696,372 @@ impl UiTree {
             .nodes
             .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
             .ok_or(UiBackendError::UnknownHandle)?;
-        if !matches!(
-            node.kind,
-            NodeKind::Dropdown | NodeKind::RadioGroup | NodeKind::NavList
-        ) {
-            return Err(UiBackendError::WrongParentKind);
-        }
-        if index >= node.options.len() {
+        let len = match node.kind {
+            NodeKind::Dropdown
+            | NodeKind::RadioGroup
+            | NodeKind::NavList
+            | NodeKind::ContextMenu => node.options.len(),
+            NodeKind::Table => node.table_rows.len(),
+            NodeKind::TreeView => node.tree_items.len(),
+            _ => return Err(UiBackendError::WrongParentKind),
+        };
+        if index >= len {
             return Err(UiBackendError::InvalidArgument {
                 which: "radio-index",
             });
         }
         node.selected_index = index;
+        Ok(())
+    }
+
+    /// Configures column headers and visible viewport row count of a `Table`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument`.
+    pub fn set_table_columns(
+        &mut self,
+        handle: u64,
+        columns: &[String],
+        visible_rows: u64,
+    ) -> Result<(), UiBackendError> {
+        if columns.is_empty() || columns.len() > MAX_TABLE_COLS {
+            return Err(UiBackendError::Limit {
+                which: "table-cols",
+            });
+        }
+        if visible_rows == 0 || visible_rows > MAX_VISIBLE_ROWS {
+            return Err(UiBackendError::InvalidArgument {
+                which: "visible-rows",
+            });
+        }
+        let total_bytes: usize = columns.iter().map(String::len).sum();
+        if total_bytes > MAX_TEXT_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "text-bytes",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Table {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.table_columns = columns.to_vec();
+        node.visible_rows = u32::try_from(visible_rows).unwrap_or(5);
+        node.selected_index = 0;
+        node.scroll_row = 0;
+        Ok(())
+    }
+
+    /// Replaces the data rows of a `Table` node (bounded by `MAX_TABLE_ROWS`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_table_rows(
+        &mut self,
+        handle: u64,
+        rows: Vec<Vec<String>>,
+    ) -> Result<(), UiBackendError> {
+        if rows.len() > MAX_TABLE_ROWS {
+            return Err(UiBackendError::Limit {
+                which: "table-rows",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Table {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        let col_count = node.table_columns.len();
+        if col_count > 0 && rows.iter().any(|row| row.len() > col_count) {
+            return Err(UiBackendError::Limit {
+                which: "table-cols",
+            });
+        }
+        node.table_rows = rows;
+        node.scroll_row = 0;
+        node.selected_index = 0;
+        Ok(())
+    }
+
+    /// Sets the visible row count of a `TreeView` node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn set_tree_visible_rows(
+        &mut self,
+        handle: u64,
+        visible_rows: u64,
+    ) -> Result<(), UiBackendError> {
+        if visible_rows == 0 || visible_rows > MAX_VISIBLE_ROWS {
+            return Err(UiBackendError::InvalidArgument {
+                which: "visible-rows",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::TreeView {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.visible_rows = u32::try_from(visible_rows).unwrap_or(5);
+        Ok(())
+    }
+
+    /// Replaces the items of a `TreeView` node (bounded by `MAX_TREE_ITEMS`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_tree_items(
+        &mut self,
+        handle: u64,
+        items: Vec<TreeItem>,
+    ) -> Result<(), UiBackendError> {
+        if items.len() > MAX_TREE_ITEMS {
+            return Err(UiBackendError::Limit {
+                which: "tree-items",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::TreeView {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.tree_items = items;
+        node.scroll_row = 0;
+        node.selected_index = 0;
+        Ok(())
+    }
+
+    /// Toggles `expanded` on a branch item in a `TreeView` node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn toggle_tree_item(&mut self, handle: u64, index: usize) -> Result<bool, UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::TreeView {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        let item = node
+            .tree_items
+            .get_mut(index)
+            .ok_or(UiBackendError::InvalidArgument {
+                which: "radio-index",
+            })?;
+        if item.has_children {
+            item.expanded = !item.expanded;
+        }
+        Ok(item.expanded)
+    }
+
+    /// Sets the vertical row scroll index of a `Table`, `TreeView`, or `TextArea`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn set_scroll_row(&mut self, handle: u64, row: usize) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if !matches!(
+            node.kind,
+            NodeKind::Table | NodeKind::TreeView | NodeKind::TextArea
+        ) {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.scroll_row = row;
+        Ok(())
+    }
+
+    /// Sets the visible line count of a `TextArea` node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn set_textarea_rows(&mut self, handle: u64, rows: u64) -> Result<(), UiBackendError> {
+        if rows == 0 || rows > MAX_VISIBLE_ROWS {
+            return Err(UiBackendError::InvalidArgument {
+                which: "visible-rows",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::TextArea {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.textarea_rows = u32::try_from(rows).unwrap_or(4);
+        Ok(())
+    }
+
+    /// Updates the live IME composition preview string on a `TextInput` or `TextArea`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_ime_composition(
+        &mut self,
+        handle: u64,
+        composition: &str,
+    ) -> Result<(), UiBackendError> {
+        if composition.len() > MAX_TEXT_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "text-bytes",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if !matches!(node.kind, NodeKind::TextInput | NodeKind::TextArea) {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        composition.clone_into(&mut node.ime_composition);
+        Ok(())
+    }
+
+    /// Sets the option list of a `ContextMenu` node (`1..=MAX_OPTIONS`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_context_menu_options(
+        &mut self,
+        handle: u64,
+        options: &[String],
+    ) -> Result<(), UiBackendError> {
+        if options.is_empty() || options.len() > MAX_OPTIONS {
+            return Err(UiBackendError::Limit {
+                which: "option-count",
+            });
+        }
+        let total: usize = options.iter().map(String::len).sum();
+        if total > MAX_TEXT_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "text-bytes",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::ContextMenu {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.options = options.to_vec();
+        node.selected_index = 0;
+        Ok(())
+    }
+
+    /// Opens or closes a `ContextMenu` or `Modal` overlay node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn set_overlay_open(&mut self, handle: u64, open: bool) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if !matches!(node.kind, NodeKind::ContextMenu | NodeKind::Modal) {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.overlay_open = open;
+        Ok(())
+    }
+
+    /// Sets the anchor `(x, y)` of a `ContextMenu` overlay node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn set_overlay_anchor(
+        &mut self,
+        handle: u64,
+        x: i32,
+        y: i32,
+    ) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::ContextMenu {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.overlay_anchor = (x.max(0), y.max(0));
+        Ok(())
+    }
+
+    /// Pushes one notification into a `Toast` overlay (refuses `MAX_TOASTS + 1`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn push_toast(
+        &mut self,
+        handle: u64,
+        message: &str,
+        tone: BadgeTone,
+    ) -> Result<(), UiBackendError> {
+        if message.len() > MAX_TEXT_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "text-bytes",
+            });
+        }
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Toast {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        if node.toasts.len() >= MAX_TOASTS {
+            return Err(UiBackendError::Limit {
+                which: "toast-count",
+            });
+        }
+        node.toasts.push(ToastItem {
+            message: message.to_owned(),
+            tone,
+        });
+        Ok(())
+    }
+
+    /// Dismisses a single notification at `index` from a `Toast` overlay.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn dismiss_toast(&mut self, handle: u64, index: usize) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Toast {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        if index < node.toasts.len() {
+            node.toasts.remove(index);
+        }
+        Ok(())
+    }
+
+    /// Clears all notifications inside a `Toast` overlay.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn clear_toasts(&mut self, handle: u64) -> Result<(), UiBackendError> {
+        let node = self
+            .nodes
+            .get_mut(Self::index(handle).ok_or(UiBackendError::UnknownHandle)?)
+            .ok_or(UiBackendError::UnknownHandle)?;
+        if node.kind != NodeKind::Toast {
+            return Err(UiBackendError::WrongParentKind);
+        }
+        node.toasts.clear();
         Ok(())
     }
 
@@ -1197,5 +1644,91 @@ mod role_state_tests {
             .unwrap();
         tree.set_selected(nav, 1).unwrap();
         assert_eq!(tree.node(nav).unwrap().selected_index, 1);
+    }
+
+    #[test]
+    fn six_desktop_controls_enforce_kinds_and_bounds() {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+
+        let table = tree.insert(NodeKind::Table, Some(col)).unwrap();
+        assert!(NodeKind::Table.is_focusable());
+        assert!(!NodeKind::Table.accepts_children());
+        tree.set_table_columns(table, &["Name".into(), "Value".into()], 4)
+            .unwrap();
+        assert!(matches!(
+            tree.set_table_rows(table, vec![vec!["a".into(), "b".into(), "c".into()]]),
+            Err(UiBackendError::Limit {
+                which: "table-cols"
+            })
+        ));
+        tree.set_table_rows(table, vec![vec!["a".into(), "1".into()]])
+            .unwrap();
+        tree.set_selected(table, 0).unwrap();
+        assert!(matches!(
+            tree.set_selected(table, 1),
+            Err(UiBackendError::InvalidArgument {
+                which: "radio-index"
+            })
+        ));
+
+        let tv = tree.insert(NodeKind::TreeView, Some(col)).unwrap();
+        tree.set_tree_visible_rows(tv, 5).unwrap();
+        tree.set_tree_items(
+            tv,
+            vec![
+                TreeItem {
+                    label: "src".into(),
+                    depth: 0,
+                    expanded: true,
+                    has_children: true,
+                },
+                TreeItem {
+                    label: "main.sico".into(),
+                    depth: 1,
+                    expanded: false,
+                    has_children: false,
+                },
+            ],
+        )
+        .unwrap();
+        assert!(!tree.toggle_tree_item(tv, 0).unwrap());
+
+        let ta = tree.insert(NodeKind::TextArea, Some(col)).unwrap();
+        tree.set_placeholder(ta, "notes...").unwrap();
+        tree.set_textarea_rows(ta, 6).unwrap();
+        tree.set_ime_composition(ta, "nihao").unwrap();
+        assert_eq!(tree.node(ta).unwrap().ime_composition, "nihao");
+
+        let menu = tree.insert(NodeKind::ContextMenu, Some(col)).unwrap();
+        assert!(NodeKind::ContextMenu.is_overlay());
+        tree.set_context_menu_options(menu, &["Copy".into(), "Paste".into()])
+            .unwrap();
+        tree.set_overlay_anchor(menu, 40, 50).unwrap();
+        tree.set_overlay_open(menu, true).unwrap();
+        assert!(tree.node(menu).unwrap().overlay_open);
+
+        let modal = tree.insert(NodeKind::Modal, Some(col)).unwrap();
+        assert!(NodeKind::Modal.accepts_children());
+        assert!(NodeKind::Modal.is_overlay());
+        tree.set_text(modal, "Confirm").unwrap();
+        let _body = tree.insert(NodeKind::Text, Some(modal)).unwrap();
+        tree.set_overlay_open(modal, true).unwrap();
+
+        let toast = tree.insert(NodeKind::Toast, Some(col)).unwrap();
+        assert!(NodeKind::Toast.is_overlay());
+        for i in 0..MAX_TOASTS {
+            tree.push_toast(toast, &format!("msg-{i}"), BadgeTone::Accent)
+                .unwrap();
+        }
+        assert!(matches!(
+            tree.push_toast(toast, "overflow", BadgeTone::Warning),
+            Err(UiBackendError::Limit {
+                which: "toast-count"
+            })
+        ));
+        tree.clear_toasts(toast).unwrap();
+        assert_eq!(tree.node(toast).unwrap().toasts, []);
     }
 }

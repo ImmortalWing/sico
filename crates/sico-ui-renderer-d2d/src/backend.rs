@@ -407,6 +407,191 @@ impl D2dUiBackend {
         Ok(handle)
     }
 
+    /// Adds a scrollable multi-column `Table` leaf node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument`.
+    pub fn table(
+        &self,
+        parent: u64,
+        columns: &[String],
+        visible_rows: u64,
+    ) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Table, Some(parent))?;
+        state
+            .tree
+            .set_table_columns(handle, columns, visible_rows)?;
+        Ok(handle)
+    }
+
+    /// Replaces the data rows of a `Table` node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_table_rows(
+        &self,
+        handle: u64,
+        rows: Vec<Vec<String>>,
+    ) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.set_table_rows(handle, rows)?;
+        Ok(true)
+    }
+
+    /// Adds a collapsible `TreeView` leaf node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument`.
+    pub fn tree_view(&self, parent: u64, visible_rows: u64) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::TreeView, Some(parent))?;
+        state.tree.set_tree_visible_rows(handle, visible_rows)?;
+        Ok(handle)
+    }
+
+    /// Replaces the items of a `TreeView` node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_tree_items(
+        &self,
+        handle: u64,
+        items: Vec<crate::tree::TreeItem>,
+    ) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.set_tree_items(handle, items)?;
+        Ok(true)
+    }
+
+    /// Toggles `expanded` on a branch item in a `TreeView` node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `InvalidArgument`.
+    pub fn toggle_tree_item(&self, handle: u64, index: usize) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.toggle_tree_item(handle, index)
+    }
+
+    /// Updates the scroll row index on `Table`, `TreeView`, or `TextArea`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn set_scroll_row(&self, handle: u64, row: usize) -> Result<(), UiBackendError> {
+        self.lock()?.tree.set_scroll_row(handle, row)
+    }
+
+    /// Adds a multi-line `TextArea` control (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument`.
+    pub fn text_area(
+        &self,
+        parent: u64,
+        placeholder: &str,
+        rows: u64,
+    ) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::TextArea, Some(parent))?;
+        state.tree.set_placeholder(handle, placeholder)?;
+        state.tree.set_textarea_rows(handle, rows)?;
+        Ok(handle)
+    }
+
+    /// Updates active IME composition preview text on `TextInput` or `TextArea`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn set_ime_composition(
+        &self,
+        handle: u64,
+        composition: &str,
+    ) -> Result<(), UiBackendError> {
+        self.lock()?.tree.set_ime_composition(handle, composition)
+    }
+
+    /// Adds a floating `ContextMenu` overlay node (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn context_menu(&self, parent: u64, options: &[String]) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::ContextMenu, Some(parent))?;
+        state.tree.set_context_menu_options(handle, options)?;
+        Ok(handle)
+    }
+
+    /// Opens or closes a `ContextMenu` at `(x, y)`.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn open_context_menu(&self, handle: u64, x: i32, y: i32) -> Result<bool, UiBackendError> {
+        let mut state = self.lock()?;
+        state.tree.set_overlay_anchor(handle, x, y)?;
+        state.tree.set_overlay_open(handle, true)?;
+        Ok(true)
+    }
+
+    /// Closes a `ContextMenu` or `Modal` overlay node.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn set_overlay_open(&self, handle: u64, open: bool) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.set_overlay_open(handle, open)?;
+        Ok(true)
+    }
+
+    /// Adds a centered `Modal` overlay container (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn modal(&self, parent: u64, title: &str) -> Result<u64, UiBackendError> {
+        let mut state = self.lock()?;
+        let handle = state.tree.insert(NodeKind::Modal, Some(parent))?;
+        state.tree.set_text(handle, title)?;
+        Ok(handle)
+    }
+
+    /// Adds a top-right `Toast` notification stack overlay (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, or `Limit`.
+    pub fn toast(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.lock()?.tree.insert(NodeKind::Toast, Some(parent))
+    }
+
+    /// Pushes one notification into a `Toast` overlay (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle`, `WrongParentKind`, `Limit`, or `InvalidArgument`.
+    pub fn toast_push(
+        &self,
+        handle: u64,
+        message: &str,
+        tone: u64,
+    ) -> Result<bool, UiBackendError> {
+        let parsed = BadgeTone::from_u64(tone).ok_or(UiBackendError::InvalidArgument {
+            which: "badge-tone",
+        })?;
+        self.lock()?.tree.push_toast(handle, message, parsed)?;
+        Ok(true)
+    }
+
+    /// Clears all notifications inside a `Toast` overlay (`ui@2`).
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn toast_clear(&self, handle: u64) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.clear_toasts(handle)?;
+        Ok(true)
+    }
+
+    /// Dismisses one notification at `index` inside a `Toast` overlay.
+    ///
+    /// # Errors
+    /// Returns `UnknownHandle` or `WrongParentKind`.
+    pub fn dismiss_toast(&self, handle: u64, index: usize) -> Result<bool, UiBackendError> {
+        self.lock()?.tree.dismiss_toast(handle, index)?;
+        Ok(true)
+    }
+
     /// # Errors
     /// Returns `UnknownHandle`, `WrongParentKind` or a poisoned-tree render error.
     pub fn set_enabled(&self, handle: u64, enabled: bool) -> Result<bool, UiBackendError> {

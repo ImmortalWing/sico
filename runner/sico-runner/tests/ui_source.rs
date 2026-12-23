@@ -660,4 +660,120 @@ end function
         );
         assert_exit_code(&outcome, 0);
     }
+
+    const UI_V2_DESKTOP_CONTROLS_SOURCE: &str = r#"
+record ScriptInput:
+  field arguments: List[Text]
+  field stdin: Bytes
+end record
+
+record ScriptOutput:
+  field stdout: Bytes
+  field stderr: Bytes
+  field exit_code: I64
+end record
+
+enum ScriptErrorCode:
+  case InvalidInput
+  case ResourceLimit
+  case DomainError
+  case Cancelled
+end enum
+
+record ScriptError:
+  field code: ScriptErrorCode
+  field message: Text
+end record
+
+function main(input: ScriptInput) returns Result[ScriptOutput, ScriptError]:
+  match sico.ui.window("Desktop", I64.literal(800), I64.literal(600)):
+    case ok(win):
+      let out = ""
+      match sico.ui.table(win, sico.text.split_lines("Name\nState"), U64.literal(3)):
+        case ok(tbl):
+          let _rows = sico.ui.set_table_rows(tbl, "a\t1\nb\t2")
+          set out = sico.text.concat(out, "tbl|")
+        case error(e):
+          return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+      match sico.ui.tree_view(win, U64.literal(3)):
+        case ok(tv):
+          let _items = sico.ui.set_tree_items(tv, "0\t1\t1\tsrc\n1\t0\t0\tmain.sico")
+          set out = sico.text.concat(out, "tv|")
+        case error(e):
+          return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+      match sico.ui.text_area(win, "notes", U64.literal(3)):
+        case ok(_):
+          set out = sico.text.concat(out, "ta|")
+        case error(e):
+          return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+      match sico.ui.context_menu(win, sico.text.split_lines("Copy\nPaste")):
+        case ok(_):
+          set out = sico.text.concat(out, "menu|")
+        case error(e):
+          return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+      match sico.ui.modal(win, "Confirm"):
+        case ok(md):
+          let _mo = sico.ui.set_modal_open(md, true)
+          let _mc = sico.ui.set_modal_open(md, false)
+          set out = sico.text.concat(out, "modal|")
+        case error(e):
+          return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+      match sico.ui.toast(win):
+        case ok(ts):
+          let _tp = sico.ui.toast_push(ts, "Saved", U64.literal(2))
+          set out = sico.text.concat(out, "toast|")
+        case error(e):
+          return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+      end match
+      match sico.ui.clipboard_read():
+        case ok(_):
+          set out = sico.text.concat(out, "clip-r:ok|")
+        case error(er):
+          set out = sico.text.concat(out, sico.text.concat("clip-r:", sico.text.concat(er, "|")))
+      end match
+      match sico.ui.clipboard_write("secret"):
+        case ok(_):
+          set out = sico.text.concat(out, "clip-w:ok")
+        case error(ew):
+          set out = sico.text.concat(out, sico.text.concat("clip-w:", ew))
+      end match
+      return ok(ScriptOutput(stdout: sico.text.encode(out), stderr: sico.text.encode(""), exit_code: I64.literal(0)))
+    case error(e):
+      return ok(ScriptOutput(stdout: sico.text.encode(e), stderr: sico.text.encode(""), exit_code: I64.literal(1)))
+  end match
+end function
+"#;
+
+    #[test]
+    #[cfg(windows)]
+    fn ui_2_0_desktop_controls_compile_and_default_deny_clipboard() {
+        let component = compile_source_text(UI_V2_DESKTOP_CONTROLS_SOURCE);
+        let backend = Arc::new(sico_runner::ui::D2dUiRenderer::new().unwrap());
+        let runner = Runner::new()
+            .expect("runner builds")
+            .with_ui_backend(UiGrants { window: true }, backend);
+        let prepared = runner
+            .prepare_program_with_net(&component, &FsGrants::default(), &NetGrants::default())
+            .expect("ui@2 desktop controls component links");
+        let outcome = prepared
+            .run(
+                &ScriptInput {
+                    arguments: Vec::new(),
+                    stdin: Vec::new(),
+                },
+                &RunnerLimits::default(),
+                &CancelToken::new(),
+            )
+            .expect("the run completes");
+        assert_eq!(
+            decode_stdout(&outcome),
+            "tbl|tv|ta|menu|modal|toast|clip-r:authority-denied|clip-w:authority-denied"
+        );
+        assert_exit_code(&outcome, 0);
+    }
 }

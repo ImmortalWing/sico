@@ -225,6 +225,12 @@ impl UiRenderer for ReadbackBackend {
                 | Ok(Some(WindowEvent::KeyDown { .. }))
                 | Ok(Some(WindowEvent::CharInput(_)))
                 | Ok(Some(WindowEvent::MouseWheel { .. }))
+                | Ok(Some(WindowEvent::RightClicked { .. }))
+                | Ok(Some(WindowEvent::ImeCompose(_)))
+                | Ok(Some(WindowEvent::ImeCommit(_)))
+                | Ok(Some(WindowEvent::FilesDropped(_)))
+                | Ok(Some(WindowEvent::TrayActivated))
+                | Ok(Some(WindowEvent::ClipboardShortcut(_)))
                 | Ok(Some(WindowEvent::FocusLost)) => {}
                 Ok(None) | Err(_) => return None,
             }

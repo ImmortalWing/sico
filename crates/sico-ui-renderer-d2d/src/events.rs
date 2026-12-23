@@ -34,7 +34,7 @@ pub const MAX_QUEUE_EVENTS: usize = 256;
 /// The Win32 `WndProc` reduces each interesting `WM_*` message into exactly
 /// one of these; the synthetic event corpus feeds the same values, so the
 /// message→event mapping is the single source of truth for both.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RawMessage {
     /// The user asked to close the window (`WM_CLOSE`).
     Close,
@@ -89,6 +89,23 @@ pub enum RawMessage {
         /// Signed wheel delta (120 per detent; positive = up).
         delta: i16,
     },
+    /// A secondary pointer button press (`WM_RBUTTONDOWN`).
+    RightButtonDown {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+    },
+    /// Active IME preedit composition string (`WM_IME_COMPOSITION` / `GCS_COMPSTR`).
+    ImeCompose(String),
+    /// Committed IME result string (`WM_IME_COMPOSITION` / `GCS_RESULTSTR`).
+    ImeCommit(String),
+    /// Bounded list of file paths dropped onto the window (`WM_DROPFILES`).
+    FilesDropped(Vec<String>),
+    /// User clicked/activated the system tray icon (`WM_APP + 1`).
+    TrayActivated,
+    /// Ctrl+A/C/V/X clipboard shortcut code (`b'A' | b'C' | b'V' | b'X'`).
+    ClipboardShortcut(u8),
 }
 
 /// One delivered window event.
@@ -96,7 +113,7 @@ pub enum RawMessage {
 /// `Closed` and `Clicked` mirror the `ui@1` `closed` and `click` variants;
 /// `Resized` and `Paint` are window-lifecycle notifications with no guest
 /// variant.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WindowEvent {
     /// The window was closed; terminates the app deterministically (`closed`).
     Closed,
@@ -149,6 +166,23 @@ pub enum WindowEvent {
         /// Signed wheel delta (120 per detent; positive = up).
         delta: i16,
     },
+    /// A secondary pointer button press at client coordinates.
+    RightClicked {
+        /// Client x coordinate.
+        x: i32,
+        /// Client y coordinate.
+        y: i32,
+    },
+    /// Active IME preedit composition string.
+    ImeCompose(String),
+    /// Committed IME result string.
+    ImeCommit(String),
+    /// Bounded list of dropped file paths.
+    FilesDropped(Vec<String>),
+    /// System tray icon activation.
+    TrayActivated,
+    /// Ctrl+A/C/V/X clipboard shortcut.
+    ClipboardShortcut(u8),
 }
 
 /// Maps one raw OS message to the delivered event.
@@ -201,6 +235,30 @@ pub fn translate(message: RawMessage) -> Option<WindowEvent> {
                 Some(WindowEvent::MouseWheel { x, y, delta })
             }
         }
+        RawMessage::RightButtonDown { x, y } => {
+            if x < 0 || y < 0 {
+                None
+            } else {
+                Some(WindowEvent::RightClicked { x, y })
+            }
+        }
+        RawMessage::ImeCompose(s) => Some(WindowEvent::ImeCompose(s)),
+        RawMessage::ImeCommit(s) => {
+            if s.is_empty() {
+                None
+            } else {
+                Some(WindowEvent::ImeCommit(s))
+            }
+        }
+        RawMessage::FilesDropped(paths) => {
+            if paths.is_empty() {
+                None
+            } else {
+                Some(WindowEvent::FilesDropped(paths))
+            }
+        }
+        RawMessage::TrayActivated => Some(WindowEvent::TrayActivated),
+        RawMessage::ClipboardShortcut(code) => Some(WindowEvent::ClipboardShortcut(code)),
     }
 }
 
@@ -264,6 +322,38 @@ fn serialize(events: &[WindowEvent]) -> Vec<u8> {
                 out.extend_from_slice(&x.to_le_bytes());
                 out.extend_from_slice(&y.to_le_bytes());
                 out.extend_from_slice(&delta.to_le_bytes());
+            }
+            WindowEvent::RightClicked { x, y } => {
+                out.push(11);
+                out.extend_from_slice(&x.to_le_bytes());
+                out.extend_from_slice(&y.to_le_bytes());
+            }
+            WindowEvent::ImeCompose(s) => {
+                out.push(12);
+                out.extend_from_slice(&u32::try_from(s.len()).unwrap_or(u32::MAX).to_le_bytes());
+                out.extend_from_slice(s.as_bytes());
+            }
+            WindowEvent::ImeCommit(s) => {
+                out.push(13);
+                out.extend_from_slice(&u32::try_from(s.len()).unwrap_or(u32::MAX).to_le_bytes());
+                out.extend_from_slice(s.as_bytes());
+            }
+            WindowEvent::FilesDropped(paths) => {
+                out.push(14);
+                out.extend_from_slice(
+                    &u32::try_from(paths.len()).unwrap_or(u32::MAX).to_le_bytes(),
+                );
+                for p in paths {
+                    out.extend_from_slice(
+                        &u32::try_from(p.len()).unwrap_or(u32::MAX).to_le_bytes(),
+                    );
+                    out.extend_from_slice(p.as_bytes());
+                }
+            }
+            WindowEvent::TrayActivated => out.push(15),
+            WindowEvent::ClipboardShortcut(code) => {
+                out.push(16);
+                out.push(*code);
             }
         }
     }

@@ -1646,7 +1646,11 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.fs.exists" | "sico.ui.set_theme" => (
+        "sico.fs.exists"
+        | "sico.ui.set_theme"
+        | "sico.ui.set_window_title"
+        | "sico.ui.tray_set"
+        | "sico.ui.clipboard_write" => (
             vec![Type::String],
             Type::Result {
                 ok: Box::new(Type::Bool),
@@ -1758,7 +1762,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
             },
         ),
         "sico.ui.column" | "sico.ui.row" | "sico.ui.progress" | "sico.ui.card"
-        | "sico.ui.divider" | "sico.ui.tabs" => (
+        | "sico.ui.divider" | "sico.ui.tabs" | "sico.ui.toast" => (
             vec![Type::U64],
             Type::Result {
                 ok: Box::new(Type::U64),
@@ -1766,7 +1770,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
             },
         ),
         "sico.ui.text" | "sico.ui.button" | "sico.ui.checkbox" | "sico.ui.toggle"
-        | "sico.ui.text_input" => (
+        | "sico.ui.text_input" | "sico.ui.modal" => (
             vec![Type::U64, Type::String],
             Type::Result {
                 ok: Box::new(Type::U64),
@@ -1780,7 +1784,10 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.dropdown" | "sico.ui.radio_group" | "sico.ui.nav_list" => (
+        "sico.ui.dropdown"
+        | "sico.ui.radio_group"
+        | "sico.ui.nav_list"
+        | "sico.ui.context_menu" => (
             vec![Type::U64, list_of(Type::String)],
             Type::Result {
                 ok: Box::new(Type::U64),
@@ -1794,7 +1801,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.set_text" => (
+        "sico.ui.set_text" | "sico.ui.set_table_rows" | "sico.ui.set_tree_items" => (
             vec![Type::U64, Type::String],
             Type::Result {
                 ok: Box::new(Type::Bool),
@@ -1815,7 +1822,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.run" => (
+        "sico.ui.run" | "sico.ui.tray_clear" => (
             vec![],
             Type::Result {
                 ok: Box::new(Type::Bool),
@@ -1830,14 +1837,49 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
             },
             Type::Option(Box::new(Type::Named("ui_event".into()))),
         ),
-        "sico.ui.set_enabled" | "sico.ui.set_checked" => (
+        "sico.ui.set_enabled" | "sico.ui.set_checked" | "sico.ui.set_modal_open" => (
             vec![Type::U64, Type::Bool],
             Type::Result {
                 ok: Box::new(Type::Bool),
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.set_focus" => (
+        "sico.ui.table" => (
+            vec![Type::U64, list_of(Type::String), Type::U64],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.tree_view" => (
+            vec![Type::U64, Type::U64],
+            Type::Result {
+                ok: Box::new(Type::U64),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.toast_push" => (
+            vec![Type::U64, Type::String, Type::U64],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.open_context_menu" => (
+            vec![Type::U64, Type::I64, Type::I64],
+            Type::Result {
+                ok: Box::new(Type::Bool),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.clipboard_read" | "sico.ui.take_dropped_files" => (
+            vec![],
+            Type::Result {
+                ok: Box::new(Type::String),
+                error: Box::new(Type::String),
+            },
+        ),
+        "sico.ui.set_focus" | "sico.ui.toast_clear" | "sico.ui.set_window_state" => (
             vec![Type::U64],
             Type::Result {
                 ok: Box::new(Type::Bool),
@@ -1872,7 +1914,7 @@ pub fn intrinsic_signature(name: &str) -> Option<(Vec<Type>, Type)> {
                 error: Box::new(Type::String),
             },
         ),
-        "sico.ui.badge" => (
+        "sico.ui.badge" | "sico.ui.text_area" => (
             vec![Type::U64, Type::String, Type::U64],
             Type::Result {
                 ok: Box::new(Type::U64),

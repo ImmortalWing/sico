@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use wasmtime::component::{ComponentType, Lift, Linker, Lower};
 
@@ -53,12 +54,16 @@ pub(crate) fn link_fs(linker: &mut Linker<RunState>, fs: &FsGrants) -> Result<()
     Ok(())
 }
 
-/// The buffered `sico:script/fs-write@0.1.0` `write` body, extracted from the
-/// `link_fs` closure so the no-follow fix is directly testable against the
-/// real path. `resolve_write` refuses a symlink/reparse point in ANY segment
-/// (including the final one), and `open_nofollow_file` opens the final segment
-/// without following a reparse point (ADR-0021 D6) — so a T1 payload can no
-/// longer redirect the write out of the granted root.
+static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Atomic sibling-temp write backing `sico:script/fs-write@0.1.0` `write`.
+///
+/// Writes the full payload into a unique sibling temporary file in the same
+/// directory (`create_new(true)` so a symlink/collision is refused), calls
+/// `sync_all()`, re-checks that the final target path is not a symlink/reparse
+/// point (ADR-0021 D6), and atomically replaces the target with
+/// `std::fs::rename`. Any failure before rename removes the temporary file and
+/// leaves any pre-existing target untouched.
 pub(crate) fn buffered_fs_write(
     write_roots: &[PathBuf],
     path: &str,
@@ -68,11 +73,47 @@ pub(crate) fn buffered_fs_write(
         return Err("resource-limit: content exceeds 8 MiB".to_owned());
     }
     let resolved = resolve_write(write_roots, path)?;
-    let truncate = std::fs::symlink_metadata(&resolved).is_ok();
-    let mut file = crate::grants::open_nofollow_file(&resolved, truncate)
+    if let Ok(meta) = std::fs::symlink_metadata(&resolved) {
+        if meta.file_type().is_symlink() {
+            return Err("storage.write: path escapes the granted scope".to_owned());
+        }
+        if meta.is_dir() {
+            return Err("io: target is a directory".to_owned());
+        }
+    }
+    let parent = resolved
+        .parent()
+        .ok_or_else(|| "storage.write: path escapes the granted scope".to_owned())?;
+    let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(".sico-tmp-{}-{seq}", std::process::id()));
+    let mut tmp_file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp_path)
         .map_err(|error| format!("io: {error}"))?;
-    file.write_all(content)
-        .map_err(|error| format!("io: {error}"))
+    let write_outcome = (|| -> Result<(), String> {
+        tmp_file
+            .write_all(content)
+            .map_err(|error| format!("io: {error}"))?;
+        tmp_file
+            .sync_all()
+            .map_err(|error| format!("io: {error}"))?;
+        Ok(())
+    })();
+    drop(tmp_file);
+    if let Err(err) = write_outcome {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    if std::fs::symlink_metadata(&resolved).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err("storage.write: path escapes the granted scope".to_owned());
+    }
+    if let Err(error) = std::fs::rename(&tmp_path, &resolved) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("io: {error}"));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -961,5 +1002,49 @@ mod buffered_write_tests {
         buffered_fs_write(&grants.write_roots, "ok.txt", b"fine")
             .expect("a normal buffered write succeeds");
         assert_eq!(std::fs::read(fixture.root.join("ok.txt")).unwrap(), b"fine");
+    }
+
+    fn temp_leftovers(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|name| name.starts_with(".sico-tmp-"))
+            .collect()
+    }
+
+    #[test]
+    fn atomic_fs_write_creates_overwrites_and_cleans_up() {
+        let fixture = TestFixture::new("atomic");
+        let grants = fixture.grants();
+
+        buffered_fs_write(&grants.write_roots, "data.bin", b"first-version").unwrap();
+        assert_eq!(
+            std::fs::read(fixture.root.join("data.bin")).unwrap(),
+            b"first-version"
+        );
+        assert!(temp_leftovers(&fixture.root).is_empty());
+
+        buffered_fs_write(&grants.write_roots, "data.bin", b"second").unwrap();
+        assert_eq!(
+            std::fs::read(fixture.root.join("data.bin")).unwrap(),
+            b"second"
+        );
+        assert!(temp_leftovers(&fixture.root).is_empty());
+
+        let too_big = vec![0u8; MAX_FS_FILE_BYTES + 1];
+        let err = buffered_fs_write(&grants.write_roots, "data.bin", &too_big).unwrap_err();
+        assert!(err.contains("resource-limit"), "unexpected error: {err}");
+        assert_eq!(
+            std::fs::read(fixture.root.join("data.bin")).unwrap(),
+            b"second",
+            "rejected oversized write must leave existing file intact"
+        );
+        assert!(temp_leftovers(&fixture.root).is_empty());
+
+        std::fs::create_dir_all(fixture.root.join("subdir")).unwrap();
+        let dir_err = buffered_fs_write(&grants.write_roots, "subdir", b"nope").unwrap_err();
+        assert!(dir_err.contains("directory"), "unexpected error: {dir_err}");
+        assert!(temp_leftovers(&fixture.root).is_empty());
     }
 }

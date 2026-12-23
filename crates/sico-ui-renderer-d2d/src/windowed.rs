@@ -44,7 +44,7 @@ use crate::frame::Frame;
 use crate::layout::{Hit, Layout, compute as layout_compute};
 use crate::presentation::{MOTION_STEP_INTERVAL_MS, PresentationOverlay, ease_for_profile};
 use crate::render;
-use crate::shell::{MAX_TITLE_BYTES, MotionConfig, PresentationMode, WindowShell};
+use crate::shell::{MAX_TITLE_BYTES, MotionConfig, PresentationMode, WindowShell, WindowState};
 use crate::theme::{MotionProfile, ThemeSpec};
 use crate::tree::{ButtonRole, UiTree};
 
@@ -101,6 +101,14 @@ enum ShellCommand {
     PostRawMessageForTest(RawMessage),
     /// Overrides the cached reduced-motion flag for deterministic tests.
     SetReducedMotionForTest(bool),
+    /// Updates the OS window title.
+    SetTitle(String),
+    /// Updates the OS window state (`Normal`/`Minimized`/`Maximized`).
+    SetWindowState(WindowState),
+    /// Creates or updates the system tray icon tooltip.
+    TraySet(String),
+    /// Clears the system tray icon if present.
+    TrayClear,
     /// Posts a `WM_CLOSE`.
     Close,
     /// Destroys the window (idempotent).
@@ -131,6 +139,8 @@ enum ShellReply {
     PostRawMessageForTest(Result<(), UiBackendError>),
     /// The result of a `SetReducedMotionForTest` command.
     SetReducedMotionForTest,
+    /// Result of `SetTitle`, `SetWindowState`, `TraySet`, or `TrayClear`.
+    ShellOp(Result<(), UiBackendError>),
     /// The result of a `Close` command.
     Close(Result<(), UiBackendError>),
     /// The result of a `Destroy` command.
@@ -545,7 +555,13 @@ impl InteractiveMotionState {
             | WindowEvent::KeyDown { .. }
             | WindowEvent::FocusLost
             | WindowEvent::CharInput(_)
-            | WindowEvent::MouseWheel { .. } => false,
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::RightClicked { .. }
+            | WindowEvent::ImeCompose(_)
+            | WindowEvent::ImeCommit(_)
+            | WindowEvent::FilesDropped(_)
+            | WindowEvent::TrayActivated
+            | WindowEvent::ClipboardShortcut(_) => false,
         }
     }
 
@@ -667,6 +683,7 @@ fn wait_interactive(
 ///
 /// The channels are borrowed: the thread closure that owns them moves them into
 /// the spawned thread and this body borrows them for its lifetime.
+#[allow(clippy::too_many_lines)]
 fn shell_thread(
     cmd_rx: &Receiver<ShellCommand>,
     reply_tx: &Sender<ShellReply>,
@@ -767,6 +784,12 @@ fn shell_thread(
                 motion.set_reduced_motion(reduced);
                 ShellReply::SetReducedMotionForTest
             }
+            ShellCommand::SetTitle(title) => ShellReply::ShellOp(shell.set_title(&title)),
+            ShellCommand::SetWindowState(state) => {
+                ShellReply::ShellOp(shell.set_window_state(state))
+            }
+            ShellCommand::TraySet(tooltip) => ShellReply::ShellOp(shell.tray_set(&tooltip)),
+            ShellCommand::TrayClear => ShellReply::ShellOp(shell.tray_clear()),
             ShellCommand::Close => ShellReply::Close(shell.close()),
             ShellCommand::Destroy => ShellReply::Destroy(shell.destroy()),
             ShellCommand::Shutdown => return,
@@ -1342,6 +1365,200 @@ impl WindowedUiBackend {
     /// Returns a [`UiBackendError`] if the underlying tree operation fails.
     pub fn nav_list(&self, parent: u64, items: &[String]) -> Result<u64, UiBackendError> {
         self.tree.nav_list(parent, items)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn table(
+        &self,
+        parent: u64,
+        columns: &[String],
+        visible_rows: u64,
+    ) -> Result<u64, UiBackendError> {
+        self.tree.table(parent, columns, visible_rows)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_table_rows(
+        &self,
+        handle: u64,
+        rows: Vec<Vec<String>>,
+    ) -> Result<bool, UiBackendError> {
+        self.tree.set_table_rows(handle, rows)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn tree_view(&self, parent: u64, visible_rows: u64) -> Result<u64, UiBackendError> {
+        self.tree.tree_view(parent, visible_rows)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_tree_items(
+        &self,
+        handle: u64,
+        items: Vec<crate::tree::TreeItem>,
+    ) -> Result<bool, UiBackendError> {
+        self.tree.set_tree_items(handle, items)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn toggle_tree_item(&self, handle: u64, index: usize) -> Result<bool, UiBackendError> {
+        self.tree.toggle_tree_item(handle, index)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_scroll_row(&self, handle: u64, row: usize) -> Result<(), UiBackendError> {
+        self.tree.set_scroll_row(handle, row)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn text_area(
+        &self,
+        parent: u64,
+        placeholder: &str,
+        rows: u64,
+    ) -> Result<u64, UiBackendError> {
+        self.tree.text_area(parent, placeholder, rows)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_ime_composition(
+        &self,
+        handle: u64,
+        composition: &str,
+    ) -> Result<(), UiBackendError> {
+        self.tree.set_ime_composition(handle, composition)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn context_menu(&self, parent: u64, options: &[String]) -> Result<u64, UiBackendError> {
+        self.tree.context_menu(parent, options)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn open_context_menu(&self, handle: u64, x: i32, y: i32) -> Result<bool, UiBackendError> {
+        self.tree.open_context_menu(handle, x, y)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn set_overlay_open(&self, handle: u64, open: bool) -> Result<bool, UiBackendError> {
+        self.tree.set_overlay_open(handle, open)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn modal(&self, parent: u64, title: &str) -> Result<u64, UiBackendError> {
+        self.tree.modal(parent, title)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn toast(&self, parent: u64) -> Result<u64, UiBackendError> {
+        self.tree.toast(parent)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn toast_push(
+        &self,
+        handle: u64,
+        message: &str,
+        tone: u64,
+    ) -> Result<bool, UiBackendError> {
+        self.tree.toast_push(handle, message, tone)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn toast_clear(&self, handle: u64) -> Result<bool, UiBackendError> {
+        self.tree.toast_clear(handle)
+    }
+
+    /// # Errors
+    /// Returns a [`UiBackendError`] if the underlying tree operation fails.
+    pub fn dismiss_toast(&self, handle: u64, index: usize) -> Result<bool, UiBackendError> {
+        self.tree.dismiss_toast(handle, index)
+    }
+
+    /// Updates the OS window title.
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError`] on limit overrun, missing window, or lost shell.
+    pub fn set_window_title(&self, title: &str) -> Result<bool, UiBackendError> {
+        if title.len() > MAX_TITLE_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "title-bytes",
+            });
+        }
+        match self
+            .shell
+            .request(ShellCommand::SetTitle(title.to_owned()))?
+        {
+            ShellReply::ShellOp(result) => result.map(|()| true),
+            _ => Err(UiBackendError::RenderFailed {
+                detail: "unexpected shell reply for SetTitle".to_owned(),
+            }),
+        }
+    }
+
+    /// Updates the OS window state (`0=Normal`, `1=Minimized`, `2=Maximized`).
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError`] on invalid state, missing window, or lost shell.
+    pub fn set_window_state(&self, state: u64) -> Result<bool, UiBackendError> {
+        let parsed = WindowState::from_u64(state).ok_or(UiBackendError::InvalidArgument {
+            which: "window-state",
+        })?;
+        match self.shell.request(ShellCommand::SetWindowState(parsed))? {
+            ShellReply::ShellOp(result) => result.map(|()| true),
+            _ => Err(UiBackendError::RenderFailed {
+                detail: "unexpected shell reply for SetWindowState".to_owned(),
+            }),
+        }
+    }
+
+    /// Creates or updates the system tray icon tooltip.
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError`] on limit overrun, missing window, or lost shell.
+    pub fn tray_set(&self, tooltip: &str) -> Result<bool, UiBackendError> {
+        if tooltip.len() > crate::tree::MAX_TRAY_TOOLTIP_BYTES {
+            return Err(UiBackendError::Limit {
+                which: "tray-tooltip-bytes",
+            });
+        }
+        match self
+            .shell
+            .request(ShellCommand::TraySet(tooltip.to_owned()))?
+        {
+            ShellReply::ShellOp(result) => result.map(|()| true),
+            _ => Err(UiBackendError::RenderFailed {
+                detail: "unexpected shell reply for TraySet".to_owned(),
+            }),
+        }
+    }
+
+    /// Removes the system tray icon if present.
+    ///
+    /// # Errors
+    /// Returns [`UiBackendError`] on lost shell or platform error.
+    pub fn tray_clear(&self) -> Result<bool, UiBackendError> {
+        match self.shell.request(ShellCommand::TrayClear)? {
+            ShellReply::ShellOp(result) => result.map(|()| true),
+            _ => Err(UiBackendError::RenderFailed {
+                detail: "unexpected shell reply for TrayClear".to_owned(),
+            }),
+        }
     }
 
     /// # Errors

@@ -152,6 +152,7 @@ impl PermissionDialogController {
 
     /// Processes one window event, returning `Some(decision)` once the user
     /// selects an action or dismisses the dialog.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn handle_event(
         &mut self,
         event: WindowEvent,

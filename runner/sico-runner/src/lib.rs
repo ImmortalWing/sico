@@ -1552,6 +1552,14 @@ impl Runner {
         self
     }
 
+    /// Explicitly grants or revokes the default-deny clipboard capability
+    /// (`sico.ui.clipboard_read` / `sico.ui.clipboard_write`).
+    #[must_use]
+    pub fn with_clipboard_grant(mut self, allow: bool) -> Self {
+        self.ui = self.ui.with_clipboard_grant(allow);
+        self
+    }
+
     /// Returns a runner with the host picker capability wired to a
     /// path-picker backend (RFC-0055, STEP-0627). Only with a backend present
     /// is `sico:script/path-picker@1.0.0` linked; the grant still defaults to

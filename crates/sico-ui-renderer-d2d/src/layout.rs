@@ -197,10 +197,49 @@ impl Layout {
             return Hit::Miss;
         }
         let mut best: Option<(u32, u64)> = None;
+        // Overlay precedence: open ContextMenu > open Modal > background tree.
         for (index, entry) in self.entries.iter().enumerate() {
             let Some(entry) = entry else {
                 continue;
             };
+            if entry.kind == NodeKind::ContextMenu
+                && entry.rect.width > 0.0
+                && entry.rect.contains(px, py)
+            {
+                return Hit::Node(index as u64 + 1);
+            }
+        }
+        let open_modal = self
+            .entries
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, e)| e.is_some_and(|en| en.kind == NodeKind::Modal && en.rect.width > 0.0))
+            .map(|(i, _)| i as u64 + 1);
+        if let Some(modal_handle) = open_modal {
+            for (index, entry) in self.entries.iter().enumerate() {
+                let Some(entry) = entry else {
+                    continue;
+                };
+                let h = index as u64 + 1;
+                if (h == modal_handle || self.is_descendant_of(h, modal_handle))
+                    && entry.rect.contains(px, py)
+                    && self.within_scroll_ancestors(h, px, py)
+                    && best.is_none_or(|(best_depth, _)| entry.depth > best_depth)
+                {
+                    best = Some((entry.depth, h));
+                }
+            }
+            // Background clicks are blocked while a Modal is open.
+            return best.map_or(Hit::Node(modal_handle), |(_, handle)| Hit::Node(handle));
+        }
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(entry) = entry else {
+                continue;
+            };
+            if entry.kind.is_overlay() && entry.rect.width <= 0.0 {
+                continue;
+            }
             if entry.rect.contains(px, py)
                 && self.within_scroll_ancestors(index as u64 + 1, px, py)
                 && best.is_none_or(|(best_depth, _)| entry.depth > best_depth)
@@ -209,6 +248,22 @@ impl Layout {
             }
         }
         best.map_or(Hit::Miss, |(_, handle)| Hit::Node(handle))
+    }
+
+    fn is_descendant_of(&self, handle: u64, ancestor_handle: u64) -> bool {
+        let mut current = self.entry(handle).map_or(0, |entry| entry.parent);
+        let mut remaining = self.entries.len();
+        while current != 0 && remaining > 0 {
+            if current == ancestor_handle {
+                return true;
+            }
+            let Some(entry) = self.entry(current) else {
+                break;
+            };
+            current = entry.parent;
+            remaining -= 1;
+        }
+        false
     }
 
     fn within_scroll_ancestors(&self, handle: u64, px: f32, py: f32) -> bool {
@@ -305,6 +360,7 @@ impl Layout {
 /// [`UiBackendError::InvalidArgument`] when `width` or `height` is `0`, and
 /// the tree's typed refusals ([`UiBackendError::UnknownHandle`],
 /// [`UiBackendError::Limit`]) for a malformed or over-deep tree.
+#[allow(clippy::too_many_lines)]
 pub fn compute(tree: &UiTree, width: u32, height: u32) -> Result<Layout, UiBackendError> {
     let root = tree.root().ok_or(UiBackendError::NoWindow)?;
     if width == 0 || height == 0 {
@@ -340,6 +396,10 @@ pub fn compute(tree: &UiTree, width: u32, height: u32) -> Result<Layout, UiBacke
     let content_width = (w - padding * 2.0).max(0.0);
     let mut cursor = content_y;
     for child in &root_node.children {
+        if tree.node(*child).is_some_and(|n| n.kind.is_overlay()) {
+            place(tree, *child, 0.0, 0.0, w, false, 1, &mut entries)?;
+            continue;
+        }
         let (_, child_height) = place(
             tree,
             *child,
@@ -351,6 +411,118 @@ pub fn compute(tree: &UiTree, width: u32, height: u32) -> Result<Layout, UiBacke
             &mut entries,
         )?;
         cursor += child_height + tokens::geometry::SPACING;
+    }
+
+    // Second pass: lay out floating overlay nodes (Modal / ContextMenu / Toast)
+    // in deterministic client coordinates without affecting normal flow.
+    for (handle, node) in tree.iter() {
+        match node.kind {
+            NodeKind::ContextMenu => {
+                if node.overlay_open && !node.options.is_empty() {
+                    let item_w = node
+                        .options
+                        .iter()
+                        .map(|o| text_advance(o) + 32.0)
+                        .fold(160.0_f32, f32::max)
+                        .min((w - 16.0).max(80.0));
+                    let item_h = node.options.len() as f32 * CONTEXT_MENU_ITEM_HEIGHT + 8.0;
+                    let mx = (node.overlay_anchor.0 as f32).clamp(8.0, (w - item_w - 8.0).max(8.0));
+                    let my = (node.overlay_anchor.1 as f32).clamp(8.0, (h - item_h - 8.0).max(8.0));
+                    set_entry(
+                        &mut entries,
+                        handle,
+                        Entry {
+                            rect: Rect {
+                                x: mx,
+                                y: my,
+                                width: item_w,
+                                height: item_h,
+                            },
+                            depth: 1,
+                            kind: NodeKind::ContextMenu,
+                            parent: node.parent.unwrap_or(0),
+                        },
+                    )?;
+                }
+            }
+            NodeKind::Modal => {
+                if node.overlay_open {
+                    let modal_w = (w - 64.0).clamp(240.0_f32.min(w), 520.0);
+                    let inner_w = (modal_w - 40.0).max(80.0);
+                    let mut body_h = 0.0_f32;
+                    let placeholder_y = 64.0_f32;
+                    let mut child_cursor = placeholder_y;
+                    for child in &node.children {
+                        let (_, ch) = place(
+                            tree,
+                            *child,
+                            0.0,
+                            child_cursor,
+                            inner_w,
+                            true,
+                            2,
+                            &mut entries,
+                        )?;
+                        child_cursor += ch + tokens::geometry::SPACING;
+                        body_h = child_cursor - placeholder_y - tokens::geometry::SPACING;
+                    }
+                    body_h = body_h.max(24.0);
+                    let modal_h = (MODAL_HEADER_HEIGHT + body_h + 36.0).min((h - 40.0).max(120.0));
+                    let modal_x = ((w - modal_w) / 2.0).max(8.0);
+                    let modal_y = ((h - modal_h) / 2.0).max(8.0);
+                    let mut real_cursor = modal_y + MODAL_HEADER_HEIGHT + 16.0;
+                    for child in &node.children {
+                        let (_, ch) = place(
+                            tree,
+                            *child,
+                            modal_x + 20.0,
+                            real_cursor,
+                            inner_w,
+                            true,
+                            2,
+                            &mut entries,
+                        )?;
+                        real_cursor += ch + tokens::geometry::SPACING;
+                    }
+                    set_entry(
+                        &mut entries,
+                        handle,
+                        Entry {
+                            rect: Rect {
+                                x: modal_x,
+                                y: modal_y,
+                                width: modal_w,
+                                height: modal_h,
+                            },
+                            depth: 1,
+                            kind: NodeKind::Modal,
+                            parent: node.parent.unwrap_or(0),
+                        },
+                    )?;
+                }
+            }
+            NodeKind::Toast if !node.toasts.is_empty() => {
+                let toast_w = (w - 32.0).clamp(160.0_f32.min(w), 320.0);
+                let total_h = node.toasts.len() as f32 * TOAST_HEIGHT
+                    + node.toasts.len().saturating_sub(1) as f32 * TOAST_GAP;
+                set_entry(
+                    &mut entries,
+                    handle,
+                    Entry {
+                        rect: Rect {
+                            x: (w - toast_w - 16.0).max(8.0),
+                            y: 16.0,
+                            width: toast_w,
+                            height: total_h,
+                        },
+                        depth: 1,
+                        kind: NodeKind::Toast,
+                        parent: node.parent.unwrap_or(0),
+                    },
+                )?;
+            }
+            _ => {}
+        }
     }
 
     Ok(Layout {
@@ -411,6 +583,9 @@ fn place(
                 | NodeKind::Slider
                 | NodeKind::TextInput
                 | NodeKind::NavList
+                | NodeKind::Table
+                | NodeKind::TreeView
+                | NodeKind::TextArea
         ) || (node.kind == NodeKind::Divider && !in_horizontal));
     let own_width = if stretches {
         available_width
@@ -427,6 +602,10 @@ fn place(
             let mut cursor: f32 = y;
             let mut last_bottom: f32 = y;
             for child in &node.children {
+                if tree.node(*child).is_some_and(|n| n.kind.is_overlay()) {
+                    place(tree, *child, 0.0, 0.0, 0.0, false, depth + 1, entries)?;
+                    continue;
+                }
                 let (child_width, child_height) = place(
                     tree,
                     *child,
@@ -449,6 +628,10 @@ fn place(
             let mut cursor: f32 = x;
             let mut last_right: f32 = x;
             for child in &node.children {
+                if tree.node(*child).is_some_and(|n| n.kind.is_overlay()) {
+                    place(tree, *child, 0.0, 0.0, 0.0, false, depth + 1, entries)?;
+                    continue;
+                }
                 let (child_width, child_height) = place(
                     tree,
                     *child,
@@ -474,6 +657,10 @@ fn place(
             let mut cursor: f32 = y + pad;
             let mut last_bottom: f32 = y + pad;
             for child in &node.children {
+                if tree.node(*child).is_some_and(|n| n.kind.is_overlay()) {
+                    place(tree, *child, 0.0, 0.0, 0.0, false, depth + 1, entries)?;
+                    continue;
+                }
                 let (child_width, child_height) = place(
                     tree,
                     *child,
@@ -578,7 +765,11 @@ fn place(
         | NodeKind::Badge
         | NodeKind::RadioGroup
         | NodeKind::Spacer
-        | NodeKind::NavList => (own_width, own_height),
+        | NodeKind::NavList
+        | NodeKind::Table
+        | NodeKind::TreeView
+        | NodeKind::TextArea => (own_width, own_height),
+        NodeKind::ContextMenu | NodeKind::Modal | NodeKind::Toast => (0.0, 0.0),
     };
 
     set_entry(
@@ -610,7 +801,10 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
         | NodeKind::Row
         | NodeKind::Card
         | NodeKind::Tabs
-        | NodeKind::Split => (0.0, 0.0),
+        | NodeKind::Split
+        | NodeKind::ContextMenu
+        | NodeKind::Modal
+        | NodeKind::Toast => (0.0, 0.0),
         NodeKind::NavList => {
             let count = node.options.len() as f32;
             let h = if node.options.is_empty() {
@@ -674,7 +868,135 @@ fn natural_size(node: &crate::tree::UiNode) -> (f32, f32) {
         }
         NodeKind::Progress => (0.0, tokens::geometry::PROGRESS_HEIGHT),
         NodeKind::Divider => (0.0, tokens::geometry::BORDER_WIDTH),
+        NodeKind::Table => (
+            360.0,
+            TABLE_HEADER_HEIGHT + node.visible_rows as f32 * TABLE_ROW_HEIGHT,
+        ),
+        NodeKind::TreeView => (240.0, node.visible_rows as f32 * TREE_ROW_HEIGHT),
+        NodeKind::TextArea => (
+            280.0,
+            node.textarea_rows as f32 * TEXTAREA_LINE_HEIGHT
+                + tokens::geometry::CONTROL_PADDING_V * 2.0,
+        ),
     }
+}
+
+/// Header height of a `Table` widget in 96-DPI logical pixels.
+pub const TABLE_HEADER_HEIGHT: f32 = 30.0;
+/// Data row height of a `Table` widget in 96-DPI logical pixels.
+pub const TABLE_ROW_HEIGHT: f32 = 28.0;
+/// Row height of a `TreeView` widget in 96-DPI logical pixels.
+pub const TREE_ROW_HEIGHT: f32 = 28.0;
+/// Per-level indentation of a `TreeView` widget in 96-DPI logical pixels.
+pub const TREE_INDENT_PX: f32 = 16.0;
+/// Line height inside a `TextArea` widget in 96-DPI logical pixels.
+pub const TEXTAREA_LINE_HEIGHT: f32 = 20.0;
+/// Item height inside a floating `ContextMenu` overlay.
+pub const CONTEXT_MENU_ITEM_HEIGHT: f32 = 28.0;
+/// Header height of a centered `Modal` overlay.
+pub const MODAL_HEADER_HEIGHT: f32 = 40.0;
+/// Height of one notification card inside a `Toast` overlay.
+pub const TOAST_HEIGHT: f32 = 42.0;
+/// Vertical gap between stacked `Toast` cards.
+pub const TOAST_GAP: f32 = 8.0;
+
+/// Returns the visible item indices of a `TreeView`, skipping descendants of
+/// collapsed branch nodes.
+#[must_use]
+pub fn visible_tree_indices(items: &[crate::tree::TreeItem]) -> Vec<usize> {
+    let mut visible = Vec::with_capacity(items.len());
+    let mut collapsed_depth: Option<u16> = None;
+    for (index, item) in items.iter().enumerate() {
+        if let Some(depth) = collapsed_depth {
+            if item.depth > depth {
+                continue;
+            }
+            collapsed_depth = None;
+        }
+        visible.push(index);
+        if item.has_children && !item.expanded {
+            collapsed_depth = Some(item.depth);
+        }
+    }
+    visible
+}
+
+/// Resolves a client `y` coordinate inside a `Table` rect to a row index.
+#[must_use]
+pub fn table_row_at(
+    rect: Rect,
+    visible_rows: u32,
+    scroll_row: usize,
+    total_rows: usize,
+    y: f32,
+) -> Option<usize> {
+    let body_top = rect.y + TABLE_HEADER_HEIGHT;
+    if y < body_top || y >= rect.y + rect.height {
+        return None;
+    }
+    let rel = ((y - body_top) / TABLE_ROW_HEIGHT).floor() as usize;
+    if rel >= visible_rows as usize {
+        return None;
+    }
+    let idx = scroll_row.saturating_add(rel);
+    (idx < total_rows).then_some(idx)
+}
+
+/// Resolves a client `y` coordinate inside a `TreeView` rect to the underlying
+/// item index (accounting for collapsed ancestors and `scroll_row`).
+#[must_use]
+pub fn tree_row_at(
+    rect: Rect,
+    items: &[crate::tree::TreeItem],
+    visible_rows: u32,
+    scroll_row: usize,
+    y: f32,
+) -> Option<usize> {
+    if y < rect.y || y >= rect.y + rect.height {
+        return None;
+    }
+    let rel = ((y - rect.y) / TREE_ROW_HEIGHT).floor() as usize;
+    if rel >= visible_rows as usize {
+        return None;
+    }
+    let visible = visible_tree_indices(items);
+    visible.get(scroll_row.saturating_add(rel)).copied()
+}
+
+/// Resolves a client point inside an open `ContextMenu` rect to an option index.
+#[must_use]
+pub fn context_menu_item_at(rect: Rect, option_count: usize, y: f32) -> Option<usize> {
+    if y < rect.y + 4.0 || y >= rect.y + rect.height - 4.0 {
+        return None;
+    }
+    let idx = ((y - (rect.y + 4.0)) / CONTEXT_MENU_ITEM_HEIGHT).floor() as usize;
+    (idx < option_count).then_some(idx)
+}
+
+/// Close button (`×`) hit rectangle in the top-right corner of a `Modal`.
+#[must_use]
+pub fn modal_close_rect(modal_rect: Rect) -> Rect {
+    Rect {
+        x: modal_rect.x + modal_rect.width - 36.0,
+        y: modal_rect.y + 6.0,
+        width: 28.0,
+        height: 28.0,
+    }
+}
+
+/// Individual notification card rects for a `Toast` overlay.
+#[must_use]
+pub fn toast_item_rects(toast_rect: Rect, count: usize) -> Vec<Rect> {
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        out.push(Rect {
+            x: toast_rect.x,
+            y: toast_rect.y + i as f32 * (TOAST_HEIGHT + TOAST_GAP),
+            width: toast_rect.width,
+            height: TOAST_HEIGHT,
+        });
+    }
+    out
 }
 
 /// Height of a `Badge` status pill in 96-DPI logical pixels.
@@ -790,6 +1112,12 @@ fn kind_tag(kind: NodeKind) -> u8 {
         NodeKind::Spacer => 18,
         NodeKind::Split => 19,
         NodeKind::NavList => 20,
+        NodeKind::Table => 21,
+        NodeKind::TreeView => 22,
+        NodeKind::TextArea => 23,
+        NodeKind::ContextMenu => 24,
+        NodeKind::Modal => 25,
+        NodeKind::Toast => 26,
     }
 }
 
@@ -1303,5 +1631,99 @@ mod tests {
         let vdiv_r = layout.rect(vdiv).unwrap();
         assert_eq!(vdiv_r.width, tokens::geometry::BORDER_WIDTH);
         assert_eq!(vdiv_r.height, tokens::geometry::CONTROL_HEIGHT);
+    }
+
+    #[test]
+    fn six_desktop_controls_layout_and_overlay_hit_precedence() {
+        use crate::tokens::BadgeTone;
+        use crate::tree::{ToastItem, TreeItem};
+
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None).unwrap();
+        let col = tree.insert(NodeKind::Column, Some(root)).unwrap();
+        let bg_btn = tree.insert(NodeKind::Button, Some(col)).unwrap();
+        tree.set_text(bg_btn, "Background").unwrap();
+
+        let table = tree.insert(NodeKind::Table, Some(col)).unwrap();
+        tree.set_table_columns(table, &["A".into(), "B".into()], 3)
+            .unwrap();
+        tree.set_table_rows(
+            table,
+            vec![vec!["1".into(), "2".into()], vec!["3".into(), "4".into()]],
+        )
+        .unwrap();
+
+        let tv = tree.insert(NodeKind::TreeView, Some(col)).unwrap();
+        tree.set_tree_visible_rows(tv, 3).unwrap();
+        let items = vec![
+            TreeItem {
+                label: "root".into(),
+                depth: 0,
+                expanded: false,
+                has_children: true,
+            },
+            TreeItem {
+                label: "hidden".into(),
+                depth: 1,
+                expanded: false,
+                has_children: false,
+            },
+            TreeItem {
+                label: "sibling".into(),
+                depth: 0,
+                expanded: false,
+                has_children: false,
+            },
+        ];
+        tree.set_tree_items(tv, items.clone()).unwrap();
+        assert_eq!(visible_tree_indices(&items), vec![0, 2]);
+
+        let ta = tree.insert(NodeKind::TextArea, Some(col)).unwrap();
+        tree.set_textarea_rows(ta, 4).unwrap();
+
+        let toast = tree.insert(NodeKind::Toast, Some(col)).unwrap();
+        tree.push_toast(toast, "Saved", BadgeTone::Success).unwrap();
+
+        let modal = tree.insert(NodeKind::Modal, Some(col)).unwrap();
+        tree.set_text(modal, "Confirm").unwrap();
+        let mbtn = tree.insert(NodeKind::Button, Some(modal)).unwrap();
+        tree.set_text(mbtn, "OK").unwrap();
+
+        // With overlays closed, normal flow hits the background button.
+        let closed = compute(&tree, 800, 600).unwrap();
+        assert_eq!(
+            closed.rect(table).unwrap().height,
+            TABLE_HEADER_HEIGHT + 3.0 * TABLE_ROW_HEIGHT
+        );
+        assert_eq!(closed.rect(tv).unwrap().height, 3.0 * TREE_ROW_HEIGHT);
+        assert_eq!(closed.rect(modal).unwrap().width, 0.0);
+        let (bx, by) = closed.rect(bg_btn).unwrap().center();
+        assert_eq!(closed.hit(bx as i32, by as i32), Hit::Node(bg_btn));
+        assert!(closed.rect(toast).unwrap().width > 0.0);
+        let _ = ToastItem {
+            message: "x".into(),
+            tone: BadgeTone::Neutral,
+        };
+
+        // Opening modal blocks background button hit.
+        tree.set_overlay_open(modal, true).unwrap();
+        let open_m = compute(&tree, 800, 600).unwrap();
+        assert_eq!(open_m.hit(bx as i32, by as i32), Hit::Node(modal));
+        let (mx, my) = open_m.rect(mbtn).unwrap().center();
+        assert_eq!(open_m.hit(mx as i32, my as i32), Hit::Node(mbtn));
+
+        // Open ContextMenu takes precedence over Modal.
+        let menu = tree.insert(NodeKind::ContextMenu, Some(col)).unwrap();
+        tree.set_context_menu_options(menu, &["Copy".into(), "Paste".into()])
+            .unwrap();
+        tree.set_overlay_anchor(menu, mx as i32, my as i32).unwrap();
+        tree.set_overlay_open(menu, true).unwrap();
+        let open_both = compute(&tree, 800, 600).unwrap();
+        assert_eq!(open_both.hit(mx as i32, my as i32), Hit::Node(menu));
+        let mrect = open_both.rect(menu).unwrap();
+        assert_eq!(
+            context_menu_item_at(mrect, 2, mrect.y + 4.0 + CONTEXT_MENU_ITEM_HEIGHT + 2.0),
+            Some(1)
+        );
     }
 }

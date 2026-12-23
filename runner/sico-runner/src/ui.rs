@@ -448,6 +448,68 @@ pub trait UiRenderer: Send + Sync {
     fn nav_list(&self, _parent: u64, _items: &[String]) -> Result<u64, UiErrorV2> {
         Err(UiErrorV2::NoWindow)
     }
+    fn table(
+        &self,
+        _parent: u64,
+        _columns: &[String],
+        _visible_rows: u64,
+    ) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn set_table_rows(&self, _handle: u64, _rows_tsv: &str) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn tree_view(&self, _parent: u64, _visible_rows: u64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn set_tree_items(&self, _handle: u64, _items_spec: &str) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn text_area(&self, _parent: u64, _placeholder: &str, _rows: u64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn context_menu(&self, _parent: u64, _options: &[String]) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn open_context_menu(&self, _handle: u64, _x: i64, _y: i64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn modal(&self, _parent: u64, _title: &str) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn set_modal_open(&self, _handle: u64, _open: bool) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn toast(&self, _parent: u64) -> Result<u64, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn toast_push(&self, _handle: u64, _message: &str, _tone: u64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn toast_clear(&self, _handle: u64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::WrongParentKind)
+    }
+    fn set_window_title(&self, _title: &str) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn set_window_state(&self, _state: u64) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn tray_set(&self, _tooltip: &str) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn tray_clear(&self) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::NoWindow)
+    }
+    fn clipboard_read(&self) -> Result<String, UiErrorV2> {
+        Err(UiErrorV2::AuthorityDenied)
+    }
+    fn clipboard_write(&self, _text: &str) -> Result<bool, UiErrorV2> {
+        Err(UiErrorV2::AuthorityDenied)
+    }
+    fn take_dropped_files(&self) -> Result<String, UiErrorV2> {
+        Ok(String::new())
+    }
 }
 
 /// The production [`UiRenderer`] backend: the isolated Direct2D renderer core
@@ -468,6 +530,7 @@ struct PresentationState {
     overlay: sico_ui_renderer_d2d::presentation::PresentationOverlay,
     pending: std::collections::VecDeque<UiEventV11>,
     dragging_slider: Option<u64>,
+    dropped_files: Vec<String>,
 }
 
 fn slider_value_at_x(min: i64, max: i64, rect: sico_ui_renderer_d2d::layout::Rect, x: i32) -> i64 {
@@ -485,6 +548,21 @@ pub struct D2dUiRenderer {
     /// distinguishable from "no event was pending", even though the closed
     /// `ui@1` contract cannot carry it as a typed refusal.
     skipped_click_count: std::sync::atomic::AtomicU64,
+}
+
+impl std::fmt::Debug for D2dUiRenderer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("D2dUiRenderer")
+            .field("backend", &self.backend)
+            .field(
+                "skipped_click_count",
+                &self
+                    .skipped_click_count
+                    .load(std::sync::atomic::Ordering::Relaxed),
+            )
+            .finish_non_exhaustive()
+    }
 }
 
 impl D2dUiRenderer {
@@ -652,6 +730,12 @@ fn classify_window_event(event: WindowEvent) -> Option<UiEvent> {
         | WindowEvent::KeyDown { .. }
         | WindowEvent::CharInput(_)
         | WindowEvent::MouseWheel { .. }
+        | WindowEvent::RightClicked { .. }
+        | WindowEvent::ImeCompose(_)
+        | WindowEvent::ImeCommit(_)
+        | WindowEvent::FilesDropped(_)
+        | WindowEvent::TrayActivated
+        | WindowEvent::ClipboardShortcut(_)
         | WindowEvent::FocusLost => None,
     }
 }
@@ -1022,6 +1106,142 @@ impl UiRenderer for D2dUiRenderer {
     fn nav_list(&self, parent: u64, items: &[String]) -> Result<u64, UiErrorV2> {
         self.backend.nav_list(parent, items).map_err(fold_error_v2)
     }
+
+    fn table(&self, parent: u64, columns: &[String], visible_rows: u64) -> Result<u64, UiErrorV2> {
+        self.backend
+            .table(parent, columns, visible_rows)
+            .map_err(fold_error_v2)
+    }
+
+    fn set_table_rows(&self, handle: u64, rows_tsv: &str) -> Result<bool, UiErrorV2> {
+        if rows_tsv.len() > sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES {
+            return Err(UiErrorV2::Limit);
+        }
+        let rows: Vec<Vec<String>> = if rows_tsv.is_empty() {
+            Vec::new()
+        } else {
+            rows_tsv
+                .split('\n')
+                .map(|line| line.split('\t').map(str::to_owned).collect())
+                .collect()
+        };
+        self.backend
+            .set_table_rows(handle, rows)
+            .map_err(fold_error_v2)
+    }
+
+    fn tree_view(&self, parent: u64, visible_rows: u64) -> Result<u64, UiErrorV2> {
+        self.backend
+            .tree_view(parent, visible_rows)
+            .map_err(fold_error_v2)
+    }
+
+    fn set_tree_items(&self, handle: u64, items_spec: &str) -> Result<bool, UiErrorV2> {
+        if items_spec.len() > sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES {
+            return Err(UiErrorV2::Limit);
+        }
+        let mut items = Vec::new();
+        if !items_spec.is_empty() {
+            for line in items_spec.split('\n') {
+                let mut parts = line.splitn(4, '\t');
+                let depth = parts
+                    .next()
+                    .and_then(|s| s.parse::<u16>().ok())
+                    .ok_or(UiErrorV2::OutOfRange)?;
+                let expanded = parts.next().unwrap_or("0") != "0";
+                let has_children = parts.next().unwrap_or("0") != "0";
+                let label = parts.next().unwrap_or("").to_owned();
+                items.push(sico_ui_renderer_d2d::tree::TreeItem {
+                    label,
+                    depth,
+                    expanded,
+                    has_children,
+                });
+            }
+        }
+        self.backend
+            .set_tree_items(handle, items)
+            .map_err(fold_error_v2)
+    }
+
+    fn text_area(&self, parent: u64, placeholder: &str, rows: u64) -> Result<u64, UiErrorV2> {
+        self.backend
+            .text_area(parent, placeholder, rows)
+            .map_err(fold_error_v2)
+    }
+
+    fn context_menu(&self, parent: u64, options: &[String]) -> Result<u64, UiErrorV2> {
+        self.backend
+            .context_menu(parent, options)
+            .map_err(fold_error_v2)
+    }
+
+    fn open_context_menu(&self, handle: u64, x: i64, y: i64) -> Result<bool, UiErrorV2> {
+        let xi = i32::try_from(x).map_err(|_| UiErrorV2::OutOfRange)?;
+        let yi = i32::try_from(y).map_err(|_| UiErrorV2::OutOfRange)?;
+        self.backend
+            .open_context_menu(handle, xi, yi)
+            .map_err(fold_error_v2)
+    }
+
+    fn modal(&self, parent: u64, title: &str) -> Result<u64, UiErrorV2> {
+        self.backend.modal(parent, title).map_err(fold_error_v2)
+    }
+
+    fn set_modal_open(&self, handle: u64, open: bool) -> Result<bool, UiErrorV2> {
+        self.backend
+            .set_overlay_open(handle, open)
+            .map_err(fold_error_v2)
+    }
+
+    fn toast(&self, parent: u64) -> Result<u64, UiErrorV2> {
+        self.backend.toast(parent).map_err(fold_error_v2)
+    }
+
+    fn toast_push(&self, handle: u64, message: &str, tone: u64) -> Result<bool, UiErrorV2> {
+        self.backend
+            .toast_push(handle, message, tone)
+            .map_err(fold_error_v2)
+    }
+
+    fn toast_clear(&self, handle: u64) -> Result<bool, UiErrorV2> {
+        self.backend.toast_clear(handle).map_err(fold_error_v2)
+    }
+
+    fn set_window_title(&self, title: &str) -> Result<bool, UiErrorV2> {
+        self.backend.set_window_title(title).map_err(fold_error_v2)
+    }
+
+    fn set_window_state(&self, state: u64) -> Result<bool, UiErrorV2> {
+        self.backend.set_window_state(state).map_err(fold_error_v2)
+    }
+
+    fn tray_set(&self, tooltip: &str) -> Result<bool, UiErrorV2> {
+        self.backend.tray_set(tooltip).map_err(fold_error_v2)
+    }
+
+    fn tray_clear(&self) -> Result<bool, UiErrorV2> {
+        self.backend.tray_clear().map_err(fold_error_v2)
+    }
+
+    fn clipboard_read(&self) -> Result<String, UiErrorV2> {
+        sico_ui_renderer_d2d::clipboard::read_text()
+            .map(|opt| opt.unwrap_or_default())
+            .map_err(fold_error_v2)
+    }
+
+    fn clipboard_write(&self, text: &str) -> Result<bool, UiErrorV2> {
+        sico_ui_renderer_d2d::clipboard::write_text(text)
+            .map(|()| true)
+            .map_err(fold_error_v2)
+    }
+
+    fn take_dropped_files(&self) -> Result<String, UiErrorV2> {
+        let mut state = self.presentation.lock().map_err(|_| UiErrorV2::NoWindow)?;
+        let out = state.dropped_files.join("\n");
+        state.dropped_files.clear();
+        Ok(out)
+    }
 }
 
 /// The outcome of routing one delivered [`WindowEvent`] through the click /
@@ -1212,11 +1432,82 @@ impl D2dUiRenderer {
                             }
                             return None;
                         }
-                        NodeKind::TextInput => {
+                        NodeKind::TextInput | NodeKind::TextArea => {
                             if let Ok(mut state) = self.presentation.lock() {
                                 state.overlay.focused = Some(id);
                             }
                             return Some(UiEventV2::Focus(UiHandle { id }));
+                        }
+                        NodeKind::Table => {
+                            if let Some(rect) = layout.rect(id)
+                                && let Some(row) = sico_ui_renderer_d2d::layout::table_row_at(
+                                    rect,
+                                    node.visible_rows,
+                                    node.scroll_row,
+                                    node.table_rows.len(),
+                                    y as f32,
+                                )
+                            {
+                                let _ = self.backend.set_selected(id, row);
+                                return Some(UiEventV2::Select(UiSelection {
+                                    handle: UiHandle { id },
+                                    index: row as u64,
+                                }));
+                            }
+                            return None;
+                        }
+                        NodeKind::TreeView => {
+                            if let Some(rect) = layout.rect(id)
+                                && let Some(idx) = sico_ui_renderer_d2d::layout::tree_row_at(
+                                    rect,
+                                    &node.tree_items,
+                                    node.visible_rows,
+                                    node.scroll_row,
+                                    y as f32,
+                                )
+                            {
+                                let item = &node.tree_items[idx];
+                                let chevron_end = rect.x
+                                    + f32::from(item.depth)
+                                        * sico_ui_renderer_d2d::layout::TREE_INDENT_PX
+                                    + 28.0;
+                                if item.has_children && (x as f32) <= chevron_end {
+                                    let _ = self.backend.toggle_tree_item(id, idx);
+                                }
+                                let _ = self.backend.set_selected(id, idx);
+                                return Some(UiEventV2::Select(UiSelection {
+                                    handle: UiHandle { id },
+                                    index: idx as u64,
+                                }));
+                            }
+                            return None;
+                        }
+                        NodeKind::ContextMenu => {
+                            let picked = layout.rect(id).and_then(|rect| {
+                                sico_ui_renderer_d2d::layout::context_menu_item_at(
+                                    rect,
+                                    node.options.len(),
+                                    y as f32,
+                                )
+                            });
+                            let _ = self.backend.set_overlay_open(id, false);
+                            return picked.map(|index| {
+                                let _ = self.backend.set_selected(id, index);
+                                UiEventV2::Select(UiSelection {
+                                    handle: UiHandle { id },
+                                    index: index as u64,
+                                })
+                            });
+                        }
+                        NodeKind::Modal => {
+                            if let Some(rect) = layout.rect(id)
+                                && sico_ui_renderer_d2d::layout::modal_close_rect(rect)
+                                    .contains(x as f32, y as f32)
+                            {
+                                let _ = self.backend.set_overlay_open(id, false);
+                                return Some(UiEventV2::Click(UiHandle { id }));
+                            }
+                            return None;
                         }
                         NodeKind::Tabs => {
                             if let Some(rect) = layout.rect(id)
@@ -1305,6 +1596,26 @@ impl D2dUiRenderer {
                         NodeKind::TextInput if key == ENTER => {
                             return Some(UiEventV2::TextSubmit(node.text.clone()));
                         }
+                        NodeKind::TextArea if key == ENTER => {
+                            let mut next = node.text.clone();
+                            if next.len() < sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES {
+                                next.push('\n');
+                                let _ = self.backend.set_text(id, &next);
+                                return Some(UiEventV2::TextChange(next));
+                            }
+                            return None;
+                        }
+                        _ if key == 0x1B => {
+                            if let Ok((_, _, t)) = self.backend.layout_input() {
+                                for (h, n) in t.iter() {
+                                    if n.overlay_open
+                                        && matches!(n.kind, NodeKind::ContextMenu | NodeKind::Modal)
+                                    {
+                                        let _ = self.backend.set_overlay_open(h, false);
+                                    }
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -1346,7 +1657,7 @@ impl D2dUiRenderer {
                 let focused = self.presentation.lock().ok()?.overlay.focused?;
                 let (_, _, tree) = self.backend.layout_input().ok()?;
                 let node = tree.node(focused)?;
-                if !node.enabled || node.kind != NodeKind::TextInput {
+                if !node.enabled || !matches!(node.kind, NodeKind::TextInput | NodeKind::TextArea) {
                     return None;
                 }
                 let mut next = node.text.clone();
@@ -1361,12 +1672,111 @@ impl D2dUiRenderer {
                 self.backend.set_text(focused, &next).ok()?;
                 Some(UiEventV2::TextChange(next))
             }
+            WindowEvent::ImeCompose(comp) => {
+                let focused = self.presentation.lock().ok()?.overlay.focused?;
+                let _ = self.backend.set_ime_composition(focused, &comp);
+                None
+            }
+            WindowEvent::ImeCommit(committed) => {
+                let focused = self.presentation.lock().ok()?.overlay.focused?;
+                let (_, _, tree) = self.backend.layout_input().ok()?;
+                let node = tree.node(focused)?;
+                if !node.enabled || !matches!(node.kind, NodeKind::TextInput | NodeKind::TextArea) {
+                    return None;
+                }
+                let _ = self.backend.set_ime_composition(focused, "");
+                let mut next = node.text.clone();
+                if next.len() + committed.len() > sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES {
+                    return None;
+                }
+                next.push_str(&committed);
+                self.backend.set_text(focused, &next).ok()?;
+                Some(UiEventV2::TextChange(next))
+            }
+            WindowEvent::RightClicked { x, y } => {
+                let (_, _, tree) = self.backend.layout_input().ok()?;
+                for (h, n) in tree.iter() {
+                    if n.kind == NodeKind::ContextMenu {
+                        let _ = self.backend.open_context_menu(h, x, y);
+                        break;
+                    }
+                }
+                None
+            }
+            WindowEvent::FilesDropped(paths) => {
+                if let Ok(mut state) = self.presentation.lock() {
+                    for p in paths {
+                        if state.dropped_files.len()
+                            >= sico_ui_renderer_d2d::tree::MAX_DROPPED_FILES
+                        {
+                            break;
+                        }
+                        state.dropped_files.push(p);
+                    }
+                }
+                None
+            }
+            WindowEvent::TrayActivated => {
+                let _ = self.backend.set_window_state(0);
+                None
+            }
+            WindowEvent::ClipboardShortcut(code) => {
+                let focused = self.presentation.lock().ok()?.overlay.focused?;
+                let (_, _, tree) = self.backend.layout_input().ok()?;
+                let node = tree.node(focused)?;
+                if !node.enabled || !matches!(node.kind, NodeKind::TextInput | NodeKind::TextArea) {
+                    return None;
+                }
+                match code {
+                    b'C' => {
+                        let _ = sico_ui_renderer_d2d::clipboard::write_text(&node.text);
+                        None
+                    }
+                    b'X' => {
+                        let _ = sico_ui_renderer_d2d::clipboard::write_text(&node.text);
+                        let _ = self.backend.set_text(focused, "");
+                        Some(UiEventV2::TextChange(String::new()))
+                    }
+                    b'V' => {
+                        let pasted = sico_ui_renderer_d2d::clipboard::read_text()
+                            .ok()
+                            .flatten()?;
+                        let mut next = node.text.clone();
+                        if next.len() + pasted.len() > sico_ui_renderer_d2d::tree::MAX_TEXT_BYTES {
+                            return None;
+                        }
+                        next.push_str(&pasted);
+                        self.backend.set_text(focused, &next).ok()?;
+                        Some(UiEventV2::TextChange(next))
+                    }
+                    _ => None,
+                }
+            }
             WindowEvent::MouseWheel { x, y, delta } => {
                 let (width, height, tree) = self.backend.layout_input().ok()?;
                 let layout = layout_compute(&tree, width, height).ok()?;
                 let Hit::Node(mut cur) = layout.hit(x, y) else {
                     return None;
                 };
+                if let Some(node) = tree.node(cur)
+                    && matches!(node.kind, NodeKind::Table | NodeKind::TreeView)
+                {
+                    let total = if node.kind == NodeKind::Table {
+                        node.table_rows.len()
+                    } else {
+                        sico_ui_renderer_d2d::layout::visible_tree_indices(&node.tree_items).len()
+                    };
+                    let max_scroll = total.saturating_sub(node.visible_rows as usize);
+                    let next_row = if delta > 0 {
+                        node.scroll_row.saturating_sub(1)
+                    } else {
+                        node.scroll_row.saturating_add(1).min(max_scroll)
+                    };
+                    if next_row != node.scroll_row {
+                        let _ = self.backend.set_scroll_row(cur, next_row);
+                    }
+                    return None;
+                }
                 let mut scroll_id = None;
                 while cur != 0 {
                     if layout.kind(cur) == Some(NodeKind::Scroll) {
@@ -1407,6 +1817,7 @@ impl D2dUiRenderer {
 #[derive(Clone, Default)]
 pub struct UiHost {
     grants: UiGrants,
+    clipboard: bool,
     renderer: Option<Arc<dyn UiRenderer>>,
 }
 
@@ -1416,8 +1827,16 @@ impl UiHost {
     pub fn with_backend(grants: UiGrants, renderer: Arc<dyn UiRenderer>) -> Self {
         Self {
             grants,
+            clipboard: false,
             renderer: Some(renderer),
         }
+    }
+
+    /// Explicitly grants or revokes the default-deny clipboard capability.
+    #[must_use]
+    pub fn with_clipboard_grant(mut self, allow: bool) -> Self {
+        self.clipboard = allow;
+        self
     }
 
     /// True when a renderer backend exists (the precondition for linking).
@@ -1431,6 +1850,7 @@ impl UiHost {
     pub(crate) fn state(&self) -> Ui1State {
         Ui1State {
             grants: self.grants.clone(),
+            clipboard: self.clipboard,
             renderer: self.renderer.clone(),
         }
     }
@@ -1446,6 +1866,7 @@ impl UiHost {
 /// dies with the Store; no window, frame or event crosses a run or generation.
 pub struct Ui1State {
     grants: UiGrants,
+    clipboard: bool,
     renderer: Option<Arc<dyn UiRenderer>>,
 }
 
@@ -1454,6 +1875,11 @@ impl Ui1State {
     #[must_use]
     fn allows(&self) -> bool {
         self.grants.allows()
+    }
+
+    #[must_use]
+    fn allows_clipboard(&self) -> bool {
+        self.grants.allows() && self.clipboard
     }
 
     /// The renderer backend, when one is linked.
@@ -1867,6 +2293,84 @@ fn link_ui_v2(linker: &mut wasmtime::component::Linker<RunState>) -> Result<(), 
     });
     result_v2!("nav-list", UiHandle, (parent: UiHandle, items: Vec<String>), |r: &Arc<dyn UiRenderer>| {
         r.nav_list(parent.id, &items).map(handle)
+    });
+    result_v2!("table", UiHandle, (parent: UiHandle, columns: Vec<String>, visible_rows: u64), |r: &Arc<dyn UiRenderer>| {
+        r.table(parent.id, &columns, visible_rows).map(handle)
+    });
+    result_v2!("set-table-rows", bool, (node: UiHandle, rows_tsv: String), |r: &Arc<dyn UiRenderer>| {
+        r.set_table_rows(node.id, &rows_tsv)
+    });
+    result_v2!("tree-view", UiHandle, (parent: UiHandle, visible_rows: u64), |r: &Arc<dyn UiRenderer>| {
+        r.tree_view(parent.id, visible_rows).map(handle)
+    });
+    result_v2!("set-tree-items", bool, (node: UiHandle, items_spec: String), |r: &Arc<dyn UiRenderer>| {
+        r.set_tree_items(node.id, &items_spec)
+    });
+    result_v2!("text-area", UiHandle, (parent: UiHandle, placeholder: String, rows: u64), |r: &Arc<dyn UiRenderer>| {
+        r.text_area(parent.id, &placeholder, rows).map(handle)
+    });
+    result_v2!("context-menu", UiHandle, (parent: UiHandle, options: Vec<String>), |r: &Arc<dyn UiRenderer>| {
+        r.context_menu(parent.id, &options).map(handle)
+    });
+    result_v2!("open-context-menu", bool, (node: UiHandle, x: i64, y: i64), |r: &Arc<dyn UiRenderer>| {
+        r.open_context_menu(node.id, x, y)
+    });
+    result_v2!("modal", UiHandle, (parent: UiHandle, title: String), |r: &Arc<dyn UiRenderer>| {
+        r.modal(parent.id, &title).map(handle)
+    });
+    result_v2!("set-modal-open", bool, (node: UiHandle, open: bool), |r: &Arc<dyn UiRenderer>| {
+        r.set_modal_open(node.id, open)
+    });
+    result_v2!("toast", UiHandle, (parent: UiHandle), |r: &Arc<dyn UiRenderer>| {
+        r.toast(parent.id).map(handle)
+    });
+    result_v2!("toast-push", bool, (node: UiHandle, message: String, tone: u64), |r: &Arc<dyn UiRenderer>| {
+        r.toast_push(node.id, &message, tone)
+    });
+    result_v2!("toast-clear", bool, (node: UiHandle), |r: &Arc<dyn UiRenderer>| {
+        r.toast_clear(node.id)
+    });
+    result_v2!("set-window-title", bool, (title: String), |r: &Arc<dyn UiRenderer>| {
+        r.set_window_title(&title)
+    });
+    result_v2!("set-window-state", bool, (state: u64), |r: &Arc<dyn UiRenderer>| {
+        r.set_window_state(state)
+    });
+    result_v2!("tray-set", bool, (tooltip: String), |r: &Arc<dyn UiRenderer>| {
+        r.tray_set(&tooltip)
+    });
+    result_v2!("tray-clear", bool, (), |r: &Arc<dyn UiRenderer>| r
+        .tray_clear());
+    ui.func_wrap(
+        "clipboard-read",
+        move |store: wasmtime::StoreContextMut<'_, RunState>, (): ()| -> UiOutcomeV2<String> {
+            if !store.data().ui.allows_clipboard() {
+                return Ok((Err(UiErrorV2::AuthorityDenied),));
+            }
+            let Some(renderer) = store.data().ui.backend() else {
+                return Ok((Err(UiErrorV2::NoWindow),));
+            };
+            Ok((renderer.clipboard_read(),))
+        },
+    )?;
+    ui.func_wrap(
+        "clipboard-write",
+        move |store: wasmtime::StoreContextMut<'_, RunState>,
+              (text,): (String,)|
+              -> UiOutcomeV2<bool> {
+            if !store.data().ui.allows_clipboard() {
+                return Ok((Err(UiErrorV2::AuthorityDenied),));
+            }
+            let Some(renderer) = store.data().ui.backend() else {
+                return Ok((Err(UiErrorV2::NoWindow),));
+            };
+            Ok((renderer.clipboard_write(&text),))
+        },
+    )?;
+    result_v2!("take-dropped-files", String, (), |r: &Arc<
+        dyn UiRenderer,
+    >| {
+        r.take_dropped_files()
     });
     result_v2!("run", bool, (), |r: &Arc<dyn UiRenderer>| r
         .run()
@@ -2589,6 +3093,176 @@ mod tests {
         });
         let (_, _, tree_top) = renderer.backend.layout_input().unwrap();
         assert_eq!(tree_top.node(scroll).unwrap().scroll_offset, (0, 0));
+        renderer.close().unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn ui_v2_six_desktop_controls_and_desktop_integration_route_events() {
+        let renderer = D2dUiRenderer::new().unwrap();
+        let win = renderer.window("DesktopControls", 800, 600).unwrap();
+        let col = renderer.column(win).unwrap();
+
+        let table = renderer
+            .table(col, &["Name".to_owned(), "State".to_owned()], 3)
+            .unwrap();
+        assert_eq!(
+            renderer.set_table_rows(table, "a\t1\nb\t2\nc\t3\nd\t4"),
+            Ok(true)
+        );
+        let tv = renderer.tree_view(col, 3).unwrap();
+        assert_eq!(
+            renderer.set_tree_items(tv, "0\t1\t1\tsrc\n1\t0\t0\tmain.sico"),
+            Ok(true)
+        );
+        let ta = renderer.text_area(col, "notes", 3).unwrap();
+        let menu = renderer
+            .context_menu(col, &["Copy".to_owned(), "Paste".to_owned()])
+            .unwrap();
+        let modal = renderer.modal(col, "Confirm").unwrap();
+        let toast = renderer.toast(col).unwrap();
+        assert_eq!(renderer.toast_push(toast, "Saved", 2), Ok(true));
+        assert_eq!(renderer.toast_clear(toast), Ok(true));
+
+        let (width, height, tree) = renderer.backend.layout_input().unwrap();
+        let layout = layout_compute(&tree, width, height).unwrap();
+
+        // Table row click emits Select(table, 1) and wheel scrolls.
+        let tr = layout.rect(table).unwrap();
+        let row1_y = tr.y + sico_ui_renderer_d2d::layout::TABLE_HEADER_HEIGHT + 30.0;
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: (tr.x + 20.0) as i32,
+                y: row1_y as i32,
+            }),
+            Some(UiEventV2::Select(UiSelection {
+                handle: UiHandle { id: table },
+                index: 1,
+            }))
+        );
+        let _ = renderer.deliver_event_v2(WindowEvent::MouseWheel {
+            x: (tr.x + 20.0) as i32,
+            y: row1_y as i32,
+            delta: -120,
+        });
+        assert_eq!(
+            renderer
+                .backend
+                .layout_input()
+                .unwrap()
+                .2
+                .node(table)
+                .unwrap()
+                .scroll_row,
+            1
+        );
+
+        // TreeView chevron click toggles expanded flag.
+        let tvr = layout.rect(tv).unwrap();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: (tvr.x + 12.0) as i32,
+                y: (tvr.y + 10.0) as i32,
+            }),
+            Some(UiEventV2::Select(UiSelection {
+                handle: UiHandle { id: tv },
+                index: 0,
+            }))
+        );
+        assert!(
+            !renderer
+                .backend
+                .layout_input()
+                .unwrap()
+                .2
+                .node(tv)
+                .unwrap()
+                .tree_items[0]
+                .expanded
+        );
+
+        // TextArea focus, char input, Enter newline, and IME commit.
+        let (tax, tay) = layout.rect(ta).unwrap().center();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: tax as i32,
+                y: tay as i32,
+            }),
+            Some(UiEventV2::Focus(UiHandle { id: ta }))
+        );
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::CharInput('X')),
+            Some(UiEventV2::TextChange("X".to_owned()))
+        );
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::KeyDown {
+                key: 0x0D,
+                shift: false,
+            }),
+            Some(UiEventV2::TextChange("X\n".to_owned()))
+        );
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::ImeCommit("中文".to_owned())),
+            Some(UiEventV2::TextChange("X\n中文".to_owned()))
+        );
+
+        // Right-click opens ContextMenu; clicking option 1 selects & closes.
+        let _ = renderer.deliver_event_v2(WindowEvent::RightClicked { x: 100, y: 120 });
+        let (w2, h2, t2) = renderer.backend.layout_input().unwrap();
+        let l2 = layout_compute(&t2, w2, h2).unwrap();
+        let mr = l2.rect(menu).unwrap();
+        assert!(t2.node(menu).unwrap().overlay_open);
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: (mr.x + 20.0) as i32,
+                y: (mr.y + 4.0 + sico_ui_renderer_d2d::layout::CONTEXT_MENU_ITEM_HEIGHT + 6.0)
+                    as i32,
+            }),
+            Some(UiEventV2::Select(UiSelection {
+                handle: UiHandle { id: menu },
+                index: 1,
+            }))
+        );
+        assert!(
+            !renderer
+                .backend
+                .layout_input()
+                .unwrap()
+                .2
+                .node(menu)
+                .unwrap()
+                .overlay_open
+        );
+
+        // Modal close button closes modal and emits Click(modal).
+        renderer.set_modal_open(modal, true).unwrap();
+        let (w3, h3, t3) = renderer.backend.layout_input().unwrap();
+        let l3 = layout_compute(&t3, w3, h3).unwrap();
+        let close_r = sico_ui_renderer_d2d::layout::modal_close_rect(l3.rect(modal).unwrap());
+        let (clx, cly) = close_r.center();
+        assert_eq!(
+            renderer.deliver_event_v2(WindowEvent::Clicked {
+                x: clx as i32,
+                y: cly as i32,
+            }),
+            Some(UiEventV2::Click(UiHandle { id: modal }))
+        );
+
+        // Drag-and-drop queues paths and take_dropped_files drains them.
+        let _ = renderer.deliver_event_v2(WindowEvent::FilesDropped(vec![
+            "a.png".to_owned(),
+            "b.png".to_owned(),
+        ]));
+        assert_eq!(renderer.take_dropped_files(), Ok("a.png\nb.png".to_owned()));
+        assert_eq!(renderer.take_dropped_files(), Ok(String::new()));
+
+        // Default-deny clipboard refusal via Ui1State when clipboard grant is false.
+        let host =
+            UiHost::with_backend(UiGrants { window: true }, Arc::new(FixtureRenderer::new()));
+        assert!(host.state().allows());
+        assert!(!host.state().allows_clipboard());
+        assert!(host.with_clipboard_grant(true).state().allows_clipboard());
+
         renderer.close().unwrap();
     }
 }

@@ -5,7 +5,7 @@
 ## Start here
 
 - [Status](./STATUS.md) · [Current handoff](./handoff-current.md) · [M22 handoff](./handoff-m22.md)
-- [Current strategy](./plans/strategy-review-replan-v1.md) · [Plan index](./plans/README.md) · [Architecture](./ARCHITECTURE-AND-PITFALLS.md)
+- [Current strategy](./plans/strategy-review-replan-v1.md) · [Plan index](./plans/README.md) · [Next-stage evolution (AI-First)](./plans/language-stdlib-next-evolution.md) · [Architecture](./ARCHITECTURE-AND-PITFALLS.md)
 - [Release requirements](../release-gate-contract-v1.json) · [Current decisions](./ledger/decision-register-v1.json)
 - [User guide](./user-guide/README.en.md) · [Development](./development/README.md) · [Platforms](./platforms/README.md)
 

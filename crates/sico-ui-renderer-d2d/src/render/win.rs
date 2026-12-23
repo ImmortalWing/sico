@@ -1077,6 +1077,17 @@ fn draw_tree(
             }
         }
     }
+    draw_overlays(
+        tree,
+        render_target,
+        factory,
+        boxes,
+        overlay,
+        formats,
+        brushes,
+        bitmaps,
+        frosted_backdrop,
+    )?;
     Ok(())
 }
 
@@ -1126,7 +1137,14 @@ fn draw_node(
         tokens::geometry::PANEL_RADIUS
     };
     match node.kind {
-        NodeKind::Root | NodeKind::Column | NodeKind::Row | NodeKind::Spacer | NodeKind::Split => {}
+        NodeKind::Root
+        | NodeKind::Column
+        | NodeKind::Row
+        | NodeKind::Spacer
+        | NodeKind::Split
+        | NodeKind::ContextMenu
+        | NodeKind::Modal
+        | NodeKind::Toast => {}
         NodeKind::Card => {
             if is_v2 {
                 draw_material_surface(
@@ -1185,6 +1203,23 @@ fn draw_node(
                 node,
                 box_,
                 brushes,
+                overlay.focused == Some(handle),
+            )?;
+        }
+        NodeKind::Table => {
+            draw_table(render_target, formats, node, box_, brushes, ctrl_r)?;
+        }
+        NodeKind::TreeView => {
+            draw_tree_view(render_target, formats, node, box_, brushes, ctrl_r)?;
+        }
+        NodeKind::TextArea => {
+            draw_text_area(
+                render_target,
+                formats,
+                node,
+                box_,
+                brushes,
+                ctrl_r,
                 overlay.focused == Some(handle),
             )?;
         }
@@ -1480,6 +1515,8 @@ fn draw_node(
                 frosted_backdrop,
             )?;
         }
+    } else if node.kind == NodeKind::Modal {
+        // Modal children are rendered in the top overlay pass when open.
     } else {
         for &child in &node.children {
             draw_node(
@@ -4536,4 +4573,665 @@ mod tests {
         assert_eq!(glass.pixels(), glass2.pixels());
         Ok(())
     }
+
+    #[test]
+    fn six_desktop_controls_render_deterministically() -> Result<(), UiBackendError> {
+        let mut tree = UiTree::new();
+        let root = tree.insert(NodeKind::Root, None)?;
+        let col = tree.insert(NodeKind::Column, Some(root))?;
+
+        let table = tree.insert(NodeKind::Table, Some(col))?;
+        tree.set_table_columns(table, &["File".into(), "Status".into()], 3)?;
+        tree.set_table_rows(
+            table,
+            vec![
+                vec!["main.sico".into(), "OK".into()],
+                vec!["ui.sico".into(), "Warn".into()],
+                vec!["data.sico".into(), "OK".into()],
+                vec!["extra.sico".into(), "OK".into()],
+            ],
+        )?;
+        tree.set_selected(table, 1)?;
+
+        let tv = tree.insert(NodeKind::TreeView, Some(col))?;
+        tree.set_tree_visible_rows(tv, 3)?;
+        tree.set_tree_items(
+            tv,
+            vec![
+                crate::tree::TreeItem {
+                    label: "apps".into(),
+                    depth: 0,
+                    expanded: true,
+                    has_children: true,
+                },
+                crate::tree::TreeItem {
+                    label: "gallery-v2.sico".into(),
+                    depth: 1,
+                    expanded: false,
+                    has_children: false,
+                },
+            ],
+        )?;
+
+        let ta = tree.insert(NodeKind::TextArea, Some(col))?;
+        tree.set_textarea_rows(ta, 3)?;
+        tree.set_text(ta, "line one\nline two")?;
+        tree.set_ime_composition(ta, "拼")?;
+
+        let modal = tree.insert(NodeKind::Modal, Some(col))?;
+        tree.set_text(modal, "Confirm")?;
+        let mtxt = tree.insert(NodeKind::Text, Some(modal))?;
+        tree.set_text(mtxt, "Apply changes?")?;
+        tree.set_overlay_open(modal, true)?;
+
+        let menu = tree.insert(NodeKind::ContextMenu, Some(col))?;
+        tree.set_context_menu_options(menu, &["Copy".into(), "Paste".into()])?;
+        tree.set_overlay_anchor(menu, 80, 90)?;
+        tree.set_overlay_open(menu, true)?;
+
+        let toast = tree.insert(NodeKind::Toast, Some(col))?;
+        tree.push_toast(toast, "Saved cleanly", crate::tokens::BadgeTone::Success)?;
+
+        let overlay = PresentationOverlay::default();
+        let theme = crate::theme::ThemeSpec::parse("cobalt-mica").expect("theme");
+        let f1 = render_frame_with_overlay_and_theme(&tree, 640, 480, &overlay, theme)?;
+        let f2 = render_frame_with_overlay_and_theme(&tree, 640, 480, &overlay, theme)?;
+        assert_eq!(f1.pixels(), f2.pixels());
+        Ok(())
+    }
+}
+
+#[allow(clippy::too_many_lines, clippy::items_after_test_module)]
+fn draw_table(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    radius: f32,
+) -> Result<(), UiBackendError> {
+    let shape = rounded(box_, radius);
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            &brushes.control_border,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    let clip = box_.to_rect();
+    unsafe {
+        render_target.PushAxisAlignedClip(&raw const clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+    let header_h = crate::layout::TABLE_HEADER_HEIGHT;
+    let row_h = crate::layout::TABLE_ROW_HEIGHT;
+    let header_rect = D2D_RECT_F {
+        left: box_.x,
+        top: box_.y,
+        right: box_.x + box_.width,
+        bottom: box_.y + header_h,
+    };
+    unsafe {
+        render_target.FillRectangle(&raw const header_rect, &brushes.surface_subtle);
+    }
+    let cols = node.table_columns.len().max(1);
+    let has_scroll = node.table_rows.len() > node.visible_rows as usize;
+    let inner_w = (box_.width - if has_scroll { 8.0 } else { 0.0 }).max(1.0);
+    let col_w = inner_w / cols as f32;
+    for (ci, col_name) in node.table_columns.iter().enumerate() {
+        let cell = LayoutBox {
+            x: box_.x + ci as f32 * col_w + 8.0,
+            y: box_.y,
+            width: (col_w - 14.0).max(0.0),
+            height: header_h,
+        };
+        let cell_clip = cell.to_rect();
+        unsafe {
+            render_target
+                .PushAxisAlignedClip(&raw const cell_clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        }
+        draw_text(
+            render_target,
+            formats,
+            col_name,
+            TextRole::Caption,
+            cell,
+            &brushes.text_secondary,
+            false,
+        );
+        unsafe {
+            render_target.PopAxisAlignedClip();
+        }
+        if ci > 0 {
+            let line = D2D_RECT_F {
+                left: box_.x + ci as f32 * col_w,
+                top: box_.y,
+                right: box_.x + ci as f32 * col_w + 1.0,
+                bottom: box_.y + box_.height,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const line, &brushes.control_border);
+            }
+        }
+    }
+    let sep = D2D_RECT_F {
+        left: box_.x,
+        top: box_.y + header_h - 1.0,
+        right: box_.x + box_.width,
+        bottom: box_.y + header_h,
+    };
+    unsafe {
+        render_target.FillRectangle(&raw const sep, &brushes.control_border);
+    }
+    let zebra_brush = solid_brush_rgba(render_target, brushes.palette.surface_subtle, 0.45)?;
+    let visible = node.visible_rows as usize;
+    for rel in 0..visible {
+        let row_idx = node.scroll_row.saturating_add(rel);
+        let Some(row) = node.table_rows.get(row_idx) else {
+            break;
+        };
+        let ry = box_.y + header_h + rel as f32 * row_h;
+        let rrect = D2D_RECT_F {
+            left: box_.x,
+            top: ry,
+            right: box_.x + inner_w,
+            bottom: ry + row_h,
+        };
+        if row_idx == node.selected_index {
+            unsafe {
+                render_target.FillRectangle(&raw const rrect, &brushes.accent_tint);
+            }
+        } else if rel % 2 == 1 {
+            unsafe {
+                render_target.FillRectangle(&raw const rrect, &zebra_brush);
+            }
+        }
+        for (ci, val) in row.iter().take(cols).enumerate() {
+            let cell = LayoutBox {
+                x: box_.x + ci as f32 * col_w + 8.0,
+                y: ry,
+                width: (col_w - 14.0).max(0.0),
+                height: row_h,
+            };
+            let cell_clip = cell.to_rect();
+            unsafe {
+                render_target
+                    .PushAxisAlignedClip(&raw const cell_clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            }
+            draw_text(
+                render_target,
+                formats,
+                val,
+                TextRole::Body,
+                cell,
+                if row_idx == node.selected_index {
+                    &brushes.accent
+                } else {
+                    &brushes.text_primary
+                },
+                false,
+            );
+            unsafe {
+                render_target.PopAxisAlignedClip();
+            }
+        }
+        let rline = D2D_RECT_F {
+            left: box_.x,
+            top: ry + row_h - 1.0,
+            right: box_.x + inner_w,
+            bottom: ry + row_h,
+        };
+        unsafe {
+            render_target.FillRectangle(&raw const rline, &brushes.surface_subtle);
+        }
+    }
+    if has_scroll {
+        let track_y = box_.y + header_h + 4.0;
+        let track_h = (box_.height - header_h - 8.0).max(12.0);
+        let total = node.table_rows.len() as f32;
+        let thumb_h = (track_h * (visible as f32 / total)).clamp(16.0, track_h);
+        let max_scroll = (node.table_rows.len().saturating_sub(visible)) as f32;
+        let frac = if max_scroll > 0.0 {
+            (node.scroll_row as f32 / max_scroll).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let thumb = LayoutBox {
+            x: box_.x + box_.width - 6.0,
+            y: track_y + (track_h - thumb_h) * frac,
+            width: 4.0,
+            height: thumb_h,
+        };
+        unsafe {
+            render_target.FillRoundedRectangle(&rounded(thumb, 2.0), &brushes.track_border);
+        }
+    }
+    unsafe {
+        render_target.PopAxisAlignedClip();
+    }
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps, clippy::items_after_test_module)]
+fn draw_tree_view(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    radius: f32,
+) -> Result<(), UiBackendError> {
+    let shape = rounded(box_, radius);
+    unsafe {
+        render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            &brushes.control_border,
+            tokens::geometry::BORDER_WIDTH,
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    let clip = box_.to_rect();
+    unsafe {
+        render_target.PushAxisAlignedClip(&raw const clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+    let visible = crate::layout::visible_tree_indices(&node.tree_items);
+    let row_h = crate::layout::TREE_ROW_HEIGHT;
+    for rel in 0..(node.visible_rows as usize) {
+        let Some(&idx) = visible.get(node.scroll_row.saturating_add(rel)) else {
+            break;
+        };
+        let item = &node.tree_items[idx];
+        let ry = box_.y + rel as f32 * row_h;
+        if idx == node.selected_index {
+            let rrect = D2D_RECT_F {
+                left: box_.x + 2.0,
+                top: ry + 2.0,
+                right: box_.x + box_.width - 2.0,
+                bottom: ry + row_h - 2.0,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const rrect, &brushes.accent_tint);
+            }
+        }
+        let indent = f32::from(item.depth) * crate::layout::TREE_INDENT_PX + 10.0;
+        let prefix = if item.has_children {
+            if item.expanded { "▾ " } else { "▸ " }
+        } else {
+            "  "
+        };
+        let label = format!("{prefix}{}", item.label);
+        let cell = LayoutBox {
+            x: box_.x + indent,
+            y: ry,
+            width: (box_.width - indent - 8.0).max(0.0),
+            height: row_h,
+        };
+        draw_text(
+            render_target,
+            formats,
+            &label,
+            TextRole::Body,
+            cell,
+            if idx == node.selected_index {
+                &brushes.accent
+            } else {
+                &brushes.text_primary
+            },
+            false,
+        );
+    }
+    unsafe {
+        render_target.PopAxisAlignedClip();
+    }
+    Ok(())
+}
+
+#[allow(
+    clippy::too_many_lines,
+    clippy::unnecessary_wraps,
+    clippy::items_after_test_module
+)]
+fn draw_text_area(
+    render_target: &ID2D1RenderTarget,
+    formats: &TextFormats,
+    node: &crate::tree::UiNode,
+    box_: LayoutBox,
+    brushes: &PaletteBrushes,
+    radius: f32,
+    focused: bool,
+) -> Result<(), UiBackendError> {
+    let shape = rounded(box_, radius);
+    unsafe {
+        render_target.FillRoundedRectangle(
+            &raw const shape,
+            if node.enabled {
+                &brushes.control_fill
+            } else {
+                &brushes.surface_subtle
+            },
+        );
+        render_target.DrawRoundedRectangle(
+            &raw const shape,
+            if focused {
+                &brushes.accent
+            } else {
+                &brushes.track_border
+            },
+            if focused {
+                1.5
+            } else {
+                tokens::geometry::BORDER_WIDTH
+            },
+            None::<&ID2D1StrokeStyle>,
+        );
+    }
+    let clip = box_.to_rect();
+    unsafe {
+        render_target.PushAxisAlignedClip(&raw const clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+    let pad_x = tokens::geometry::CONTROL_PADDING_H;
+    let pad_y = tokens::geometry::CONTROL_PADDING_V;
+    let line_h = crate::layout::TEXTAREA_LINE_HEIGHT;
+    let combined = if node.ime_composition.is_empty() {
+        node.text.clone()
+    } else {
+        format!("{}{}", node.text, node.ime_composition)
+    };
+    if combined.is_empty() {
+        let cell = LayoutBox {
+            x: box_.x + pad_x,
+            y: box_.y + pad_y,
+            width: (box_.width - pad_x * 2.0).max(0.0),
+            height: line_h,
+        };
+        draw_text(
+            render_target,
+            formats,
+            &node.placeholder,
+            TextRole::Body,
+            cell,
+            &brushes.text_secondary,
+            false,
+        );
+    } else {
+        let lines: Vec<&str> = combined.split('\n').collect();
+        for (rel, line) in lines
+            .iter()
+            .skip(node.scroll_row)
+            .take(node.textarea_rows as usize)
+            .enumerate()
+        {
+            let cell = LayoutBox {
+                x: box_.x + pad_x,
+                y: box_.y + pad_y + rel as f32 * line_h,
+                width: (box_.width - pad_x * 2.0).max(0.0),
+                height: line_h,
+            };
+            draw_text(
+                render_target,
+                formats,
+                line,
+                TextRole::Body,
+                cell,
+                &brushes.text_primary,
+                false,
+            );
+        }
+        if focused || !node.ime_composition.is_empty() {
+            let last_vis = lines
+                .len()
+                .saturating_sub(1)
+                .saturating_sub(node.scroll_row)
+                .min(node.textarea_rows.saturating_sub(1) as usize);
+            let last_line = lines.last().copied().unwrap_or("");
+            let caret_x = (box_.x + pad_x + last_line.chars().count() as f32 * 8.0)
+                .min(box_.x + box_.width - pad_x);
+            let caret_y = box_.y + pad_y + last_vis as f32 * line_h + 2.0;
+            if !node.ime_composition.is_empty() {
+                let comp_w = (node.ime_composition.chars().count() as f32 * 14.0).max(12.0);
+                let uline = D2D_RECT_F {
+                    left: (caret_x - comp_w).max(box_.x + pad_x),
+                    top: caret_y + line_h - 4.0,
+                    right: caret_x,
+                    bottom: caret_y + line_h - 2.0,
+                };
+                unsafe {
+                    render_target.FillRectangle(&raw const uline, &brushes.accent);
+                }
+            }
+            let caret = D2D_RECT_F {
+                left: caret_x,
+                top: caret_y,
+                right: caret_x + 1.5,
+                bottom: caret_y + line_h - 4.0,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const caret, &brushes.accent);
+            }
+        }
+    }
+    unsafe {
+        render_target.PopAxisAlignedClip();
+    }
+    Ok(())
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::items_after_test_module
+)]
+fn draw_overlays(
+    tree: &UiTree,
+    render_target: &ID2D1RenderTarget,
+    factory: &ID2D1Factory,
+    boxes: &Layout,
+    overlay: &PresentationOverlay,
+    formats: &TextFormats,
+    brushes: &PaletteBrushes,
+    bitmaps: &mut BitmapCache,
+    frosted_backdrop: Option<&ID2D1Bitmap>,
+) -> Result<(), UiBackendError> {
+    let is_v2 = brushes.palette.spec.accent != ThemeAccent::LegacyTeal;
+    let panel_r = if is_v2 {
+        f32::from(brushes.palette.panel_radius_px)
+    } else {
+        tokens::geometry::PANEL_RADIUS
+    };
+    let ctrl_r = if is_v2 {
+        f32::from(brushes.palette.control_radius_px)
+    } else {
+        tokens::geometry::CORNER_RADIUS
+    };
+    // 1. Open Modals (dimmed scrim + card + title + close + children).
+    for (handle, node) in tree.iter() {
+        if node.kind == NodeKind::Modal
+            && node.overlay_open
+            && let Some(rect) = boxes.rect(handle)
+            && rect.width > 0.0
+        {
+            let scrim = solid_brush_rgba(render_target, 0x0011_1827, 0.34)?;
+            let full = D2D_RECT_F {
+                left: 0.0,
+                top: 0.0,
+                right: boxes.width() as f32,
+                bottom: boxes.height() as f32,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const full, &scrim);
+            }
+            let box_ = LayoutBox::from_rect(rect);
+            draw_soft_shadow(render_target, box_, panel_r, brushes, true);
+            let shape = rounded(box_, panel_r);
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &brushes.border_strong,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+            let title_box = LayoutBox {
+                x: box_.x + 20.0,
+                y: box_.y + 6.0,
+                width: (box_.width - 64.0).max(0.0),
+                height: crate::layout::MODAL_HEADER_HEIGHT - 8.0,
+            };
+            draw_text(
+                render_target,
+                formats,
+                &node.text,
+                TextRole::Subtitle,
+                title_box,
+                &brushes.text_primary,
+                false,
+            );
+            let close_r = LayoutBox::from_rect(crate::layout::modal_close_rect(rect));
+            draw_text(
+                render_target,
+                formats,
+                "×",
+                TextRole::Subtitle,
+                close_r,
+                &brushes.text_secondary,
+                true,
+            );
+            let hline = D2D_RECT_F {
+                left: box_.x,
+                top: box_.y + crate::layout::MODAL_HEADER_HEIGHT,
+                right: box_.x + box_.width,
+                bottom: box_.y + crate::layout::MODAL_HEADER_HEIGHT + 1.0,
+            };
+            unsafe {
+                render_target.FillRectangle(&raw const hline, &brushes.control_border);
+            }
+            for &child in &node.children {
+                draw_node(
+                    tree,
+                    child,
+                    render_target,
+                    factory,
+                    boxes,
+                    overlay,
+                    formats,
+                    brushes,
+                    bitmaps,
+                    frosted_backdrop,
+                )?;
+            }
+        }
+    }
+    // 2. Active Toast notifications (top-right stack).
+    for (handle, node) in tree.iter() {
+        if node.kind == NodeKind::Toast
+            && !node.toasts.is_empty()
+            && let Some(rect) = boxes.rect(handle)
+        {
+            let rects = crate::layout::toast_item_rects(rect, node.toasts.len());
+            for (item, trect) in node.toasts.iter().zip(rects.iter()) {
+                let tbox = LayoutBox::from_rect(*trect);
+                draw_soft_shadow(render_target, tbox, ctrl_r, brushes, true);
+                let shape = rounded(tbox, ctrl_r);
+                unsafe {
+                    render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                    render_target.DrawRoundedRectangle(
+                        &raw const shape,
+                        &brushes.control_border,
+                        tokens::geometry::BORDER_WIDTH,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+                let tone_rgb = match item.tone {
+                    crate::tokens::BadgeTone::Neutral => brushes.palette.text_secondary,
+                    crate::tokens::BadgeTone::Accent => brushes.palette.accent,
+                    crate::tokens::BadgeTone::Success => brushes.palette.success,
+                    crate::tokens::BadgeTone::Warning => brushes.palette.warning,
+                    crate::tokens::BadgeTone::Error => brushes.palette.error,
+                };
+                let bar_brush = solid_brush(render_target, tone_rgb)?;
+                let bar = D2D_RECT_F {
+                    left: tbox.x,
+                    top: tbox.y + 4.0,
+                    right: tbox.x + 4.0,
+                    bottom: tbox.y + tbox.height - 4.0,
+                };
+                unsafe {
+                    render_target.FillRectangle(&raw const bar, &bar_brush);
+                }
+                let text_box = LayoutBox {
+                    x: tbox.x + 12.0,
+                    y: tbox.y,
+                    width: (tbox.width - 20.0).max(0.0),
+                    height: tbox.height,
+                };
+                draw_text(
+                    render_target,
+                    formats,
+                    &item.message,
+                    TextRole::Body,
+                    text_box,
+                    &brushes.text_primary,
+                    false,
+                );
+            }
+        }
+    }
+    // 3. Open ContextMenus (topmost overlay).
+    for (handle, node) in tree.iter() {
+        if node.kind == NodeKind::ContextMenu
+            && node.overlay_open
+            && let Some(rect) = boxes.rect(handle)
+            && rect.width > 0.0
+        {
+            let mbox = LayoutBox::from_rect(rect);
+            draw_soft_shadow(render_target, mbox, ctrl_r, brushes, true);
+            let shape = rounded(mbox, ctrl_r);
+            unsafe {
+                render_target.FillRoundedRectangle(&raw const shape, &brushes.control_fill);
+                render_target.DrawRoundedRectangle(
+                    &raw const shape,
+                    &brushes.border_strong,
+                    tokens::geometry::BORDER_WIDTH,
+                    None::<&ID2D1StrokeStyle>,
+                );
+            }
+            for (idx, opt) in node.options.iter().enumerate() {
+                let iy = mbox.y + 4.0 + idx as f32 * crate::layout::CONTEXT_MENU_ITEM_HEIGHT;
+                if idx == node.selected_index {
+                    let hl = D2D_RECT_F {
+                        left: mbox.x + 4.0,
+                        top: iy,
+                        right: mbox.x + mbox.width - 4.0,
+                        bottom: iy + crate::layout::CONTEXT_MENU_ITEM_HEIGHT,
+                    };
+                    unsafe {
+                        render_target.FillRectangle(&raw const hl, &brushes.accent_tint);
+                    }
+                }
+                let cell = LayoutBox {
+                    x: mbox.x + 12.0,
+                    y: iy,
+                    width: (mbox.width - 24.0).max(0.0),
+                    height: crate::layout::CONTEXT_MENU_ITEM_HEIGHT,
+                };
+                draw_text(
+                    render_target,
+                    formats,
+                    opt,
+                    TextRole::Body,
+                    cell,
+                    if idx == node.selected_index {
+                        &brushes.accent
+                    } else {
+                        &brushes.text_primary
+                    },
+                    false,
+                );
+            }
+        }
+    }
+    Ok(())
 }

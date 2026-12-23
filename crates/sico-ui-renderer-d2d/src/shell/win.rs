@@ -33,6 +33,7 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{
     BOOL, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_FAILED, WAIT_TIMEOUT, WPARAM,
 };
+use windows::Win32::Globalization::HIMC;
 use windows::Win32::Graphics::Gdi::{
     BI_BITFIELDS, BITMAPINFO, BITMAPV5HEADER, BeginPaint, BitBlt, CreateCompatibleDC,
     CreateDIBSection, DIB_USAGE, DeleteDC, DeleteObject, EndPaint, GetDC, HBITMAP, HBRUSH, HDC,
@@ -44,19 +45,27 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE,
     SetProcessDpiAwarenessContext,
 };
+use windows::Win32::UI::Input::Ime::{
+    GCS_COMPSTR, GCS_RESULTSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
+use windows::Win32::UI::Shell::{
+    DragAcceptFiles, DragFinish, DragQueryFileW, HDROP, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
     DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetCursorPos,
     GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, IMAGE_ICON, IsWindow, LR_DEFAULTSIZE,
     LR_LOADFROMFILE, LoadCursorW, LoadImageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE,
-    PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW, SPI_GETCLIENTAREAANIMATION, SW_SHOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW, ShowWindow, SystemParametersInfoW,
-    TranslateMessage, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_QUIT,
-    WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW, SPI_GETCLIENTAREAANIMATION,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetWindowLongPtrW, SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage,
+    WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DROPFILES, WM_KEYDOWN, WM_KILLFOCUS,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
+    WM_QUIT, WM_RBUTTONDOWN, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -73,6 +82,78 @@ const LCS_SRGB: u32 = 0x7352_4742;
 
 /// `WM_MOUSELEAVE` (`winuser.h`, `0x02A3`) — paired with `TrackMouseEvent(TME_LEAVE)`.
 const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_IME_ENDCOMPOSITION: u32 = 0x010E;
+const WM_IME_COMPOSITION: u32 = 0x010F;
+const WM_LBUTTONDBLCLK_MSG: u32 = 0x0203;
+const WM_TRAY_CALLBACK: u32 = WM_APP + 1;
+const TRAY_ICON_ID: u32 = 1;
+
+struct ImmContextGuard {
+    hwnd: HWND,
+    himc: HIMC,
+}
+
+impl Drop for ImmContextGuard {
+    fn drop(&mut self) {
+        if self.himc.0 != 0 {
+            // SAFETY: balanced with a successful `ImmGetContext`.
+            let _ = unsafe { ImmReleaseContext(self.hwnd, self.himc) };
+        }
+    }
+}
+
+struct DropHandleGuard(HDROP);
+
+impl Drop for DropHandleGuard {
+    fn drop(&mut self) {
+        // SAFETY: balanced with a live `WM_DROPFILES` `HDROP`.
+        unsafe { DragFinish(self.0) };
+    }
+}
+
+unsafe fn read_ime_string(hwnd: HWND, himc: HIMC, flag: u32) -> Option<String> {
+    let _ = hwnd;
+    // SAFETY: queries byte length for the IME string.
+    let byte_len = unsafe {
+        ImmGetCompositionStringW(
+            himc,
+            windows::Win32::UI::Input::Ime::IME_COMPOSITION_STRING(flag),
+            None,
+            0,
+        )
+    };
+    if byte_len <= 0 {
+        return None;
+    }
+    let byte_len = byte_len as usize;
+    if byte_len > crate::tree::MAX_TEXT_BYTES * 2 {
+        return None;
+    }
+    let mut buf = vec![0u8; byte_len];
+    let copied = unsafe {
+        ImmGetCompositionStringW(
+            himc,
+            windows::Win32::UI::Input::Ime::IME_COMPOSITION_STRING(flag),
+            Some(buf.as_mut_ptr().cast::<c_void>()),
+            u32::try_from(byte_len).ok()?,
+        )
+    };
+    if copied <= 0 {
+        return None;
+    }
+    let units: Vec<u16> = buf[..(copied as usize).min(buf.len())]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    let s = String::from_utf16_lossy(&units);
+    if s.len() > crate::tree::MAX_TEXT_BYTES {
+        None
+    } else {
+        Some(s)
+    }
+}
 
 /// The boxed per-window state the `WndProc` mutates through `GWLP_USERDATA`.
 struct ShellState {
@@ -189,13 +270,19 @@ impl ShellState {
                     self.overflow = true;
                 }
             }
-            // A click/release/key/char/wheel/focus-lost cannot coalesce; a full
-            // queue is reported (never silent).
+            // A click/release/key/char/wheel/focus-lost/right-click/IME/drop/tray/shortcut
+            // cannot coalesce; a full queue is reported (never silent).
             WindowEvent::Clicked { .. }
             | WindowEvent::LeftButtonUp { .. }
+            | WindowEvent::RightClicked { .. }
             | WindowEvent::KeyDown { .. }
             | WindowEvent::CharInput(_)
             | WindowEvent::MouseWheel { .. }
+            | WindowEvent::ImeCompose(_)
+            | WindowEvent::ImeCommit(_)
+            | WindowEvent::FilesDropped(_)
+            | WindowEvent::TrayActivated
+            | WindowEvent::ClipboardShortcut(_)
             | WindowEvent::FocusLost => {
                 self.overflow = true;
             }
@@ -506,6 +593,16 @@ unsafe extern "system" fn wnd_proc(
                 });
                 LRESULT(0)
             }
+            WM_RBUTTONDOWN => {
+                let x = i32::from(low_word(lparam.0) as u16 as i16);
+                let y = i32::from(high_word(lparam.0) as u16 as i16);
+                with_state(hwnd, |state| {
+                    if let Some(event) = translate(RawMessage::RightButtonDown { x, y }) {
+                        state.push(event);
+                    }
+                });
+                LRESULT(0)
+            }
             WM_MOUSEMOVE => {
                 let x = i32::from(low_word(lparam.0) as u16 as i16);
                 let y = i32::from(high_word(lparam.0) as u16 as i16);
@@ -539,12 +636,82 @@ unsafe extern "system" fn wnd_proc(
             }
             WM_KEYDOWN => {
                 let shift = GetKeyState(0x10) < 0;
-                with_state(hwnd, |state| {
-                    state.push(WindowEvent::KeyDown {
-                        key: wparam.0 as u32,
-                        shift,
+                let ctrl = GetKeyState(0x11) < 0;
+                let vk = wparam.0 as u32;
+                if ctrl && matches!(vk, 0x41 | 0x43 | 0x56 | 0x58) {
+                    with_state(hwnd, |state| {
+                        state.push(WindowEvent::ClipboardShortcut(vk as u8));
                     });
+                    return LRESULT(0);
+                }
+                with_state(hwnd, |state| {
+                    state.push(WindowEvent::KeyDown { key: vk, shift });
                 });
+                LRESULT(0)
+            }
+            WM_IME_COMPOSITION => {
+                let flags = lparam.0 as u32;
+                let himc = ImmGetContext(hwnd);
+                if himc.0 != 0 {
+                    let _guard = ImmContextGuard { hwnd, himc };
+                    if (flags & GCS_RESULTSTR.0) != 0
+                        && let Some(text) = read_ime_string(hwnd, himc, GCS_RESULTSTR.0)
+                    {
+                        with_state(hwnd, |state| {
+                            if let Some(event) = translate(RawMessage::ImeCommit(text)) {
+                                state.push(event);
+                            }
+                        });
+                    }
+                    if (flags & GCS_COMPSTR.0) != 0 {
+                        let text = read_ime_string(hwnd, himc, GCS_COMPSTR.0).unwrap_or_default();
+                        with_state(hwnd, |state| {
+                            if let Some(event) = translate(RawMessage::ImeCompose(text)) {
+                                state.push(event);
+                            }
+                        });
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_IME_ENDCOMPOSITION => {
+                with_state(hwnd, |state| {
+                    state.push(WindowEvent::ImeCompose(String::new()));
+                });
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_DROPFILES => {
+                let hdrop = HDROP(wparam.0 as isize);
+                let _drop_guard = DropHandleGuard(hdrop);
+                let count = DragQueryFileW(hdrop, u32::MAX, None) as usize;
+                let capped = count.min(crate::tree::MAX_DROPPED_FILES);
+                let mut paths = Vec::with_capacity(capped);
+                for idx in 0..capped {
+                    let len = DragQueryFileW(hdrop, idx as u32, None) as usize;
+                    if len == 0 || len * 2 > crate::tree::MAX_TEXT_BYTES {
+                        continue;
+                    }
+                    let mut buf = vec![0u16; len + 1];
+                    let copied = DragQueryFileW(hdrop, idx as u32, Some(&mut buf)) as usize;
+                    if copied > 0 {
+                        let s = String::from_utf16_lossy(&buf[..copied.min(buf.len())]);
+                        if s.len() <= crate::tree::MAX_TEXT_BYTES {
+                            paths.push(s);
+                        }
+                    }
+                }
+                with_state(hwnd, |state| {
+                    if let Some(event) = translate(RawMessage::FilesDropped(paths)) {
+                        state.push(event);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_TRAY_CALLBACK => {
+                let inner = lparam.0 as u32;
+                if inner == WM_LBUTTONDOWN || inner == WM_LBUTTONDBLCLK_MSG {
+                    with_state(hwnd, |state| state.push(WindowEvent::TrayActivated));
+                }
                 LRESULT(0)
             }
             WM_CHAR => {
@@ -726,6 +893,7 @@ pub(crate) struct WinShell {
     quit: bool,
     mode: PresentationMode,
     reduced_motion: bool,
+    tray_active: bool,
     /// Deliberate `!Send + !Sync` pin; never read, never leaves the thread.
     _not_send_sync: PhantomData<*mut ()>,
 }
@@ -785,6 +953,7 @@ impl WinShell {
             quit: false,
             mode,
             reduced_motion,
+            tray_active: false,
             _not_send_sync: PhantomData,
         })
     }
@@ -797,7 +966,12 @@ impl WinShell {
         self.reduced_motion = reduced;
     }
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_possible_wrap,
+        clippy::needless_pass_by_value
+    )]
     pub(crate) fn post_raw_message_for_test(
         &self,
         message: RawMessage,
@@ -823,7 +997,15 @@ impl WinShell {
                 WPARAM((u32::from(delta.cast_unsigned()) << 16) as usize),
                 pack_point(x, y),
             ),
-            RawMessage::Resize { .. } => {
+            RawMessage::RightButtonDown { x, y } => (WM_RBUTTONDOWN, WPARAM(0), pack_point(x, y)),
+            RawMessage::TrayActivated => {
+                (WM_TRAY_CALLBACK, WPARAM(0), LPARAM(WM_LBUTTONDOWN as isize))
+            }
+            RawMessage::Resize { .. }
+            | RawMessage::ImeCompose(_)
+            | RawMessage::ImeCommit(_)
+            | RawMessage::FilesDropped(_)
+            | RawMessage::ClipboardShortcut(_) => {
                 return Err(UiBackendError::InvalidArgument {
                     which: "raw-message",
                 });
@@ -903,7 +1085,10 @@ impl WinShell {
         self.state = Some(state);
         self.hwnd = Some(hwnd);
         if self.mode == PresentationMode::Interactive {
-            unsafe { ShowWindow(hwnd, SW_SHOW) };
+            unsafe {
+                DragAcceptFiles(hwnd, true);
+                ShowWindow(hwnd, SW_SHOW);
+            }
         }
         Ok(())
     }
@@ -1095,7 +1280,82 @@ impl WinShell {
         ))
     }
 
+    pub(crate) fn set_title(&mut self, title: &str) -> Result<(), UiBackendError> {
+        let hwnd = self.hwnd.ok_or(UiBackendError::NoWindow)?;
+        let utf16: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe { SetWindowTextW(hwnd, PCWSTR::from_raw(utf16.as_ptr())) }
+            .map_err(|error| render_error("SetWindowTextW", &error))
+    }
+
+    pub(crate) fn set_window_state(
+        &mut self,
+        state: super::WindowState,
+    ) -> Result<(), UiBackendError> {
+        let hwnd = self.hwnd.ok_or(UiBackendError::NoWindow)?;
+        let cmd = match state {
+            super::WindowState::Normal => SW_RESTORE,
+            super::WindowState::Minimized => SW_MINIMIZE,
+            super::WindowState::Maximized => SW_MAXIMIZE,
+        };
+        unsafe {
+            let _ = ShowWindow(hwnd, cmd);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn tray_set(&mut self, tooltip: &str) -> Result<(), UiBackendError> {
+        let hwnd = self.hwnd.ok_or(UiBackendError::NoWindow)?;
+        let mut tip = [0u16; 128];
+        for (idx, unit) in tooltip.encode_utf16().take(127).enumerate() {
+            tip[idx] = unit;
+        }
+        let nid = NOTIFYICONDATAW {
+            cbSize: u32::try_from(std::mem::size_of::<NOTIFYICONDATAW>()).unwrap_or(0),
+            hWnd: hwnd,
+            uID: TRAY_ICON_ID,
+            uFlags: NIF_MESSAGE | NIF_TIP | NIF_ICON,
+            uCallbackMessage: WM_TRAY_CALLBACK,
+            hIcon: load_window_icon(),
+            szTip: tip,
+            ..Default::default()
+        };
+        let action = if self.tray_active {
+            NIM_MODIFY
+        } else {
+            NIM_ADD
+        };
+        let ok = unsafe { Shell_NotifyIconW(action, &raw const nid).as_bool() };
+        if !ok {
+            return Err(UiBackendError::RenderFailed {
+                detail: "Shell_NotifyIconW failed".to_owned(),
+            });
+        }
+        self.tray_active = true;
+        Ok(())
+    }
+
+    #[allow(clippy::unnecessary_wraps)]
+    pub(crate) fn tray_clear(&mut self) -> Result<(), UiBackendError> {
+        if !self.tray_active {
+            return Ok(());
+        }
+        if let Some(hwnd) = self.hwnd {
+            let nid = NOTIFYICONDATAW {
+                cbSize: u32::try_from(std::mem::size_of::<NOTIFYICONDATAW>()).unwrap_or(0),
+                hWnd: hwnd,
+                uID: TRAY_ICON_ID,
+                ..Default::default()
+            };
+            unsafe {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &raw const nid);
+            }
+        }
+        self.tray_active = false;
+        Ok(())
+    }
+
     pub(crate) fn destroy(&mut self) -> Result<(), UiBackendError> {
+        let _ = self.tray_clear();
         let hwnd = self.hwnd.ok_or(UiBackendError::NoWindow)?;
         // SAFETY: `IsWindow` is a documented Win32 entry point.
         if unsafe { !IsWindow(hwnd).as_bool() } {
@@ -1127,6 +1387,7 @@ impl WinShell {
 
 impl Drop for WinShell {
     fn drop(&mut self) {
+        let _ = self.tray_clear();
         if let Some(hwnd) = self.hwnd {
             // SAFETY: guard against a handle the OS already destroyed; the
             // boxed state is still alive for a live window.

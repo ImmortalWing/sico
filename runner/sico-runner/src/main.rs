@@ -50,6 +50,7 @@ fn main() {
 fn run() -> i32 {
     let mut json = false;
     let mut grant_ui = false;
+    let mut grant_clipboard = false;
     let mut show_window = false;
     let mut disable_motion = false;
     let mut dump_frame: Option<std::path::PathBuf> = None;
@@ -88,6 +89,8 @@ fn run() -> i32 {
             json = true;
         } else if argument == "--grant-ui" {
             grant_ui = true;
+        } else if argument == "--grant-clipboard" {
+            grant_clipboard = true;
         } else if argument == "--show-window" {
             show_window = true;
         } else if argument == "--disable-motion" {
@@ -445,7 +448,9 @@ fn run() -> i32 {
                         );
                     }
                 };
-            runner = runner.with_ui_backend(UiGrants { window: true }, renderer);
+            runner = runner
+                .with_ui_backend(UiGrants { window: true }, renderer)
+                .with_clipboard_grant(grant_clipboard);
         }
     }
     if grant_picker {
