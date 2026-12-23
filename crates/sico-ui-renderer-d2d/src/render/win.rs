@@ -140,101 +140,118 @@ struct TextFormats {
 
 impl TextFormats {
     fn new() -> Result<Self, UiBackendError> {
+        Self::new_for_families(
+            tokens::typography::FONT_FAMILY,
+            tokens::typography::CODE_FONT_FAMILY,
+        )
+    }
+
+    fn new_v2() -> Result<Self, UiBackendError> {
+        Self::new_for_families(
+            tokens::typography::V2_FONT_FAMILY,
+            tokens::typography::V2_CODE_FONT_FAMILY,
+        )
+    }
+
+    fn new_for_families(ui_family: &str, code_family: &str) -> Result<Self, UiBackendError> {
         // SAFETY: DirectWrite's shared factory is a process-wide singleton
         // and every call below is a documented COM entry point.
         unsafe {
             let dwrite = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)
                 .map_err(|error| render_error("DWriteCreateFactory", &error))?;
             Ok(Self {
-                caption_leading: Self::format(&dwrite, TextRole::Caption, false)?,
-                caption_center: Self::format(&dwrite, TextRole::Caption, true)?,
+                caption_leading: Self::format_with_family_weight(
+                    &dwrite,
+                    ui_family,
+                    TextRole::Caption,
+                    false,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                )?,
+                caption_center: Self::format_with_family_weight(
+                    &dwrite,
+                    ui_family,
+                    TextRole::Caption,
+                    true,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                )?,
                 caption_semibold_center: Self::format_with_family_weight(
                     &dwrite,
-                    tokens::typography::FONT_FAMILY,
+                    ui_family,
                     TextRole::Caption,
                     true,
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?,
-                body_leading: Self::format(&dwrite, TextRole::Body, false)?,
-                body_center: Self::format(&dwrite, TextRole::Body, true)?,
-                body_semibold_leading: Self::format_with_weight(
+                body_leading: Self::format_with_family_weight(
                     &dwrite,
+                    ui_family,
+                    TextRole::Body,
+                    false,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                )?,
+                body_center: Self::format_with_family_weight(
+                    &dwrite,
+                    ui_family,
+                    TextRole::Body,
+                    true,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                )?,
+                body_semibold_leading: Self::format_with_family_weight(
+                    &dwrite,
+                    ui_family,
                     TextRole::Body,
                     false,
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?,
-                body_semibold_center: Self::format_with_weight(
+                body_semibold_center: Self::format_with_family_weight(
                     &dwrite,
+                    ui_family,
                     TextRole::Body,
                     true,
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?,
-                subtitle_leading: Self::format_with_weight(
+                subtitle_leading: Self::format_with_family_weight(
                     &dwrite,
+                    ui_family,
                     TextRole::Subtitle,
                     false,
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?,
-                subtitle_center: Self::format_with_weight(
+                subtitle_center: Self::format_with_family_weight(
                     &dwrite,
+                    ui_family,
                     TextRole::Subtitle,
                     true,
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?,
-                title_leading: Self::format_with_weight(
+                title_leading: Self::format_with_family_weight(
                     &dwrite,
+                    ui_family,
                     TextRole::Title,
                     false,
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?,
-                title_center: Self::format_with_weight(
+                title_center: Self::format_with_family_weight(
                     &dwrite,
+                    ui_family,
                     TextRole::Title,
                     true,
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 )?,
                 code_leading: Self::format_with_family_weight(
                     &dwrite,
-                    tokens::typography::CODE_FONT_FAMILY,
+                    code_family,
                     TextRole::Code,
                     false,
                     DWRITE_FONT_WEIGHT_NORMAL,
                 )?,
                 code_center: Self::format_with_family_weight(
                     &dwrite,
-                    tokens::typography::CODE_FONT_FAMILY,
+                    code_family,
                     TextRole::Code,
                     true,
                     DWRITE_FONT_WEIGHT_NORMAL,
                 )?,
             })
-        }
-    }
-
-    unsafe fn format(
-        dwrite: &IDWriteFactory,
-        role: TextRole,
-        centered: bool,
-    ) -> Result<IDWriteTextFormat, UiBackendError> {
-        // SAFETY: delegates directly to `format_with_weight`.
-        unsafe { Self::format_with_weight(dwrite, role, centered, DWRITE_FONT_WEIGHT_NORMAL) }
-    }
-
-    unsafe fn format_with_weight(
-        dwrite: &IDWriteFactory,
-        role: TextRole,
-        centered: bool,
-        weight: DWRITE_FONT_WEIGHT,
-    ) -> Result<IDWriteTextFormat, UiBackendError> {
-        // SAFETY: delegates directly to `format_with_family_weight`.
-        unsafe {
-            Self::format_with_family_weight(
-                dwrite,
-                tokens::typography::FONT_FAMILY,
-                role,
-                centered,
-                weight,
-            )
         }
     }
 
@@ -646,6 +663,7 @@ struct D2dRenderContext {
     dc_target: ID2D1DCRenderTarget,
     surface: Option<OffscreenSurface>,
     formats: TextFormats,
+    formats_v2: TextFormats,
     factory: ID2D1Factory,
     _not_send_sync: PhantomData<*mut ()>,
 }
@@ -653,6 +671,7 @@ struct D2dRenderContext {
 impl D2dRenderContext {
     fn new() -> Result<Self, UiBackendError> {
         let formats = TextFormats::new()?;
+        let formats_v2 = TextFormats::new_v2()?;
         // SAFETY: single-threaded Direct2D factory and DC render target are
         // created and kept on the current thread for the context's lifetime.
         unsafe {
@@ -681,6 +700,7 @@ impl D2dRenderContext {
             Ok(Self {
                 factory,
                 formats,
+                formats_v2,
                 dc_target,
                 render_target,
                 brushes,
@@ -801,6 +821,11 @@ impl D2dRenderContext {
                 );
             }
             let frosted_ref = self.material.as_ref().and_then(|m| m.frosted.as_ref());
+            let active_formats = if is_v2 {
+                &self.formats_v2
+            } else {
+                &self.formats
+            };
 
             if let Err(error) = draw_tree(
                 tree,
@@ -808,7 +833,7 @@ impl D2dRenderContext {
                 &self.factory,
                 &boxes,
                 overlay,
-                &self.formats,
+                active_formats,
                 &self.brushes,
                 &mut self.bitmaps,
                 frosted_ref,
@@ -2636,7 +2661,11 @@ fn draw_slider_v1(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines, clippy::similar_names)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::similar_names
+)]
 fn draw_slider_v2(
     render_target: &ID2D1RenderTarget,
     node: &crate::tree::UiNode,

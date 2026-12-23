@@ -256,6 +256,8 @@ fn run(args: &[&str], cache: &Path, input: Option<&[u8]>) -> Output {
     }
     if input.is_some() {
         command.stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
     }
     let mut child = command.spawn().unwrap();
     if let Some(input) = input {

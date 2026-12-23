@@ -590,7 +590,7 @@ end function
                 }
             }
         }
-        $scriptOutput = @(& $sico run $scriptSmokeSource)
+        $scriptOutput = @("" | & $sico run $scriptSmokeSource)
         $scriptExitCode = $LASTEXITCODE
     } finally {
         $env:SICO_RUNNER = $previousSicoRunner

@@ -244,7 +244,7 @@ impl ThemeSpec {
                     0x009A_3412,
                     0x007C_2D12,
                     0x00FB_923C,
-                    0x00F8_F6F2,
+                    0x00F8_F7F5,
                 ),
                 ThemeAccent::Cobalt => (
                     0x0025_63EB,
@@ -252,7 +252,7 @@ impl ThemeSpec {
                     0x001D_4ED8,
                     0x001E_40AF,
                     0x0060_A5FA,
-                    0x00F6_F8FA,
+                    0x00F6_F9FC,
                 ),
             };
 
@@ -267,8 +267,8 @@ impl ThemeSpec {
                     v1::CONTROL_BORDER,
                     0,
                 ),
-                ThemeAccent::Terracotta => (0x00F4_F1EC, 0x00FC_FBFA, 0x00EC_E7DF, 0x00D6_D1C8, 0),
-                ThemeAccent::Cobalt => (0x00F1_F4F8, 0x00FA_FCFE, 0x00E6_EBF1, 0x00CD_D5DF, 0),
+                ThemeAccent::Terracotta => (0x00F6_F5F4, 0x00FF_FFFF, 0x00EE_ECE9, 0x00DA_D6D0, 0),
+                ThemeAccent::Cobalt => (0x00F3_F6FA, 0x00FF_FFFF, 0x00EA_EFF6, 0x00CF_D8E4, 0),
             },
             ThemeMaterial::Prism => match self.accent {
                 ThemeAccent::LegacyTeal => (
@@ -278,8 +278,8 @@ impl ThemeSpec {
                     v1::CONTROL_BORDER,
                     0,
                 ),
-                ThemeAccent::Terracotta => (warm_bg, v1::SURFACE, 0x00F0_ECE6, 0x00D0_CBC3, 0),
-                ThemeAccent::Cobalt => (warm_bg, v1::SURFACE, 0x00EA_EEF4, 0x00C8_D0DA, 0),
+                ThemeAccent::Terracotta => (0x00F9_F8F7, v1::SURFACE, 0x00F1_EFEC, 0x00D5_D1CA, 0),
+                ThemeAccent::Cobalt => (0x00F8_FAFC, v1::SURFACE, 0x00EC_F0F6, 0x00CB_D5E1, 0),
             },
             // Real deterministic 16px offline box blur for Terracotta/Cobalt;
             // LegacyTeal stays opaque for frozen prism-v1.1 parity.
@@ -291,15 +291,15 @@ impl ThemeSpec {
                     v1::CONTROL_BORDER,
                     16,
                 ),
-                ThemeAccent::Terracotta => (warm_bg, 0x00FF_FFFF, 0x00F2_EEE8, 0x00CF_C9C0, 16),
-                ThemeAccent::Cobalt => (warm_bg, 0x00FF_FFFF, 0x00EB_EFF5, 0x00C9_D2DC, 16),
+                ThemeAccent::Terracotta => (0x00F6_F5F3, 0x00FF_FFFF, 0x00F0_EEEB, 0x00D4_CFC8, 16),
+                ThemeAccent::Cobalt => (0x00F2_F6FC, 0x00FF_FFFF, 0x00EB_F0F7, 0x00CB_D5E1, 16),
             },
         };
 
         let (accent_tint, track_border) = match self.accent {
             ThemeAccent::LegacyTeal => (v1::SURFACE_SUBTLE, v1::CONTROL_BORDER),
-            ThemeAccent::Terracotta => (0x00FD_F0EA, 0x00C6_BFAF),
-            ThemeAccent::Cobalt => (0x00EE_F4FF, 0x00BA_C4D2),
+            ThemeAccent::Terracotta => (0x00FB_F1EC, 0x00C9_C3BC),
+            ThemeAccent::Cobalt => (0x00EE_F4FF, 0x00BC_C7D6),
         };
 
         let (control_radius_px, panel_radius_px, motion) = match (self.accent, self.material) {

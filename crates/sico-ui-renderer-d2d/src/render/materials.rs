@@ -97,31 +97,42 @@ pub(crate) fn build_material_buffers(
 
     match palette.spec.material {
         ThemeMaterial::Mica => {
-            let (warm_cloud, cool_cloud, wash_tint) = match palette.spec.accent {
-                ThemeAccent::Cobalt => (
-                    split_rgb(0x00BF_DBFE),
-                    split_rgb(0x00C7_D2FE),
-                    split_rgb(0x00E2_E8F0),
-                ),
-                ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
-                    split_rgb(0x00FE_D7AA),
-                    split_rgb(0x00E7_E5E4),
-                    split_rgb(0x00F5_EBE0),
-                ),
-            };
+            let (warm_cloud, cool_cloud, wash_tint, w1, w2, wash_w, spec_w, frosted_white) =
+                match palette.spec.accent {
+                    ThemeAccent::Cobalt => (
+                        split_rgb(0x00DB_EAFE),
+                        split_rgb(0x00E2_E8F0),
+                        split_rgb(0x00EB_F1F8),
+                        0.22_f32,
+                        0.20_f32,
+                        0.26_f32,
+                        0.34_f32,
+                        0.86_f32,
+                    ),
+                    ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
+                        split_rgb(0x00EF_E6E2),
+                        split_rgb(0x00E7_E5E4),
+                        split_rgb(0x00F3_F1EE),
+                        0.16_f32,
+                        0.22_f32,
+                        0.22_f32,
+                        0.36_f32,
+                        0.88_f32,
+                    ),
+                };
             for y in 0..height {
                 let ny = y as f32 / fh;
                 for x in 0..width {
                     let nx = x as f32 / fw;
                     let diag = (nx * 0.65 + ny * 0.35).clamp(0.0, 1.0);
-                    let mut c = blend_over(bg, wash_tint, 0.38 * diag);
+                    let mut c = blend_over(bg, wash_tint, wash_w * diag);
                     let r1 = radial_falloff(nx - 0.14, ny - 0.10, 0.72, 0.68);
-                    c = blend_over(c, warm_cloud, r1 * 0.44);
+                    c = blend_over(c, warm_cloud, r1 * w1);
                     let r2 = radial_falloff(nx - 0.88, ny - 0.90, 0.68, 0.66);
-                    c = blend_over(c, cool_cloud, r2 * 0.40);
+                    c = blend_over(c, cool_cloud, r2 * w2);
                     let r3 = radial_falloff(nx - 0.78, ny - 0.14, 0.46, 0.44);
-                    c = blend_over(c, (1.0, 1.0, 1.0), r3 * 0.28);
-                    let grain = spatial_noise(x, y) * (1.5 / 255.0);
+                    c = blend_over(c, (1.0, 1.0, 1.0), r3 * spec_w);
+                    let grain = spatial_noise(x, y) * (1.0 / 255.0);
                     c = (c.0 + grain, c.1 + grain, c.2 + grain);
                     let idx = ((y as usize) * w + (x as usize)) * 4;
                     write_bgra(&mut base, idx, c);
@@ -135,7 +146,7 @@ pub(crate) fn build_material_buffers(
                     f32::from(chunk[1]) / 255.0,
                     f32::from(chunk[0]) / 255.0,
                 );
-                let out = blend_over(src, white, 0.80);
+                let out = blend_over(src, white, frosted_white);
                 chunk[0] = to_u8(out.2);
                 chunk[1] = to_u8(out.1);
                 chunk[2] = to_u8(out.0);
@@ -147,34 +158,45 @@ pub(crate) fn build_material_buffers(
             }
         }
         ThemeMaterial::Prism => {
-            let (band_a, band_b, band_c, band_d) = match palette.spec.accent {
-                ThemeAccent::Cobalt => (
-                    split_rgb(0x0060_A5FA),
-                    split_rgb(0x0022_D3EE),
-                    split_rgb(0x00A7_8BFA),
-                    split_rgb(0x00F4_72B6),
-                ),
-                ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
-                    split_rgb(0x00FB_923C),
-                    split_rgb(0x00FB_BF24),
-                    split_rgb(0x0038_BDF8),
-                    split_rgb(0x0081_8CF8),
-                ),
-            };
+            let (band_a, band_b, band_c, band_d, wa, wb, wc, wd, top_lift) =
+                match palette.spec.accent {
+                    ThemeAccent::Cobalt => (
+                        split_rgb(0x0060_A5FA),
+                        split_rgb(0x0038_BDF8),
+                        split_rgb(0x00A5_B4FC),
+                        split_rgb(0x0093_C5FD),
+                        0.08_f32,
+                        0.07_f32,
+                        0.07_f32,
+                        0.05_f32,
+                        0.55_f32,
+                    ),
+                    ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
+                        split_rgb(0x00E2_A898),
+                        split_rgb(0x00CB_D5E1),
+                        split_rgb(0x0093_C5FD),
+                        split_rgb(0x00D6_D3D1),
+                        0.06_f32,
+                        0.06_f32,
+                        0.05_f32,
+                        0.04_f32,
+                        0.50_f32,
+                    ),
+                };
             let white = (1.0, 1.0, 1.0);
             for y in 0..height {
                 let ny = y as f32 / fh;
                 for x in 0..width {
                     let nx = x as f32 / fw;
-                    let mut c = blend_over(bg, white, 0.50 * (1.0 - ny));
+                    let mut c = blend_over(bg, white, top_lift * (1.0 - ny));
                     // Delicate optical caustic refraction beam #1 (diagonal).
                     let d1 = nx * 0.72 + ny * 0.68 - 0.36;
-                    c = blend_over(c, band_a, (-((d1 + 0.08) / 0.11).powi(2)).exp() * 0.11);
-                    c = blend_over(c, band_b, (-(d1 / 0.09).powi(2)).exp() * 0.09);
-                    c = blend_over(c, band_c, (-((d1 - 0.09) / 0.12).powi(2)).exp() * 0.10);
+                    c = blend_over(c, band_a, (-((d1 + 0.08) / 0.11).powi(2)).exp() * wa);
+                    c = blend_over(c, band_b, (-(d1 / 0.09).powi(2)).exp() * wb);
+                    c = blend_over(c, band_c, (-((d1 - 0.09) / 0.12).powi(2)).exp() * wc);
                     // Secondary softer refraction ribbon on the bottom-right corner.
                     let d2 = nx * 0.62 - ny * 0.52 - 0.18;
-                    c = blend_over(c, band_d, (-(d2 / 0.14).powi(2)).exp() * 0.07);
+                    c = blend_over(c, band_d, (-(d2 / 0.14).powi(2)).exp() * wd);
                     // Corner specular bloom.
                     let sp1 = radial_falloff(nx - 0.06, ny - 0.04, 0.42, 0.40);
                     c = blend_over(c, white, sp1 * 0.42);
@@ -188,37 +210,50 @@ pub(crate) fn build_material_buffers(
             }
         }
         ThemeMaterial::Glass => {
-            let (base_canvas, orb_a, orb_b, orb_c) = match palette.spec.accent {
-                ThemeAccent::Cobalt => (
-                    split_rgb(0x00EE_F4FC),
-                    split_rgb(0x003B_82F6),
-                    split_rgb(0x0006_B6D4),
-                    split_rgb(0x0081_8CF8),
-                ),
-                ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
-                    split_rgb(0x00FA_F2EA),
-                    split_rgb(0x00F9_7316),
-                    split_rgb(0x00FB_BF24),
-                    split_rgb(0x00FB_7185),
-                ),
-            };
+            let (base_canvas, orb_a, orb_b, orb_c, w1, w2, w3, w4, w5, frost_white) =
+                match palette.spec.accent {
+                    ThemeAccent::Cobalt => (
+                        split_rgb(0x00F1_F5FB),
+                        split_rgb(0x0060_A5FA),
+                        split_rgb(0x0038_BDF8),
+                        split_rgb(0x00A5_B4FC),
+                        0.24_f32,
+                        0.18_f32,
+                        0.20_f32,
+                        0.10_f32,
+                        0.10_f32,
+                        0.68_f32,
+                    ),
+                    ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
+                        split_rgb(0x00F5_F4F2),
+                        split_rgb(0x00DC_A89A),
+                        split_rgb(0x00CB_D5E1),
+                        split_rgb(0x00DD_D6CE),
+                        0.18_f32,
+                        0.22_f32,
+                        0.18_f32,
+                        0.08_f32,
+                        0.08_f32,
+                        0.70_f32,
+                    ),
+                };
             for y in 0..height {
                 let ny = y as f32 / fh;
                 for x in 0..width {
                     let nx = x as f32 / fw;
                     let mut c = base_canvas;
-                    // Vibrant soft mesh orbs engineered to glow visibly through frosted glass.
+                    // Restrained soft ambient mist orbs blurred through frosted glass.
                     let r1 = radial_falloff(nx - 0.14, ny - 0.22, 0.46, 0.58);
-                    c = blend_over(c, orb_a, r1 * 0.42);
+                    c = blend_over(c, orb_a, r1 * w1);
                     let r2 = radial_falloff(nx - 0.84, ny - 0.18, 0.42, 0.54);
-                    c = blend_over(c, orb_b, r2 * 0.36);
+                    c = blend_over(c, orb_b, r2 * w2);
                     let r3 = radial_falloff(nx - 0.52, ny - 0.86, 0.54, 0.52);
-                    c = blend_over(c, orb_c, r3 * 0.38);
-                    // Crisp inner color disc hints so the 16px glass blur reads unmistakably.
+                    c = blend_over(c, orb_c, r3 * w3);
+                    // Subtle inner mist hints so the 16px glass blur reads cleanly.
                     let r4 = radial_falloff(nx - 0.34, ny - 0.54, 0.24, 0.32);
-                    c = blend_over(c, orb_b, r4 * 0.18);
+                    c = blend_over(c, orb_b, r4 * w4);
                     let r5 = radial_falloff(nx - 0.72, ny - 0.62, 0.26, 0.34);
-                    c = blend_over(c, orb_a, r5 * 0.20);
+                    c = blend_over(c, orb_a, r5 * w5);
                     let idx = ((y as usize) * w + (x as usize)) * 4;
                     write_bgra(&mut base, idx, c);
                 }
@@ -234,8 +269,8 @@ pub(crate) fn build_material_buffers(
                         f32::from(frosted[idx + 1]) / 255.0,
                         f32::from(frosted[idx]) / 255.0,
                     );
-                    let tinted = blend_over(src, white, 0.56);
-                    let grain = spatial_noise(x, y) * (4.5 / 255.0);
+                    let tinted = blend_over(src, white, frost_white);
+                    let grain = spatial_noise(x, y) * (2.5 / 255.0);
                     let out = (tinted.0 + grain, tinted.1 + grain, tinted.2 + grain);
                     write_bgra(&mut frosted, idx, out);
                 }

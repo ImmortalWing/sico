@@ -148,6 +148,10 @@ pub mod typography {
     pub const CODE_LINE_HEIGHT: f32 = 20.0;
     /// Monospace font family requested for `TextRole::Code`.
     pub const CODE_FONT_FAMILY: &str = "Consolas";
+    /// Free-for-commercial-use CJK+Latin UI font for `prism-v2` themes (SIL OFL 1.1).
+    pub const V2_FONT_FAMILY: &str = "Noto Sans SC";
+    /// Free-for-commercial-use monospace font for `prism-v2` `TextRole::Code` (SIL OFL 1.1).
+    pub const V2_CODE_FONT_FAMILY: &str = "Cascadia Mono";
 }
 
 /// The five text roles the renderer draws (`Body` is the frozen v1 default).

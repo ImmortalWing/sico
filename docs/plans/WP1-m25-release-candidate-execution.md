@@ -18,7 +18,7 @@
 
 ## 剩余出口
 
-1. 主机提供 GNU C 工具链前置（MinGW-w64 `gcc.exe` + 可用 `dlltool.exe`，入 PATH 或设 `SICO_MINGW_BIN`）；缺失时门以 `PREFLIGHT_GNU_C_MISSING` 类型化拒绝，不在本机强跑。
+1. **已解除（2026-12-23）**：本机现已安装 MinGW-w64 `gcc.exe` 16.1.0 + `dlltool.exe` 2.46.0（WinLibs POSIX UCRT），GNU C 前置探针通过，`verify.ps1 -Scope core`（121/121）与 `-Scope runner -RunnerPartition fast`（1/1 + 76/76）均在 `1.100.0-x86_64-pc-windows-gnu` 下全绿；`tools/release-windows.ps1` script smoke 已补空 stdin 管道。
 2. 前置闭合后，在干净已提交 SHA 上无跳过运行 `tools/release-windows.ps1`。
 3. 两次独立 clean build 比较全部发布资产，而非只比较两个 EXE。
 4. Windows Sandbox 内以只读输入完成 install/run/upgrade/uninstall，输出单独写入证据目录。

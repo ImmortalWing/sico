@@ -3,14 +3,14 @@
 > 状态真源只看 [`docs/STATUS.md`](./STATUS.md) 与实际测试；规范细节看 accepted RFC/ADR。
 > **使用规则**：只留当前状态、活阻塞与最新留言；已闭环或已被取代的历史记录直接删掉（完整历史在 Git log / `docs/evidence/`）。
 
-## 当前看板（2026-12-22 · `main`/`dev` 同步 GitHub & AtomGit）
+## 当前看板（2026-12-23 · `6419373` / `Sico_Prism` `f7e2cee` + 本地方案 1 配色/思源黑体 & M27/M25 收口）
 
 | 轨道 | 状态 | 一句话现状 |
 |---|---|---|
-| M25 发布 | NO-GO | 缺 MinGW-w64 真 `gcc.exe`+`dlltool.exe`、Windows Sandbox D1–D3、Authenticode 签名 |
-| M27 Harness | NO-GO | gate 4 CLOSED（STEP-0761）、gate 6 离线臂 CLOSED（M105）、gate 5 三端口已合入（M106，docs+core 绿，待门复审）；开放：gate 7 干净 GNU 宿主 |
-| M28 原生 UI | 本地 GNU 全绿 | `WindowedUiBackend: Debug`、`runner` clippy/fmt 零警告、`WM_CHAR`/`WM_MOUSEWHEEL`/滑块拖拽、`UiEventV2` 9 变体源码绑定、`-Scope ui` 29/29、`ui::tests` 14/14、`frame_corpus` 10/10（仅缺 E4 独立 CI） |
-| Sico Prism | 外部仓 | `prism-v1.1` 冻结；`gallery-v2` 与 `data-viewer` 已升级 9 变体 `ui_event` 真实交互循环（本地未提交，9 帧 `two_process_match=true` 字节未变，converter 9/9） |
+| M25 发布 | NO-GO | MinGW-w64 `gcc.exe` 16.1.0 + `dlltool.exe` 2.46.0 已解除并跑通 GNU 全仓构建；剩 Windows Sandbox D1–D3、Authenticode 签名与干净 SHA 正式候选 |
+| M27 Harness | 非 M22 全绿 | Gate 1–5 **CLOSED**、Gate 6 离线臂 **CLOSED**（56/56）、Gate 7 GNU `core`（121/121）+ `runner (fast)`（1/1+76/76）+ `ui`（29/29）+ `docs` + `match` 全绿；已发布 [`m27-exit-audit-v1.md`](./reports/m27-exit-audit-v1.md)（live-model 与 M22 `selfhost_compiler` 如实列示） |
+| M28 原生 UI | 本地 GNU 全绿 | `ui@2.0.0` 37 原语 + 三材质造型/动效 + `prism-v2` **`Noto Sans SC`** + 方案 1 克制高级配色；`frame_corpus` 10/10 与 `verify.ps1 -Scope ui` 29/29（仅缺 E4 独立 CI） |
+| Sico Prism | 外部仓 | v1 冻结（converter 8 帧 + 9/9）未动；`preview-v2`（`cobalt-glass`）、`gallery-v2` 9 帧、`data-viewer` 3 帧全部双进程一致并目视审核，`code-mv` 已切换 `Noto Sans SC` + 方案 1 钴蓝配色 |
 | 数据生态 | 进行中 | Phase D0 [`RFC-0066`](./rfc/RFC-0066-data-array-dataframe-contract-v0.md)（**`accepted` 2026-12-22**）；Phase D1 `ndarray@1.0.0`（`b5e59bc`，NumPy 2.5.1 50+30）；Phase D2 `csv-io@1.0.0` + `dataframe@1.0.0`（`1d4813a`，stdlib CSV oracle 27+16）；Phase D4 `Sico_Prism/apps/data-viewer/`（`d1c26df`，3 张确定性 PNG 目视审核） |
 | M22 自举 | NO-GO | 维护态，详见 [`handoff-m22.md`](./handoff-m22.md) |
 

@@ -243,6 +243,13 @@ fn frozen_corpus_manifest_is_complete_and_forms_a_canonical_bundle() {
         ]
         .map(|file| format!("tests/end-to-end/{file}")),
     );
+    // Data ecosystem Phase D1/D2 (RFC-0066 accepted 2026-12-22; committed
+    // b5e59bc / 1d4813a), exercised by `ndarray_package.rs` and
+    // `dataframe_package.rs` in `crates/sico-cli`.
+    expected_discovered.extend(
+        ["data-dataframe-consumer.sico", "data-ndarray-consumer.sico"]
+            .map(|file| format!("tests/end-to-end/{file}")),
+    );
     expected_discovered.sort();
     assert_eq!(
         expected_discovered, discovered,
