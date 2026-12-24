@@ -19,7 +19,7 @@
 |---|---|
 | Current development version | `0.1.0` |
 | Archived version | `v0.0.1` |
-| runtime-verified platforms | Windows x86_64 and Linux x64 (the runner is evidenced on both platforms: STEP-0126 WSL2 Ubuntu-24.04 full-corpus re-run, STEP-0127 M12 full GO with Windows x64 + Linux x64 native runtime evidence, STEP-0141 Linux 14/14 suite) + Wasmtime 46.0.1 |
+| runtime-verified platforms | Windows x86_64 and Linux x64 + Wasmtime 46.0.1 |
 | Not yet runtime-verified | Android, HarmonyOS/OpenHarmony and Linux Desktop Host |
 
 > A verified Linux runner does not mean that a Linux Desktop Host exists.
@@ -118,39 +118,6 @@ Expected run output:
 - [Troubleshooting](./docs/user-guide/TROUBLESHOOTING.en.md)
 - [Limitations and platform status](./docs/user-guide/LIMITATIONS.en.md)
 
-## Developing Sico
-
-- [Development manual](./docs/development/README.md)
-- [Module boundaries](./docs/development/MODULE-BOUNDARIES.md)
-- [Windows manual release](./docs/development/RELEASING.md)
-- [Registry origin deployment](./deploy/registry-origin/README.md)
-- [Full architecture and design](./DEVELOPMENT.md)
-- [Project status and audit records](./docs/README.en.md)
-
-The root README and the user guide describe only the executable surface of current `main`; read historical design and old commands from the archive branch.
-
-## Brand and visual assets
-
-The brand mark uses the woodpecker scheme under [assets/brand/woodpecker/](./assets/brand/woodpecker/README.md): an icon system and a set of mascot poses generated with the existing desktop icon as the colour reference. The palette and the file inventory follow that directory's README.
-
-### Colour palette
-
-| Role | Colour value |
-| --- | --- |
-| Midnight Navy | `#07162F` |
-| Electric Cyan | `#21DCE5` |
-| Bright Teal | `#16BFCB` |
-| Diagnostic Gold | `#FFB547` |
-| Warm White | `#FFFFFF` |
-
-### File groups
-
-- Overview (2 images): `sico-woodpecker-icon-system.png` (six icons), `sico-woodpecker-mascot-sheet.png` (six poses and five expressions);
-- Icons (6): `app-icon.png`, `avatar.png`, `diagnostics.png`, `code-repair.png`, `runtime-package.png`, `monochrome-mark.png`;
-- Mascot (7): `mascot-hero.png`, `mascot-bug-hunt.png`, `mascot-code-check.png`, `mascot-success.png`, `mascot-thinking.png`, `mascot-avatar.png`, `mascot-expressions.png`.
-
-> Honesty note: these files are raster drafts from the brand concept phase; they are concept design, not the final identity. Before a formal release, it is recommended to redraw them as SVG from these geometric outlines, unifying the curves, grid, whitespace and small-size pixel alignment.
-
 ## Common terms
 
 The terms themselves stay in English (they are stable public identifiers); the explanations are given in short English prose.
@@ -166,20 +133,4 @@ The terms themselves stay in English (they are stable public identifiers); the e
 - **`sico` / `sico-app`** — the compiler command / the application pack-and-execute command; the two have different module boundaries.
 - **authorization (capability)** — explicit authorization for external effects; a standard-library helper can only narrow or compose, never widen or bypass the underlying provider.
 
-### Development and project concepts
-
-- **Milestones M0–M26** — project phases. M0–M13 are the language foundation (complete); M14+ is the host/application layer. From 2026-11-19, applications such as the GUI format converter and the M26 PDF tool moved to a separate `PRJ-xxxx` numbering (outside the repository) and do not occupy the milestone sequence.
-- **STEP-xxxx** — a single-step execution record, uniquely numbered per step; non-trivial work must map to a unique STEP and a reproducible verifier.
-- **RFC** — Request for Comments, the proposal and freeze contract for language / WIT / diagnostic contracts.
-- **ADR** — Architecture Decision Record, the record of cross-component / cross-platform architecture decisions.
-- **exit gate** — the per-gate criterion for milestone completion; every gate needs evidence and an explicit GO / NO-GO audit.
-- **oracle (baseline implementation)** — the reference implementation (Rust frontend / IR validator / backend); guest output is compared byte-for-byte against it.
-- **self-host / bootstrap** — compiling Sico with Sico (M22); the goal is the `A == B == C` fixed point.
-- **IR / canonical IR** — the typed intermediate representation; canonical IR is the normalised form used for byte-for-byte comparison.
-- **HIR** — the untyped structural intermediate representation with source mapping.
-- **ledger** — the frozen site/word coverage record, judged site by site.
-- **corpus** — the frozen language test set (currently 235 cases, all strict).
-- **census** — the census tooling and its frozen artifacts.
-- **waiver** — a registered deviation (such as `DIVERGENCE_WAIVER`); it must be explicitly registered and is never implied.
-- **fuel** — execution fuel, used for budget accounting; the M22 exit is not ratified by raising the limit.
-- **evidence grades** — `internal-fixture` / `clean-room-consumer` / `external-pilot` / `production`, four non-interchangeable grades.
+See [support status](./docs/STATUS.md). Use the `dev` branch to work on the compiler or runtime.

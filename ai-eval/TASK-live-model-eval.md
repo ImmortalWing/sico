@@ -4,7 +4,7 @@
 > - protocol: `sico-ai-eval-v1`
 > - created: 2026-07-29
 > - blocking external input: 模型 API 凭据 + 明确成本授权（本文件不含任何密钥）
-> - related docs: [`README.md`](./README.md)、[`run-format.md`](./run-format.md)、[`tooling-protocol.md`](./tooling-protocol.md)、[`AGENT_GOAL.md` §5.3](../AGENT_GOAL.md)
+> - related docs: [`README.md`](./README.md)、[`run-format.md`](./run-format.md)、[`tooling-protocol.md`](./tooling-protocol.md)、`AGENT_GOAL.md` §5.3
 
 ## 1. 目标
 

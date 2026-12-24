@@ -10,7 +10,7 @@
 |---|---|---|
 | Windows x86_64 | runtime-verified | compiler、Wasmtime、development `.sapp`、Desktop Host 测试路径 |
 | macOS | contract-verified | association contract；无原生 runner |
-| Linux | runner runtime-verified（无 Desktop Host） | runner 级已在 WSL2 Ubuntu-24.04（Linux x64 native）重跑全部 provider/runner/http2 语料全绿（STEP-0126），M14 Linux 14/14 套件全绿（STEP-0141）；仍无 Linux Desktop Host 与安装器 |
+| Linux | runner runtime-verified（无 Desktop Host） | runner 级已在 WSL2 Ubuntu-24.04（Linux x64 native）重跑全部 provider/runner/http2 语料全绿，M14 Linux 14/14 套件全绿；仍无 Linux Desktop Host 与安装器 |
 | Android | blocked-not-implemented | shared core/Kotlin contract；无完整 Gradle/JNI/APK/device 路径 |
 | HarmonyOS/OpenHarmony | proposed-not-implemented | 开发手册；平台选择、工程、HAP/Node-API/runner 未完成 |
 
@@ -32,12 +32,12 @@
 - 没有官方编辑器扩展，只有通用 stdio LSP binary；
 - LSP 没有 rename、semantic tokens、workspace watcher 或 persistent index；
 - `sico-ai-tool` 不调用模型，只检查和验证结构化输入；
-- `sico test` 已可用（STEP-0140）：发现 `NAME.sico` + `NAME.test.json` 测试对并经真实 `sico-runner` 在默认有界限制下执行；manifest 字段 `stdin`/`args`/`expect_exit`/`expect_stdout` 全可选且拒绝未知字段，详见 [CLI 参考](./CLI.md)；
+- `sico test` 已可用：发现 `NAME.sico` + `NAME.test.json` 测试对并经真实 `sico-runner` 在默认有界限制下执行；manifest 字段 `stdin`/`args`/`expect_exit`/`expect_stdout` 全可选且拒绝未知字段，详见 [CLI 参考](./CLI.md)；
 - Component 编译、应用打包和 Runtime 运行必须使用不同命令。
 
 ## 发布与信任限制
 
-- **v1.0 Windows bundle 无 Authenticode 签名（显式延期，2026-11-29 owner 裁决）**：打包器 `CAB_ResvCodeSigning=0`，全仓无 `signtool`/证书；唯一的签名是 Sico **包级** `--sign-key`（`.sapp` 组件层），与 Windows Authenticode **不同层面**，不可互相顶替。证书采购与 CI 签名步骤属**外部依赖**，故 v1.0 先显式延期到独立的发布工程里程碑，不阻塞语言 v1 冻结。实测依据见 [STEP-0668 §13/§13.3](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)（证据等级 `internal-fixture`）；
+- **v1.0 Windows bundle 无 Authenticode 签名（显式延期，2026-11-29 owner 裁决）**：打包器 `CAB_ResvCodeSigning=0`，全仓无 `signtool`/证书；唯一的签名是 Sico **包级** `--sign-key`（`.sapp` 组件层），与 Windows Authenticode **不同层面**，不可互相顶替。证书采购与 CI 签名步骤属**外部依赖**，故 v1.0 先显式延期到独立的发布工程里程碑，不阻塞语言 v1 冻结。实测依据见 （证据等级 `internal-fixture`）；
 - 没有 production installer；
 - Windows zip 只是 smoke distribution；
 - development signature 不等于 production identity；
@@ -46,6 +46,6 @@
 
 ## AI 证据边界
 
-已完成一次权威 live-model 评测（STEP-0128，报告 [ai-eval-live-model-v1](../reports/ai-eval-live-model-v1.md)）：DeepSeek `deepseek-chat`，2880 次真实调用，实际成本 USD 0.78，总体 0.909544（2245/2880 全对），达到 ADR-0012 修订后的 ≥ 0.900 目标。已登记缺口：B-repair 0.833。该成绩只绑定上述模型、prompt、语料与预算，不是通用模型成绩；离线 compiler oracle、synthetic harness 和固定任务集也不能解释为其他模型的准确率、延迟、token 或成本成绩。
+已完成一次权威 live-model 评测（报告 ai-eval-live-model-v1）：DeepSeek `deepseek-chat`，2880 次真实调用，实际成本 USD 0.78，总体 0.909544（2245/2880 全对），达到 ADR-0012 修订后的 ≥ 0.900 目标。已登记缺口：B-repair 0.833。该成绩只绑定上述模型、prompt、语料与预算，不是通用模型成绩；离线 compiler oracle、synthetic harness 和固定任务集也不能解释为其他模型的准确率、延迟、token 或成本成绩。
 
-权威状态见[项目状态](../STATUS.md)、[M7 退出审计](../reports/m7-exit-audit.md)和[平台开发手册](../platforms/README.md)。
+权威状态见[项目状态](../STATUS.md)和[平台开发手册](../platforms/README.md)。

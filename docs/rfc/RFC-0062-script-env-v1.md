@@ -209,7 +209,7 @@ semantic, and freezes nothing new: RFC-0062 remains accepted exactly as recorded
 header above (owner directive 2026-12-15), and §"AST and IR" (`:151-154`) and
 §"Syntax candidates" (`:122-127`) remain true. The ruling it transcribes was
 **delegated by the owner to the tower on 2026-12-16** and recorded by the tower
-(audit trail: [`docs/evidence/m27/step-0739-env-source-binding-ruling.md`](../evidence/m27/step-0739-env-source-binding-ruling.md)).
+(audit trail: `docs/evidence/m27/step-0739-env-source-binding-ruling.md`).
 
 **Current status: no function of this interface has a source binding today.** The tiers
 below are the target implementation order, not an implementation claim; every function
@@ -224,7 +224,7 @@ see `docs/reports/m27-host-reachability-audit.md`, pending merge, tip `12a1e62`)
 > `sico.env.elapsed_ms` passes `sico check` and `sico build --profile script-v0`, and
 > the produced Component validates and imports exactly `sico:script/env@1.2.0` with the
 > two wire functions `now-monotonic-ms` and `elapsed-ms`, each `func() -> u64`
-> (evidence: [`docs/evidence/m27/step-0741-env-s1-clock-intrinsics.md`](../evidence/m27/step-0741-env-s1-clock-intrinsics.md);
+> (evidence: `docs/evidence/m27/step-0741-env-s1-clock-intrinsics.md`;
 > the reachability audit it implements is merged at
 > `docs/reports/m27-host-reachability-audit.md` §4 S1). The other three —
 > `get` / `list-keys` / `platform` — remain **typed refusals** (`E2031

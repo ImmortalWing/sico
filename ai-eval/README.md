@@ -2,8 +2,8 @@
 
 > - status: verified offline harness
 > - protocol: `sico-ai-eval-v1`
-> - related step: [`STEP-0004`](../docs/steps/STEP-0004-ai-evaluation-protocol-v0.md)
-> - extended by: [`STEP-0012`](../docs/steps/STEP-0012-syntax-evidence-completion.md), [`syntax evidence v1`](../docs/reports/syntax-evidence-v1.md), [`STEP-0068`](../docs/steps/STEP-0068-ai-tooling-measured-evaluation.md)
+> - related step: `STEP-0004`
+> - extended by: `STEP-0012`, `syntax evidence v1`, `STEP-0068`
 
 本目录定义 A0、B、C 候选语法的可复现 AI 生成、理解和错误修复评测。评测核心不绑定模型供应商：仓库生成固定提示包，外部适配器调用模型并保存原始输出，仓库中的离线评分器只读取结果文件。
 

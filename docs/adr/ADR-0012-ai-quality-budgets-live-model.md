@@ -17,7 +17,7 @@ That run now exists. STEP-0128 executed the first provider-billed
 evaluation on 2026-09-05: DeepSeek `deepseek-chat`, 96 tasks × 30
 repetitions, **measured 0.909544** (2245/2880 fully correct) at USD 0.78
 against a USD 10 cap, zero failed/dropped calls, evidence at
-[`docs/reports/ai-eval-live-model-v1.md`](../reports/ai-eval-live-model-v1.md).
+`docs/reports/ai-eval-live-model-v1.md`.
 Under ADR-0011's numbers this is a hard floor failure (overall floor
 0.950; repair = 1.000), because ADR-0011's floors were anchored to a
 subagent run that — by construction — cannot be an official model score.

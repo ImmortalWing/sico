@@ -1,26 +1,18 @@
-# Sico 当前状态
+# Sico 支持范围
 
-> 只保留当前裁决与残余。历史 STEP、完整审计和归档分支不在这里复述；接手见 `docs/handoff-current.md`。
+当前版本以 [Cargo.toml](../Cargo.toml) 为准。v1.0 尚未发布。下表区分命令行、桌面与正式分发的支持范围。
 
-| 轨道 | 状态 | 当前事实与下一残余 |
+| 能力 | 支持状态 | 限制 |
 |---|---|---|
-| M0–M16、M21、M23 | GO | 已登记的语言/Runtime/Host 基线保持；回归以实际验证为准。 |
-| M17–M20 | 外部化 / NO-GO | 应用、移动平台和外部证据按各自门处理，不并入当前发布完成 claim。 |
-| M22 自举 | NO-GO；WP4 维护态 | 549 站 / 136 组、0 pending / 0 陈旧；3/9 整文件 byte-exact。冻结新 SOA 扩张，v1.0 后 records 重基线；不阻塞发布。 |
-| M24 原生 UI 机制 | NO-GO overall（Gate 2/3/4/5/6 = **GO**，Gate 1 `scope-out`，**仅缺 Gate 7 E4 独立 CI dispatch**） | 2026-12-22 全量新鲜 GNU（`1.100.0-x86_64-pc-windows-gnu`）刷新：`verify.ps1 -Scope ui` **28/28**、`ui::tests` **11/11**（已闭合 `RFC-0065 §S5` `not-enabled` producer：`set-focus` 禁用控件返回 `UiErrorV11/V2::NotEnabled`）、`ui_idle_wait` **7/7**、`ui_motion` **6/6**、`sico-ui-renderer-d2d` **79/79**（`frame_corpus` 10/10，目视审核并重冻结 `controls`/`row`）、`sico-package` **63/63**、`provenance_runtime` **6/6**、`provider_crash_isolation` **4/4**、roster **28/28**、`sico-desktop-host` **11/11**；详见 `docs/reports/m24-exit-audit-2026-12-22-v5-gnu-refresh.md`。 |
-| M25 v1.0 发布 | NO-GO | 2026-12-23 本机 GNU C 前置（MinGW-w64 `gcc.exe` 16.1.0 + `dlltool.exe` 2.46.0）已解除，双次独立 clean GNU build **10/10 全资产逐字节一致**（`MISMATCHES=0`，含 `sico-init*.exe`、`release-manifest.json`、`SHA256SUMS` 与 3 个发行 ZIP，见 [`2026-12-23-gnu-two-clean-builds-reproducibility.md`](./evidence/m25/2026-12-23-gnu-two-clean-builds-reproducibility.md)）。`tools/release-windows.ps1` SDK ZIP 已与 Inno Setup 7 安装器对齐（含 9 工具 + `sico-runner.exe` + `ai-kit/`，`8da52c5`）；`sico.fs.write` 已升级为原子临时文件替换写；WSL2 `Ubuntu-24.04` Linux 编译通过（`verify-linux-build.sh` exit 0，见 [`2026-12-23-wsl-ubuntu2404-linux-verification.md`](./evidence/m25/2026-12-23-wsl-ubuntu2404-linux-verification.md)）。下一阶段语言/标准库演进见 [`language-stdlib-next-evolution.md`](./plans/language-stdlib-next-evolution.md)（AI-first，不做 IDE 插件或 `sico new` 脚手架）；已清理 20 份完成/过时旧 plan。剩余：**2 项外部前置**（Windows Sandbox D1–D3 与 Authenticode 签名）及提交后干净 SHA 正式候选。v1.0 保持 NO-GO。 |
-| M27 Harness | **非 M22 全绿**（Gate 1–5 **CLOSED**、Gate 6 离线臂 **CLOSED**、Gate 7 GNU `core`+`runner (fast)`+`ui`+`docs`+`match` 全绿；整体仍受 live-model 外部凭据与 M22 `selfhost_compiler` 暂缓项约束） | 2026-12-23 已发布出口审计 [`docs/reports/m27-exit-audit-v1.md`](./reports/m27-exit-audit-v1.md)：GNU 下实测 `verify.ps1 -Scope core` **121/121** + 边界校验（31 包/4 例外）、`-Scope runner -RunnerPartition fast`（**1/1 + 76/76**，含 `comment_discipline_parity` 3/3、`doc_contract_parity` 4/4、`verify_orchestrator_parity` 4/4、`fs_dir_source` 4/4、`process_source` 4/4、`env_source` 4/4、`harness_stdlib_packages_consumer` 1/1）、`-Scope ui` **29/29**、`test-harness-eval.ps1` **56/56**（`d0c98a02...`）。顺带修复 `bootstrap_bundle.rs`（补登 RFC-0066 两文件，4/4）与 `harness_profile.rs` stdin EOF（5/5）。live-model 臂保持 `blocked-external-evidence`；M22 `selfhost_compiler` 暂缓未跑。 |
-| M28 UI 扩展 | 本地 GNU 全绿（待 E4 独立 CI） | `ui@2.0.0` 已在既有 37 原语与三材质独立几何/动效（`MicaCalm`/`PrismSnap`/`GlassSpring`）、`prism-v2` 字体（`Noto Sans SC` + `Cascadia Mono`）与方案 1 配色基础上，追加 6 项桌面控件（`Table`/`TreeView`/`TextArea`/`ContextMenu`/`Modal`/`Toast`，共 19 个 append-only 原语）及桌面集成（中文 IME、右键、默认拒绝剪贴板 `--grant-clipboard`、拖拽 `WM_DROPFILES`、窗口标题/状态、系统托盘 RAII 清理）。`LegacyTeal`（`prism-v1.1`）与冻结 `frame_corpus` **10/10**、`layout_corpus` **7/7** 逐字节不变。详见 [`m24-exit-audit-2026-12-22-v5-gnu-refresh.md`](./reports/m24-exit-audit-2026-12-22-v5-gnu-refresh.md)。 |
-| Sico Prism | 外部应用，v1 冻结 + v2 桌面控件/浮层帧目视通过 | v1 转换器 8 帧与 `ui@1.1` 9 用例维持冻结通过，`Sico_Prism` 6/6 验收脚本全绿；`preview-v2.png`、`gallery-v2` 原 9 帧 + 新增 2 帧（`desktop-controls-cobalt-mica.png`、`overlay-modal-menu-cobalt-prism.png`）、`data-viewer` 3 帧全部双进程 BGRA8 一致并目视审核。原子写已闭环；`guests/image-codec` JPEG Rust 实现已存在，但重编 `.wasm` 需授权安装 `wasm32-unknown-unknown` 与拉取 crates。目录为 `../Sico_Prism`。 |
+| 源码检查与构建 | 可用 | 语义检查、Wasm 生成与实际运行分别验证。见[语言限制](./user-guide/LIMITATIONS.md)。 |
+| 命令行运行 | Windows x64、Linux x64 | 独立 runner 负责资源限额、取消与权限。 |
+| 桌面宿主 | Windows x64 | 基于 Win32、Direct2D 与 DirectWrite。Linux 命令行支持不包含桌面宿主。 |
+| 移动平台与 macOS | 未交付完整桌面或移动产品 | 不将契约或构建结果视为运行支持。 |
+| M24 原生 UI 机制 | NO-GO overall | 基础机制支持 ui@1.1，独立 CI 证据仍待补充。 |
+| ui@2.0.0 | 实验性扩展 | 桌面新增接口与 WIT 尚未完全对齐。显式剪贴板 API 默认拒绝，快捷键授权路径待统一。 |
+| 数据包 | csv-io、dataframe、ndarray | 整数运算受限额约束，Float64 统计未开放。 |
+| AI 工具 | CLI、MCP 与离线评测 | 离线测试不能代表真实模型表现。 |
+| M22 自举 | NO-GO，维护态 | Rust 可构建种子。匹配账本 549 站 / 136 组。9 个单文件探针中 3 个 IR 逐字节一致，6 个按预期拒绝。尚无[自编译固定点](../selfhost/README.md)证据。 |
+| M25 发布 | NO-GO | 正式候选仍需干净提交、Windows Sandbox 安装与升级卸载验证及 Authenticode 签名证据。 |
 
-## 验证入口
-
-```powershell
-.\tools\verify.ps1 -Scope docs
-.\tools\verify.ps1 -Scope match
-.\tools\verify.ps1 -Scope ui
-.\tools\verify.ps1 -Scope core
-.\tools\verify.ps1 -Scope runner
-```
-
-发布候选还必须运行 `tools/release-windows.ps1`；根 workspace 绿灯不能替代 runner/UI/match 或干净主机证据。
+[用户手册](./user-guide/README.md) · [平台说明](./platforms/README.md) · [发布要求](./development/RELEASE-POLICY.md)

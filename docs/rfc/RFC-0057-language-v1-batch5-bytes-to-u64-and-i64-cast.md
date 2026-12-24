@@ -159,6 +159,6 @@ encode_png(pixels, w, h)?                       # 可表达
 ## Links
 
 - 实测来源：STEP-0635 §3.1（v0 语言缺口实测）。
-- 受益项目：[`案例项目/gui-converter/converter.sico`](../../案例项目/gui-converter/converter.sico)（PRJ-0001；原 `pilots/g6-converter/`，依 owner 2026-11-19 治理政策迁为外部应用项目）。
+- 受益项目：`案例项目/gui-converter/converter.sico`（PRJ-0001；原 `pilots/g6-converter/`，依 owner 2026-11-19 治理政策迁为外部应用项目）。
 - 相关：M24 计划 §8.5（转换器 fail-closed corpora）；`image-codec@1` 包契约（`guests/image-codec/`）；语义 `sico.bytes.at`（`crates/sico-semantics/src/checker.rs:3349-3352`）。
 - 纪律：AGENTS §5（前端支持面/typed refusal）、§10.2（合同先 RFC 冻结）。

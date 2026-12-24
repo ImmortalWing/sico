@@ -62,7 +62,8 @@ repetition index of every candidate.
   samples.
 
 The measured facts, the full analysis and the RFC-0046 D3 decision record
-live in [`docs/reports/ai-eval-item3-live-model-2026-10-21.md`](../../../docs/reports/ai-eval-item3-live-model-2026-10-21.md).
+are archived in Git at
+`archive/development-history:docs/reports/ai-eval-item3-live-model-2026-10-21.md`.
 
 ## Reproduction
 

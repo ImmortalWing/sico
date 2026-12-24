@@ -68,7 +68,7 @@ sico-app run --trusted-key trusted-public-key.hex signed-demo.sapp
 
 公钥、app ID、version、package digest 或 capability closure 不一致时必须拒绝执行。
 
-## 源码包导入（RFC-0039，STEP-0147）
+## 源码包导入（RFC-0039）
 
 源码可以导入签名的预编译 Component 包：
 

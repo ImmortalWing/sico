@@ -63,7 +63,7 @@ release-windows.ps1
 - `run-ci.ps1`：一键 CI（fmt / clippy / 构建 / 串行 runner 核心 / workspace 测试 / 其余 runner 套件 / 模块边界 / 注释纪律 / 规划合同 / 版本单一真源 / 跨主机矩阵 / 空白检查）；
 - `validate-module-boundaries.ps1`：架构模块边界门禁；
 - `validate-v1-version-single-source.ps1`：v1.0 版本号单一真源守卫；
-- `validate-step-0124.ps1` / `validate-step-0131.ps1` / `validate-step-0156.ps1`：规划合同、应用矩阵与跨宿主 UI 语料校验；
+- `validate-product-docs.ps1` / `validate-step-0131.ps1` / `validate-step-0156.ps1`：用户文档、应用矩阵与跨宿主 UI 语料校验；
 - `validate-release-gate-contract.ps1`：v1.0 发布要求契约与当前有效决策登记的机械校验（ID 唯一、引用存在、supersession 闭合、发布门引用有效、状态词汇合法、`source.line` 范围与 id 升序）；已接入 `verify.ps1 -Scope docs`；
 - `validate-release-manifest.ps1` / `test-release-manifest.ps1`：候选产物 manifest 的五 scope、工具链、日志摘要和候选身份校验及缺 scope 反向测试；完整候选由 `release-windows.ps1` 调用；
 - `validate-selfhost-comment-discipline.py` / `census-m22-match-sites.py` / `census-m22-emitter-vocabulary.py` / `probe-m22-frontend-frontier.ps1`：M22 现役自举校验与账本工具；

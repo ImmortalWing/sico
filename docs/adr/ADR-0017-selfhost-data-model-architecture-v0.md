@@ -5,7 +5,7 @@
 > - owners: autonomous-agent
 > - supersedes: -
 > - superseded-by: -
-> - depends: ADR-0015, ADR-0016, M22 plan, [`M22–M26 route replan v1`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/plans/M22-M26-route-replan-v1.md), [`M22 restart assessment v1`](../plans/M22-restart-assessment-v1.md), STEP-0264, STEP-0265, STEP-0266, STEP-0268
+> - depends: ADR-0015, ADR-0016, M22 plan, [`M22–M26 route replan v1`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/plans/M22-M26-route-replan-v1.md), `M22 restart assessment v1`, STEP-0264, STEP-0265, STEP-0266, STEP-0268
 
 ## Context
 
@@ -170,8 +170,8 @@ Option A's execution.
 
 - [`ADR-0015`](./ADR-0015-compiler-bootstrap-closure-v0.md) (closure contract)
 - [`ADR-0016`](./ADR-0016-selfhost-soa-compilation-unit-v0.md) (SOA invariants, compilation-unit contract)
-- [`M22 plan`](../plans/M22-compiler-self-host.md) §3.2 (R-phase queue)
+- `M22 plan` §3.2 (R-phase queue)
 - [`M22–M26 route replan v1`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/plans/M22-M26-route-replan-v1.md) §3 (R0–R3)
-- [`M22 restart assessment v1`](../plans/M22-restart-assessment-v1.md) §4–§6
+- `M22 restart assessment v1` §4–§6
 - STEP-0264 (replan), STEP-0265 (assessment), STEP-0266 (R1 numbers), STEP-0268 (criteria evaluation / recommendation amendment)
-- [`m22-quality-review-2026-09-20`](../reports/m22-quality-review-2026-09-20.md) P0-2, §7 items 2/3/5
+- `m22-quality-review-2026-09-20` P0-2, §7 items 2/3/5

@@ -87,9 +87,9 @@ STEP-0010 已证明 owned/borrowed resource 调用和原生 `async func` 能由�
 ## Links
 
 - [STEP-0009](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0009-resource-async-wit-prototypes.md)
-- [report](../reports/resource-async-wit-v0.md)
+- report
 - [STEP-0035](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0035-async-task-stream-backend.md)
-- [backend report](../reports/async-task-stream-backend-v0.md)
+- backend report
 - [WIT reference](https://component-model.bytecodealliance.org/design/wit.html)
 - [Component Model FAQ](https://component-model.bytecodealliance.org/reference/faq.html)
 - [Wasmtime component API](https://docs.wasmtime.dev/api/wasmtime/component/index.html)

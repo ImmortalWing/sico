@@ -91,7 +91,7 @@ self-host frontend):
     identity, formatter idempotence, typed diagnostics) plus its own
     measured consumer.
   - evidence:
-    [`ai-eval-item3-live-model-2026-10-21`](../reports/ai-eval-item3-live-model-2026-10-21.md),
+    `ai-eval-item3-live-model-2026-10-21`,
     [`STEP-0498`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0498-m23-item3-corpus-freeze-and-d3-record.md).
 - **D4 — list elements**: `List[I64]`/`List[U64]` become executable
   with `list.length/get/append` (and `sort/min/max` numeric variants);

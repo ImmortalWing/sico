@@ -64,7 +64,7 @@ M8 adds `I64` and `U64` scalar types plus `ConstI64`, `ConstU64`, `CheckedAdd`, 
 
 ## Links
 
-- [`M3 plan`](../plans/M3-sico-ir-component.md)
-- [`M2 exit audit`](../reports/m2-exit-audit.md)
+- `M3 plan`
+- `M2 exit audit`
 - [`RFC-0003`](./RFC-0003-numeric-representation-v0.md)
 - [`RFC-0004`](./RFC-0004-resource-async-mapping-v0.md)

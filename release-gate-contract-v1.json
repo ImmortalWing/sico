@@ -4,7 +4,7 @@
   "target_release": "v1.0",
   "frozen_at": "2026-12-18",
   "purpose": "Freezes WHAT a v1.0 release must satisfy. It describes release requirements only. Candidate SHAs, actual toolchain versions, command results and artifact digests belong to each release's evidence record and to the artifact-level release-manifest.json produced by tools/release-windows.ps1; none of them may appear in this file (no self-reference).",
-  "authority": "docs/plans/strategy-review-replan-v1.md WP0-B (2026-12-18): release-gate contract freezes accepted RFCs, the semantic-rule snapshot, UI sub-gates, signature status, verification scopes, platforms and evidence levels. It does not replace the artifact-level release-manifest.json.",
+  "authority": "docs/development/RELEASE-POLICY.md: release-gate contract freezes accepted RFCs, the semantic-rule snapshot, UI sub-gates, signature status, verification scopes, platforms and evidence levels. It does not replace the artifact-level release-manifest.json.",
   "kinds": [
     "accepted-rfc",
     "evidence-level",
@@ -19,88 +19,88 @@
       "id": "m19-release",
       "title": "M19 CI/release engineering green and current on the release candidate",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 54
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
       "id": "m23-exit",
       "title": "M23 exit audit explicit; M23 GO required for v1.0 release GO (batch 3 is part of the freeze)",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 34
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
       "id": "m24-gate-5",
       "title": "M24 section 3 gate 5: native UI library mechanism (G1-G6 mechanism surface)",
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 69
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
       "id": "m25-entry",
       "title": "M25 section 2 entry gate",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 32
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 7
       }
     },
     {
       "id": "m25-exit-1",
       "title": "M25 exit gate 1: section 13 per-item audit published, every item linked to evidence",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 62
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 11
       }
     },
     {
       "id": "m25-exit-2",
       "title": "M25 exit gate 2: M23 batch 3 GO and a versioned language v1 freeze snapshot",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 67
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
       "id": "m25-exit-3",
       "title": "M25 exit gate 3: M24 native UI mechanism GO and v1.0 bundle reproducibility",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 72
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 23
       }
     },
     {
       "id": "m25-exit-4",
       "title": "M25 exit gate 4: platform matrix honest, no label laundering",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 82
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 18
       }
     },
     {
       "id": "m25-exit-5",
       "title": "M25 exit gate 5: dual-implementation register current, AI workflow protocol status recorded",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 85
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 9
       }
     },
     {
       "id": "m25-exit-6",
       "title": "M25 exit gate 6: M0-M24 regression green from one command and documentation audit passed",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 88
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
       "id": "m25-exit-7",
       "title": "M25 exit gate 7: both verdicts issued against their gates, residual list and M22 state explicit",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 91
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 11
       }
     }
   ],
@@ -113,12 +113,12 @@
       "requirement": "A v1.0 claim that depends on a real consumer must trace to clean-room-consumer evidence; the label is not interchangeable with internal-fixture evidence.",
       "release_gate": "m25-exit-1",
       "evidence": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "locator": "#clean-room-consumer"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L15"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 119
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 15
       }
     },
     {
@@ -129,16 +129,16 @@
       "requirement": "External pilot observations remain owner-gated and are never implied by an internal gate; they must be labelled external-pilot.",
       "release_gate": "m25-exit-1",
       "evidence": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "locator": "#external observation stays owner-gated"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L16"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 18
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 16
       },
       "source_clause": {
-        "path": ".agents/skills/sico-step-governance/SKILL.md",
-        "line": 18
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 16
       }
     },
     {
@@ -149,16 +149,16 @@
       "requirement": "Corpora and typed-refusal fixtures must be registered as internal-fixture evidence; a contract test alone is only contract-verified and is not runtime support.",
       "release_gate": "m25-exit-6",
       "evidence": {
-        "path": ".agents/skills/sico-step-governance/SKILL.md",
-        "locator": "#internal-fixture"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L15"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 119
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 15
       },
       "source_clause": {
-        "path": ".agents/skills/sico-step-governance/SKILL.md",
-        "line": 18
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 15
       }
     },
     {
@@ -169,12 +169,12 @@
       "requirement": "production claims require owner-supplied production inputs and are outside the internal v1.0 verdict; they may not be promoted from internal evidence.",
       "release_gate": "m25-exit-7",
       "evidence": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "locator": "#6. Evidence classes"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L16"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 120
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 16
       }
     },
     {
@@ -185,12 +185,12 @@
       "requirement": "The dual-implementation register (Rust oracle + self-host) is current and the AI workflow protocol status is recorded, with live-model claims only from credentialed runs.",
       "release_gate": "m25-exit-5",
       "evidence": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "locator": "#5. Dual-implementation register current"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L9"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 85
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 9
       }
     },
     {
@@ -201,12 +201,12 @@
       "requirement": "Two independent clean builds produce byte-identical release bundles and the bundle installs and runs on a clean Windows host.",
       "release_gate": "m25-exit-3",
       "evidence": {
-        "path": "docs/reports/m25-v1-release-verdict-2026-12-04.md",
-        "locator": "#byte-identical"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L23"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 73
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 23
       }
     },
     {
@@ -221,8 +221,8 @@
         "locator": "#| Android | blocked/deferred |"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 26
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 18
       }
     },
     {
@@ -237,8 +237,8 @@
         "locator": "#| HarmonyOS/OpenHarmony | proposed/deferred |"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 101
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 18
       }
     },
     {
@@ -253,8 +253,8 @@
         "locator": "#not-compile-verified"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 83
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 18
       }
     },
     {
@@ -269,8 +269,8 @@
         "locator": "#macOS"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 24
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 18
       }
     },
     {
@@ -285,8 +285,8 @@
         "locator": "#not-implemented"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 84
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 18
       }
     },
     {
@@ -301,8 +301,8 @@
         "locator": "#| Windows Desktop Host | runtime-verified |"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 74
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 18
       }
     },
     {
@@ -317,8 +317,8 @@
         "locator": "#RFC-0044"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 12
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
@@ -349,8 +349,8 @@
         "locator": "#RFC-0046"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 12
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
@@ -381,8 +381,8 @@
         "locator": "#RFC-0048"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 67
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
@@ -397,8 +397,8 @@
         "locator": "#RFC-0049"
       },
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 67
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
@@ -413,8 +413,8 @@
         "locator": "#RFC-0056"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 60
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
@@ -445,12 +445,12 @@
         "locator": "#SEM-001"
       },
       "source": {
-        "path": "docs/STATUS.md",
-        "line": 14
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       },
       "source_clause": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 113
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
@@ -465,8 +465,8 @@
         "locator": "#【草案】"
       },
       "source": {
-        "path": "docs/STATUS.md",
-        "line": 14
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 8
       }
     },
     {
@@ -481,12 +481,12 @@
         "locator": "#Windows Authenticode"
       },
       "source": {
-        "path": "docs/STATUS.md",
-        "line": 14
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 24
       },
       "source_clause": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 62
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 24
       }
     },
     {
@@ -517,8 +517,8 @@
         "locator": "L1-L5"
       },
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 73
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -533,8 +533,8 @@
         "locator": "L1022"
       },
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 73
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -549,8 +549,8 @@
         "locator": "L1072"
       },
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 74
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -565,8 +565,8 @@
         "locator": "L1-L5"
       },
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 75
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -581,8 +581,8 @@
         "locator": "L1-L5"
       },
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 76
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -597,8 +597,8 @@
         "locator": "L1-L5"
       },
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 77
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -613,8 +613,8 @@
         "locator": "#M24 原生 UI 机制 | NO-GO overall"
       },
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 111
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -629,8 +629,8 @@
         "locator": "#- core   : root workspace fmt --check"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 219
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
@@ -642,11 +642,11 @@
       "release_gate": "m25-exit-6",
       "evidence": {
         "path": "tools/verify.ps1",
-        "locator": "#- docs   : validate-step-0124.ps1"
+        "locator": "#- docs   : validate-product-docs.ps1"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 215
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
@@ -661,8 +661,8 @@
         "locator": "#Runs scoped verification suites"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 61
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
@@ -677,8 +677,8 @@
         "locator": "#- match  : census-m22-match-sites.py"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 216
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
@@ -693,8 +693,8 @@
         "locator": "#RELEASE_WINDOWS_OK"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 223
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
@@ -709,8 +709,8 @@
         "locator": "#- runner : full runner/sico-runner workspace tests"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 218
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     },
     {
@@ -725,8 +725,8 @@
         "locator": "#- ui     : M24 runner UI e2e tests"
       },
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 217
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 22
       }
     }
   ]

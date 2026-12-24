@@ -235,8 +235,8 @@
         "run": true,
         "step": "STEP-0271..0273",
         "rfc": "RFC-0047",
-        "semantics": "user-declared nominal records: bare `name: Type` declarations, named literals, dot field access incl. chains, whole-record replacement via set (fields immutable), copy-on-write value semantics; typed refusals E2010 missing field / E2011 unknown field / E2021 duplicate field / E2022 empty record / E2023 field set / E2024 record comparison / E2001 nominal mismatch; `List[record]` (D5) not executable yet",
-        "notes": "e2e record-basic/nested/list-field/copy-on-write run through the real runner with content-asserting markers; refusal corpus record-refusal-*.sico; `List[record]` stays gated (E2031) until the D5 slice"
+        "semantics": "user-declared nominal records: bare `name: Type` declarations, named literals, dot field access incl. chains, whole-record replacement via set (fields immutable), copy-on-write value semantics; typed refusals E2010 missing field / E2011 unknown field / E2021 duplicate field / E2022 empty record / E2023 field set / E2024 record comparison / E2001 nominal mismatch; `List[record]` construction, indexing and iteration",
+        "notes": "e2e record-basic/nested/list-field/copy-on-write run through the real runner with content-asserting markers; refusal corpus record-refusal-*.sico; record-list-of-records.sico checks positional reads and the sum over a list of Point values"
       },
       "let-bound-if-match": {
         "check": true,

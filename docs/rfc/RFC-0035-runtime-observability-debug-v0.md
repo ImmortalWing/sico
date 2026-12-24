@@ -252,7 +252,7 @@ STEP-0096 implements only the identity/debug-map/link portion. Runtime frames, s
 
 ## Links
 
-- [`M10 plan`](../plans/M10-runtime-observability-debugging.md)
+- `M10 plan`
 - [`STEP-0095`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0095-observability-debug-contract.md)
 - [`RFC-0034`](./RFC-0034-tooling-execution-plan-v0.md)
 - [`RFC-0018`](./RFC-0018-runtime-limits-fault-taxonomy-v0.md)

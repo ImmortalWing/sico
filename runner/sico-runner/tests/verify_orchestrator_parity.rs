@@ -15,7 +15,7 @@
 //!   * `verify_orchestrator_parity_real_repo_docs` — the real repository, the
 //!     `-Scope docs` path (the routine case: it runs all six docs steps).
 //!   * `verify_orchestrator_parity_negative_mutation` — an injected-mutation
-//!     corpus with `tools/verify.ps1` + `tools/validate-step-0124.ps1` but
+//!     corpus with `tools/verify.ps1` + `tools/validate-product-docs.ps1` but
 //!     NO `docs/` directory, so step 1 fails deterministically and proves the
 //!     driver reports failure rather than success.
 //!
@@ -71,7 +71,7 @@ const CHILD_TIMEOUT_TINY_MS: &str = "1000";
 
 /// The docs-scope step labels verify.ps1 prints, in order.
 const DOCS_STEPS: &[&str] = &[
-    "validate-step-0124",
+    "validate-product-docs",
     "validate-v1-version-single-source",
     "user-guide switcher",
     "status-truth guard",
@@ -448,7 +448,7 @@ fn verify_orchestrator_parity_negative_mutation() {
     let component = compile_port(&compile.base);
 
     // Mutation corpus: verify.ps1 and the first docs step's validator are
-    // copied, but NO `docs/` tree is, so validate-step-0124 throws
+    // copied, but NO `docs/` tree is, so validate-product-docs throws
     // `missing application roadmap plan: M14-application-ready-language.md`.
     // verify.ps1 exits at the first failing step, so the corpus drives the
     // driver's VERIFY_FAIL branch deterministically.
@@ -458,10 +458,10 @@ fn verify_orchestrator_parity_negative_mutation() {
     std::fs::copy(repo.join("tools/verify.ps1"), tools.join("verify.ps1"))
         .expect("copy verify.ps1");
     std::fs::copy(
-        repo.join("tools/validate-step-0124.ps1"),
-        tools.join("validate-step-0124.ps1"),
+        repo.join("tools/validate-product-docs.ps1"),
+        tools.join("validate-product-docs.ps1"),
     )
-    .expect("copy validate-step-0124.ps1");
+    .expect("copy validate-product-docs.ps1");
 
     let oracle = run_oracle(&fixture.base, "docs");
     assert_ne!(
@@ -483,7 +483,7 @@ fn verify_orchestrator_parity_negative_mutation() {
         1,
         "negative: one step ran before the exit"
     );
-    assert_eq!(report.steps[0].label, "validate-step-0124");
+    assert_eq!(report.steps[0].label, "validate-product-docs");
     assert_eq!(report.steps[0].status, "FAIL");
     assert_eq!(report.steps[0].exit_code, 1);
 }

@@ -54,7 +54,7 @@ Updates retain app identity only for the same signer but have distinct revision 
 ## Links
 
 - [`STEP-0046`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0046-desktop-host-threat-lifecycle-contract.md)
-- [`M5 plan`](../plans/M5-desktop-host.md)
+- `M5 plan`
 - [`threat matrix`](../../tests/desktop-host/threat-matrix.json)
 
 ## Addendum (2026-11-20, STEP-0640): pre-install trust prompt shape

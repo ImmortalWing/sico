@@ -32,7 +32,7 @@ rebuilt.
 
 .PARAMETER Scope
 Verification scope:
-  - docs   : validate-step-0124.ps1 + validate-v1-version-single-source.ps1 + user-guide switcher + status-truth guard + git diff --check + validate-release-gate-contract.ps1
+  - docs   : validate-product-docs.ps1 + validate-v1-version-single-source.ps1 + user-guide switcher + status-truth guard + git diff --check + validate-release-gate-contract.ps1
   - match  : census-m22-match-sites.py --check (offline closure-digest freshness)
   - ui     : M24 runner UI e2e tests (ui_guest_visible, ui_frame_determinism,
              ui_click_routing, ui_authority, ui_source)
@@ -523,7 +523,7 @@ function Invoke-LoggedStep {
         exit $exitCode
     }
 
-    $summaryLines = @($lines | Where-Object { $_ -match '^test result:|STEP_0124_OK|MODULE_BOUNDARIES|LEDGER_CURRENT|VALIDATE_RELEASE_GATE_CONTRACT_OK|OK' })
+    $summaryLines = @($lines | Where-Object { $_ -match '^test result:|PRODUCT_DOCS_OK|MODULE_BOUNDARIES|LEDGER_CURRENT|VALIDATE_RELEASE_GATE_CONTRACT_OK|OK' })
     Write-Output ("[PASS] $Label (${elapsed}s)")
     if (-not $VerboseOutput -and $summaryLines.Count -gt 0) {
         $summaryLines | Select-Object -Last 10 | ForEach-Object { Write-Output ("  " + $_) }
@@ -534,8 +534,8 @@ Push-Location $repoRoot
 try {
     switch ($Scope) {
         'docs' {
-            Invoke-LoggedStep -Label 'validate-step-0124' -Action {
-                & (Join-Path $repoRoot 'tools\validate-step-0124.ps1')
+            Invoke-LoggedStep -Label 'validate-product-docs' -Action {
+                & (Join-Path $repoRoot 'tools\validate-product-docs.ps1')
             }
             Invoke-LoggedStep -Label 'validate-v1-version-single-source' -Action {
                 & (Join-Path $repoRoot 'tools\validate-v1-version-single-source.ps1')

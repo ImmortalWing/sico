@@ -30,13 +30,13 @@
       "decision": "The 2026-12-03 permanent stop-loss / Route-B designation is recorded only as the immediate predecessor referenced by the current cancellation ruling.",
       "release_gate": null,
       "evidence": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "locator": "#Owner 2026-12-03 (STEP-0706 O1) declared M22 stop-loss"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L9"
       },
       "revisit_when": "Superseded 2026-12-15 by DEC-M22-STOPLOSS-REVOKED.",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 47
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 9
       }
     },
     {
@@ -47,13 +47,13 @@
       "decision": "Owner cancelled the permanent stop-loss and reopened M22 as an ordinary milestone. M22 overall stays NO-GO and is explicitly decoupled from the v1.0 release gate: M22 progress is recorded in the dual-implementation register but neither gates nor blocks the audit.",
       "release_gate": null,
       "evidence": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "locator": "#owner 2026-12-15 (STEP-0728) **cancelled the permanent"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L9"
       },
       "revisit_when": "M22 overall verdict moves off NO-GO, or the next M22 milestone reassessment.",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 48
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 9
       }
     },
     {
@@ -64,13 +64,13 @@
       "decision": "The gate 5 residuals (explicit button roles, keyboard focus/disabled state, dropdown text rendering and select event, real double-click desktop evidence) are handed to M28 U1/U2. M24 stays NO-GO and the gate is not flipped.",
       "release_gate": "m24-gate-5",
       "evidence": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "locator": "#M28 U1/U2"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L10"
       },
       "revisit_when": "M28 U1/U2 delivery, or a further owner direction on the gate 5 residual.",
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 119
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 10
       }
     },
     {
@@ -81,13 +81,13 @@
       "decision": "The M25 exit gate 3 reference to 'native UI library mechanism' is the M24 section 3 gate 5 G1-G6 mechanism surface, independent of the M24 overall gates 3/6/7 NO-GO; select is a v1.1 contract extension and does not produce in v1.0.",
       "release_gate": "m24-gate-5",
       "evidence": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "locator": "#STEP-0706 O3"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L17"
       },
       "revisit_when": "M25 exit gate 3 verdict, or a new owner direction on the mechanism scope.",
       "source": {
-        "path": "docs/plans/M24-vision-closure-gui-application-pilot.md",
-        "line": 113
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 17
       }
     },
     {
@@ -98,13 +98,13 @@
       "decision": "The v1.0 release scope contains the release-gate-contract language/Runtime/Host core, M23, the already-wired batch 4, the M24 G1-G6 mechanism sub-gates, the WP2 minimal UI and M19 release engineering. M22, self-host completion, external GUI/PDF, M27 and M28 ui@2/motion extensions are not additional release gates.",
       "release_gate": "m25-entry",
       "evidence": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "locator": "#release-gate contract"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L7"
       },
       "revisit_when": "M25 verdict, or a replan revision that changes the release scope.",
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 60
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 7
       }
     },
     {
@@ -120,8 +120,8 @@
       },
       "revisit_when": "The signing drill completes, or the M25 verdict issues without it.",
       "source": {
-        "path": "docs/plans/strategy-review-replan-v1.md",
-        "line": 62
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 24
       }
     },
     {
@@ -132,13 +132,13 @@
       "decision": "Publish separate 'v1.0 release GO/NO-GO' and 'project section 13 completion GO/NO-GO' verdicts. Project completion is GO only when every section 13 condition is actually met; a deferral is never renamed completion. The audit may finish while v1.0 release is NO-GO.",
       "release_gate": "m25-exit-1",
       "evidence": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "locator": "#Publish **separate** `v1.0 release"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L11"
       },
       "revisit_when": "M25 verdict issuance.",
       "source": {
-        "path": "docs/plans/M25-release-v1-completion.md",
-        "line": 63
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 11
       }
     },
     {
@@ -149,13 +149,13 @@
       "decision": "M27 is a parallel harness track. It does not delay or alter the M25 v1.0 release gates (M23 plus M24 native UI mechanism); its contract set (ADR-0021, RFC-0060/0061/0062/0063) was accepted 2026-12-15 as an implementation contract, not a release gate.",
       "release_gate": null,
       "evidence": {
-        "path": "docs/plans/M27-harness-ai-script-orchestration.md",
-        "locator": "#Non-interference invariant: M27 does not delay"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L10"
       },
       "revisit_when": "An M27 milestone reassessment or a replan revision that names M27 in the release scope.",
       "source": {
-        "path": "docs/plans/M27-harness-ai-script-orchestration.md",
-        "line": 34
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 10
       }
     },
     {
@@ -166,13 +166,13 @@
       "decision": "M28 is a parallel, non-blocking track. It does not delay or alter the M25 v1.0 release gates; its contract set (ADR-0022, RFC-0064/0065) was accepted 2026-12-15 and M28 overall is not a v1.0 gate even where partial delivery lands.",
       "release_gate": null,
       "evidence": {
-        "path": "docs/plans/M28-native-ui-interaction-motion-controls.md",
-        "locator": "#Non-interference invariant: M28 does not delay"
+        "path": "docs/development/RELEASE-POLICY.md",
+        "locator": "L10"
       },
       "revisit_when": "An M28 milestone reassessment or a replan revision that names M28 in the release scope.",
       "source": {
-        "path": "docs/plans/M28-native-ui-interaction-motion-controls.md",
-        "line": 33
+        "path": "docs/development/RELEASE-POLICY.md",
+        "line": 10
       }
     }
   ]

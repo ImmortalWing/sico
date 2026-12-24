@@ -15,7 +15,7 @@
 
 ## Problem
 
-`scalar_ir` 是 M22 组件轴不可测的单一咽喉点（见 [`M22-option-c-split-scalar-ir-proposal`](../plans/M22-option-c-split-scalar-ir-proposal.md) 与 §Reconnaissance）：
+`scalar_ir` 是 M22 组件轴不可测的单一咽喉点（见 `M22-option-c-split-scalar-ir-proposal` 与 §Reconnaissance）：
 
 - **closure 轴**：`scalar_ir` 的无界可达闭包 = 174 fn / 1,066,401 B 源（当前 HEAD 实测；冻结 ledger 快照 165 fn / 1,049,726 B 已过期），超 1 MiB closure fixture bound ⇒ 冻结 match-site ledger 中 25 个 `parser.sico:scalar_ir` 站点（MS-375..399）恒判 `closure-too-large`、组件轴不可比。
 - **传输轴**：该闭包经 Rust oracle 降为 canonical IR = 9,102,533 B（8.68 MiB）> `MAX_CHANNEL_BYTES` 8 MiB ⇒ 单独编译 `scalar_ir` 的 IR 无法注入 guest stdin 通道。
@@ -176,9 +176,9 @@ Track A 验证需要绿色 `selfhost_compiler` 基线。顺序重跑（`--test-t
 
 ## Links
 
-- [`M22-option-c-split-scalar-ir-proposal`](../plans/M22-option-c-split-scalar-ir-proposal.md)（立项草案）
+- `M22-option-c-split-scalar-ir-proposal`（立项草案）
 - [`STEP-0639`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0639-m22-gate7-component-axis-option-b-narrowing.md)（option-B 落地，本 RFC 的前置）
-- [`m22-fuel-wall-decision-brief-2026-11-19`](../reports/m22-fuel-wall-decision-brief-2026-11-19.md)（owner 裁决依据）
+- `m22-fuel-wall-decision-brief-2026-11-19`（owner 裁决依据）
 - [`ADR-0016`](../adr/ADR-0016-selfhost-soa-compilation-unit-v0.md)（`scalar_ir` 单一 lowering 模块边界）
 - [`ADR-0015`](../adr/ADR-0015-compiler-bootstrap-closure-v0.md)（`A == B == C` 合同，本 RFC 不弱化）
-- AGENTS §10 归档「原 §10.1.4」（燃料墙归因与 D-B/D-A 裁决），见 [`docs/reports/m22-agents-addenda-archive.md`](../reports/m22-agents-addenda-archive.md)
+- AGENTS §10 归档「原 §10.1.4」（燃料墙归因与 D-B/D-A 裁决），见 `docs/reports/m22-agents-addenda-archive.md`

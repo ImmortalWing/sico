@@ -116,7 +116,7 @@ Invoke-Step 'module boundaries' { & powershell -ExecutionPolicy Bypass -File too
 # discipline mechanical instead of prose (tools/validate-selfhost-comment-
 # discipline.py is read-only).
 Invoke-Step 'selfhost comment discipline' { & $env:SICO_PYTHON tools\validate-selfhost-comment-discipline.py; $LASTEXITCODE }
-Invoke-Step 'planning contract (M14-M25)' { & powershell -ExecutionPolicy Bypass -File tools\validate-step-0124.ps1; $LASTEXITCODE }
+Invoke-Step 'product documentation' { & powershell -ExecutionPolicy Bypass -File tools\validate-product-docs.ps1; $LASTEXITCODE }
 Invoke-Step 'v1 version single source' { & powershell -ExecutionPolicy Bypass -File tools\validate-v1-version-single-source.ps1; $LASTEXITCODE }
 Invoke-Step 'application-profile matrix' { & powershell -ExecutionPolicy Bypass -File tools\validate-step-0131.ps1; $LASTEXITCODE }
 Invoke-Step 'cross-host matrix + UI corpus' { & powershell -ExecutionPolicy Bypass -File tools\validate-step-0156.ps1; $LASTEXITCODE }

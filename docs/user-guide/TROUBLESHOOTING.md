@@ -55,11 +55,11 @@ end function
 
 ## backend refusal
 
-`sico check` 覆盖的语言范围比当前 codegen 更广。records/enum、Result 与一般函数调用现已可执行；仍会 typed 拒绝的代表性缺口：`sico.text.replace`（check 拒绝，E2031，STEP-0203 登记、STEP-0749 前移至 check）、checked-result ABI 缝（用户函数直接返回 `Result` 的 script-profile build 拒绝——先在调用点做 checked match）、一等 Task/Future/Stream 值、`try` 表达式（仅 check 阶段）、`List[record]`（E2031）。逐项清单参见[语言支持边界](./LANGUAGE-BASICS.md)与 `tests/language-matrix/application-profile-v0.json`。
+`sico check` 覆盖的语言范围比当前 codegen 更广。records/enum、Result 与一般函数调用现已可执行；仍会 typed 拒绝的代表性缺口：`sico.text.replace`（check 拒绝，E2031）、checked-result ABI 缝（用户函数直接返回 `Result` 的 script-profile build 拒绝——先在调用点做 checked match）、一等 Task/Future/Stream 值、`try` 表达式（仅 check 阶段）。逐项清单参见[语言支持边界](./LANGUAGE-BASICS.md)与 `tests/language-matrix/application-profile-v0.json`。
 
 ## `-` 运算符被拒绝
 
-二元 `-` 与一元 `-`（整数负字面量除外）在 check 阶段被 typed 拒绝（E2001 `TYPE_MISMATCH`，STEP-0752），build 通道以同一诊断拒绝，不再出现「check 通过、build 失败」的分歧。`return 5 - 3` 报 `expected I64.checked_sub or U64.checked_sub, found the - operator`；同宽 I64/U64 保留 RFC-0003 措辞 `expected I64.checked_sub, found unchecked -` / `expected U64.checked_sub, found unchecked -`。请改用 `I64.checked_sub` / `U64.checked_sub`；整数负字面量（`return -5`）仍可 check 与 build。
+二元 `-` 与一元 `-`（整数负字面量除外）在 check 阶段被 typed 拒绝（E2001 `TYPE_MISMATCH`），build 通道以同一诊断拒绝，不再出现「check 通过、build 失败」的分歧。`return 5 - 3` 报 `expected I64.checked_sub or U64.checked_sub, found the - operator`；同宽 I64/U64 保留 RFC-0003 措辞 `expected I64.checked_sub, found unchecked -` / `expected U64.checked_sub, found unchecked -`。请改用 `I64.checked_sub` / `U64.checked_sub`；整数负字面量（`return -5`）仍可 check 与 build。
 
 ## package 要求 `--trusted-key`
 

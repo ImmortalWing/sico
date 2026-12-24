@@ -1,10 +1,10 @@
 //! M27 H4: verdict-parity tests between the PowerShell reference validators
-//! `tools/validate-v1-version-single-source.ps1` and `tools/validate-step-0124.ps1`
+//! `tools/validate-v1-version-single-source.ps1` and `fixtures/validate-step-0124.ps1`
 //! and their pure-Sico ports `tests/end-to-end/m27-v1-version-single-source.sico`
 //! and `tests/end-to-end/m27-step-0124-contract.sico` (STEP-0748).
 //!
-//! Both implementations scan the SAME tree (the real repository and an
-//! injected-mutation corpus) and their verdicts — exit code and stdout lines —
+//! Version checks scan the real tree. The legacy planning parser and its Sico
+//! port use a small isolated fixture. Verdicts — exit code and stdout lines —
 //! are compared. Each PowerShell validator derives its root from its own file
 //! location (parent of its `tools/` directory), so for a mutation corpus the
 //! `.ps1` is copied into a temp `tools/` directory and the temp tree is
@@ -220,11 +220,20 @@ impl Drop for TempFixture {
 /// Copy the repo-relative `files` into `dst` (creating parents), then apply
 /// one literal mutation `(target, before, after)` to a copied file.
 fn copy_and_mutate(fixture: &TempFixture, files: &[&str], mutation: Option<(&str, &str, &str)>) {
+    // Keep the historical validation workload self-contained in source archives.
+    let planning: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(include_str!("fixtures/planning-inputs.json")).unwrap();
     for relative in files {
         let src = repo_root().join(relative);
         let dst = fixture.base.join(relative);
         std::fs::create_dir_all(dst.parent().unwrap()).expect("create parent");
-        std::fs::copy(&src, &dst).expect("copy corpus file");
+        if let Some(text) = planning.get(*relative) {
+            std::fs::write(&dst, text).expect("write planning input");
+        } else if *relative == "tools/validate-step-0124.ps1" {
+            std::fs::write(&dst, include_bytes!("fixtures/validate-step-0124.ps1")).unwrap();
+        } else {
+            std::fs::copy(&src, &dst).expect("copy corpus file");
+        }
     }
     if let Some((target, before, after)) = mutation {
         let path = fixture.base.join(target);
@@ -362,25 +371,30 @@ fn doc_contract_parity_real_repo() {
     let port = run_port(&v1_component, &repo, &["."], V1_FUEL);
     assert_parity(&ps, &port, "v1-real-repo", 0, None, StderrMode::FullLine);
 
+    let fixture = TempFixture::new("planning");
+    let mut files = step_files(None);
+    files.push("tools/validate-step-0124.ps1");
+    copy_and_mutate(&fixture, &files, None);
+    let repo = &fixture.base;
     let ps = run_ps(&repo.join("tools/validate-step-0124.ps1"), false);
-    let port = run_port(&step_component, &repo, &["."], STEP_FUEL);
+    let port = run_port(&step_component, repo, &["."], STEP_FUEL);
     assert_parity(
         &ps,
         &port,
-        "step-real-repo",
+        "planning-fixture",
         0,
         None,
         StderrMode::MessagePresent,
     );
 
-    // -SelfTest exercises the ten in-memory route-text mutations over the real
-    // repository's route texts; both implementations reject every one.
+    // -SelfTest exercises the ten in-memory route-text mutations over the
+    // isolated inputs; both implementations reject every one.
     let ps = run_ps(&repo.join("tools/validate-step-0124.ps1"), true);
-    let port = run_port(&step_component, &repo, &["--self-test"], STEP_FUEL);
+    let port = run_port(&step_component, repo, &["--self-test"], STEP_FUEL);
     assert_parity(
         &ps,
         &port,
-        "step-real-repo-self-test",
+        "planning-fixture-self-test",
         0,
         None,
         StderrMode::MessagePresent,

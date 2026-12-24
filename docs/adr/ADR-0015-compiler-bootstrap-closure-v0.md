@@ -139,18 +139,18 @@ contract.
 3. **Wiring the tests to v1 is gated.** The v0 frozen digests drifted 42/42
    after the Rust backend changed guest linear memory
    (`e963872`, STEP-0351, recorded in
-   [`m22-w3b-component-parity-measurement-2026-11-20`](../reports/m22-w3b-component-parity-measurement-2026-11-20.md)).
+   `m22-w3b-component-parity-measurement-2026-11-20`).
    Re-freezing is therefore not a mechanical test edit: it requires owner
    authorization and a versioned re-freeze. Until that authorization, the tests
    keep executing v0 and no digest, corpus file, or test file is touched.
 4. **Consequence for gate value.** Neither corpus is deleted, neither digest is
    rewritten, and no gate value changes. The v0→v1 gap is recorded in
-   [`STEP-0744`](../evidence/m22/step-0744-selfhost-corpus-authority.md); M22
+   `STEP-0744`; M22
    remains NO-GO.
 
 ## Links
 
-- [`M22 plan`](../plans/M22-compiler-self-host.md)
+- `M22 plan`
 - [`RFC-0011`](../rfc/RFC-0011-deterministic-core-wasm-backend-v0.md)
 - [`RFC-0015`](../rfc/RFC-0015-sapp-package-format-v0.md)
 - [`RFC-0016`](../rfc/RFC-0016-development-signing-trust-v0.md)

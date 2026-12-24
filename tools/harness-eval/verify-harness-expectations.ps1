@@ -22,7 +22,7 @@ if ([string]::IsNullOrWhiteSpace($ProcessHelperBin)) {
   $ProcessHelperBin = Join-Path $RepositoryRoot 'target/debug/process_helper.exe'
 }
 if ([string]::IsNullOrWhiteSpace($EvidenceOutput)) {
-  $EvidenceOutput = 'docs/evidence/m27/step-0762-h5-offline-harness-benchmark.json'
+  $EvidenceOutput = 'target/harness-eval/offline-harness-benchmark.json'
 }
 . (Join-Path $PSScriptRoot 'harness-eval-common.ps1')
 

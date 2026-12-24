@@ -59,4 +59,4 @@ Modes are `run`, `watch`, or `repl`; REPL requires `program: null` and no argume
 
 The 54-source B corpus and twelve B repair oracle pairs measure the local compiler-backed tool path. They are deterministic fixtures, not model outputs. The existing 96-task `sico-ai-eval-v1` model protocol remains unchanged. A real model run still requires exact model metadata, raw outputs, at least 30 repetitions for a full comparison, credentials and explicit cost authorization.
 
-See [RFC-0028](../docs/rfc/RFC-0028-ai-tooling-inspect-fix-v0.md) and [STEP-0068](../docs/steps/STEP-0068-ai-tooling-measured-evaluation.md).
+See [RFC-0028](../docs/rfc/RFC-0028-ai-tooling-inspect-fix-v0.md) and STEP-0068.

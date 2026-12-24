@@ -63,7 +63,7 @@ Spaces, `;`, backticks and `$()` in paths and arguments are all kept as separate
 
 ## MCP server
 
-`sico-mcp-server` exposes the four frozen `sico.ai-tool.v0` operations above as MCP tools with a 1:1 mapping, for agent frameworks that support MCP (STEP-0121). It is a transport shell around the same side-effect-free tool core: it adds no external dependency, does not touch the filesystem, does not start processes, does not go on the network and does not call a model.
+`sico-mcp-server` exposes the four frozen `sico.ai-tool.v0` operations above as MCP tools with a 1:1 mapping, for agent frameworks that support MCP. It is a transport shell around the same side-effect-free tool core: it adds no external dependency, does not touch the filesystem, does not start processes, does not go on the network and does not call a model.
 
 ```powershell
 cargo build --locked --release -p sico-mcp-server
@@ -82,6 +82,6 @@ Evidence level: a real in-repository stdio session round trip (initialize → to
 
 The repository's 54-source/12-fix/96-task data validates the toolchain and the evaluation protocol; it is not a model score. Tool protocol data likewise is not a model score.
 
-The authoritative completed live-model evaluation (STEP-0128, report [ai-eval-live-model-v1](../reports/ai-eval-live-model-v1.md)): DeepSeek `deepseek-chat`, 2880 real calls, actual cost USD 0.78, overall 0.909544 (2245/2880 fully correct), meeting the revised ADR-0012 target of ≥ 0.900; registered gap B-repair 0.833. This score is bound to that specific model, prompt, corpus and budget, and must not be read as a general score on other models or tasks. Any later live-model claim still needs accurate model metadata, raw output, repeat counts, credentials and cost authorisation.
+The authoritative completed live-model evaluation (report ai-eval-live-model-v1): DeepSeek `deepseek-chat`, 2880 real calls, actual cost USD 0.78, overall 0.909544 (2245/2880 fully correct), meeting the revised ADR-0012 target of ≥ 0.900; registered gap B-repair 0.833. This score is bound to that specific model, prompt, corpus and budget, and must not be read as a general score on other models or tasks. Any later live-model claim still needs accurate model metadata, raw output, repeat counts, credentials and cost authorisation.
 
 Full schemas and examples: [tooling protocol](../../ai-eval/tooling-protocol.md).

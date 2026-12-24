@@ -21,4 +21,4 @@ The release drill builds versions 1.0.0 and 1.1.0, signs local development packa
 
 An actual independent pilot must fork/copy this directory without privileged repository knowledge, record its own organization/person, commit, tool versions, raw commands, failures and feedback, and return an immutable evidence bundle. Production identity, namespace, service and signing material must be owner-provided; development fixture keys in this test are never reusable.
 
-This local pilot must not be relabeled as third-party evidence. The gate is recorded in [`pilot.json`](./pilot.json) and the [M7 exit audit](../../docs/reports/m7-exit-audit.md).
+This local pilot must not be relabeled as third-party evidence. The gate is recorded in [`pilot.json`](./pilot.json) and the M7 exit audit.

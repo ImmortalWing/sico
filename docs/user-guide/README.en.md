@@ -22,7 +22,7 @@ This directory describes the modular user workflows that are actually available 
 ## Documentation conventions
 
 - Command examples for SDK users can be run from any directory; source-development commands use the repository root as the current directory.
-- Windows is currently the only runtime-verified Desktop Host platform; the Linux runner already has native runtime evidence (STEP-0126/0141), but the Linux Desktop Host and installer do not yet exist.
+- Windows is currently the only runtime-verified Desktop Host platform; the Linux runner already has native runtime evidence, but the Linux Desktop Host and installer do not yet exist.
 - The terminal installer persistently configures PATH; `target/release/sico.exe` and `sico-app.exe` from a source build can also be invoked by short name after temporarily adding them to PATH.
 - The distribution format for user applications is `.sapp`; the language CLI only produces WebAssembly Components.
 - "Signature valid" is not the same as "trusted on this machine", and a development key is not the same as a production publisher.

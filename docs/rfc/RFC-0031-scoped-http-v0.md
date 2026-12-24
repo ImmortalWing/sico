@@ -44,4 +44,4 @@ Negative (all typed, no socket opened unless stated): ungranted host; ungranted 
 
 ## Implementation evidence
 
-STEP-0089 implements the provider in `sico-runner`, passes grants through `sico run --allow-net`, and validates the real compiler/cache/Component/runner loopback path. `tools/validate-step-0089.ps1` proves status/body transport, exact request framing, default denial, wrong-port denial, HTTPS/method refusal, redirect non-following, header/body bounds, timeout and cancellation. Evidence report: [`scoped-http-provider-v0`](../reports/scoped-http-provider-v0.md).
+STEP-0089 implements the provider in `sico-runner`, passes grants through `sico run --allow-net`, and validates the real compiler/cache/Component/runner loopback path. `tools/validate-step-0089.ps1` proves status/body transport, exact request framing, default denial, wrong-port denial, HTTPS/method refusal, redirect non-following, header/body bounds, timeout and cancellation. Evidence report: `scoped-http-provider-v0`.

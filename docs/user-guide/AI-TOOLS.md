@@ -63,7 +63,7 @@ Get-Content request.json -Raw | .\target\release\sico-ai-tool.exe
 
 ## MCP server
 
-`sico-mcp-server` 把上面四个冻结的 `sico.ai-tool.v0` 操作以 1:1 映射暴露为 MCP 工具，供支持 MCP 的 agent 框架调用（STEP-0121）。它是同一个无副作用工具核心的传输外壳：不新增外部依赖，不访问文件系统、不启动进程、不联网、不调用模型。
+`sico-mcp-server` 把上面四个冻结的 `sico.ai-tool.v0` 操作以 1:1 映射暴露为 MCP 工具，供支持 MCP 的 agent 框架调用。它是同一个无副作用工具核心的传输外壳：不新增外部依赖，不访问文件系统、不启动进程、不联网、不调用模型。
 
 ```powershell
 cargo build --locked --release -p sico-mcp-server
@@ -82,6 +82,6 @@ Get-Content frames.jsonl | .\target\release\sico-mcp-server.exe
 
 仓库的 54-source/12-fix/96-task 数据用于验证工具链和评测协议，不是模型成绩。工具协议数据同样不是模型成绩。
 
-已完成的权威 live-model 评测（STEP-0128，报告 [ai-eval-live-model-v1](../reports/ai-eval-live-model-v1.md)）：DeepSeek `deepseek-chat`，2880 次真实调用，实际成本 USD 0.78，总体 0.909544（2245/2880 全对），达到 ADR-0012 修订后的 ≥ 0.900 目标；已登记缺口 B-repair 0.833。该成绩绑定特定的模型、prompt、语料与预算，不能解释为其他模型或任务上的通用成绩。后续 live-model 声明仍需要准确 model metadata、raw output、重复次数、凭据和成本授权。
+已完成的权威 live-model 评测（报告 ai-eval-live-model-v1）：DeepSeek `deepseek-chat`，2880 次真实调用，实际成本 USD 0.78，总体 0.909544（2245/2880 全对），达到 ADR-0012 修订后的 ≥ 0.900 目标；已登记缺口 B-repair 0.833。该成绩绑定特定的模型、prompt、语料与预算，不能解释为其他模型或任务上的通用成绩。后续 live-model 声明仍需要准确 model metadata、raw output、重复次数、凭据和成本授权。
 
 完整 schema 与示例见 [tooling protocol](../../ai-eval/tooling-protocol.md)。

@@ -1,20 +1,18 @@
 # Sico 仓库代理指南
 
-本文件只保留**所有会话通用**的硬约束；长篇产品目标见 [`AGENT_GOAL.md`](./AGENT_GOAL.md)，实时进度与门状态只以 [`docs/STATUS.md`](./docs/STATUS.md) 和对应 [`docs/plans/`](./docs/plans/README.md) 为准，本文件不复制易变数字。
+当前能力见 [docs/STATUS.md](./docs/STATUS.md)，发布要求见 [RELEASE-POLICY.md](./docs/development/RELEASE-POLICY.md)。面向用户的入口维护在 main，面向开发者的说明维护在 dev，历史开发过程仅查 archive/development-history。
 
 ## 1. 改代码前
 
 1. 首次修改某仓库前运行 `git status --short`，保留所有既有修改与未跟踪文件；改动保持在被要求的子系统范围内。
-2. **按需阅读**当前子系统对应的计划小节、已接受的 RFC/ADR 与最新 STEP（不必全量通读大文档）。当更晚的已接受 RFC/ADR 另有裁决时，计划不是实现合同。
+2. **按需阅读**当前子系统的接口、已接受的 RFC/ADR 与回归测试（不必全量通读大文档）。
 3. 以真实的编译器/Runtime/Host 行为与测试为准，不得仅凭设计文档或 `sico check` 通过来推断实现支持。文档与可执行证据不一致时，取更低声称并同步修正权威文档。
 
-## 2. 按需加载的项目技能（`.agents/skills/`）
+## 2. 专项工作
 
-涉及以下专项任务时，先阅读对应技能再动手：
-
-- **M22 编译器自举**（`selfhost/`、燃料墙、W2–W4/S5 差分）：[`.agents/skills/sico-m22-selfhost/SKILL.md`](./.agents/skills/sico-m22-selfhost/SKILL.md)
+- 自举工作先读 [selfhost/README.md](./selfhost/README.md) 和 [ADR-0015 修订](./docs/adr/ADR-0015-compiler-bootstrap-closure-v0.md)。语言和 WIT 改动先确认 RFC，跨组件架构先确认 ADR。
 - **M24 原生 UI / Direct2D / Win32 窗口壳**：[`.agents/skills/sico-m24-win32-ui/SKILL.md`](./.agents/skills/sico-m24-win32-ui/SKILL.md)
-- **里程碑、STEP 取号、证据分级与阶段交接（Handoff）**：[`.agents/skills/sico-step-governance/SKILL.md`](./.agents/skills/sico-step-governance/SKILL.md)
+- 区分合同、实际运行、独立 CI 和生产证据。真实模型评测记录模型版本、提示词、语料、预算与原始输出。
 
 ## 3. 架构与诚实性红线
 
@@ -29,7 +27,7 @@
 优先使用统一验证入口（参数非法会报错提示，长日志落盘只输出摘要）：
 
 ```powershell
-.\tools\verify.ps1 -Scope docs      # 文档/规划合同（validate-step-0124 + validate-v1-version-single-source + user-guide switcher + status-truth guard + git diff --check）
+.\tools\verify.ps1 -Scope docs      # 产品文档（validate-product-docs + validate-v1-version-single-source + user-guide switcher + status-truth guard + git diff --check）
 .\tools\verify.ps1 -Scope match     # M22 匹配站点账本离线新鲜度校验（census-m22-match-sites.py --check）
 .\tools\verify.ps1 -Scope ui        # M24 runner UI 基础测试（不含 Prism verify-converter.ps1）
 .\tools\verify.ps1 -Scope runner    # runner/sico-runner 独立 workspace 全部测试

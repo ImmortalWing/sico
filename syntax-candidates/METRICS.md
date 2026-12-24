@@ -3,7 +3,7 @@
 > - status: verified full P0 snapshot
 > - scope: 58 mirrored cases per candidate
 > - machine snapshot: [`metrics-v1.json`](./metrics-v1.json)
-> - generator/checker: [`measure-syntax-candidates.ps1`](../tools/measure-syntax-candidates.ps1)
+> - generator/checker: `measure-syntax-candidates.ps1`
 
 这些指标比较相同语义的源码表层，不是模型 tokenizer、parser 恢复或 AI 成功率。所有候选使用同一规则，删除 case 元数据与空行后统计非空源码行、UTF-8 bytes、候选无关词法 token、标点 token 和块关闭标记。
 

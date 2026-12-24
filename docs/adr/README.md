@@ -27,7 +27,3 @@ ADR 记录工程与架构决定，例如 Component Runtime 引擎、`.sapp` 物�
 | [ADR-0021](./ADR-0021-harness-host-isolation-process-containment-v0.md) | **accepted（owner 2026-12-15「两套都接受」；M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结）** | M27 Harness-AI host 隔离与进程组/Job Object 包含 v0：T1–T7 威胁模型（symlink 逃逸、命令注入、参数走私、env/secret 泄漏、孤儿进程、fork bomb、ReDoS），D1–D8 冻结决策（无 shell 能力、alias+digest pin 白名单、字面 argv、显式 env 白名单、per-child 嵌套 Job/进程组包含、目录 no-follow、线性时间 regex、先检后分配） |
 
 | [ADR-0022](./ADR-0022-interactive-window-presentation-motion-engine-v0.md) | **accepted（owner 2026-12-15「两套都接受」；M27 Phase H0 入口门 5 合同冻结 / M28 Phase U0 入口门 3 合同冻结）** | M28 交互式窗口呈现与可开关动效引擎 v0：呈现层动画时钟隔离、`SPI_GETCLIENTAREAANIMATION` 降级、交互/无头窗口可见性开关（含 `.sapp` 双击经 sico-desktop-host）、离线帧保持 `(tree, size, tokens)` 纯函数零时钟；配对 RFC-0064/RFC-0065 |
-
-下一可用编号：`ADR-0023`。
-
-创建时使用 [`ADR template`](../templates/ADR.md)，并在本页登记状态和替代关系。

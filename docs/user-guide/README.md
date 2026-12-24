@@ -22,7 +22,7 @@
 ## 文档约定
 
 - SDK 用户的命令示例可在任意目录执行；源码开发命令以仓库根目录为当前目录。
-- Windows 是当前唯一 runtime-verified 的 Desktop Host 平台；Linux runner 已有原生运行时证据（STEP-0126/0141），但 Linux Desktop Host 与安装器尚不存在。
+- Windows 是当前唯一 runtime-verified 的 Desktop Host 平台；Linux runner 已有原生运行时证据，但 Linux Desktop Host 与安装器尚不存在。
 - 终端安装器会持久配置 PATH；源码构建的 `target/release/sico.exe` 与 `sico-app.exe` 也可在临时加入 PATH 后简写。
 - 用户应用分发格式是 `.sapp`；语言 CLI 只生成 WebAssembly Component。
 - “签名有效”不等于“本机信任”，development key 也不等于 production publisher。

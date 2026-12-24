@@ -1,9 +1,9 @@
 # Sico syntax mutation corpus v1
 
 > - status: verified design corpus
-> - related step: [`STEP-0003`](../docs/steps/STEP-0003-syntax-error-injection-v0.md)
-> - report: [`syntax error injection v0`](../docs/reports/syntax-error-injection-v0.md)
-> - extended by: [`STEP-0012`](../docs/steps/STEP-0012-syntax-evidence-completion.md), [`syntax evidence v1`](../docs/reports/syntax-evidence-v1.md)
+> - related step: `STEP-0003`
+> - report: `syntax error injection v0`
+> - extended by: `STEP-0012`, `syntax evidence v1`
 
 本目录保存 A0、B、C 三套候选语法的固定单点结构错误。它是未来解析器错误恢复和 AI 修复评测的输入，不是当前编译器实测结果。
 

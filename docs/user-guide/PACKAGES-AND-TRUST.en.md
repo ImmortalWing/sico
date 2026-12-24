@@ -68,7 +68,7 @@ sico-app run --trusted-key trusted-public-key.hex signed-demo.sapp
 
 Execution must be refused whenever the public key, app ID, version, package digest, or capability closure does not match.
 
-## Source package imports (RFC-0039, STEP-0147)
+## Source package imports (RFC-0039)
 
 Source can import signed precompiled Component packages:
 

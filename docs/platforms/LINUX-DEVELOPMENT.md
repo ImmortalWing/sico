@@ -38,10 +38,10 @@
 
 - [ADR-0004 Desktop identity/lifecycle/platform boundary](../adr/ADR-0004-desktop-host-identity-lifecycle-platform-v0.md)；
 - [RFC-0020 Desktop UI/permission contract](../rfc/RFC-0020-desktop-ui-permission-contract-v0.md)；
-- [M5 Desktop Host 计划](../plans/M5-desktop-host.md)；
+- M5 Desktop Host 计划；
 - [STEP-0052 Desktop platform parity](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0052-desktop-platform-adapters-parity.md)；
-- [Desktop platform review](../reports/desktop-platform-parity-v0.md)；
-- [M5 exit audit](../reports/m5-exit-audit.md)。
+- Desktop platform review；
+- M5 exit audit。
 
 以下边界不得由 Linux adapter 改写：
 

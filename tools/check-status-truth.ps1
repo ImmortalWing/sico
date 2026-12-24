@@ -1,35 +1,6 @@
 ﻿#Requires -Version 5.1
-<#
-.SYNOPSIS
-  Guard the milestone status truth in the three live status documents.
+# Guard current capability claims and their compiler bindings.
 
-.DESCRIPTION
-  Fails (exit 1) when any stale string that the M57 status-truth mission
-  removed reappears in docs/ROADMAP.md, docs/STATUS.md or docs/plans/README.md,
-  or when a required correction is absent. Each failure prints the offending
-  file:line and the matched text.
-
-  Guards pinned here:
-    - dead ledger path "roadmap-m22-log"        (M2 survey finding)
-    - pre-rename archive branch "dev0.0.1/2"    (M42 archive rename)
-    - blanket "实现已合，编译自源不可达" claim    (M27 env reachability, P2)
-    - dated "当前总览（YYYY-…" header           (L1 date rot, P3)
-    - stale "M24–M26 planned" snapshot          (M5 survey finding)
-    - stale M23 "planned" index row             (H2 survey finding)
-    - STEP-0741 present in all three files      (env clock pair landed)
-    - STEP-0738 / STEP-0740 present in all three files (M28 landed list)
-    - env clock pair arms present in checker.rs (pins both arm forms, not the bare names)
-
-  The M27/M28 headings pinned by tools/validate-step-0124.ps1 are NOT guarded
-  here (they are checked there); this file guards the status prose only.
-
-  Standalone on purpose: the tower scoped this as ONE new tools/ file and
-  forbade editing tools/verify.ps1, so it is not wired into -Scope docs.
-.PARAMETER RepositoryRoot
-  Repository root (defaults to the parent of this script's directory).
-.EXAMPLE
-  powershell -File tools/check-status-truth.ps1
-#>
 param(
     [string]$RepositoryRoot
 )
@@ -38,9 +9,9 @@ $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) { $RepositoryRoot = Split-Path -Parent $PSScriptRoot }
 
 $files = @(
-    'docs\ROADMAP.md',
+    'README.md',
     'docs\STATUS.md',
-    'docs\plans\README.md'
+    'docs\README.md'
 )
 $failures = New-Object System.Collections.Generic.List[string]
 

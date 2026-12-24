@@ -5,7 +5,6 @@
 > - 版本：`sico.language-v1-migration.v0`
 > - 日期：2026-11-29
 > - 覆盖：language v1 **batch 1–4** = [`RFC-0044`](../rfc/RFC-0044-language-v1-batch1.md)、[`RFC-0046`](../rfc/RFC-0046-language-v1-batch2-for-loops-error-propagation-list-elements-v0.md)、[`RFC-0048`](../rfc/RFC-0048-language-v1-batch3-infix-comparison-logical-and.md)、[`RFC-0049`](../rfc/RFC-0049-language-v1-batch3-let-bound-if-match.md)、[`RFC-0056`](../rfc/RFC-0056-language-v1-batch4-enum-payload-match-option.md)
-> - 需求来源：[`AGENT_GOAL.md §13`](../../AGENT_GOAL.md)「候选语法已有数据驱动结论和迁移历史」+ [`M25 计划 §3.2`](../plans/M25-release-v1-completion.md)「migration notes for everything batch 1–3 changed」
 > - 证据等级：本页所有行为结论均引自已接受 RFC 的 Compatibility 段与仓库内 live 制品；诊断码已在 [`diagnostics/catalog.json`](../../diagnostics/catalog.json) 实测核实
 
 本页是 **v1.0 语言冻结的迁移历史制品**。它回答一个问题：**从 batch 1 之前的源码迁到 v1，哪些程序会改变行为、哪些会开始失败、哪些需要改写法。**
@@ -23,7 +22,7 @@
 | 比较条件操作数类型消息文本改名（RFC-0048） | 仅影响按消息文本匹配的自动化 | 改匹配渠道码，别匹配文本 |
 | `end if`/`end match` 闭合错配探针消息消失（RFC-0049） | 仅影响按该消息匹配的自动化 | 同上 |
 | 原 check 绿 / build 拒的 `<=` 程序转为接受（RFC-0048） | 行为新增，非静默 | 无需动作；确认期望输出 |
-| STEP-0628 Text 解码面退役（RFC-0056） | guest 可见面 breaking，但**从未进任何已接受合同** | 无需动作 |
+| Text 解码面退役（RFC-0056） | guest 可见面 breaking，但**从未进任何已接受合同** | 无需动作 |
 | 格式化器对新操作符的双空格规范（RFC-0048） | 冻结语料 re-baseline | 跑一次 `sico format` |
 
 **RFC-0044（batch 1）不破坏任何东西**：其接受裁决原文即「additive lowering, previously-refused programs remain refused elsewhere, **no working program changes behavior**」。
@@ -117,7 +116,7 @@ RFC-0056 Compatibility 原文：全部改动 = 把现有 typed 拒绝放宽为�
 迁移后：# 重命名，例如 let none_items = 1;
 ```
 
-**破坏点 6：STEP-0628 的 Text 解码面退役** —— 这是 **guest 可见面的 breaking change**，但该面**从未进任何已接受合同**（[`RFC-0052`](../rfc/RFC-0052-native-ui-source-binding-v0.md) 在 dev 仍 draft），且 ui@1 的 guest 可见能力尚未声明达成任何 M24 gate，**回收窗口在 accepted 之前成本最低**。对 v1.0 发布面：**无迁移动作**。
+**文本解码接口迁移**。旧版实验性 UI 事件解码接口已移除，请使用 [RFC-0056](../rfc/RFC-0056-language-v1-batch4-enum-payload-match-option.md) 定义的类型化事件。
 
 **新增诊断**：**`E2028 HOST_ENUM_SHAPE_MISMATCH`**。
 
@@ -135,7 +134,7 @@ RFC-0056 Compatibility 原文：全部改动 = 把现有 typed 拒绝放宽为�
 | `E2026` | `LET_BIND_ARM_NOT_EXPRESSION` | RFC-0049 |
 | `E2027` | `LET_BIND_MISSING_ELSE` | RFC-0049 |
 | `E2028` | `HOST_ENUM_SHAPE_MISMATCH` | RFC-0056 |
-| `E2029` | `UNRESOLVED_NAME` | 顺序同名 `for` 重绑定遮蔽栈修正（[`STEP-0660`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0660-m22-e2029-rebind-and-versioned-corpus-baseline.md)） |
+| `E2029` | `UNRESOLVED_NAME` | 顺序同名 `for` 重绑定遮蔽栈修正 |
 
 `E2025` 的 `message_template` 实测：`non-atom operand in a swap-form {operator} condition; evaluate the operand into a binding first or rewrite as {rewrite}`，`required_arguments = [operator, rewrite]`。
 
@@ -143,37 +142,7 @@ RFC-0056 Compatibility 原文：全部改动 = 把现有 typed 拒绝放宽为�
 
 ---
 
-## 4. 支持矩阵行一致性核对
-
-对 [tests/language-matrix/application-profile-v0.json](../../tests/language-matrix/application-profile-v0.json) 实测：**executable 34 行 / refused 31 行**。
-
-### 4.1 batch 1–4 行全部在位
-
-| 批 | RFC | 矩阵行 |
-|---|---|---|
-| batch 1 | RFC-0044 | `infix-equality-conditions` |
-| batch 2 | RFC-0046 | `stdlib-batch-2-byte-text`、`stdlib-batch-2-collections`、`for-loops-iterables`、`error-propagation-question-mark` |
-| batch 3 | RFC-0048 + RFC-0049 | `infix-comparison-conditions`、`let-bound-if-match` |
-| batch 4 | RFC-0056 | `enum-payload-match-option-v0` |
-
-对应拒绝行：`infix-swap-form-non-atom-operands`、`disjunction-negation-operators`、`chained-comparisons-and-value-position-and`、`expression-position-conditions`、`let-bind-arm-shape-violations`、`user-enum-option-function-boundary`。
-
-### 4.2 发现两处重复行（不一致，需裁决）
-
-RFC-0046 的同一特性存在**两行**，长名行带完整 schema、短名行只有 `notes`：
-
-| 短名行（无 `step`/`rfc`/`semantics`） | 长名行（含 `step`/`rfc`/`semantics`/`notes`） |
-|---|---|
-| `for-loops` | `for-loops-iterables` |
-| `error-propagation` | `error-propagation-question-mark` |
-
-**归属已查证**：[`validate-step-0131.ps1`](../../tools/validate-step-0131.ps1) 只强制长名行（`for-loops-iterables`、`error-propagation-question-mark`、`list-numeric-elements`），**短名行 `for-loops` / `error-propagation` 无任何引用** ⇒ 属残留重复行。
-
-**本制品不擅自删除**：删除会改动版本化矩阵契约，属 owner 裁决项。**建议**：下一片按 append-only 纪律**不删行**、只在短名行加 `superseded_by` 字段指向长名行，并让校验器拒绝对两行做互斥声明。待 owner 确认后再决定是否真删。
-
----
-
-## 5. 如何核对你的代码库能干净迁移
+## 4. 如何核对你的代码库能干净迁移
 
 1. **搜保留字冲突**（两处）：
 
@@ -186,12 +155,3 @@ RFC-0046 的同一特性存在**两行**，长名行带完整 schema、短名行
 2. **搜按消息文本匹配的自动化**：`infix equality condition operand types`、以及 `end if`/`end match` 闭合错配消息——改按码/渠道匹配。
 3. **重跑格式化**：`sico format`（幂等，格式化两次 = 一次）。
 4. **跑冻结语料**：batch 1–4 的 exit corpus 已在矩阵 `exit-corpus` 段登记，`for-loop-words.sico`、`for-loop-collections.sico`、`error-propagation.sico` 等经真实 runner **byte-exact**。
-
----
-
-## 6. 本页未覆盖（如实登记）
-
-- **RFC-0047（records）不在 batch 1–4 的五 RFC 之内**，但矩阵行 `records-v0-user-records` 存在；其迁移说明另立。
-- [`SEMANTICS.md`](../../SEMANTICS.md) 状态标记实测 **28【确认】/ 45【草案】**，**冻结状态升级尚未完成**；缺口已量化到可裁决粒度，见 [`semantics-draft-bucketing-v0`](../reports/semantics-draft-bucketing-v0.md)：**24 条草案其实已在权威 oracle 语料里有正例/反例且主题在可执行矩阵行内**（状态标记过期，转【确认】无需新设计裁决），**21 条零正反例**（其中 16 条主题仍在可执行面，需先建语料）。**该项属语言合同面，留 owner 裁决。**
-- [`RFC-0003`](../rfc/RFC-0003-numeric-representation-v0.md) 仍 `proposed`（数字表示面未定稿）；实测矩阵 `refused` 段**已有** `unbounded-int-at-abi` 行（消息 `unbounded Int parameter`）⇒ 无界 `Int` 缺口**已在可执行矩阵登记**，v1.0 冻结的是固定宽度 `I64/U64` 子集。收口选项 A/B/C 待 owner 裁决（见 [`STEP-0668 §10`](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0668-m25-section13-inventory-and-bundle-manifest.md)）。
-- 矩阵短名重复行的处置待 owner 裁决（见 §4.2）。

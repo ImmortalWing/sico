@@ -167,6 +167,5 @@ Every exported function stays inside the RFC-0039 E8017 flat value set (`Bool`, 
 
 ## Links
 
-- Plan: [`docs/plans/data-array-dataframe-ecosystem.md`](../plans/data-array-dataframe-ecosystem.md)
 - Precedent: [`docs/rfc/RFC-0063-harness-stdlib-batch-v0.md`](./RFC-0063-harness-stdlib-batch-v0.md)
 - Implementation: `packages/ndarray/ndarray.sico`, `tests/end-to-end/data-ndarray-consumer.sico`, `crates/sico-cli/tests/ndarray_package.rs`, `tools/verify-ndarray-numpy-oracle.py`

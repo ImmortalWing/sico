@@ -1,39 +1,19 @@
-# selfhost/ —— M22 编译器自举轨（guest 源码与冻结语料）
+# Sico 自举编译器
 
-本目录是 **M22 编译器自举** 的 guest 侧源码与冻结语料：用 Sico 自己重写编译器前端/发射器，目标是 `A == B == C` 固定点（ADR-0015）。**Rust 前端、IR 验证器与后端保留为永久 oracle**。
+当前状态为 **NO-GO**。正式入口仍为 Rust 编译器。自举实验可以生成部分脚本组件，尚未证明能生成并运行下一代编译器。
 
-## 文件
+## 如何判定自举成功
 
-### Guest 源码（Sico）
+按 [ADR-0015 及两项修订](../docs/adr/ADR-0015-compiler-bootstrap-closure-v0.md)，固定有序源码集 S 和资源限制。Rust 构建种子 A，A 编译 S 得 B，B 再编译同一 S 得 C。
 
-| 文件 | 角色 |
-|---|---|
-| `parser.sico` | 前端（词法/语法/IR 降低） |
-| `codegen.sico` | 发射器（IR → Core Wasm hex） |
-| `formatter.sico` | 格式化器 |
-| `compiler.sico` | 编译器驱动（含 `--emit-component-hex` 等模式） |
-| `compiler_lexer.sico` / `compiler_parser.sico` / `compiler_semantics.sico` | 自举分件 |
-| `parser_driver.sico` | parser 驱动 |
-| `checker.sico` | 语料检查器 |
+- A 与 B 均须通过 Wasm 验证，在 v1 语料和自举源码子集上得到一致的类型化运行结果。**B 与 C 必须逐字节相同**。保留 Rust 对照实现和独立 IR 验证器。
+- 对拒绝样本要求零静默误接收、判定一致，并逐项解释结构差异。还需真实 B(S) 预算、规范 .sapp、回归与独立验证。局部 IR 对齐不能代替这些证据。
+- [v0](./script-build-corpus-v0.json) 是当前测试读取的构建清单，[v1](./script-build-corpus-v1.json) 是验收目标。两份清单各有 42 个接受项和 193 个拒绝项。切换和版本化重冻结须经 owner 授权。
 
-### 冻结语料 / 工件（JSON，SHA 冻结）
+## 代码与维护
 
-| 文件 | 内容 |
-|---|---|
-| `corpus-v0.json` | 235 条语料（全部 strict，DIVERGENCE_WAIVER = 0） |
-| `corpus-w1/` | W1 增量（SHA 冻结） |
-| `script-build-corpus-v0.json` | 构建语料（42 accepted / 193 refused）——**测试实际加载的语料**：`runner/sico-runner/tests/selfhost_compiler.rs` 在 15348/15611/15906/17057/17208 行引用它，任何测试不加载 v1（STEP-0744） |
-| `script-build-corpus-v1.json` | 构建语料 v1（42 accepted / 193 refused）——**ADR-0015 声明的验收目标语料**（ADR-0015:116 修正案 §1）；当前无测试加载它，接线到测试须 owner 授权版本化重冻结（STEP-0744） |
-| `corpus-parity-v0.json` / `corpus-parity-map-v1.json` | 语料 parity 期望与映射契约 |
-| `codegen-corpus-v0.json` | codegen 语料 |
-| `emitter-vocabulary-v1.json` | 发射词表普查工件 |
-| `match-component-coverage-v1.json` | match 站点组件覆盖账本 |
-| `w3b-component-parity-v1.json` | W3-b 组件级 parity |
+[驱动](./compiler.sico) 的组件模式接收单段源码，调用 [parser](./parser.sico) 和 [codegen](./codegen.sico)。[测试的种子输入](../runner/sico-runner/tests/selfhost_compiler.rs) 还包括 compiler_lexer.sico 和 compiler_parser.sico。formatter、checker 等辅助程序有独立覆盖范围。[源码包编解码器](../runner/sico-runner/src/bootstrap.rs) 校验路径、顺序、大小和摘要。
 
-## 开发者须知
-
-- **单写入方纪律**（AGENTS.md §10.2）：`parser.sico` 与 `codegen.sico` **同时只允许一个写入方**；每次开工/收尾记录 HEAD、worktree diff 与文件 SHA，发现并发改动后重新验证最新快照。
-- **逐字节等同 vs 自举前沿**：合法源逐字节等同，范围外与畸形输入类型化拒绝，**禁止静默近似**；`逐字节相等 ≠ 在自举前沿之内`（如字面量实参宿主调用，STEP-0540 的 F2/F3 例）。
-- **不动燃料/内存上限**：M22 出口不以上调 fuel/内存限额追认；燃料墙归因于发射器层的超线性算子（match 重扫 + `text_concat` 装配），杠杆是降复杂度不是加预算（STEP-0606/0611、owner D-B 否决）。
-- **语料重冻结纪律**：先实测再改、断言 fail-closed、`--update` 推迟到全量重测完成；半套测量不烤进冻结工件（STEP-0567 口径）。
-- **M22 状态**：当前 overall NO-GO（门 1/5/6 GO、门 2 PARTIAL、门 3 NO-GO、门 4/7 不沿用），以 [`docs/STATUS.md`](../docs/STATUS.md) 与 [M22 计划](../docs/plans/M22-compiler-self-host.md) 为准。
+- parser.sico 和 codegen.sico 同一时间只允许一个写入方。核对 HEAD、工作区和文件摘要，遇到并发修改须按最新快照重验。
+- 保留七项验收要求和冻结语料，DIVERGENCE_WAIVER 保持 0。禁止静默降级、上调限额追认成功或用局部结果覆盖冻结工件。重型验证串行运行。
+- 在仓库根运行 `./tools/verify.ps1 -Scope match` 可检查匹配站点账本是否过期。数据结构决策见 [ADR-0016](../docs/adr/ADR-0016-selfhost-soa-compilation-unit-v0.md) 和 [ADR-0017](../docs/adr/ADR-0017-selfhost-data-model-architecture-v0.md)。

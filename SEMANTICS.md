@@ -585,4 +585,4 @@ Wasm 数值宽度、线性内存、Canonical ABI 布局和 Runtime 引擎行为�
 4. 按 [`ai-eval/`](./ai-eval/README.md) 比较三套语法的 AI 首次生成成功率、理解 token、诊断 token 和单轮修复率；协议已完成，真实模型数据尚未测量；
 5. 诊断协议 v0 已由 [`RFC-0001`](./docs/rfc/RFC-0001-diagnostics-protocol-v0.md) 接受，语义索引与五类查询 JSON v0 已由 [`RFC-0002`](./docs/rfc/RFC-0002-semantic-index-query-v0.md) 接受；
 6. `Int`/Decimal、资源/Future/WIT 和真实 Component 原型已由 STEP-0008–0010 完成；RFC-0003/0004 的剩余接受条件继续并行跟踪；
-7. 关键 P0 设计判定与 M1 语法已经固定；正式前端按 [`M1 plan`](./docs/plans/M1-compiler-frontend.md) 实现，不能越界执行 M2 语义。
+7. 关键 P0 设计判定与 M1 语法已经固定；正式前端按 `M1 plan` 实现，不能越界执行 M2 语义。

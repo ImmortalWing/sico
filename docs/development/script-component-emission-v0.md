@@ -16,7 +16,7 @@
 
 它不涵盖内建辅助表（intrinsic helper table）、传输（fs/streams/http）模块或用户导入；这些属于独立的波次切片。凡超出所述子集的 shape，guest 必须**类型化拒绝**，绝不静默近似。
 
-> **Guest 侧注意（STEP-0491，2026-10-21）**：本文档冻结的是 **Rust 侧**发射算法。guest 侧另有一个 Rust 侧没有的独立约束：guest 自己的前端必须能够**降级（lower）** guest 自身关于该发射器的源码。2026-10-21 实测表明，该降级存在一个*shape 边界*——循环体内深嵌套的 `match`、右端在该深度为嵌套内建调用的 `set`，以及主体操作数仅在循环体内被赋值的尾部 `match`，都会使 guest 以 `ERR:E-SH-IR-CALL-SHAPE` 拒绝自身源码。编写 guest 发射器前，请选择 guest 已能降级的 shape（见 [`../handoff-m22.md` §4](../handoff-m22.md) 中的边界表）；下文 Rust 算法对*发射什么*保持权威，但对 *Sico 源码可如何书写*并非权威。
+> **Guest 侧注意（STEP-0491，2026-10-21）**：本文档冻结的是 **Rust 侧**发射算法。guest 侧另有一个 Rust 侧没有的独立约束：guest 自己的前端必须能够**降级（lower）** guest 自身关于该发射器的源码。2026-10-21 实测表明，该降级存在一个*shape 边界*——循环体内深嵌套的 `match`、右端在该深度为嵌套内建调用的 `set`，以及主体操作数仅在循环体内被赋值的尾部 `match`，都会使 guest 以 `ERR:E-SH-IR-CALL-SHAPE` 拒绝自身源码。编写 guest 发射器前，请选择 guest 已能降级的 shape（见 `../handoff-m22.md` §4 中的边界表）；下文 Rust 算法对*发射什么*保持权威，但对 *Sico 源码可如何书写*并非权威。
 
 > **IR 输入状态（STEP-0496，2026-10-21）**：guest 现在在进程内**摄取（ingest）** IR。STEP-0496 为 `selfhost/codegen.sico` 添加了面向字节的 canonical-IR 扫描器和一个 `run` 发射计划提取器（driver 模式 `--emit-ir-plan`）：guest 从扫描到的 IR 推导出的计划文本，与 Rust oracle 从同一 `sico_ir::Module` 推导出的计划**逐字节相同**（oracle 侧生成器位于 fixture 测试文件中，而非 oracle crate 中），且计划子集之外的每个 shape 都被类型化拒绝（`ERR:E-SH-CG-IR-PLAN` / `-TYPE` / `-OP` / `-TERMINATOR`）。计划文本是**可验证的中间产物**，而非发射目标：下文布局对*发射什么*保持权威，发射器可直接基于扫描到的 IR 工作。仍缺失的是**发射**一侧——guest 侧发射器必须从摄取的 IR 逐字节复现下文布局。实测燃料成本：plan 模式在 Script-profile fixture 上需要的预算超过 runner CLI 的默认 10M（10M < cap ≤ 20M），因此发射切片必须为随 IR 大小增长的面向字节扫描预留预算（见 [STEP-0496](https://github.com/ImmortalWing/sico/blob/archive-v0.0.2-history/docs/steps/STEP-0496-m22-w2-s5-ir-ingestion-plan.md)）。
 
