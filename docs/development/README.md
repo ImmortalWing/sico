@@ -1,5 +1,7 @@
 # Sico 开发手册
 
+优先阅读[工程优化与验收](./ENGINEERING.md)、[自举路线审计](./BOOTSTRAP.md)和[发布要求](./RELEASE-POLICY.md)。
+
 本手册面向编译器、Runtime、Host、工具链和平台适配器的开发者。只想编写和运行 Sico 程序，请从根目录的[用户手册](../../README.md)开始。
 
 > - 当前开发版本：`0.1.0`

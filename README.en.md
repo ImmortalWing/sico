@@ -1,6 +1,8 @@
 > [English](./README.en.md) · [中文](./README.md)
 
-# Sico User Manual
+# Sico Developer Guide
+
+[Engineering guide](./docs/development/README.md) · [Engineering priorities](./docs/development/ENGINEERING.md) · [Bootstrap review](./docs/development/BOOTSTRAP.md) · [User manual](./docs/user-guide/README.en.md)
 
 <p align="center">
   <img src="./assets/brand/woodpecker/app-icon.png" alt="Sico" width="140" />

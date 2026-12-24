@@ -1,6 +1,10 @@
 > [English](./README.en.md) · [中文](./README.md)
 
-# Sico 用户手册
+# Sico 开发者指南
+
+[开发手册](./docs/development/README.md) · [优化与验收](./docs/development/ENGINEERING.md) · [自举路线审计](./docs/development/BOOTSTRAP.md) · [用户手册](./docs/user-guide/README.md)
+
+开发请使用 dev。main 提供用户入口，archive/development-history 保留历史过程。下文介绍可用功能与构建方式。
 
 <p align="center">
   <img src="./assets/brand/woodpecker/app-icon.png" alt="Sico" width="140" />
