@@ -100,6 +100,13 @@ fn association_plan_uses_launcher_exe_name_and_sibling_icon() {
     let launcher = root.join("sico-desktop-launcher.exe");
     fs::write(&launcher, b"placeholder").unwrap();
     let plan = windows_association_plan(&launcher).unwrap();
+    #[cfg(windows)]
+    for item in &plan {
+        assert!(
+            !item.value.contains(r"\\?\"),
+            "Explorer cannot resolve {item:?}"
+        );
+    }
     let supported = plan
         .iter()
         .find(|operation| operation.key.ends_with("\\SupportedTypes"))

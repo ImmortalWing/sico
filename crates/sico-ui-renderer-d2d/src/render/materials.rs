@@ -100,9 +100,9 @@ pub(crate) fn build_material_buffers(
             let (warm_cloud, cool_cloud, wash_tint, w1, w2, wash_w, spec_w, frosted_white) =
                 match palette.spec.accent {
                     ThemeAccent::Cobalt => (
-                        split_rgb(0x00DB_EAFE),
-                        split_rgb(0x00E2_E8F0),
-                        split_rgb(0x00EB_F1F8),
+                        split_rgb(0x00B6_CAE3),
+                        split_rgb(0x00BF_CBDD),
+                        split_rgb(0x00DB_E4EF),
                         0.22_f32,
                         0.20_f32,
                         0.26_f32,
@@ -110,9 +110,9 @@ pub(crate) fn build_material_buffers(
                         0.86_f32,
                     ),
                     ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
-                        split_rgb(0x00EF_E6E2),
-                        split_rgb(0x00E7_E5E4),
-                        split_rgb(0x00F3_F1EE),
+                        split_rgb(0x00D7_BCA9),
+                        split_rgb(0x00CF_C4B9),
+                        split_rgb(0x00E7_DFD6),
                         0.16_f32,
                         0.22_f32,
                         0.22_f32,
@@ -132,7 +132,7 @@ pub(crate) fn build_material_buffers(
                     c = blend_over(c, cool_cloud, r2 * w2);
                     let r3 = radial_falloff(nx - 0.78, ny - 0.14, 0.46, 0.44);
                     c = blend_over(c, (1.0, 1.0, 1.0), r3 * spec_w);
-                    let grain = spatial_noise(x, y) * (1.0 / 255.0);
+                    let grain = spatial_noise(x, y) * (1.6 / 255.0);
                     c = (c.0 + grain, c.1 + grain, c.2 + grain);
                     let idx = ((y as usize) * w + (x as usize)) * 4;
                     write_bgra(&mut base, idx, c);
@@ -197,6 +197,12 @@ pub(crate) fn build_material_buffers(
                     // Secondary softer refraction ribbon on the bottom-right corner.
                     let d2 = nx * 0.62 - ny * 0.52 - 0.18;
                     c = blend_over(c, band_d, (-(d2 / 0.14).powi(2)).exp() * wd);
+                    // Fade each cut into the sheet on one side, leaving a crisp leading edge.
+                    for (distance, tint) in [(d1, band_a), (d2, band_c), (d1 - 0.61, band_a)] {
+                        if (0.0..0.18).contains(&distance) {
+                            c = blend_over(c, tint, 0.18 * (1.0 - distance / 0.18));
+                        }
+                    }
                     // Corner specular bloom.
                     let sp1 = radial_falloff(nx - 0.06, ny - 0.04, 0.42, 0.40);
                     c = blend_over(c, white, sp1 * 0.42);
@@ -216,25 +222,25 @@ pub(crate) fn build_material_buffers(
                         split_rgb(0x00F1_F5FB),
                         split_rgb(0x0060_A5FA),
                         split_rgb(0x0038_BDF8),
-                        split_rgb(0x00A5_B4FC),
-                        0.24_f32,
-                        0.18_f32,
-                        0.20_f32,
-                        0.10_f32,
-                        0.10_f32,
-                        0.68_f32,
+                        split_rgb(0x008C_8EFA),
+                        0.48_f32,
+                        0.44_f32,
+                        0.50_f32,
+                        0.22_f32,
+                        0.22_f32,
+                        0.62_f32,
                     ),
                     ThemeAccent::Terracotta | ThemeAccent::LegacyTeal => (
                         split_rgb(0x00F5_F4F2),
-                        split_rgb(0x00DC_A89A),
-                        split_rgb(0x00CB_D5E1),
-                        split_rgb(0x00DD_D6CE),
-                        0.18_f32,
-                        0.22_f32,
-                        0.18_f32,
-                        0.08_f32,
-                        0.08_f32,
-                        0.70_f32,
+                        split_rgb(0x00F4_905E),
+                        split_rgb(0x00FF_C481),
+                        split_rgb(0x00DB_8F94),
+                        0.44_f32,
+                        0.50_f32,
+                        0.44_f32,
+                        0.20_f32,
+                        0.20_f32,
+                        0.62_f32,
                     ),
                 };
             for y in 0..height {
@@ -242,7 +248,7 @@ pub(crate) fn build_material_buffers(
                 for x in 0..width {
                     let nx = x as f32 / fw;
                     let mut c = base_canvas;
-                    // Restrained soft ambient mist orbs blurred through frosted glass.
+                    // Overlapping ambient mist orbs blurred through frosted glass.
                     let r1 = radial_falloff(nx - 0.14, ny - 0.22, 0.46, 0.58);
                     c = blend_over(c, orb_a, r1 * w1);
                     let r2 = radial_falloff(nx - 0.84, ny - 0.18, 0.42, 0.54);
@@ -370,6 +376,33 @@ fn box_blur_v(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: usize) {
 mod tests {
     use super::build_material_buffers;
     use crate::theme::{ThemeAccent, ThemeMaterial, ThemeSpec};
+
+    #[test]
+    fn v2_backdrops_separate_paper_facets_and_glass() {
+        for accent in [ThemeAccent::Cobalt, ThemeAccent::Terracotta] {
+            let backdrop = |material| {
+                build_material_buffers(160, 100, ThemeSpec { accent, material }.resolve()).base_bgra
+            };
+            let mica = backdrop(ThemeMaterial::Mica);
+            let prism = backdrop(ThemeMaterial::Prism);
+            let glass = backdrop(ThemeMaterial::Glass);
+            // Paper stays quiet, crystal has crisp facets, glass has broad colour variation.
+            let edge = |pixels: &[u8]| {
+                pixels
+                    .as_chunks::<{ 160 * 4 }>()
+                    .0
+                    .iter()
+                    .flat_map(|row| row.iter().zip(&row[4..]))
+                    .map(|(a, b)| a.abs_diff(*b))
+                    .max()
+                    .unwrap()
+            };
+            assert!(edge(&mica) <= 5);
+            assert!(edge(&prism) >= 10);
+            assert!(edge(&glass) < edge(&prism));
+            assert!(glass.iter().min().unwrap() + 25 < *mica.iter().min().unwrap());
+        }
+    }
 
     #[test]
     fn material_buffers_are_deterministic_and_distinct() {

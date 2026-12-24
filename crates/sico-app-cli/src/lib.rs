@@ -86,6 +86,7 @@ fn command() -> Command {
                 .arg(app_id_arg())
                 .arg(app_version_arg())
                 .arg(sign_key_arg())
+                .arg(script_fuel_arg())
                 .arg(
                     Arg::new("dev-sign")
                         .long("dev-sign")
@@ -251,6 +252,14 @@ fn app_version_arg() -> Arg {
         .default_value("0.0.0")
 }
 
+fn script_fuel_arg() -> Arg {
+    Arg::new("fuel")
+        .long("fuel")
+        .requires("script")
+        .value_parser(clap::value_parser!(u64).range(1..))
+        .help("Request a positive Script fuel budget in the package (host ceilings still apply)")
+}
+
 fn sign_key_arg() -> Arg {
     Arg::new("sign-key")
         .long("sign-key")
@@ -280,6 +289,10 @@ fn run_pack(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Write
     };
     let unsigned = match if matches.get_flag("script") {
         let adapter = compose::script_adapter_component();
+        let mut limits = script_limits();
+        if let Some(fuel) = matches.get_one::<u64>("fuel") {
+            limits.fuel = *fuel;
+        }
         build_script_v1(BuildScriptInput {
             app_id: matches.get_one::<String>("app-id").unwrap().clone(),
             app_version: matches.get_one::<String>("app-version").unwrap().clone(),
@@ -288,7 +301,7 @@ fn run_pack(matches: &ArgMatches, stdout: &mut dyn Write, stderr: &mut dyn Write
             semantics: sico_ir::SCHEMA.to_owned(),
             wit_sha256: sha256_hex(sico_codegen_wasm::SCRIPT_WIT.as_bytes()),
             adapter_sha256: sha256_hex(&adapter),
-            limits: script_limits(),
+            limits,
         })
     } else {
         build_unsigned(BuildInput {

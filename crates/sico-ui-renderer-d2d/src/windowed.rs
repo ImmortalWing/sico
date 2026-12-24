@@ -726,7 +726,8 @@ fn shell_thread(
                 motion.sync_guest_state(tree, width, height, &overlay);
                 let effective = motion.current_overlay();
                 let result = if let Some((ref cached_tree, w, h, _)) = motion.cached {
-                    match theme {
+                    // Match the animation redraw path after a guest theme change.
+                    match cached_tree.theme().or(theme) {
                         Some(spec) => render::render_frame_overlay_with_theme(
                             cached_tree,
                             w,

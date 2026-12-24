@@ -87,12 +87,7 @@ Root: HKA; Subkey: "Software\Classes\.sico"; ValueType: string; ValueName: ""; V
 Root: HKA; Subkey: "Software\Classes\Sico.Source"; ValueType: string; ValueName: ""; ValueData: "Sico Source File"; Tasks: associate; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Sico.Source\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\bin\sico-file.ico"; Tasks: associate
 
-[Run]
-Filename: "{app}\bin\sico-desktop-host.exe"; Parameters: "association-apply --executable ""{app}\bin\{#MyAppExeName}"""; Tasks: associate; Flags: runhidden waituntilterminated
-
-[UninstallRun]
-Filename: "{app}\bin\sico-desktop-host.exe"; Parameters: "association-remove"; Tasks: associate; Flags: runhidden waituntilterminated; RunOnceId: "SicoAssocRemove"
-
+; [Registry] owns registration and cleanup. Do not rewrite HKA entries via HKCU.
 [Code]
 const
   UserEnvKey = 'Environment';

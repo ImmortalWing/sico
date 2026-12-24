@@ -116,6 +116,41 @@ fn path(path: &std::path::Path) -> &str {
 }
 
 #[test]
+fn script_fuel_is_positive_explicit_and_carried_by_the_manifest() {
+    let input = temp("fuel.wasm");
+    let output = temp("fuel.sapp");
+    fs::write(
+        &input,
+        sico_app_cli::compose::compose_script_command(
+            &echo_program(),
+            &sico_app_cli::compose::script_adapter_component(),
+        ),
+    )
+    .unwrap();
+    for fuel in ["0", "-1", "18446744073709551616", "10000000"] {
+        let exit = sico_app_cli::run(
+            [
+                "sico-app",
+                "pack",
+                "--script",
+                "--fuel",
+                fuel,
+                "-o",
+                path(&output),
+                path(&input),
+            ],
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
+        assert_eq!(exit == EXIT_SUCCESS, fuel == "10000000");
+    }
+    let package = verify(&fs::read(&output).unwrap()).unwrap();
+    assert_eq!(package.manifest.limits.fuel, 10_000_000);
+    fs::remove_file(input).unwrap();
+    fs::remove_file(output).unwrap();
+}
+
+#[test]
 fn pack_script_builds_a_strict_v1_package_with_verified_closure() {
     let program_component = echo_program();
     let adapter = sico_app_cli::compose::script_adapter_component();

@@ -734,6 +734,23 @@ pub struct RegistryOperation {
 /// `.sapp` packages that do not define a custom icon.
 pub const DEFAULT_FILE_ICON: &str = "sico-file.ico";
 
+// Explorer's executable lookup rejects verbatim paths returned by canonicalize.
+#[cfg(windows)]
+fn shell_path(canonical: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let text = canonical
+        .to_str()
+        .ok_or("invalid Unicode in association path")?;
+    let path = if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{share}"))
+    } else {
+        PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text))
+    };
+    if !path.is_absolute() || path.canonicalize()? != canonical {
+        return Err("association path cannot be represented for Explorer".into());
+    }
+    Ok(path)
+}
+
 /// Creates the exact per-user Windows registry write plan for `.sapp` and
 /// `.sico`.
 ///
@@ -744,6 +761,8 @@ pub fn windows_association_plan(
     executable: &Path,
 ) -> Result<Vec<RegistryOperation>, Box<dyn std::error::Error>> {
     let executable = executable.canonicalize()?;
+    #[cfg(windows)]
+    let executable = shell_path(&executable)?;
     if executable.extension() != Some(OsStr::new("exe")) {
         return Err("association executable must be an .exe".into());
     }

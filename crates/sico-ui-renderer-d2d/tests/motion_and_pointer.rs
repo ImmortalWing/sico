@@ -16,6 +16,39 @@ fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
 }
 
 #[test]
+#[cfg(windows)]
+fn interactive_guest_theme_survives_each_present() {
+    use sico_ui_renderer_d2d::theme::ThemeSpec;
+    let motion = MotionConfig {
+        motion_enabled: false,
+    };
+    let backend = WindowedUiBackend::with_presentation_motion_and_theme(
+        PresentationMode::Interactive,
+        motion,
+        ThemeSpec::parse("terracotta-mica").unwrap(),
+    )
+    .unwrap();
+    let root = backend.window("Theme change", 360, 240).unwrap();
+    let col = backend.column(root).unwrap();
+    backend
+        .button_role(col, "Action", ButtonRole::Primary)
+        .unwrap();
+    backend.run().unwrap();
+    let start = backend.read_presented_frame().unwrap();
+    for name in ["cobalt-glass", "terracotta-prism", "cobalt-mica"] {
+        backend.set_theme(name).unwrap();
+        backend.run().unwrap();
+        let selected = backend.read_presented_frame().unwrap();
+        assert_ne!(pixel(&start, 10, 10), pixel(&selected, 10, 10), "{name}");
+        backend.run().unwrap();
+        assert_eq!(
+            selected.pixels(),
+            backend.read_presented_frame().unwrap().pixels()
+        );
+    }
+}
+
+#[test]
 fn default_overlay_frame_matches_clock_free_render_frame_byte_for_byte() {
     if !cfg!(windows) {
         return;
